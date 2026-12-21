@@ -8,6 +8,7 @@ package io.github.extracteddeath.pursuitiron
 import io.github.extracteddeath.pursuitiron.engine.EngineGym
 import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
 import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
+import io.github.extracteddeath.pursuitiron.model.WeightStack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,5 +39,37 @@ class EngineGymTest {
   fun noPlatesNoBarbell() {
     val g = EngineGym.from(home.copy(platePairsOwned = emptyMap()))
     assertNull(g.barbellLbs); assertTrue("barbell" !in g.equipment)
+  }
+
+  @Test
+  fun noStackNoStation() {
+    assertTrue("cables and machines stay manual until a stack is set", EngineGym.from(home).stations.isEmpty())
+  }
+
+  @Test
+  fun stacksBecomeStationsWithAttachments() {
+    val gym = home.copy(machines = home.machines.map {
+      when (it.id) {
+        "cables" -> it.copy(stack = WeightStack(5, 200, 5), attachments = listOf("rope", "lat_bar"))
+        "leg_curl" -> it.copy(stack = WeightStack(10, 150, 10))
+        "pullup_bar" -> it.copy(stack = WeightStack(10, 100, 10))
+        else -> it
+      }
+    })
+    val st = EngineGym.from(gym).stations.associateBy { it.id }
+    assertEquals(setOf("cables", "leg_curl"), st.keys)
+    assertEquals("cable", st.getValue("cables").kind)
+    assertEquals(listOf("rope", "lat_bar"), st.getValue("cables").attachments)
+    assertEquals(listOf(5.0, 200.0, 5.0), st.getValue("cables").let { listOf(it.minLbs, it.maxLbs, it.stepLbs) })
+    assertEquals("machine", st.getValue("leg_curl").kind)
+    assertEquals(listOf("seated_leg_curl"), st.getValue("leg_curl").exerciseIds)
+  }
+
+  @Test
+  fun theOldAttachmentsSwitchStillCounts() {
+    val gym = home.copy(machines = home.machines.map { if (it.id == "cables") it.copy(stack = WeightStack(5, 200, 5)) else it })
+    assertEquals(listOf("rope", "v_bar", "straight_bar"), EngineGym.from(gym).stations.single().attachments)
+    val off = gym.copy(machines = gym.machines.map { if (it.id == "attachments") it.copy(enabled = false) else it })
+    assertTrue(EngineGym.from(off).stations.single().attachments.isEmpty())
   }
 }

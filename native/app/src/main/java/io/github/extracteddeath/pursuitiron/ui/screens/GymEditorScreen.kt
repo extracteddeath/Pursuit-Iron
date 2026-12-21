@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,7 +59,10 @@ import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.BarWeightConfig
 import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
+import io.github.extracteddeath.pursuitiron.model.GymStations
 import io.github.extracteddeath.pursuitiron.model.GymType
+import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
+import io.github.extracteddeath.pursuitiron.model.WeightStack
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -82,6 +86,7 @@ fun GymsAndEquipmentScreen(
     onToggleMachine: (String) -> Unit,
     onAddCustomMachine: (String, String) -> Unit,
     modifier: Modifier = Modifier,
+    onUpdateMachine: (MachineToggleItem) -> Unit = {},
 ) {
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
@@ -238,6 +243,7 @@ fun GymsAndEquipmentScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
+                          Column {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -258,6 +264,10 @@ fun GymsAndEquipmentScreen(
                                     modifier = Modifier.testTag("machine_toggle_${machine.id}"),
                                 )
                             }
+                            if (machine.enabled && GymStations.takesStack(machine)) {
+                                StationStackSection(machine = machine, onUpdate = onUpdateMachine)
+                            }
+                          }
                         }
                     }
                 }
@@ -768,6 +778,125 @@ internal fun DumbbellInventoryCard(
                 },
                 tag = "db_fractional_switch",
             )
+        }
+    }
+}
+
+/**
+ * The weight stack of a cable station or machine, and a cable station's
+ * attachments. Target weights for its lifts come from the stack; without one
+ * the lifter enters the weight.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StationStackSection(
+    machine: MachineToggleItem,
+    onUpdate: (MachineToggleItem) -> Unit,
+) {
+    val haptics = rememberPursuitHaptics()
+    val stack = machine.stack
+    val cable = GymStations.isCable(machine)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (stack == null) {
+            Text(
+                text = if (cable) "Set the weight stack to get target weights on cable lifts."
+                else "Set the weight range to get target weights on this machine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    haptics.tick()
+                    onUpdate(machine.copy(stack = GymStations.defaultStack(machine)))
+                },
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("station_stack_set_${machine.id}"),
+            ) {
+                Text(if (cable) "Set weight stack" else "Set weight range", style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (cable) "WEIGHT STACK" else "WEIGHT RANGE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stack.summaryLabel, style = MonoStatSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            fun set(next: WeightStack) { haptics.tick(); onUpdate(machine.copy(stack = next)) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Lightest", style = MaterialTheme.typography.titleSmall)
+                CompactStepper(
+                    valueText = "${stack.minLbs} lb",
+                    onMinus = { set(stack.copy(minLbs = (stack.minLbs - stack.stepLbs).coerceIn(0, stack.maxLbs))) },
+                    onPlus = { set(stack.copy(minLbs = (stack.minLbs + stack.stepLbs).coerceIn(0, stack.maxLbs))) },
+                    minusTag = "station_min_minus_${machine.id}",
+                    plusTag = "station_min_plus_${machine.id}",
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Heaviest", style = MaterialTheme.typography.titleSmall)
+                CompactStepper(
+                    valueText = "${stack.maxLbs} lb",
+                    onMinus = { set(stack.copy(maxLbs = (stack.maxLbs - stack.stepLbs).coerceIn(stack.minLbs, 1000))) },
+                    onPlus = { set(stack.copy(maxLbs = (stack.maxLbs + stack.stepLbs).coerceIn(stack.minLbs, 1000))) },
+                    minusTag = "station_max_minus_${machine.id}",
+                    plusTag = "station_max_plus_${machine.id}",
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Step", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(5, 10, 15, 20).forEach { step ->
+                        SelectablePill(
+                            label = "$step lb",
+                            selected = stack.stepLbs == step,
+                            onClick = { set(stack.copy(stepLbs = step)) },
+                            tag = "station_step_${step}_${machine.id}",
+                        )
+                    }
+                }
+            }
+            if (cable) {
+                Text("ATTACHMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GymStations.ATTACHMENTS.forEach { (id, label) ->
+                        val on = id in machine.attachments
+                        SelectablePill(
+                            label = label,
+                            selected = on,
+                            onClick = { onUpdate(machine.copy(attachments = if (on) machine.attachments - id else machine.attachments + id)) },
+                            tag = "station_attachment_${id}_${machine.id}",
+                        )
+                    }
+                }
+            }
+            TextButton(
+                onClick = {
+                    haptics.tick()
+                    onUpdate(machine.copy(stack = null))
+                },
+                modifier = Modifier.testTag("station_stack_clear_${machine.id}"),
+            ) {
+                Text("Enter weights myself", style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

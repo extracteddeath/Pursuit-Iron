@@ -355,7 +355,48 @@ data class MachineToggleItem(
     val detail: String,
     val enabled: Boolean,
     val category: String = "Machines",
+    /** The weights this cable station or machine can be set to; null until the lifter sets it. */
+    val stack: WeightStack? = null,
+    /** Attachments a cable station has, by the engine's ids (see GymStations.ATTACHMENTS). */
+    val attachments: List<String> = emptyList(),
 )
+
+/** A cable or machine weight stack in whole pounds: lightest, heaviest and the step between. */
+@Serializable
+data class WeightStack(
+    val minLbs: Int,
+    val maxLbs: Int,
+    val stepLbs: Int,
+) {
+    val summaryLabel: String get() = "$minLbs–$maxLbs lb · $stepLbs lb steps"
+}
+
+/**
+ * Which gym items take a weight stack, and what the engine does with it: a
+ * cable station loads every cable lift (with its attachments); a machine loads
+ * the lifts listed here. Other machines stay the lifter's to load.
+ */
+object GymStations {
+    val ATTACHMENTS = listOf(
+        "rope" to "Rope", "straight_bar" to "Straight bar", "ez_bar" to "EZ bar", "v_bar" to "V-bar",
+        "lat_bar" to "Lat bar", "d_handle" to "D-handle", "single_handle" to "Single handle",
+        "neutral_grip" to "Neutral grip", "ankle_strap" to "Ankle strap",
+    )
+    /** What the old single "attachments" switch stood for ("V-bar, rope, straight bar"). */
+    val LEGACY_ATTACHMENTS = listOf("rope", "v_bar", "straight_bar")
+    val MACHINE_LIFTS: Map<String, List<String>> = mapOf(
+        "leg_curl" to listOf("seated_leg_curl"),
+        "leg_ext" to listOf("leg_extension"),
+        "leg_press" to listOf("leg_press", "single-leg-press", "leg-press-calf"),
+        "hack_a" to listOf("hack_squat"),
+        "hack_b" to listOf("hack_squat"),
+        "chest_press" to listOf("machine_press"),
+    )
+    fun isCable(m: MachineToggleItem) = m.category == "Cables & Attachments" && m.id != "attachments"
+    fun isMachine(m: MachineToggleItem) = m.category == "Machines" && m.id in MACHINE_LIFTS
+    fun takesStack(m: MachineToggleItem) = isCable(m) || isMachine(m)
+    fun defaultStack(m: MachineToggleItem) = if (isCable(m)) WeightStack(5, 200, 5) else WeightStack(10, 250, 10)
+}
 
 @Serializable
 data class GymProfile(

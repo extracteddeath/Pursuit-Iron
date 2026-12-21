@@ -1841,6 +1841,18 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Replaces one machine or cable station of the active gym (its stack or attachments changed). */
+    fun updateGymMachine(item: MachineToggleItem) {
+        _uiState.update { s ->
+            s.copy(
+                gyms = s.gyms.map { gym ->
+                    if (gym.id != s.activeGymId) gym
+                    else gym.copy(machines = gym.machines.map { m -> if (m.id == item.id) item else m })
+                },
+            )
+        }
+    }
+
     fun updateActiveDumbbells(inventory: DumbbellInventory) {
         _uiState.update { s ->
             s.copy(

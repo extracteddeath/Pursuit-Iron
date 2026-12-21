@@ -577,6 +577,7 @@ fun PursuitIronRoot(
                         onUpdateDumbbells = viewModel::updateActiveDumbbells,
                         onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
                         onToggleMachine = viewModel::toggleGymMachine,
+                        onUpdateMachine = viewModel::updateGymMachine,
                         onAddCustomMachine = viewModel::addCustomGymMachine,
                     )
 

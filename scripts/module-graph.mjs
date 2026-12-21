@@ -81,14 +81,36 @@ export function releaseRuntimeFiles(indexHtml) {
             }
         }
     }
+    // ui-next loads its compiled boards by name (import('./boards/'+name+'.js')),
+    // which the literal-import scan above cannot see. Ship every compiled board
+    // whenever the board renderer ships, so each screen works offline.
+    if(seen.has('ui-next/board.js'))for(const entry of fs.readdirSync('ui-next/boards',{withFileTypes:true})){
+        if(!entry.isFile()||!entry.name.endsWith('.js'))continue;
+        for(const dependency of staticModuleGraph(indexHtml,'ui-next/boards/'+entry.name))
+            if(!seen.has(dependency)){seen.add(dependency);graph.push(dependency);}
+    }
     for(const file of graph){
-        if(!/^(?:modules|vendor|rewrite-engine)\//.test(file)||
-            !/\.(?:m?js)$/.test(file)||
+        if(!/^(?:modules|vendor|rewrite-engine|ui-next)\//.test(file)||
+            !(/\.(?:m?js)$/.test(file)||/^ui-next\/[\w-]+\.json$/.test(file))||
             /(?:\.test\.|-pilot\.|\/verification\/)/.test(file))
             throw new Error('Non-production module in release import graph: '+file);
     }
     return [...new Set([...moduleFiles,...vendorFiles,...graph])]
         .filter(file=>file!=='modules/App.js').sort();
+}
+
+// Non-module files the shipped ui-next modules load at run time: the kit,
+// palettes, bundled font and each compiled board's stylesheet. They go in the
+// offline shell next to the runtime modules.
+export function releaseAssetFiles(runtimeFiles) {
+    if (!runtimeFiles.some(file => file.startsWith('ui-next/'))) return [];
+    const inDirectory = (directory, pattern) => fs.readdirSync(directory, { withFileTypes: true })
+        .filter(entry => entry.isFile() && pattern.test(entry.name)).map(entry => directory + '/' + entry.name);
+    return [
+        'ui-next/kit.css', 'ui-next/palettes.css',
+        ...inDirectory('ui-next/fonts', /\.(?:css|woff2)$/),
+        ...inDirectory('ui-next/boards', /\.css$/)
+    ].sort();
 }
 
 export function preloadBlock(indexHtml) {

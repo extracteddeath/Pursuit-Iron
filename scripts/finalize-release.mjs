@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { withPreloads, releaseRuntimeFiles } from './module-graph.mjs';
+import { withPreloads, releaseRuntimeFiles, releaseAssetFiles } from './module-graph.mjs';
 
 // Finalize the CURRENT manifest only. Historical milestone scripts and workflows cannot rewrite
 // this release, and this command never commits or pushes generated changes.
@@ -36,7 +36,8 @@ const staticShell = ['./index.html', './privacy.html', './gallery.json', ...page
 const shell = [...new Set([
     ...staticShell,
     './modules/App.js',
-    ...runtimeFiles.map(file => `./${file}`)
+    ...runtimeFiles.map(file => `./${file}`),
+    ...releaseAssetFiles(runtimeFiles).map(file => `./${file}`)
 ])].sort();
 
 // Browsers detect updates from sw.js bytes. Even a repair at the same build must produce a new

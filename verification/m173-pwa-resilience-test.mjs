@@ -37,7 +37,7 @@ for(const rel of shell){if(rel==='./')continue;assert.ok(fs.existsSync(new URL('
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pursuit-release-revision-'));
 try {
     for (const file of ['scripts/finalize-release.mjs', 'scripts/module-graph.mjs', 'RELEASE_MANIFEST.json', 'BUILD_PROFILE.json',
-        'modules', 'rewrite-engine', 'vendor', 'index.html', 'manifest.webmanifest', 'sw.js', 'gallery.json',
+        'modules', 'rewrite-engine', 'ui-next', 'vendor', 'index.html', 'manifest.webmanifest', 'sw.js', 'gallery.json',
         'app.css', 'privacy.html', 'CHANGELOG.md', 'icons', 'favicon.ico']) {
         const destination = path.join(fixture, file);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -55,7 +55,8 @@ try {
     finalize();
     assert.deepEqual(snapshot(), baseline, 'unchanged finalization must be byte-identical');
     for (const [file, suffix] of [['modules/training-domain/analytics.js', '\n// runtime revision probe\n'],
-        ['app.css', '\n/* stylesheet revision probe */\n'], ['gallery.json', '\n ']]) {
+        ['app.css', '\n/* stylesheet revision probe */\n'], ['gallery.json', '\n '],
+        ['ui-next/kit.css', '\n/* new-design stylesheet revision probe */\n']]) {
         const previous = release, oldCache = release.cache;
         fs.appendFileSync(path.join(fixture, file), suffix);
         release = finalize();

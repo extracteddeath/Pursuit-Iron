@@ -2,7 +2,7 @@ import {createElement as h,useState,useRef,useEffect} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
 import {exactCanonicalExerciseId} from './next-engine/shell-projection.js';
 import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,deferredStockCompatible} from '../rewrite-engine/load-inventory.mjs';
-import {prepareAutomaticGymDraft} from '../rewrite-engine/legacy-settings.mjs';
+import {prepareAutomaticGymDraft,compileTransferGyms as compileGyms} from '../rewrite-engine/legacy-settings.mjs';
 
 const reason=x=>String(x??'Unknown reason').replaceAll('_',' ').toLowerCase();
 const label=x=>String(x??'').replaceAll('_',' ');
@@ -128,45 +128,6 @@ function GymReview({source,gym,required,movements,disabled,onChange,isDefault}){
                     field('Physical equipment name',c.name??'',name=>change({name}),disabled),
                     field('Attachment ID',c.attachment??'',attachment=>change({attachment}),disabled));
             })));
-}
-function compileGyms(p,drafts,defaultGymId){
-    if(!p.gym.gyms.length)return null;
-    const mappings=[],resolutions=[],gyms=[];
-    for(const old of p.gym.gyms){
-        const g=drafts[old.gymId],movements=[],mapped=new Set();
-        for(const m of old.machineVariants){
-            const c=g.machineChoices[m.exerciseId]??{};
-            if(!c.exerciseId)throw Error('Choose the canonical movement for '+m.exerciseId);
-            mapped.add(c.exerciseId);mappings.push({gymId:g.id,legacyExerciseId:m.exerciseId,exerciseId:c.exerciseId});
-            const variants=m.instances.map(v=>{
-                const q=c.variants?.[v.id]??{},attachment=q.attachment?.trim();
-                if(!q.stockId||!attachment)throw Error('Choose inventory and attachment for '+v.label);
-                const remaining=p.requiredMovements.find(x=>x.id===c.exerciseId);
-                if(v.active!==false&&remaining&&!compatible(g.stocks.find(s=>s.id===q.stockId),remaining.loadingConventions))throw Error('Incompatible stock for '+v.label);
-                return {id:v.id,label:v.label,active:v.active!==false,stockId:q.stockId,attachments:[attachment],defaultAttachmentId:attachment};
-            });
-            movements.push({exerciseId:c.exerciseId,variants,defaultId:m.defaultId,legacyHistoryMachineId:m.legacyHistoryMachineId});
-        }
-        for(const issue of old.issues){
-            const c=g.resolutions[JSON.stringify([issue.kind,issue.id])]??{};
-            if(!c.stockId||!c.note?.trim())throw Error('Resolve '+issue.id+' at '+g.label);
-            resolutions.push({gymId:g.id,kind:issue.kind,id:issue.id,stockId:c.stockId,note:c.note.trim()});
-        }
-        for(const m of p.requiredMovements){
-            if(mapped.has(m.id))continue;
-            const c=g.bindings[m.id]??{},name=c.name?.trim(),attachment=c.attachment?.trim();
-            if(!c.stockId&&!name&&!attachment&&g.id!==defaultGymId)continue;
-            if(!c.stockId||!name||!attachment)throw Error('Configure '+m.name+' at '+g.label);
-            if(!compatible(g.stocks.find(s=>s.id===c.stockId),m.loadingConventions))throw Error('Incompatible stock for '+m.name+' at '+g.label);
-            const instance=c.variantId??'reviewed';
-            movements.push({exerciseId:m.id,defaultId:instance,variants:[{id:instance,label:name,active:true,stockId:c.stockId,attachments:[attachment],defaultAttachmentId:attachment}]});
-        }
-        if(g.id===defaultGymId&&p.requiredMovements.some(m=>!movements.some(x=>x.exerciseId===m.id&&x.defaultId!==null)))
-            throw Error('Every remaining movement needs an active default binding.');
-        gyms.push({id:g.id,label:g.label,active:true,equipment:g.equipment,stocks:g.stocks,movements});
-    }
-    if(!gyms.some(g=>g.id===defaultGymId))throw Error('Choose the default gym.');
-    return {gyms,defaultGymId,mappings,resolutions};
 }
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange,automaticReview=false}){
     const p=review.proposal,profile=p.profile;

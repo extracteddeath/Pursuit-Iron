@@ -1,5 +1,5 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewInactiveLegacyCycleArchive,archiveOnlyDisposition,archiveOnlyResult,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,prepareInitialTransferProgramming} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,archiveOnlyDisposition,archiveOnlyResult,archiveOnlyReview,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,prepareInitialTransferProgramming} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday,switchCalendarMode,dayNumber} from './training-calendar.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -23,7 +23,7 @@ export function unresolvedStageBlockers(inventory,batch){
         if(b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW')return true;
         const source=inventory.sources.find(s=>s.kind===b.kind&&s.id===b.id);
         const result=batch.results.find(r=>r.kind===b.kind&&r.sourceId===b.id);
-        if(source&&equal(source.issues,b.issues)&&result?.status==='inactive_cycle_archived'&&
+        if(source&&equal(source.issues,b.issues)&&['inactive_cycle_archived','inactive_program_archived'].includes(result?.status)&&
             result.evidence?.referenceOnly===true&&result.evidence.rawFingerprint===inventory.rawFingerprint&&
             equal(result.evidence.issues,b.issues)&&!(inventory.activeSource?.kind===b.kind&&inventory.activeSource?.id===b.id))return false;
         if(!source||!equal(source.issues,b.issues)||!result||
@@ -85,7 +85,7 @@ export async function verifyLibraryStageArchive(w){
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);
             const source=a.inventory.sources.find(s=>s.kind===r.kind&&s.id===r.sourceId);
-            if(seen.has(identity)||!source||(r.continuousRehearsal!==true&&r.status!=='inactive_cycle_archived'&&source.issues.length)||
+            if(seen.has(identity)||!source||(r.continuousRehearsal!==true&&!['inactive_cycle_archived','inactive_program_archived'].includes(r.status)&&source.issues.length)||
                 (r.continuousRehearsal!==undefined&&r.continuousRehearsal!==true))return false;
             if(r.continuousRehearsal===true){
                 if(r.status!=='suffix_reviewed'||r.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
@@ -104,10 +104,10 @@ export async function verifyLibraryStageArchive(w){
                 }
             }
             if(archiveOnlyResult(r)){
-                if(r.kind!=='cycle'||r.newPlanId!==undefined||r.candidate!==undefined)return false;
-                const incompatible=r.status==='inactive_cycle_archived';
-                const reviewed=await (incompatible?reviewInactiveLegacyCycleArchive:reviewCompletedLegacyCycleArchive)(archiveStorage,a.inventory,r.sourceId);
-                if(reviewed.status!==(incompatible?'inactive_cycle_archive_review':'completed_cycle_archive_review')||
+                if(r.kind!==(r.status==='inactive_program_archived'?'program':'cycle')||r.newPlanId!==undefined||r.candidate!==undefined)return false;
+                const [review,expected]=archiveOnlyReview(r.status);
+                const reviewed=await review(archiveStorage,a.inventory,r.sourceId);
+                if(reviewed.status!==expected||
                     reviewed.evidenceFingerprint!==r.evidenceFingerprint||!equal(reviewed.evidence,r.evidence))return false;
                 seen.add(identity);continue;
             }
@@ -398,6 +398,9 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
         if(includeProgramIndex&&programId!==undefined&&!programs.has(programId))return refused('ARCHIVED_HISTORY_PROGRAM_UNAVAILABLE');
         const completedCycles=stage.batch.results.filter(r=>r.status==='completed_cycle_archived').map(describeCycle);
         const inactiveCycles=stage.batch.results.filter(r=>r.status==='inactive_cycle_archived').map(r=>({...describeCycle(r),issues:r.evidence.issues}));
+        const inactivePrograms=stage.batch.results.filter(r=>r.status==='inactive_program_archived').map(r=>({id:r.sourceId,
+            name:savedName(raw.saved.find(p=>p.id===r.sourceId),r.sourceId),historyRows:r.evidence.historyRows,
+            hiddenQuickWorkout:r.evidence.hiddenQuickWorkout===true,issues:r.evidence.issues}));
         const drafts=(stage.batch.archivedDraftIds??[]).map(id=>({id,name:savedName(raw.drafts?.[id],id),draft:structuredClone(raw.drafts?.[id]??null)}));
         return {status:'archived_history_ready',sourceFingerprint:stage.inventory.rawFingerprint,
             ...(includeProgramIndex?{allTotal:history.length,programs:[...programs.values()],programId:programId??'',
@@ -406,7 +409,7 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
                     ambiguousSource:stage.inventory.history.ambiguousSource,
                     withoutUsableProgramId:history.length-[...programs.values()].reduce((sum,p)=>sum+p.count,0)}}:{}),
             ...(completedCycles.length?{completedCycles}:{}),
-            ...(inactiveCycles.length?{inactiveCycles}:{}),...(drafts.length?{drafts}:{}),
+            ...(inactiveCycles.length?{inactiveCycles}:{}),...(inactivePrograms.length?{inactivePrograms}:{}),...(drafts.length?{drafts}:{}),
             records:matching.slice(offset,offset+limit).map(({ordinal,record})=>({
                 ordinal,record:structuredClone(record),replayVerified:false,mayAuthorizeLoad:false})),
             total:matching.length,offset,hasMore:offset+limit<matching.length,referenceOnly:true};

@@ -1,0 +1,7 @@
+/* Android UI fonts (SIL OFL 1.1, see OFL.txt): Barlow Condensed (display), Plus Jakarta Sans (text), JetBrains Mono (code). Latin subsets from @fontsource 5.3.1, bundled so the PWA works offline. */
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-display:swap;font-weight:500;src:url(./barlow-condensed-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-display:swap;font-weight:600;src:url(./barlow-condensed-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-display:swap;font-weight:700;src:url(./barlow-condensed-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Condensed';font-style:normal;font-display:swap;font-weight:800;src:url(./barlow-condensed-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-display:swap;font-weight:200 800;src:url(./plus-jakarta-sans-latin-wght-normal.woff2) format('woff2-variations')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-display:swap;font-weight:100 800;src:url(./jetbrains-mono-latin-wght-normal.woff2) format('woff2-variations')}

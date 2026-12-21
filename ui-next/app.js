@@ -104,7 +104,10 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         body=renderClassic?h('div',{className:'nx-classic','data-classic-route':route},renderClassic(route)):
         h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
             h(Scroll,null,h(Note,null,'Not ported to ui-next yet. In the app this route shows the classic rewrite screen.')));}
-    const navEl=chrome?h(NavBar,{items:NAV,current:NAV.some(n=>n.id===route)?route:null,onGo:go}):null;
+    if(NAV.some(n=>n.id===route)&&!(route==='Main'&&firstRun))chrome=true;
+    const active=!!(screen?.freestyleView??screen?.view)?.activeWorkout;
+    const navEl=chrome?h(NavBar,{items:NAV,current:NAV.some(n=>n.id===route)?route:null,onGo:go,
+        fab:{active,onClick:()=>go(active?'Workout':'WorkoutPrep')}}):null;
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),

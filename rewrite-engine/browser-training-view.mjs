@@ -18,6 +18,7 @@ import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible,TWO
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
+import {uiNextEnabled,setUiNextEnabled} from './ui-choice.mjs';
 import {m3eColorRoles} from '../modules/m3e-foundation.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
@@ -1180,6 +1181,10 @@ function AppearanceSettings({onThemeChange}){
         h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Current appearance'),
             h('span',{'data-current-appearance':selected},THEMES[selected]?.name??'Device palette')),
         h('p',{className:'wpb-rewrite-support'},'Choose a palette to apply it on this device. Your training data stays unchanged.'),
+        // B1114: device-only screen design choice; reloads into the new screens.
+        !uiNextEnabled()&&h('div',{className:'wpb-rewrite-setting-summary','data-ui-choice':'classic'},h('strong',null,'Screen design'),
+            h('span',null,'Classic screens'),
+            h(UiAction,{variant:'tonal','data-ui-next-enable':true,onClick:()=>setUiNextEnabled(true)},'Use the new design')),
         ...['dark','light'].map(base=>h('div',{key:base},h(UiSectionTitle,{as:'h3'},base==='dark'?'Dark themes':'Light themes'),
             h('div',{className:'wpb-rewrite-theme-grid',role:'group','aria-label':base==='dark'?'Dark themes':'Light themes'},
                 Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>

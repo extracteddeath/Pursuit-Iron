@@ -1,0 +1,83 @@
+// B1114 automatic engine upgrade: the recommended choices are made without a
+// person, through the same exclusive transfer reviews the upgrade screen uses.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES} from '../modules/engine-api.js';
+import {automaticUpgradeLibrary as library} from './automatic-engine-upgrade-fixture.mjs';
+import {reviewInitialLegacyTransfer,reviewInitialTransferProgramming,reviewInactiveLegacyProgramArchive,reviewLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {reviewInitialTransferContinuity,reviewInitialTransferAssembly} from './legacy-library-stage.mjs';
+import {reviewInitialTransferSettings} from './legacy-settings.mjs';
+import {reviewInitialContinuousSource} from './legacy-continuous-transfer.mjs';
+import {runAutomaticTransfer,automaticUpgradeAttempted,runAutomaticEngineUpgrade,AUTOMATIC_UPGRADE_KEY} from './automatic-engine-upgrade.mjs';
+
+const memoryStorage=raw=>{const data=new Map([['wpb:v1',raw]]);
+    return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(k==='wpb:v1'||k==='wpb:live')throw Error('original source is read-only');data.set(k,v);},
+        removeItem:k=>data.delete(k)};};
+// The same calls openExclusiveTransferReview exposes, without IndexedDB.
+function transferFor(storage,saved){
+    const ownership={require(){},writable:()=>true},baseCatalog=EXERCISES;
+    const run=(fn,request={})=>fn(storage,{...request,ownership,baseCatalog});
+    return {status:'exclusive_transfer_review_ready',
+        readInventory:()=>run(reviewInitialLegacyTransfer),
+        readContinuousSource:q=>run(reviewInitialContinuousSource,q),
+        readProgramming:q=>run(reviewInitialTransferProgramming,q),
+        readContinuity:q=>run(reviewInitialTransferContinuity,q),
+        readSettings:q=>run(reviewInitialTransferSettings,q),
+        reviewAssembly:async q=>{
+            const r=await run(reviewInitialTransferAssembly,q);
+            return r.status==='initial_transfer_assembly_review'?{...r,activationSummary:{selectedPlanId:r.proposal.selectedPlanId}}:r;
+        },
+        saveAssembly:async x=>{saved.push(x);return {status:'initial_transfer_activated',mayActivate:false,reloadRequired:true};},
+        close:async()=>{}};
+}
+
+test('automatic upgrade carries the active cycle and visible programs, archives a hidden quick workout',async()=>{
+    const {blob,active,quick,other}=library();
+    const storage=memoryStorage(JSON.stringify(blob)),saved=[];
+    const inventory=await reviewInitialLegacyTransfer(storage,{ownership:{require(){},writable:()=>true}});
+    assert.equal(inventory.status,'initial_transfer_inventory_ready',JSON.stringify(inventory));
+    const q=inventory.sources.find(s=>s.id===quick.id);
+    assert.equal(q.hiddenQuickWorkout,true);assert.equal(q.programArchiveReady,true);
+    assert.ok(q.issues.includes('PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW'));
+    const result=await runAutomaticTransfer(transferFor(storage,saved),{today:'2026-11-20',timeZone:'America/New_York',operationId:'auto-op'});
+    assert.equal(result.status,'automatic_upgrade_activated',JSON.stringify(result));
+    assert.equal(saved.length,1);
+    const {request,review,approval,activate}=saved[0];
+    assert.equal(approval.accepted,true);assert.equal(approval.fingerprint,review.approvalFingerprint);
+    assert.equal(activate.accepted,true);
+    const byId=Object.fromEntries(request.choices.map(c=>[c.sourceId,c.disposition]));
+    assert.deepEqual(byId,{[active.id]:'migrate_suffix',[other.id]:'migrate_suffix',[quick.id]:'archive_inactive_program'});
+    assert.equal(review.proposal.planCount,2,'the active cycle and the visible program become plans');
+    assert.equal(review.proposal.archivedHistoryCount,blob.history.length,'every history record is kept');
+    assert.equal(storage.getItem('wpb:v1'),JSON.stringify(blob),'original data is unchanged');
+});
+
+test('program archive refuses the pinned program and works only on inactive sources',async()=>{
+    const {blob,active,quick}=library();
+    const storage=memoryStorage(JSON.stringify(blob));
+    const inv=await reviewLegacyLibraryInventory(storage,{ownership:{require(){},writable:()=>true}});
+    const pinned=blob.pinnedId;
+    assert.equal((await reviewInactiveLegacyProgramArchive(storage,inv.packet,pinned)).status,'legacy_app_source_unresolved');
+    const ok=await reviewInactiveLegacyProgramArchive(storage,inv.packet,quick.id);
+    assert.equal(ok.status,'inactive_program_archive_review');
+    assert.equal(ok.evidence.hiddenQuickWorkout,true);assert.equal(ok.evidence.referenceOnly,true);
+    assert.ok(active.blockIds.includes(pinned));
+});
+
+test('a refusal is remembered for the exact original data only',async()=>{
+    const {blob}=library();
+    const storage=memoryStorage(JSON.stringify(blob));
+    const refused=await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>({status:'exclusive_transfer_review_ready',
+        readInventory:async()=>({status:'legacy_app_source_unresolved',reason:'FIXTURE_REFUSAL'}),close:async()=>{}}),baseCatalog:EXERCISES});
+    assert.equal(refused.reason,'FIXTURE_REFUSAL');
+    assert.equal(await automaticUpgradeAttempted(storage),true);
+    assert.equal((await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>{throw Error('must not reopen');},baseCatalog:EXERCISES})).reason,
+        'AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED');
+    // Changed data gets a new attempt; a busy lease is never remembered.
+    storage.data.set('wpb:v1',JSON.stringify({...blob,savedAt:2000}));
+    assert.equal(await automaticUpgradeAttempted(storage),false);
+    storage.data.delete(AUTOMATIC_UPGRADE_KEY);
+    const busy=await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>({status:'legacy_app_source_unresolved',reason:'APP_STORAGE_BUSY'}),baseCatalog:EXERCISES});
+    assert.equal(busy.reason,'APP_STORAGE_BUSY');
+    assert.equal(await automaticUpgradeAttempted(storage),false);
+});

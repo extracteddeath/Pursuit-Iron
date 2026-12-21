@@ -3683,7 +3683,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
 function MigrationInventoryPanel({session,screen,busy,run}){
     const [review,setReview]=useState(null);
     const current=review?.workspaceRevision===screen.workspaceRevision?review:null;
-    const disposition=id=>({suffix_reviewed:'Migrated into a reviewed training plan',completed_cycle_archived:'Completed cycle retained in archive',inactive_cycle_archived:'Inactive cycle retained in archive'})[id]??label(id);
+    const disposition=id=>({suffix_reviewed:'Migrated into a reviewed training plan',completed_cycle_archived:'Completed cycle retained in archive',inactive_cycle_archived:'Inactive cycle retained in archive',inactive_program_archived:'Inactive program retained in archive'})[id]??label(id);
     return section('Original migration inventory',h('div',{'data-migration-inventory':true},
         h('p',{className:'wpb-rewrite-support'},'See what happened to original programs, cycles and unsaved drafts. This is the original migration receipt, not a new migration or engine switch.'),
         action('Review original migration inventory',()=>run(()=>session.readMigrationInventory({workspaceRevision:screen.workspaceRevision}),setReview),busy,'tonal'),

@@ -60,6 +60,7 @@ export class PlanAdapter extends Adapter{
             acts:[['Program details','Block, weekly volume, main lifts and muscles at a glance','M4 5h16v14H4zM8 9h8M8 13h5','ProgramDetail.dc.html','var(--sch)'],
                 ['Edit program','Exercises, order, sets, reps, RIR, rest and progression','M4 20h4L19 9l-4-4L4 16zM14 6l4 4','Program.dc.html','var(--pc)'],
                 ['Optimize','Re-check this block against your history and goals','M4 17l6-6 4 4 6-8','Review.dc.html','var(--pc)'],
+                ['Restart from week 1','Start this program again as a new copy · every workout you logged is kept','M4 12a8 8 0 1 0 3-6.2M4 4v4h4','OptimizeRefresh.dc.html?restart=1','var(--tc)'],
                 ['Compare blocks','Weekly sets, days and session length side by side','M4 6h16M4 12h10M4 18h6','BlockCompare.dc.html','var(--sch)'],
                 ['New program','Start from goal, schedule and split','M12 5v14M5 12h14','Builder.dc.html','var(--tc)'],
                 ['All programs','Your programs, routines, templates and codes','M4 6h16M4 12h16M4 18h10','ProgramLibrary.dc.html','var(--sch)']]

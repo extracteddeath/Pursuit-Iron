@@ -110,6 +110,17 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
 // civil date (tests); otherwise the device clock decides. Ids come from the
 // host's crypto-quality random source through newId().
 // The host gym in the engine's registry form (rewrite-engine/gym-registry.mjs).
+// Attachment ids the engine names (gym-registry.mjs ATTACHMENT_LABELS).
+const HOST_ATTACHMENTS=['rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','ankle_strap','lat_bar','neutral_grip'];
+const hostAttachments=a=>{const k=[...new Set((Array.isArray(a)?a:[]).filter(x=>HOST_ATTACHMENTS.includes(x)))];return k.length?k:['none'];};
+// The attachment a cable lift is usually done with, from its catalog id.
+const USUAL=[[/tri-kickback|single|one-arm|cross-body/,'single_handle'],[/ez/,'ez_bar'],
+    [/rope|face-pull|oh-cable-ext|overhead_cable|ohext|crunch|pull-through|cable_triceps|cable-rdl|rear-delt-row/,'rope'],
+    [/v-bar|seated-row|close-cable-row|close-pulldown/,'v_bar'],[/neutral/,'neutral_grip'],
+    [/straight/,'straight_bar'],[/pulldown|wide-cable-row|underhand-cable-row/,'lat_bar'],
+    [/pushdown|cable_curl|cable-curl$|shrug|upright-row|wrist-curl|behind-back-curl/,'straight_bar'],
+    [/kickback|abduction|adduction/,'ankle_strap'],[/bayesian|lateral|lat-raise|y-raise|front-raise|rear/,'single_handle']];
+function usualAttachment(id){for(const [re,a] of USUAL)if(re.test(id))return a;return 'd_handle';}
 export function hostGymDraft(g){
     const unit=g?.unit==='kg'?'kg':'lb',equipment=[...new Set((g?.equipment??[]).filter(k=>typeof k==='string'))];
     const pairs=p=>(Array.isArray(p)?p:[]).filter(x=>Number.isFinite(x?.weight)&&x.weight>0&&Number.isSafeInteger(x?.pairs)&&x.pairs>0)
@@ -120,16 +131,41 @@ export function hostGymDraft(g){
     const d=g?.dumbbells;
     if(d&&[d.minimum,d.maximum,d.increment].every(Number.isFinite)&&d.increment>0&&d.minimum<=d.maximum)
         stocks.push({id:'rack:dumbbell',label:'Dumbbells',inventory:{kind:'grid',unit,minimum:d.minimum,maximum:d.maximum,increment:d.increment}});
-    // Machines and cables get no stock: without a known stack the engine treats
-    // them as unconfigured and the lifter logs what they lift, as before.
+    // Cable stations and selectorized machines with a known stack get a stock;
+    // without one the engine treats the lift as unconfigured and the lifter
+    // logs what they lift, as before.
+    const stations=(Array.isArray(g?.stations)?g.stations:[]).filter(t=>typeof t?.id==='string'&&/^[A-Za-z0-9_.-]{1,60}$/.test(t.id)&&
+        ['cable','machine'].includes(t.kind)&&[t.minimum,t.maximum,t.increment].every(Number.isFinite)&&t.increment>0&&t.minimum<=t.maximum);
+    for(const t of stations)stocks.push({id:'stack:'+t.id,label:String(t.label??t.id).slice(0,80),
+        inventory:{kind:'grid',unit,minimum:t.minimum,maximum:t.maximum,increment:t.increment}});
     stocks.push({id:'bodyweight',label:'Bodyweight',inventory:{kind:'exact',unit,loads:[0]}});
     const ids=new Set(stocks.map(s=>s.id));
     const STOCK={barbell_total:'bar:barbell',smith_total:'bar:smith',dumbbell_per_hand:'rack:dumbbell',bodyweight:'bodyweight'};
     const have=new Set([...equipment,'bodyweight']);
     const movements=[];
+    const cables=stations.filter(t=>t.kind==='cable');
     for(const e of EXERCISES){
         if(String(e.id).startsWith('custom:')||!Array.isArray(e.equipment)||!e.equipment.every(x=>have.has(x)))continue;
-        const stockId=STOCK[resolveLoadingMode(e.id,equipment)];
+        const mode=resolveLoadingMode(e.id,equipment);
+        // A cable lift on each cable station, with that station's attachments;
+        // the lift's usual attachment is the default.
+        if(mode==='cable_stack'){
+            if(!cables.length)continue;
+            movements.push({exerciseId:e.id,defaultId:cables[0].id,variants:cables.map(t=>{
+                const attachments=hostAttachments(t.attachments),want=usualAttachment(e.id);
+                return {id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,
+                    defaultAttachmentId:attachments.includes(want)?want:attachments[0]};
+            })});
+            continue;
+        }
+        // A machine lift only on the stations the host says it is done on.
+        if(mode==='machine_stack'){
+            const on=stations.filter(t=>t.kind==='machine'&&Array.isArray(t.exerciseIds)&&t.exerciseIds.includes(e.id));
+            if(on.length)movements.push({exerciseId:e.id,defaultId:on[0].id,variants:on.map(t=>({id:t.id,label:String(t.label??t.id).slice(0,80),
+                stockId:'stack:'+t.id,active:true,attachments:['none'],defaultAttachmentId:'none'}))});
+            continue;
+        }
+        const stockId=STOCK[mode];
         if(!stockId||!ids.has(stockId))continue;
         movements.push({exerciseId:e.id,defaultId:'A',variants:[{id:'A',label:'Standard',stockId,active:true,attachments:['none'],defaultAttachmentId:'none'}]});
     }

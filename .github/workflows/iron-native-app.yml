@@ -8,6 +8,7 @@ on:
       - 'native/**'
       - 'native-portable/src/**'
       - 'rewrite-engine/**'
+      - 'ui-next/models/**'
       - 'scripts/build-shared-engine.mjs'
       - '.github/workflows/iron-native-app.yml'
   workflow_dispatch:

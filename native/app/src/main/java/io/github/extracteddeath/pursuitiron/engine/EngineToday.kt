@@ -1,0 +1,86 @@
+// Pursuit Iron — engine/EngineToday.kt
+//
+// Today on the shared engine. When the engine's workspace holds a program,
+// the Today screen shows the engine's program, week, next session and this
+// week's days (iron.shared.TodayView, built by the web app's own Today model)
+// in place of the preview state. Without a program in the engine, Today is
+// unchanged. Only what Today draws is replaced; the workout logger keeps its
+// own state until it moves onto the engine.
+package io.github.extracteddeath.pursuitiron.engine
+
+import io.github.extracteddeath.pursuitiron.model.CyclePhase
+import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
+import io.github.extracteddeath.pursuitiron.model.ExerciseSet
+import io.github.extracteddeath.pursuitiron.model.PlanDayItem
+import io.github.extracteddeath.pursuitiron.model.WeekDayCell
+import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.TodayView
+
+private val WEEKDAY = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
+
+/** The state Today draws: the engine's when it holds a program, otherwise this one. */
+fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
+  val program = today?.program ?: return this
+  val shown = activeProgram.copy(
+    id = "engine_${program.planId ?: "plan"}",
+    name = program.name,
+    currentWeek = program.week,
+    phases = listOf(CyclePhase("engine_weeks", "Program", program.weeks)),
+    constraints = activeProgram.constraints.copy(blockWeeks = program.weeks, daysPerWeek = today.days.size.coerceAtLeast(1)),
+  )
+  var toMark = program.logged
+  val exercises = today.outline.mapIndexed { i, item ->
+    val count = Regex("^(\\d+)").find(item.dose)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 20) ?: 1
+    val reps = Regex("×\\s*(\\d+)").find(item.dose)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    WorkoutExercise(
+      id = item.slotId ?: "engine_$i",
+      initials = item.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
+      name = item.name,
+      subtitle = item.tag,
+      equipment = "",
+      progressionMethod = item.tag,
+      coachingCue = "",
+      setSummary = item.dose,
+      usesBarbell = false,
+      primaryMuscles = emptyList(),
+      secondaryMuscles = emptyList(),
+      techniqueCues = emptyList(),
+      e1rmCurrent = 0,
+      e1rmDelta = 0,
+      e1rmSeries = emptyList(),
+      sets = List(count) { n ->
+        ExerciseSet(
+          id = "${item.slotId ?: "engine_$i"}_$n", number = n + 1, targetLabel = item.dose,
+          weightLbs = 0, reps = reps, rir = 2, lastWeightLbs = 0, lastReps = 0,
+          isLogged = (toMark > 0).also { if (it) toMark-- },
+        )
+      },
+      category = ExerciseCategory.Today,
+    )
+  }
+  val days = today.days.mapIndexed { i, d ->
+    val date = d.date?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+    PlanDayItem(
+      id = d.dayId,
+      dayName = date?.let { WEEKDAY[it.dayOfWeek.value] } ?: "Day ${i + 1}",
+      dateNum = date?.dayOfMonth?.toString() ?: "${i + 1}",
+      title = d.title,
+      liftsCount = d.lifts,
+      setsCount = d.sets,
+      durationMin = d.minutes ?: 0,
+      isDone = d.done,
+      isToday = d.next,
+      previewLifts = d.preview,
+    )
+  }
+  return copy(
+    savedPrograms = listOf(shown) + savedPrograms.filterNot { it.id == shown.id },
+    activeProgramId = shown.id,
+    selectedWeek = program.week,
+    workoutTitle = today.title ?: workoutTitle,
+    workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises,
+    planDays = days,
+    weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,
+  )
+}

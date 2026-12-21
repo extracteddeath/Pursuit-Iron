@@ -27,6 +27,7 @@ val buildSharedEngine by tasks.registering(Exec::class) {
   workingDir = repo
   inputs.dir(repo.resolve("rewrite-engine"))
   inputs.dir(repo.resolve("modules/next-engine"))
+  inputs.dir(repo.resolve("ui-next/models"))
   inputs.file(repo.resolve("scripts/build-shared-engine.mjs"))
   outputs.file(sharedEngineBundle)
   commandLine("node", "scripts/build-shared-engine.mjs", sharedEngineBundle.get().asFile.absolutePath)

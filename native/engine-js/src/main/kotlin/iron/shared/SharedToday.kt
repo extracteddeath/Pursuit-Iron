@@ -1,0 +1,170 @@
+// Pursuit Iron — Today and program creation through the shared engine.
+//
+// today() is the web app's Today model (ui-next/models/today.mjs, run inside
+// the engine bundle) plus where the program stands and the current week's
+// sessions. The text and numbers are the engine's; this file only reads them.
+package iron.shared
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String)
+
+/** One Monday–Sunday tile: kind is done, today, planned or empty. */
+data class TodayStripCell(val day: String, val label: String, val kind: String)
+
+data class TodayDay(
+  val dayId: String,
+  val title: String,
+  val lifts: Int,
+  val sets: Int,
+  val minutes: Int?,
+  val done: Boolean,
+  val next: Boolean,
+  val date: String?,
+  val preview: List<Pair<String, String>>,
+)
+
+data class TodayProgram(
+  val planId: String?,
+  val name: String,
+  val split: String?,
+  val mode: String?,
+  /** 1-based week of the program the next (or active) session belongs to. */
+  val week: Int,
+  val weeks: Int,
+  val canStart: Boolean,
+  /** Working sets logged in the active workout (0 before it starts). */
+  val logged: Int,
+  /** Working sets in the active workout, or in the next session. */
+  val total: Int,
+)
+
+/**
+ * state is the web Today's: start, rest, blocked, resume, complete, none,
+ * select or unavailable. program is null until the workspace holds a program.
+ */
+data class TodayView(
+  val state: String,
+  val over: String?,
+  val title: String?,
+  val dose: String?,
+  val primary: String?,
+  val outline: List<TodayOutlineItem>,
+  val strip: List<TodayStripCell>,
+  val program: TodayProgram?,
+  val days: List<TodayDay>,
+  val workspaceRevision: Long?,
+) {
+  val hasProgram: Boolean get() = program != null
+
+  companion object {
+    fun parse(element: JsonElement): TodayView {
+      val root = element.obj()
+      val model = root["model"].obj()
+      val program = root["program"]?.takeUnless { it is JsonNull }?.obj()
+      return TodayView(
+        state = model.str("state") ?: "unavailable",
+        over = model.str("over"),
+        title = model.str("title"),
+        dose = model.str("dose"),
+        primary = model.str("primary"),
+        outline = model.arr("outline").map {
+          val o = it.obj()
+          TodayOutlineItem(o.str("slotId"), o.str("name") ?: "", o.str("dose") ?: "", o.str("tag") ?: "")
+        },
+        strip = model.arr("week").map {
+          val o = it.obj()
+          TodayStripCell(o.str("d") ?: "", o.str("s") ?: "", o.str("kind") ?: "")
+        },
+        program = program?.let { p ->
+          TodayProgram(
+            planId = p.str("planId"), name = p.str("name") ?: "Program", split = p.str("split"), mode = p.str("mode"),
+            week = p.int("week") ?: 1, weeks = p.int("weeks") ?: 1, canStart = p.bool("canStart") ?: false,
+            logged = p.int("logged") ?: 0, total = p.int("total") ?: 0,
+          )
+        },
+        days = root.arr("days").map {
+          val d = it.obj()
+          TodayDay(
+            dayId = d.str("dayId") ?: "", title = d.str("title") ?: "", lifts = d.int("lifts") ?: 0,
+            sets = d.int("sets") ?: 0, minutes = d.int("minutes"), done = d.bool("done") ?: false,
+            next = d.bool("next") ?: false, date = d.str("date"),
+            preview = d.arr("preview").map { x -> x.obj().let { (it.str("name") ?: "") to (it.str("dose") ?: "") } },
+          )
+        },
+        workspaceRevision = (root["workspaceRevision"] as? JsonPrimitive)?.longOrNull,
+      )
+    }
+
+    private fun JsonElement?.obj(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())
+    private fun JsonObject.arr(key: String): List<JsonElement> = (this[key] as? JsonArray) ?: emptyList()
+    private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+    private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
+  }
+}
+
+/**
+ * The builder's choices in the engine's terms (rewrite-engine/browser-builder-choices.mjs).
+ * split is an engine split id (ulppl, pplul, full_body, upper_lower, ppl, bro,
+ * ppla, torso_limbs, ula, glute_focus, arnold, phat); count must be one of
+ * that split's frequencies. minutes is the session cap.
+ */
+data class BuilderChoices(
+  val name: String,
+  val split: String,
+  val count: Int,
+  val minutes: Int,
+  val phases: List<Pair<String, Int>>,
+  val operation: String = "create_cycle",
+  val experience: String = "intermediate",
+  val volumeApproach: String = "balanced",
+  val barbellCap: Int = 2,
+  val equipment: List<String> = listOf("barbell", "bench", "rack", "dumbbell", "machine", "cable"),
+  val allowBodyweight: Boolean = true,
+  val allowSupersets: Boolean = false,
+  val strengthStyle: String = "top_backoff",
+) {
+  fun toJson(): JsonObject = buildJsonObject {
+    put("name", name); put("operation", operation); put("experience", experience)
+    put("volumeApproach", volumeApproach); put("minutes", minutes); put("barbellCap", barbellCap)
+    putJsonArray("equipment") { equipment.forEach { add(JsonPrimitive(it)) } }
+    putJsonObject("musclePriorities") {}
+    put("allowBodyweight", allowBodyweight); put("allowTricepsOnLower", true); put("allowSupersets", allowSupersets)
+    put("includeWarmups", true); put("automaticPairing", "none"); put("strengthStyle", strengthStyle)
+    put("split", split); put("count", count)
+    put("phases", buildJsonArray { phases.forEach { (phase, weeks) -> add(buildJsonObject { put("phase", phase); put("weeks", weeks) }) } })
+    put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(emptyList()))
+  }
+}
+
+/** Today from the engine. */
+suspend fun SharedEngine.today(): TodayView {
+  val answer = call("today")
+  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
+  return TodayView.parse(answer.result ?: JsonNull)
+}
+
+/**
+ * Builds and selects a program from builder choices in one call (the engine
+ * reviews and accepts it). Returns the engine's status: transaction_committed
+ * when the program was saved; any other status means nothing changed.
+ */
+suspend fun SharedEngine.createPlan(choices: BuilderChoices): String? {
+  val answer = call("createPlanFromChoices", choices.toJson())
+  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
+  return ((answer.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
+}

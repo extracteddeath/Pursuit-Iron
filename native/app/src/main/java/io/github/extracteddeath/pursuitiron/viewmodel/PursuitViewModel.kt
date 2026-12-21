@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import iron.shared.today
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
@@ -539,6 +540,19 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineStatus = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.EngineStatus>(io.github.extracteddeath.pursuitiron.engine.EngineStatus.Starting)
     val engineStatus: StateFlow<io.github.extracteddeath.pursuitiron.engine.EngineStatus> = _engineStatus.asStateFlow()
 
+    // Today from the engine (null until read). When the engine holds a program,
+    // the Today screen draws it (engine/EngineToday.kt).
+    private val _engineToday = MutableStateFlow<iron.shared.TodayView?>(null)
+    val engineToday: StateFlow<iron.shared.TodayView?> = _engineToday.asStateFlow()
+
+    fun refreshEngineToday() {
+        viewModelScope.launch(Dispatchers.Default) {
+            if (_engineStatus.value !is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) return@launch
+            runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).today() }
+                .onSuccess { _engineToday.value = it }
+        }
+    }
+
     private var clockJob: Job? = null
     private var restJob: Job? = null
     private var restPauseJob: Job? = null
@@ -550,6 +564,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
         viewModelScope.launch(Dispatchers.Default) {
             _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
+            refreshEngineToday()
         }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;

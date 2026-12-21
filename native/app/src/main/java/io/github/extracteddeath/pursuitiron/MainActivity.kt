@@ -151,6 +151,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.YouScreen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
+import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
@@ -1110,20 +1111,23 @@ private fun MainTabHost(
         label = "mainTabTransition",
     ) { activeTab ->
         when (activeTab) {
-            AppTab.Today -> TodayScreen(
-                uiState = uiState,
-                onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
-                onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
-                onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
-                onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
-                onSelectMood = viewModel::selectMood,
-                onToggleOutline = viewModel::toggleOutlineExpanded,
-                onToggleRestDayPreview = viewModel::toggleRestDayPreview,
-                onNavigateToPlan = { viewModel.selectTab(AppTab.Plan) },
-                onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
-                sharedTransitionScope = sharedTransitionScope,
-                animatedContentScope = overlayAnimatedScope,
-            )
+            AppTab.Today -> {
+                val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
+                TodayScreen(
+                    uiState = uiState.withEngineToday(engineToday),
+                    onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                    onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
+                    onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
+                    onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                    onSelectMood = viewModel::selectMood,
+                    onToggleOutline = viewModel::toggleOutlineExpanded,
+                    onToggleRestDayPreview = viewModel::toggleRestDayPreview,
+                    onNavigateToPlan = { viewModel.selectTab(AppTab.Plan) },
+                    onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedContentScope = overlayAnimatedScope,
+                )
+            }
 
             AppTab.Plan -> PlanScreen(
                 uiState = uiState,

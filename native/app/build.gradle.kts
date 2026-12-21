@@ -32,7 +32,7 @@ abstract class BuildSharedEngine : DefaultTask() {
 val repoRoot = rootDir.resolve("..")
 val buildSharedEngine = tasks.register<BuildSharedEngine>("buildSharedEngine") {
   repo.set(repoRoot)
-  sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("scripts/build-shared-engine.mjs"))
+  sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("ui-next/models"), repoRoot.resolve("scripts/build-shared-engine.mjs"))
   outputDir.set(layout.buildDirectory.dir("generated/sharedEngine"))
 }
 androidComponents {

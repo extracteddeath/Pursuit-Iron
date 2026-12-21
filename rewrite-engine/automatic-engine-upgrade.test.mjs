@@ -64,7 +64,7 @@ test('program archive refuses the pinned program and works only on inactive sour
     assert.ok(active.blockIds.includes(pinned));
 });
 
-test('a refusal is remembered for the exact original data only',async()=>{
+test('a refusal is remembered until a build changes the carry-over policy',async()=>{
     const {blob}=library();
     const storage=memoryStorage(JSON.stringify(blob));
     const refused=await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>({status:'exclusive_transfer_review_ready',
@@ -76,9 +76,18 @@ test('a refusal is remembered for the exact original data only',async()=>{
     // The original app shows the first refusal's reason, not the repeat.
     assert.deepEqual(again.detail,{reason:'FIXTURE_REFUSAL',detail:null});
     assert.deepEqual(rememberedUpgradeRefusal(storage),{reason:'FIXTURE_REFUSAL',detail:null});
-    // Changed data gets a new attempt; a busy lease is never remembered.
+    // A refusal remembered by an older carry-over policy gets one new attempt.
+    const remembered=JSON.parse(storage.data.get(AUTOMATIC_UPGRADE_KEY));
+    storage.data.set(AUTOMATIC_UPGRADE_KEY,JSON.stringify({...remembered,policy:undefined}));
+    assert.equal(await automaticUpgradeAttempted(storage),false,'a pre-policy refusal is retried');
+    storage.data.set(AUTOMATIC_UPGRADE_KEY,JSON.stringify(remembered));
+    assert.equal(await automaticUpgradeAttempted(storage),true);
+    // Logging training changes the original store on almost every start; that
+    // alone must not re-run the whole review at startup (it stalled the app).
     storage.data.set('wpb:v1',JSON.stringify({...blob,savedAt:2000}));
-    assert.equal(await automaticUpgradeAttempted(storage),false);
+    storage.data.set('wpb:live',JSON.stringify({set:1}));
+    assert.equal(await automaticUpgradeAttempted(storage),true,'changed data alone does not retry at startup');
+    // A busy lease is never remembered.
     storage.data.delete(AUTOMATIC_UPGRADE_KEY);
     const busy=await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>({status:'legacy_app_source_unresolved',reason:'APP_STORAGE_BUSY'}),baseCatalog:EXERCISES});
     assert.equal(busy.reason,'APP_STORAGE_BUSY');

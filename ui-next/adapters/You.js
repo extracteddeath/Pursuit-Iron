@@ -11,6 +11,16 @@ import {readStrengthSelected} from './StrengthStandards.js';
 import {setUiNextEnabled} from '../../rewrite-engine/ui-choice.mjs';
 
 const num=n=>Number(n).toLocaleString('en-US');
+const MILESTONES=[1,10,25,50,100,150,200,300,500,750,1000];
+// Consecutive civil weeks (Monday start, device time) with a finished
+// workout, ending this week or last week; 0 when the run has lapsed.
+export function currentWeekStreak(times,now){
+    const monday=t=>{const d=new Date(t);d.setHours(12,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return Math.round(d.getTime()/86400000);};
+    const weeks=new Set(times.map(monday)),wk=7;let k=monday(now);
+    if(!weeks.has(k))k-=wk;
+    let n=0;while(weeks.has(k)){n++;k-=wk;}
+    return n;
+}
 const EXP={beginner:'Beginner',novice:'Novice',intermediate:'Intermediate',advanced:'Advanced',elite:'Elite'};
 const wave=(p,W=358)=>{const x1=Math.max(0,Math.min(1,p))*W,y=6;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+3*Math.sin(x/22*2*Math.PI)).toFixed(2);return {on:d,off:'M'+(x1+8)+','+y+' L'+W+','+y};};
 
@@ -18,12 +28,13 @@ export class YouAdapter extends Adapter{
     constructor(ctx){super(ctx);this.d={};}
     mount(){void this.load();}
     async load(){
-        const [str,prof,gyms,inj]=await Promise.all([
+        const [str,prof,gyms,inj,hist]=await Promise.all([
             readStrengthSelected(this),
             this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})),
-            this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev}))]);
-        this.d={str,prof,gyms,inj};this.forceUpdate();
+            this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev})),
+            this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}))]);
+        this.d={str,prof,gyms,inj,hist:hist?.status==='training_history_ready'?hist:null};this.forceUpdate();
     }
     renderVals(){
         const {str,prof,gyms,inj}=this.d,s=this.screen,prefs=s.view?.plan?.preferences??{};
@@ -51,7 +62,33 @@ export class YouAdapter extends Adapter{
             {t:'Injury journal',v:activeInj.length?activeInj.length+' active':'Nothing active',href:'Injuries.dc.html',fg:activeInj.length?'var(--err)':'var(--osv)'},
             {t:'Tools',v:'Plates, 1RM, RIR',href:'Tools.dc.html'}
         ].map((r,i)=>({fg:'var(--osv)',...r,line:i?'1px solid var(--schh)':'0'}));
+        // Android layout (layouts/You.js).
+        const go=(n,p)=>()=>this.ctx.go(n,p);
+        const finished=(this.d.hist?.workouts??[]).map(w=>w.finishedAt).filter(Number.isFinite);
+        const streak=currentWeekStreak(finished,Date.now());
+        const n=stats?.n??0,target=MILESTONES.find(m=>m>n)??(Math.floor(n/250)+1)*250;
+        const bestE=(str?.estimated?.rows??[]).filter(r=>r.has&&Number.isFinite(r.val)).sort((a,b)=>b.val-a.val)[0];
+        const bwDisplay=bw?conv(bw.mass):null;
+        const wk=w=>w===1?'1 wk':w+' wks';
+        const last=finished.length?new Date(Math.max(...finished)).toLocaleDateString('en-US',{month:'short',day:'numeric'}):null;
+        const layout={
+            settings:go('Settings'),editProfile:go('Onboarding',{profile:'1'}),standards:go('StrengthStandards'),
+            tiles:[{v:stats?num(stats.n):'—',l:'workouts logged'},{v:stats?num(stats.totalSets??0):'—',l:'working sets'},
+                {v:this.d.hist?wk(streak):'—',l:'current streak'},{v:stats?num(stats.prs):'—',l:'all-time PRs'}],
+            std:{score:ready?st.overall:null,ratios:ready&&bwDisplay?(st.selected??[]).slice(0,3).map(x=>({lift:exerciseName(s,x.identity.exerciseId).replace(/^(Barbell|Back) /,''),
+                ratio:(x.sourceLoad/bwDisplay).toFixed(2)+'×',tier:x.level??''})):[]},
+            mile:{count:num(n)+' / '+num(target)+' workouts',progress:n/target,
+                tiles:[{v:num(target),l:'workouts milestone'},{v:stats?wk(stats.best??0):'—',l:'longest streak'},
+                    {v:bestE?num(Math.round(bestE.val)):'—',l:bestE?'best e1RM · '+bestE.label:'best e1RM'}]},
+            rows:[
+                {badge:'WH',t:'Workout history',s:n?num(n)+' workouts'+(last?' · last '+last:''):'No workouts yet',trail:'Open',go:go('HistoryList')},
+                {badge:'GY',t:'Gyms and equipment',s:gym?gym.label+' active':'Set up your gym',trail:'Configure',go:go('Gyms')},
+                {badge:'BW',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
+                {badge:'IJ',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},
+                {badge:'TL',t:'Tools',s:'Plates, 1RM and RIR load calculators',trail:'Open',go:go('Tools')},
+                {badge:'ST',t:'All settings',s:'Theme ('+readTheme().name+'), units, timer, coach',trail:'Open',go:go('Settings')}]};
         return {
+            layout,
             initial:Array.from(displayName)[0].toUpperCase(),name:displayName,youSub:[EXP[prefs.experience]??'',prefs.days?prefs.days+' days a week':'',unit].filter(Boolean).join(' · '),
             stats:stats3.map(([v,l],i)=>({v,l,line:i?'1px solid var(--schh)':'0'})),
             scoreV:ready?String(R(st.overall)):'—',scoreDash:ready?(st.overall/100*182.2).toFixed(1)+' 182.2':'0 182.2',

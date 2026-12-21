@@ -15,6 +15,16 @@ export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','
 export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar']);
 export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
+// The rest of the builder's choice space, one table each so the validator and
+// any host listing the options (shared-host builderOptions) read the same ones.
+export const BUILDER_OPERATIONS=Object.freeze(['create_program','create_cycle','create_continuous']);
+export const BUILDER_EXPERIENCE=Object.freeze(['novice','intermediate','advanced']);
+export const BUILDER_VOLUME_APPROACHES=Object.freeze(['minimalist','balanced','high_volume']);
+export const BUILDER_STRENGTH_STYLES=Object.freeze(['straight_curve','top_backoff']);
+export const BUILDER_PRIORITY_LEVELS=Object.freeze(['maintenance','normal','high','specialization','primary']);
+export const BUILDER_MINUTES=Object.freeze({min:20,max:240});
+export const BUILDER_BARBELL_CAP=Object.freeze({min:0,max:12});
+export const BUILDER_PHASE_COUNT=Object.freeze({min:1,max:8});
 // Finite reviewed lift loading, including exact authored linked exposures.
 export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'531',label:'5/3/1 main lift',sets:3,weeks:[4]},
@@ -170,21 +180,21 @@ export function unresolvedBuilderAnchors(q){
 const SESSION_VISIT_BALANCE='session_budget_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
-        !['create_program','create_cycle','create_continuous'].includes(q.operation)||
-        !['novice','intermediate','advanced'].includes(q.experience)||
-        !['minimalist','balanced','high_volume'].includes(q.volumeApproach)||
-        !integer(q.minutes,20,240)||!integer(q.barbellCap,0,12)||
+        !BUILDER_OPERATIONS.includes(q.operation)||
+        !BUILDER_EXPERIENCE.includes(q.experience)||
+        !BUILDER_VOLUME_APPROACHES.includes(q.volumeApproach)||
+        !integer(q.minutes,BUILDER_MINUTES.min,BUILDER_MINUTES.max)||!integer(q.barbellCap,BUILDER_BARBELL_CAP.min,BUILDER_BARBELL_CAP.max)||
         q.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(q.weeklyVolumeRamp)||
         q.readinessMode!==undefined&&!['off','advisory','review'].includes(q.readinessMode)||
         !Array.isArray(q.equipment)||!q.equipment.length||new Set(q.equipment).size!==q.equipment.length||
         q.equipment.some(e=>!BUILDER_EQUIPMENT.includes(e))||
         !q.musclePriorities||Object.entries(q.musclePriorities).some(([m,v])=>!BUILDER_MUSCLES.includes(m)||
-            !['maintenance','normal','high','specialization','primary'].includes(v))||
+            !BUILDER_PRIORITY_LEVELS.includes(v))||
         !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
         (q.automaticPairing!==undefined&&!['none','ordered_sequence','superset'].includes(q.automaticPairing)||q.automaticPairing==='superset'&&!q.allowSupersets)||
         !['liveAdjustmentEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
-        !['straight_curve','top_backoff'].includes(q.strengthStyle)||
-        !Array.isArray(q.phases)||!integer(q.phases.length,1,8)||
+        !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
+        !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');

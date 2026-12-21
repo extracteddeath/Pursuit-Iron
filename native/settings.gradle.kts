@@ -24,7 +24,10 @@ pluginManagement {
 plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
 
 dependencyResolutionManagement {
-  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  // Kotlin/Wasm (ui-shared's web target) adds its own Node.js, Yarn and
+  // Binaryen download repositories to the root project, so project
+  // repositories are allowed; no module declares any of its own.
+  repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
   repositories {
     google()
     mavenCentral()

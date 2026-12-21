@@ -12,7 +12,7 @@ plugins {
 }
 
 kotlin {
-  androidLibrary {
+  android {
     namespace = "io.github.extracteddeath.pursuitiron.ui.shared"
     compileSdk = 37
     minSdk = 26

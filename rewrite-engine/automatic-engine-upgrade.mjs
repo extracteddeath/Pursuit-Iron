@@ -26,7 +26,8 @@ export const AUTOMATIC_UPGRADE_KEY='pi:auto-engine-upgrade';
 // Bump when the carry-over can accept data it refused before, so a refusal
 // remembered by an older build gets exactly one new attempt.
 // v2: strength rows saved below the catalog rep window carry over.
-export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v2';
+// v3: other rows outside the window carry over as their overlap with it.
+export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v3';
 const refused=(reason,detail)=>({status:'automatic_upgrade_refused',reason,...(detail===undefined?{}:{detail})});
 const localDate=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 
@@ -215,7 +216,7 @@ export function describeAutomaticRefusal(result){
 // The saved row that could not carry over, e.g. "deadlift in week 5 is saved
 // as 2–4 reps; the new engine's range for it is 4–6".
 function rowWords(r){
-    const lift=words(r.exerciseId??'a lift'),where=r.week?' in week '+r.week:'';
+    const lift=r.exerciseName??words(r.exerciseId??'a lift'),where=r.week?' in week '+r.week:'';
     const span=a=>a[0]===a[1]?String(a[0]):a[0]+'–'+a[1];
     if((r.cause==='reps_above_catalog'||r.cause==='reps_below_catalog')&&r.savedReps&&r.catalogReps)
         return lift+where+' is saved as '+span(r.savedReps)+' reps; the new engine\'s range for it is '+span(r.catalogReps);

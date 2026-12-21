@@ -44,7 +44,8 @@ try{
             // Review the upgrade opens the transfer page with the one-tap
             // automatic upgrade, which names what stops it.
             await page.$$eval('[data-testid="automatic-upgrade-refused"] button',bs=>bs.at(-1).click());
-            await page.waitForSelector('[data-automatic-transfer] button',{visible:true,timeout:90000});
+            await page.waitForSelector('[data-automatic-transfer] button',{visible:true,timeout:90000}).catch(async e=>{
+                throw Error('transfer page did not open: '+JSON.stringify(await page.evaluate(()=>({href:location.href,text:document.body.innerText.slice(0,500)})).catch(()=>null))+' '+e.message);});
             await page.$eval('[data-automatic-transfer] button',b=>b.click());
             await page.waitForSelector('[data-automatic-transfer-refusal] li',{visible:true,timeout:120000});
             const why=await page.$eval('[data-automatic-transfer-refusal]',el=>el.innerText);

@@ -17198,7 +17198,7 @@ function App() {
     // or another queued save invalidates this attempt; never reload over
     // a newer in-memory snapshot or a minimized workout.
     const transferEntryFlight=useRef(false),transferEntryState=useRef(null);
-    const transferEntryEligible=()=>loaded&&!safeStart&&view==="settings"&&!liveSession&&
+    const transferEntryEligible=()=>loaded&&!safeStart&&(view==="settings"||view==="home")&&!liveSession&&
         !generationFlight.current&&!cycleAdvanceFlight.current&&!programUpdateSaving&&!cycleRefreshSaving&&
         !optimizationScope?.saving&&!updateAttempt.current.running&&appStorageOwnership.writable();
     transferEntryState.current={persist:persistAppStore,eligible:transferEntryEligible};

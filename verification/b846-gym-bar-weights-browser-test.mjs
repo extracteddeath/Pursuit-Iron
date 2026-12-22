@@ -15,6 +15,9 @@ const store={v:13,savedAt:1,saved:[],cycles:[],history:[],perf:{},drafts:{},tomb
       barWeights:{unit:'kg',barbell:20,smith:15}}],activeGymId:'test_home'};
 const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
   '.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
+// Production loads modules/bundle/main.js. This test imports source modules into the
+// page and reads state they share with the running app, so it gives the page the
+// source entry: one copy of each module, the same app code as the bundle.
 const server=http.createServer((req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;
   const file=path.resolve(root,'.'+(route==='/'?'/index.html':route));
@@ -22,7 +25,8 @@ const server=http.createServer((req,res)=>{
     res.writeHead(404);res.end();return;
   }
   res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
-  res.end(fs.readFileSync(file));
+  const body=fs.readFileSync(file);
+  res.end(file.endsWith(path.sep+'index.html')?body.toString().replace('<script type="module" src="./modules/bundle/main.js">','<script type="module" src="./modules/main.js">'):body);
 });
 await new Promise(resolve=>server.listen(8799,'127.0.0.1',resolve));
 let browser;

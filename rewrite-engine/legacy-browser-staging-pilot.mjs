@@ -8,6 +8,13 @@ import puppeteer from 'puppeteer-core';
 const classicScreens=async page=>{await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('pi:ui-next','0');}catch{}});return page;};
 
 const root=resolve('.');
+// Production loads the startup bundle (scripts/build-bundle.mjs). Startup
+// evidence names the files actually served: the bundle entry, the chunk that
+// holds the rewritten training route, and the chunk that holds the incumbent.
+const SERVED=await (async()=>{
+    const bundle=JSON.parse(await readFile(resolve(root,'modules/bundle/manifest.json'),'utf8'));
+    return {main:'/'+bundle.entry,entryRoute:'/'+bundle.routes['rewrite-engine/browser-training-entry.mjs'],incumbent:'/'+bundle.incumbent};
+})();
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
 const uiBatchOnly=process.env.PURSUIT_UI_BATCH_ONLY==='1';
 if(uiBatchOnly&&!verifyStartup)throw Error('UI batch checks require actual startup');
@@ -1908,7 +1915,7 @@ try{
                     const boot=await page.evaluate(()=>({offline:!navigator.onLine,controlled:!!navigator.serviceWorker.controller,
                         modules:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname)}));
                     assert.equal(boot.offline,true);assert.equal(boot.controlled,true);
-                    assert.ok(boot.modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&!boot.modules.some(p=>p.endsWith('/modules/App.js')),'cold cached shell uses exclusive rewritten authority');
+                    assert.ok(boot.modules.some(p=>p.endsWith(SERVED.entryRoute))&&!boot.modules.some(p=>p.endsWith(SERVED.incumbent)),'cold cached shell uses exclusive rewritten authority');
                     assert.deepEqual(await snapshot(),offlineBefore,'offline cold startup preserves exact migrated workspace');
                     await navigate(page,'Exercises');
                     const listFilter='[data-library-saved-filters] select:not(:disabled)';
@@ -5586,9 +5593,9 @@ try{
                                 const assertRetiredIncumbent=frame=>{
                                     const doc=frame.contentDocument,win=frame.contentWindow;
                                     const modules=win.performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname);
-                                    check(modules.some(p=>p.endsWith('/modules/main.js'))&&modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs')),
+                                    check(modules.some(p=>p.endsWith(SERVED.main))&&modules.some(p=>p.endsWith(SERVED.entryRoute)),
                                         'actual canonical entry modules observed');
-                                    check(!modules.some(p=>p.endsWith('/modules/App.js'))&&!doc.querySelector('[data-view-frame]'),
+                                    check(!modules.some(p=>p.endsWith(SERVED.incumbent))&&!doc.querySelector('[data-view-frame]'),
                                         'retired incumbent app/generator not loaded or mounted after authority handoff');
                                 };
                                 assertRetiredIncumbent(frame);
@@ -5600,13 +5607,13 @@ try{
                                 while(!sw.controller&&performance.now()<until)await new Promise(r=>setTimeout(r,30));
                                 const reg=await sw.getRegistration();
                                 check(!!reg?.active&&!!sw.controller,'finalized service worker installed and controls startup');
-                                const cache=await caches.match('/startup/rewrite-engine/browser-training-entry.mjs');
+                                const cache=await caches.match('/startup'+SERVED.entryRoute);
                                 check(cache?.ok,'replacement entry actually cached');
                             }finally{await releaseFrame(frame);}
                             localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
                             frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
                             const blockedIncumbent=frame=>!frame.contentDocument.querySelector('[data-view-frame]')&&
-                                !frame.contentWindow.performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname.endsWith('/modules/App.js'));
+                                !frame.contentWindow.performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname.endsWith(SERVED.incumbent));
                             check(blockedIncumbent(frame),'corrupt fence cannot load incumbent compatibility route');
                             await releaseFrame(frame);
                             localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
@@ -5623,8 +5630,8 @@ try{
                                 try{
                                     check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
                                     const offlineModules=frame.contentWindow.performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname);
-                                    check(offlineModules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&
-                                        !offlineModules.some(p=>p.endsWith('/modules/App.js'))&&!frame.contentDocument.querySelector('[data-view-frame]'),
+                                    check(offlineModules.some(p=>p.endsWith(SERVED.entryRoute))&&
+                                        !offlineModules.some(p=>p.endsWith(SERVED.incumbent))&&!frame.contentDocument.querySelector('[data-view-frame]'),
                                         'offline cold authority never imports retired incumbent application');
                                     const doc=frame.contentDocument;
                                     const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');

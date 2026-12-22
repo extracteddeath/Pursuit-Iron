@@ -30,21 +30,24 @@ function resolveRelative(from, specifier) {
 function dependencies(file) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
     const specs = [];
-    for (const match of source.matchAll(/(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g))
+    // Bundle chunks are minified (import{a}from"./chunk.js"), so whitespace is optional.
+    for (const match of source.matchAll(/(?:^|[\n;}])\s*import\s*['"]([^'"]+)['"]/g))
         specs.push(match[1]);
-    for (const match of source.matchAll(/(?:^|\n)\s*(?:import|export)\s+[^;]*?\s+from\s+['"]([^'"]+)['"]/g))
+    for (const match of source.matchAll(/(?:^|[\n;}])\s*(?:import|export)\s*[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g))
         specs.push(match[1]);
     for (const match of source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g))
         specs.push(match[1]);
     // A module-worker entry is executable production code loaded through a URL, not an import.
-    for (const match of source.matchAll(/\bnew\s+Worker\s*\(\s*new\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url/g))
+    // Bundled code resolves the worker against globalThis.__pursuitRoot when set.
+    for (const match of source.matchAll(/\bnew\s+Worker\s*\(\s*new\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*(?:import\.meta\.url|globalThis\.__pursuitRoot\s*\?)/g))
         specs.push(match[1]);
     return [...new Set(specs.map(spec => resolveRelative(file, spec)).filter(Boolean))];
 }
 
 const graph = new Map(moduleFiles.map(file => [file, dependencies(file)]));
 const reachable = new Set();
-const stack = ['modules/main.js'];
+// Production loads modules/bundle/main.js (built from modules/main.js); both are roots.
+const stack = ['modules/main.js', ...(moduleSet.has('modules/bundle/main.js') ? ['modules/bundle/main.js'] : [])];
 while (stack.length) {
     const file = stack.pop();
     if (reachable.has(file))

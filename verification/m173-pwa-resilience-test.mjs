@@ -36,13 +36,16 @@ for(const rel of shell){if(rel==='./')continue;assert.ok(fs.existsSync(new URL('
 // while unchanged finalization stays byte-identical and never accumulates revision suffixes.
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pursuit-release-revision-'));
 try {
-    for (const file of ['scripts/finalize-release.mjs', 'scripts/module-graph.mjs', 'RELEASE_MANIFEST.json', 'BUILD_PROFILE.json',
+    for (const file of ['scripts/finalize-release.mjs', 'scripts/module-graph.mjs', 'scripts/build-bundle.mjs', 'RELEASE_MANIFEST.json', 'BUILD_PROFILE.json',
         'modules', 'rewrite-engine', 'ui-next', 'vendor', 'index.html', 'manifest.webmanifest', 'sw.js', 'gallery.json',
         'app.css', 'privacy.html', 'CHANGELOG.md', 'icons', 'favicon.ico']) {
         const destination = path.join(fixture, file);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
         fs.cpSync(new URL('../' + file, import.meta.url), destination, { recursive: true });
     }
+    // Finalization rebuilds the startup bundle when a source changes (esbuild).
+    const dependencies = new URL('../node_modules', import.meta.url);
+    if (fs.existsSync(dependencies)) fs.symlinkSync(dependencies, path.join(fixture, 'node_modules'), 'dir');
     const finalize = (...args) => {
         execFileSync(process.execPath, ['scripts/finalize-release.mjs', ...args], { cwd: fixture, stdio: 'pipe' });
         return JSON.parse(fs.readFileSync(path.join(fixture, 'RELEASE_MANIFEST.json'), 'utf8'));

@@ -1121,7 +1121,7 @@ export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&state?.issuance?.exercises?.find(e=>e.identity.slotId===q.sourceSlotId),i=r?.identity;
     const prior=activeLiveSubstitutionReviews(state);
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
-        !prior||prior.some(p=>p.choice.sourceSlotId===q?.sourceSlotId)||state.rows.some(x=>x.manualSupplementalSet)||state.events.some(e=>e.type==='edit_live_roster')||
+        !prior||prior.some(p=>p.choice.sourceSlotId===q?.sourceSlotId)||state.rows.some(x=>x.manualSupplementalSet||x.manualRosterOmission&&!x.liveSubstituted)||
         state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||

@@ -50,10 +50,35 @@ function useWide(){
     return w;
 }
 
+// A downloaded release waits until the lifter restarts the app (index.html
+// announces it as wpb:update-ready). The classic screen showed this as a card;
+// ui-next shows it as a bar that stays until Restart. Restart is held during a
+// workout. The reload happens on controllerchange in index.html.
+function useAppUpdate(){
+    const [worker,setWorker]=useState(null),[applying,setApplying]=useState(false);
+    useEffect(()=>{
+        const sw=globalThis.navigator?.serviceWorker;if(!sw)return;
+        let live=true;
+        const check=()=>sw.getRegistration().then(reg=>{if(live&&sw.controller)setWorker(reg?.waiting??null);}).catch(()=>{});
+        const ready=e=>{if(live)setWorker(e.detail?.waiting??null);};
+        addEventListener('wpb:update-ready',ready);document.addEventListener('visibilitychange',check);sw.addEventListener('controllerchange',check);
+        void check();
+        return ()=>{live=false;removeEventListener('wpb:update-ready',ready);document.removeEventListener('visibilitychange',check);sw.removeEventListener('controllerchange',check);};
+    },[]);
+    const apply=useCallback(()=>{
+        if(!worker||applying)return;
+        if(worker.state!=='installed'){setWorker(null);return;}
+        setApplying(true);
+        try{globalThis.__pursuitUpdateRequested=true;worker.postMessage({type:'SKIP_WAITING'});}
+        catch{globalThis.__pursuitUpdateRequested=false;setApplying(false);}
+    },[worker,applying]);
+    return {ready:!!worker,applying,apply};
+}
+
 export function NextApp({session,initial,renderClassic,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
-    const theme=usePalette(),wide=useWide();
+    const theme=usePalette(),wide=useWide(),update=useAppUpdate();
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
     // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
@@ -111,5 +136,8 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
-        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}));
+        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}),
+        !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},
+            h(Snackbar,active?{text:'App update ready. Finish your workout to restart.'}:
+                {text:update.applying?'Restarting…':'App update ready.',action:update.applying?null:'Restart',onAction:update.apply})));
 }

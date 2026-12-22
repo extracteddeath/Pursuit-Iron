@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1124-r731f17206152ea25";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1124-r618498b628fd7255";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -43,7 +43,6 @@ const SHELL=[
   "./modules/bundle/chunk-6E2DGBYQ.js",
   "./modules/bundle/chunk-6MKX2ECL.js",
   "./modules/bundle/chunk-6VYNFVZ6.js",
-  "./modules/bundle/chunk-6WMNJVA5.js",
   "./modules/bundle/chunk-6XA62XGK.js",
   "./modules/bundle/chunk-72TI6BMN.js",
   "./modules/bundle/chunk-73TOXSOX.js",
@@ -55,7 +54,7 @@ const SHELL=[
   "./modules/bundle/chunk-7JUAEH2Z.js",
   "./modules/bundle/chunk-7M457HOQ.js",
   "./modules/bundle/chunk-7R3ONW2D.js",
-  "./modules/bundle/chunk-7VADNEOU.js",
+  "./modules/bundle/chunk-7XU5O3BC.js",
   "./modules/bundle/chunk-A2AHPV7N.js",
   "./modules/bundle/chunk-ADTY4N55.js",
   "./modules/bundle/chunk-AEOWVVWC.js",
@@ -77,6 +76,7 @@ const SHELL=[
   "./modules/bundle/chunk-DQTMJ4AH.js",
   "./modules/bundle/chunk-DSRYUAJX.js",
   "./modules/bundle/chunk-DTUHKBYK.js",
+  "./modules/bundle/chunk-EHKHENM6.js",
   "./modules/bundle/chunk-ENCBIHJT.js",
   "./modules/bundle/chunk-ENMBHTSH.js",
   "./modules/bundle/chunk-EQFMWXRT.js",
@@ -84,6 +84,7 @@ const SHELL=[
   "./modules/bundle/chunk-F2F6K4OF.js",
   "./modules/bundle/chunk-FBAXKP3W.js",
   "./modules/bundle/chunk-FBYKNKCA.js",
+  "./modules/bundle/chunk-FLL76JLX.js",
   "./modules/bundle/chunk-FNIEPMKW.js",
   "./modules/bundle/chunk-FUGNAKVW.js",
   "./modules/bundle/chunk-G2AAIRGD.js",
@@ -174,7 +175,6 @@ const SHELL=[
   "./modules/bundle/chunk-TAINLSD5.js",
   "./modules/bundle/chunk-TC5RSI4Y.js",
   "./modules/bundle/chunk-TFZ2KLXK.js",
-  "./modules/bundle/chunk-TPDIR3M6.js",
   "./modules/bundle/chunk-TTM5F6TS.js",
   "./modules/bundle/chunk-TXRM7S2D.js",
   "./modules/bundle/chunk-UAOTU7X6.js",

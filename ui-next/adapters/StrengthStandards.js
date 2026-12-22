@@ -6,7 +6,7 @@
 // the first engine choice (a display selection, never stored).
 // Bodyweight / sex / age edits are reviewed profile events (weigh_in, profile).
 import {Adapter} from '../board.js';
-import {strengthClubValues,exactStandardSingle} from '../models/strength-values.mjs';
+import {strengthClubValues,exactStandardSingle,standardSelections} from '../models/strength-values.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const LV=['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
@@ -23,7 +23,7 @@ const TIERS=[600,800,1000,1200,1500];
 export async function readStrengthSelected(a){
     let d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev}));
     if(d?.status==='strength_dashboard_ready'){
-        const ss=Object.fromEntries(Object.entries(d.standards?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
+        const ss=standardSelections(d.standards?.choices);
         const ls=Object.fromEntries(Object.entries(d.lifts?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
         d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev,standardSelections:ss,liftSelections:ls}));
     }

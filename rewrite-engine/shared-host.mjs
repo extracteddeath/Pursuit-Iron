@@ -23,6 +23,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
 import {coachView,draftView} from './coach-view.mjs';
+import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -303,6 +304,18 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
     const session=sessionOn(store);
+    // One schedule choice, reviewed and accepted in one call. operationId undoes
+    // it (undoPlanChange) while nothing else has changed the plan.
+    const changeSchedule=async choice=>{
+        const s=await session.read(),calendar=scheduleRequest(s,choice);
+        if(!calendar)return {status:'schedule_not_changed',reason:'SCHEDULE_CHOICE_REQUIRED'};
+        const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'calendar',calendar});
+        if(r?.status!=='operation_review')return {status:'schedule_not_changed',reason:r?.detail?.reason??r?.reason??r?.status??'REFUSED'};
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return {status:'schedule_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+        const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+        return {status:'schedule_changed',operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
+    };
     // One Coach setting, reviewed and accepted in one call: the host's control
     // is the lifter's acceptance.
     const coachSetting=async(s,args)=>{
@@ -346,6 +359,18 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
             return planWeeks(s,workouts);
+        },
+        schedule:async()=>scheduleView(await session.read()),
+        changeSchedule:async(choice={})=>changeSchedule(choice),
+        // Fixed weekdays start a workout only on its own date. Training on
+        // another day moves the next workout to today; if spacing refuses that,
+        // the ones after it move too. Nothing changes when it can already start.
+        trainToday:async()=>{
+            const v=scheduleView(await session.read()),next=v.upcoming?.[0];
+            if(v.status!=='schedule_ready'||!v.fixed||v.canStart||!next||next.date===v.today)return {status:'schedule_unchanged'};
+            const one=await changeSchedule({action:'move',sessionId:next.id,date:v.today});
+            const r=one.status==='schedule_changed'?one:await changeSchedule({action:'move',sessionId:next.id,date:v.today,rest:true});
+            return {...r,title:next.title,from:next.date,rest:r!==one};
         },
         // Coach: the current block's evidence, permissions and decisions.
         coach:async()=>{

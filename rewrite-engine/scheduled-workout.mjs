@@ -2093,7 +2093,7 @@ function liveSubstitutionContext(workspace,request){
     if(c.status!=='live_addition_context_ready')return c;
     const prior=activeLiveSubstitutionReviews(c.state);
     if(c.state.issuance.sessionSubstitution||!prior||prior.some(p=>p.choice.sourceSlotId===slot)||
-        c.state.rows.some(r=>r.manualSupplementalSet)||c.state.events.some(e=>e.type==='edit_live_roster'))
+        c.state.rows.some(r=>r.manualSupplementalSet||r.manualRosterOmission&&!r.liveSubstituted))
         return fail('LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
     const row=c.day.exercises.find(e=>e.slotId===slot),issued=workoutExerciseBySlot(c.state,slot);
     const omit=reviewLiveSubstitutionSource(c.state,slot);

@@ -81,6 +81,6 @@ export function render(v){
     if(!v.activeGyms)return h(Fragment,null,h(Header,{title:'Gyms & equipment'},back),h(Scroll,null,h('div',{className:'nx-empty'},v.defTxt)));
     return h(Fragment,null,
         h(Header,{title:'Gyms & equipment'},back),
-        h(Scroll,null,Switcher(v),Profile(v),Equipment(v),Stock(v),Archive(v)),
+        h(Scroll,null,v.fitNotice,Switcher(v),Profile(v),Equipment(v),Stock(v),Archive(v)),
         NewGym(v));
 }

@@ -10,6 +10,7 @@
 import {createElement as h,Fragment,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
 import {TodayScreen} from './screens/today.js';
+import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
@@ -141,7 +142,9 @@ export function NextApp({session,initial,initialRoute}){
     const firstRun=screen?.status==='training_screen_selection_required'&&!(screen.library?.length)&&!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout;
     if(route==='Main'&&firstRun)body=h(BoardView,{key:'Onboarding',name:wide?'OnboardingTablet':'Onboarding',Adapter:ADAPTERS.Onboarding,ctx});
     else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,onStart:m=>quickStart(m),onResume:()=>go('Workout'),
-        onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack});}
+        onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack,
+        notice:h(GymFitNotice,{session,screen,go})});}
+    else if(route==='GymFit')body=h(GymFitScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh,toast:setSnack});
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});

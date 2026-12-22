@@ -8,6 +8,8 @@
 // equipment by group with search and Select all / Clear all, default gym and
 // archive. Equipment is the same item-by-item list as first setup
 // (models/gear.mjs): each machine, cable station and attachment. Plates, bars, dumbbells and stacks stay in Inventory.
+import {createElement as h} from 'react';
+import {GymFitNotice} from '../screens/gym-fit.js';
 import {Adapter} from '../board.js';
 import {EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {GEAR_GROUPS,GEAR_LABEL,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,editableGear,hasGear,storedEquipment} from '../models/gear.mjs';
@@ -53,6 +55,7 @@ export class GymsAdapter extends Adapter{
                     toggle:()=>save(on.has(k)?gear.filter(x=>x!==k):[...gear,k],(on.has(k)?'Removed ':'Added ')+GEAR_LABEL[k])}))};
         }).filter(g=>g.items.length);
         return {
+            fitNotice:isDef&&hasGear(gym)?h(GymFitNotice,{session:this.session,screen:this.screen,go:this.ctx.go}):null,
             busy,gymId:gym.id,gymLabel:gym.label,isDefault:isDef,
             activeGyms:reg.gyms.map((g,i)=>({g,i})).filter(({g})=>g.active).map(({g,i})=>({id:g.id,t:g.label,on:i===gi,def:g.id===reg.defaultGymId,pick:()=>set({gym:g.id,name:null,confirmArchive:false})})),
             name,setName:e=>set({name:e.target.value}),nameChanged:name.trim()!==gym.label&&name.trim().length>0,

@@ -18,3 +18,9 @@ export function exactStandardSingle(row,lifts){
     const match=Object.values(lifts??{}).find(x=>x.scope===row?.scope);
     return Number.isFinite(match?.actualSingle?.load)?match.actualSingle.load:null;
 }
+// The equipment each standard's score uses: the first with a standard of its
+// own. A lift read only through a related one (dumbbell RDL, Arnold press)
+// needs its own load convention, and selecting it refuses the whole score.
+export function standardSelections(choices){
+    return Object.fromEntries(Object.entries(choices??{}).map(([id,rows])=>[id,rows.find(r=>!r.crossExerciseEstimate)?.scope]).filter(([,scope])=>scope));
+}

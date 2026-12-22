@@ -11,7 +11,11 @@ const iso=x=>{
     const d=new Date(x+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===x;
 };
 const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
-const profile=x=>fields(x,['reference','birthDate','birthEstimated','bodyWeightOverride'])&&
+// Training experience is the athlete's own, set once (onboarding) and edited
+// in the profile; program creation reads it instead of asking again.
+const PROFILE_KEYS=['reference','birthDate','birthEstimated','bodyWeightOverride'];
+export const PROFILE_EXPERIENCE=Object.freeze(['novice','intermediate','advanced']);
+const profile=x=>(fields(x,PROFILE_KEYS)||fields(x,[...PROFILE_KEYS,'experience'])&&PROFILE_EXPERIENCE.includes(x.experience))&&
     (x.reference===null||['male','female','unadjusted'].includes(x.reference))&&
     (x.birthDate===null||iso(x.birthDate))&&typeof x.birthEstimated==='boolean'&&
     (!x.birthEstimated||x.birthDate!==null)&&(x.bodyWeightOverride===null||mass(x.bodyWeightOverride));

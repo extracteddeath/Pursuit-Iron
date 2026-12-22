@@ -221,6 +221,14 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
     const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
         .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
         .map((x,n)=>({...x,key:e?.slotId+'#'+n})).filter(x=>!drop.has(x.key))]));
+    // A set that names its place (index, from 0, among the lift's working sets)
+    // is recorded on that set only, so a skipped set never moves the later ones
+    // up. Sets without one fill the lift's sets in order.
+    const take=(slotId,index)=>{
+        const q=logged.get(slotId);if(!q)return undefined;
+        const at=q.findIndex(x=>Number.isSafeInteger(x.index)?x.index===index:true);
+        return at<0?undefined:q.splice(at,1)[0];
+    };
     const refused=[];
     // Nothing logged is not a workout: start nothing.
     if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
@@ -249,10 +257,12 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         s=await session.read();
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
-        const queue=row.kind==='working'?logged.get(row.identity?.slotId):null,set=queue?.shift();
+        const slotId=row.identity?.slotId;
+        const set=row.kind==='working'?take(slotId,w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).findIndex(r=>r.id===row.id)):undefined;
         const t=row.target??row.issuedTarget??{};
         const event=set?{type:'complete',rowId:row.id,actual:{load:t.unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:set.load,unit:t.unit??'lb',reps:set.reps,
-            rir:Number.isSafeInteger(set.rir)?set.rir:(t.rir??2),rirSource:'reported'}}:{type:'skip',rowId:row.id};
+            // Effort the lifter didn't give stays unknown; the target isn't evidence.
+            ...(Number.isSafeInteger(set.rir)?{rir:set.rir,rirSource:'reported'}:{rir:null})}}:{type:'skip',rowId:row.id};
         let r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
         if(set&&r?.status!=='training_ready'&&skipRefused){
             refused.push({key:set.key,slotId:row.identity?.slotId,load:set.load,reps:set.reps,reason:r?.reason??'EVENT_REFUSED'});

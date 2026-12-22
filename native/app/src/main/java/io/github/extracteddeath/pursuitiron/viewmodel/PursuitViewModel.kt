@@ -620,11 +620,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private fun recordInEngine(state: PursuitUiState) {
         val planId = state.engineWorkoutPlanId ?: return
         if (state.enginePlans[state.activeProgramId] != planId) return
-        val logged = state.workoutExercises.mapNotNull { ex ->
-            val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }
-                .map { iron.shared.LoggedSet(it.weightLbs.toDouble(), it.reps, it.rir) }
-            if (sets.isEmpty()) null else iron.shared.LoggedExercise(ex.id, sets)
-        }
+        val (logged, extra) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
         if (logged.isEmpty()) return
         viewModelScope.launch(Dispatchers.Default) {
             runCatching { engineWithGym(state).recordWorkout(logged) }
@@ -632,6 +628,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     if (r.recorded) refreshEngineToday()
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
                     else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
+                    else if (extra > 0) postNotice("$extra added set${if (extra == 1) " is" else "s are"} saved on this phone only; the engine records the planned sets")
                 }
                 .onFailure { postNotice("Saved on this phone; the engine couldn't record it right now") }
         }

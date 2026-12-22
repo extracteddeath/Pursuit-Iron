@@ -24,11 +24,19 @@ function profileForm(a){
         e.preventDefault();
         const p=Object.fromEntries([...new FormData(e.currentTarget)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
         if(p.weight)p.unit=S.unit;
-        try{if(Object.keys(p).length)localStorage.setItem(profileKey,JSON.stringify(p));else localStorage.removeItem(profileKey);finish();}
-        catch{a.setState({problem:'Could not save this profile. You can skip it.'})}
+        delete p.gender;
+        try{if(Object.keys(p).length)localStorage.setItem(profileKey,JSON.stringify(p));else localStorage.removeItem(profileKey);}
+        catch{a.setState({problem:'Could not save this profile. You can skip it.'});return;}
+        // The engine's strength profile drives the standards: sex, age and body weight.
+        void saveStrengthProfile(a,p).finally(finish);
     }},h('h1',{className:'disp',style:{fontSize:28,margin:0}},'About you'),
-    h('div',{style:{lineHeight:1.45,color:'var(--osv)'}},'All fields are optional. Saved only in this browser, outside training backups. These details won’t change your plan or weight log.'),
-    field('name','Name',{maxLength:60}),field('gender','Gender',{maxLength:60,placeholder:'Describe in your own words'}),
+    h('div',{style:{lineHeight:1.45,color:'var(--osv)'}},'All fields are optional. Your standards choice, age and body weight set your strength standards; they don’t change your plan.'),
+    field('name','Name',{maxLength:60}),
+    // Strength standards are published for male and female lifters; this sets which table they use.
+    h('label',{key:'sex',style:{display:'grid',gap:5,fontWeight:600}},'Strength standards',
+        h('select',{name:'sex',defaultValue:saved.sex??'','aria-label':'Strength standards table',
+            style:{boxSizing:'border-box',width:'100%',padding:'13px 16px',borderRadius:16,border:'1px solid var(--ol)',color:'var(--os)',background:'var(--sch)',fontSize:16}},
+            h('option',{value:''},'Prefer not to say (no standards)'),h('option',{value:'male'},'Male'),h('option',{value:'female'},'Female'))),
     field('age','Age in years',{type:'number',min:1,max:125,step:1,inputMode:'numeric'}),
     field('weight','Body weight ('+S.unit+')',{type:'number',min:0.01,step:'any',inputMode:'decimal',defaultValue:saved.unit===S.unit?saved.weight??'':''}),
     saved.weight&&saved.unit!==S.unit?h('div',null,'Saved weight is '+saved.weight+' '+saved.unit+'. Enter the new value or skip to keep it. Saving a blank field clears it.'):null,
@@ -48,6 +56,21 @@ export async function savePreferredUnit(adapter,unit){
     if(rv?.status!=='profile_change_review')return false;
     const r=await adapter.run(()=>adapter.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));
     return r?.status==='profile_event_ready';
+}
+async function saveStrengthProfile(a,p){
+    try{
+        const dash=await a.fetch(rev=>a.session.readProfileDashboard({workspaceRevision:rev})),cur=dash?.profile;
+        const change=async(type,value,previousEventId)=>{const s=a.screen;
+            const rv=await a.run(()=>a.session.reviewProfileChange({workspaceRevision:s.workspaceRevision,type,value,previousEventId}),{refresh:false});
+            if(rv?.approvalFingerprint)await a.run(()=>a.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));};
+        const age=Number(p.age);
+        if(p.sex==='male'||p.sex==='female'){
+            const birthDate=Number.isSafeInteger(age)&&age>0?(new Date().getFullYear()-age)+'-07-01':cur?.settings?.birthDate;
+            await change('profile',{...(cur?.settings??{}),reference:p.sex,...(birthDate?{birthDate,birthEstimated:Number.isSafeInteger(age)&&age>0?true:cur?.settings?.birthEstimated}:{})},cur?.profileEventId??null);
+        }
+        const w=Number(p.weight);
+        if(Number.isFinite(w)&&w>0)await change('weigh_in',{measurementId:'w-'+Date.now().toString(36),observedAt:Date.now()-1000,mass:{value:w,unit:p.unit??'lb'}},null);
+    }catch{}
 }
 const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, barbell, dumbbells','home'],['Dumbbells only','Adjustable or fixed','dumbbell']];
 
@@ -80,7 +103,7 @@ export class OnboardingAdapter extends Adapter{
             s0:S.step===0,s1new:S.step===1,s1restore:false,profile:S.step===2?profileForm(this):null,s2:S.step===3,showFoot:S.step<2,
             // Choosing the unit here is the explicit consent; the engine reviews it first.
             units:['lb','kg'].map(t=>({t,...seg(S.unit===t),pick:async()=>{set({unit:t});if(!await savePreferredUnit(this,t))set({unit:readUnit(this.screen)});}})),
-            paths:[builderDraft.state?['Resume saved program draft','Keep your choices and return to the builder']:['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Import reference history','Use a compatible Pursuit CSV. Use the original app’s transfer review for original backups.'],...(!builderDraft.state?[['Browse templates','Compare splits and named programs before choosing.']]:[])]
+            paths:[builderDraft.state?['Resume saved program draft','Keep your choices and return to the builder']:['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Import reference history','Use a compatible Pursuit CSV.'],...(!builderDraft.state?[['Browse templates','Compare splits and named programs before choosing.']]:[])]
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]
                 .map((e,i)=>({t:e[0],d:e[1],...card(S.exp===i),pick:()=>set({exp:i})})),

@@ -5,7 +5,8 @@
 //  - Plan shows no demo routines the engine doesn't have;
 //  - start the next workout, log the first set; the next set of that lift
 //    starts from the load just logged (first exposure, no planned load);
-//  - finish early, save, and the workout is in History after a reload.
+//  - finish early, save, and the workout is in History after a reload;
+//  - About you sets the strength standards (Male/Female) and the weigh-in.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -46,7 +47,12 @@ try{
     await open();
 
     // Onboarding straight into the builder: a fixed program.
-    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Continue$/);await tap(/^Skip for now$/);
+    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Continue$/);
+    // About you: the standards table is Male or Female, and it reaches the engine's profile.
+    await page.waitForSelector('select[name=sex]');
+    assert.deepEqual(await page.$$eval('select[name=sex] option',o=>o.map(x=>x.value)),['','male','female']);
+    await page.select('select[name=sex]','male');await fill('input[name=age]','30');await fill('input[name=weight]','180');
+    await tap(/^Save and continue$/);
     await tap(/^Build my program$/);await build('Fixed program');
     assert.doesNotMatch(await text(),/Arm pump|Hotel gym/,'Plan shows no demo routines');
 
@@ -59,7 +65,9 @@ try{
 
     // Finish early and save; History keeps it after a reload.
     await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
-    await open();await tap(/^Progress$/);await tap(/^History$/);await until(/1 sets? · |Logged/,30000);
+    await open();await tap(/^Progress$/);await until(/Strength Score\s*\n?\s*Tap to view all ratios/);
+    await tap(/^Body$/);await until(/180/);
+    await tap(/^History$/);await until(/1 sets? · |Logged/,30000);
     assert.match(await text(),/Logged/,'the saved workout is in History');
 
     // A cycle and an Auto Coach plan from the same builder.

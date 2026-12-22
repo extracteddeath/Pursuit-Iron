@@ -3,8 +3,7 @@
 //  - the new design shows "App update ready" with Restart when a release waits,
 //    and Restart hands control to the waiting worker (SKIP_WAITING);
 //  - Settings › Help and about shows the running build;
-//  - Classic screens always show "Use the new design", and it returns to the
-//    new design; the classic update card still shows there too.
+//  - the classic screens are no longer a choice; an old stored choice is cleared.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -48,17 +47,13 @@ try{
     await page.evaluate(()=>globalThis.__nx.go('Settings'));
     await page.waitForFunction(b=>document.body.innerText.includes('Build '+b),{timeout:20000},build);
 
-    // Classic screens: the way back is on the first screen and works.
+    // The classic screens are no longer a choice: an old stored choice is
+    // cleared and the new design still opens.
     await page.evaluate(()=>localStorage.setItem('pi:ui-next','0'));
     await open();
-    await page.waitForFunction(()=>!!document.querySelector('[data-ui-next-return] button'),{timeout:60000});
-    assert.equal(await page.evaluate(()=>!!document.querySelector('[data-ui-next]')),false,'classic screens are showing');
-    await page.evaluate(announce);
-    await page.waitForFunction(()=>!!document.querySelector('[data-rewrite-app-update]'),{timeout:10000});
-    await Promise.all([page.waitForNavigation({waitUntil:'load',timeout:120000}),
-        page.evaluate(()=>[...document.querySelectorAll('[data-ui-next-return] button')].find(b=>/new design/.test(b.textContent)).click())]);
-    await page.waitForFunction(()=>globalThis.__pursuitMounted===true&&!!document.querySelector('[data-ui-next]'),{timeout:120000});
+    await page.waitForFunction(()=>!!document.querySelector('[data-ui-next]'),{timeout:60000});
     assert.equal(await page.evaluate(()=>localStorage.getItem('pi:ui-next')),null);
+    assert.doesNotMatch(await page.evaluate(()=>{globalThis.__nx.go('Settings');return document.body.innerText;}),/Classic screens/);
     assert.deepEqual(errors,[]);
-    console.log('B1124_WAY_BACK_AND_UPDATE',JSON.stringify({build,updateBar:true,restartPostsSkipWaiting:true,settingsBuild:true,classicWayBack:true,classicUpdateCard:true}));
+    console.log('B1124_WAY_BACK_AND_UPDATE',JSON.stringify({build,updateBar:true,restartPostsSkipWaiting:true,settingsBuild:true,classicChoiceRemoved:true}));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -3,15 +3,40 @@
 // The engine's targets on the logger's sets: for a session started from the
 // engine, each set takes the engine's reps, reps in reserve and rest, and its
 // load where the engine sets one (otherwise the lifter enters it, as before).
+// And back: the logged sets as the engine records them.
 package io.github.extracteddeath.pursuitiron.engine
 
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
+import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import iron.shared.LoggedExercise
+import iron.shared.LoggedSet
 import iron.shared.PlannedSet
 import kotlin.math.roundToInt
 
 object EngineTargets {
   private const val LB_PER_KG = 2.20462262185
+
+  /** The logged working sets for the engine, and how many logged sets its plan has no place for. */
+  data class Logged(val exercises: List<LoggedExercise>, val extra: Int)
+
+  /**
+   * Each logged set in its own place in the lift, read from the id [apply] or
+   * Today gave it, so a skipped set doesn't move the later ones up. A set the
+   * lifter added isn't in the engine's plan: it is counted in extra, never
+   * recorded in place of a planned one.
+   */
+  fun logged(exercises: List<WorkoutExercise>): Logged {
+    var extra = 0
+    val lifts = exercises.mapNotNull { ex ->
+      val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }.mapNotNull { set ->
+        val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
+        if (place == null) { extra++; null } else LoggedSet(set.weightLbs.toDouble(), set.reps, set.rir, place)
+      }
+      if (sets.isEmpty()) null else LoggedExercise(ex.id, sets)
+    }
+    return Logged(lifts, extra)
+  }
 
   fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?): WorkoutExercise {
     if (planned.isNullOrEmpty()) return exercise

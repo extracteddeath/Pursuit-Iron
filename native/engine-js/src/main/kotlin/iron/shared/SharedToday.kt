@@ -176,8 +176,13 @@ suspend fun SharedEngine.createPlan(choices: BuilderChoices): String? {
   return ((answer.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
 }
 
-/** One set the native logger recorded: load in pounds, reps, reps in reserve when known. */
-data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null)
+/**
+ * One set the native logger recorded: load in pounds, reps, reps in reserve when
+ * known (null stays unknown in the engine). position is the set's place among the
+ * lift's working sets, from 1, so a skipped set never moves the later ones up.
+ * Without it, a set's place in the list counts.
+ */
+data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null, val position: Int? = null)
 
 /** The sets logged for one lift, keyed by the engine slot it came from. */
 data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>)
@@ -191,7 +196,7 @@ data class RecordResult(val recorded: Boolean, val reason: String?, val complete
 
 /**
  * Records a workout the native logger kept as the engine's own: the engine
- * starts its next session, takes each logged set in order (the first logged
+ * starts its next session, takes each logged set in its place (the first logged
  * load of a lift is its starting load where it asks for one), skips the rest
  * and finishes. Saved before this returns.
  */
@@ -202,7 +207,7 @@ suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordR
         add(buildJsonObject {
           put("slotId", e.slotId)
           put("sets", buildJsonArray {
-            e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) } }) }
+            e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) }; x.position?.let { put("position", it) } }) }
           })
         })
       }

@@ -36,4 +36,15 @@ class EngineTargetsTest {
     assertEquals("8 reps · 2 RIR", shown.sets[0].targetLabel)
     assertEquals("220 lb · 6 reps · 1 RIR", shown.sets[1].targetLabel)
   }
+
+  @Test
+  fun loggedSetsKeepTheirPlace() {
+    val plan = EngineTargets.apply(exercise, List(3) { PlannedSet(100.0, "lb", 8, 2, 150, done = false) })
+    // Set 1 done, set 2 skipped, set 3 done, then one the lifter added.
+    val sets = plan.sets.mapIndexed { n, s -> s.copy(isLogged = n != 1, reps = 8 + n) }
+    val added = sets.last().copy(id = "extra", number = 4, isUserAdded = true)
+    val logged = EngineTargets.logged(listOf(plan.copy(sets = sets + added)))
+    assertEquals(listOf(1 to 8, 3 to 10), logged.exercises.single().sets.map { it.position to it.reps })
+    assertEquals(1, logged.extra)
+  }
 }

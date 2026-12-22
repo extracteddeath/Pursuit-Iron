@@ -3,10 +3,14 @@
 // Coach and the next-block review, drawn from the shared engine (EngineCoach.kt).
 // The engine observes, drafts and refuses; these screens show it and send the
 // lifter's answer back. A value the engine doesn't know shows as a dash.
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -82,6 +86,8 @@ fun CoachScreen(
     engineWeeks: List<PlanWeek>,
     onBack: () -> Unit,
     onReview: () -> Unit,
+    onSetAutoCoach: (Boolean) -> Unit,
+    onSetSize: (String?) -> Unit,
     onSetPermission: (String, Boolean) -> Unit,
     onUndoDecision: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -91,7 +97,7 @@ fun CoachScreen(
             item { CoachNote("Create a program to use Coach", "Coach reads the workouts you log for a program and drafts its next block.") }
             return@CoachScaffold
         }
-        item { NextDecisionCard(coach, onReview) }
+        item { NextDecisionCard(coach, onReview, onSetAutoCoach) }
         item { ObservedSection(coach) }
         if (engineWeeks.isNotEmpty()) {
             item { CoachVolumeTrendCard(points = engineWeeks.volumePoints(), current = engineWeeks.indexOf(engineWeeks.currentWeek())) }
@@ -107,6 +113,7 @@ fun CoachScreen(
             )
         }
         if (coach.permissions.isNotEmpty()) item { PermissionsSection(coach, onSetPermission) }
+        if (coach.sizes.isNotEmpty()) item { ChangeSizeSection(coach, onSetSize) }
         if (coach.history.isNotEmpty()) item { DecisionsSection(coach, onUndoDecision) }
     }
 }
@@ -116,12 +123,12 @@ fun CoachScreen(
 fun CoachReviewScreen(
     coach: CoachView?,
     state: DraftState?,
-    onOpen: () -> Unit,
+    onDraft: (String?) -> Unit,
     onClose: () -> Unit,
     onAnswer: (CoachDraft.Ready, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(coach?.planId) { if (coach != null) onOpen() }
+    LaunchedEffect(coach?.planId) { if (coach != null) onDraft(null) }
     CoachScaffold("Next block", Icons.Filled.Close, onClose, "coach_review_close", modifier) {
         val draft = state?.draft
         when {
@@ -138,8 +145,14 @@ fun CoachReviewScreen(
                     CoachNote(
                         "Block ${draft.block}: ${draft.phase}",
                         listOfNotNull("${draft.weeks} week${if (draft.weeks == 1) "" else "s"}", draft.days?.let { "$it days a week" }).joinToString(" · ") +
-                            CoachText.reason(draft.reason)?.let { "\n$it" }.orEmpty(),
+                            CoachText.reason(draft.reason)?.let { "\n$it" }.orEmpty() +
+                            CoachText.phaseReason(draft.phaseReason)?.let { "\n$it" }.orEmpty() +
+                            if (draft.reconsiders != null) "\nThis is the draft you declined." else "",
                     )
+                }
+                val declined = coach.declinedId
+                if (declined != null && draft.reconsiders == null) item {
+                    TextButton(onClick = { onDraft(declined) }, modifier = Modifier.testTag("coach_reopen_button")) { Text("Reopen the draft you declined") }
                 }
                 item {
                     CoachCard {
@@ -216,7 +229,7 @@ private fun ChangeRow(label: String, value: String) {
 }
 
 @Composable
-private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard {
+private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit, onSetAutoCoach: (Boolean) -> Unit) = CoachCard {
     Text(
         "BLOCK ${coach.block} · ${coach.phase.uppercase()} · WEEK ${coach.week} OF ${coach.weeks}",
         style = MaterialTheme.typography.labelSmall,
@@ -227,6 +240,7 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard
     Text(
         when {
             !coach.continuous -> "Auto Coach is off"
+            !coach.auto -> "Auto Coach is paused"
             coach.blockDone -> "Next block is ready to draft"
             left == null -> "Block in progress"
             else -> "$left workout${if (left == 1) "" else "s"} left in this block"
@@ -235,15 +249,21 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard
     )
     Text(
         when {
-            !coach.continuous -> "This program runs as written. To have each block drafted from your results, create an Auto Coach program."
+            !coach.continuous -> "This program runs as written. Turn on Auto Coach to have each block drafted from your results. The weeks you have stay as they are."
+            !coach.auto -> "This program runs as written. Resume to have the next block drafted from your results."
             coach.blockDone -> "Coach drafts it from the workouts you logged. Nothing changes until you approve it."
             else -> "Coach drafts the next block after the last workout."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (coach.continuous && coach.blockDone) {
-        Button(onClick = onReview, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_review_button")) { Text("Review next block") }
+    if (coach.auto) {
+        if (coach.blockDone) Button(onClick = onReview, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_review_button")) { Text("Review next block") }
+        TextButton(onClick = { onSetAutoCoach(false) }, modifier = Modifier.testTag("coach_pause_button")) { Text("Pause Auto Coach") }
+    } else {
+        Button(onClick = { onSetAutoCoach(true) }, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_on_button")) {
+            Text(if (coach.continuous) "Resume Auto Coach" else "Turn on Auto Coach")
+        }
     }
 }
 
@@ -295,6 +315,32 @@ private fun PermissionsSection(coach: CoachView, onSet: (String, Boolean) -> Uni
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChangeSizeSection(coach: CoachView, onSet: (String?) -> Unit) {
+    val chosen = coach.sizes.find { it.id == coach.size }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("How much a block may change", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = chosen == null, onClick = { if (chosen != null) onSet(null) }, label = { Text("No limit") }, modifier = Modifier.testTag("coach_size_none"))
+            coach.sizes.forEach { size ->
+                FilterChip(
+                    selected = size == chosen,
+                    onClick = { if (size != chosen) onSet(size.id) },
+                    label = { Text(CoachText.sizes[size.id] ?: size.id) },
+                    modifier = Modifier.testTag("coach_size_${size.id}"),
+                )
+            }
+        }
+        Text(
+            if (chosen == null) "Every change still waits for your approval."
+            else "Up to about ${chosen.percent}% of a muscle's weekly sets and ${chosen.swaps} exercise swap${if (chosen.swaps == 1) "" else "s"} per block." +
+                (chosen.mainLiftSets?.let { " Main lifts change by $it set${if (it == 1) "" else "s"} at most." } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

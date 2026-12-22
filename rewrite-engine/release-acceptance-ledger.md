@@ -436,3 +436,9 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 
 - The owner asked for Auto to choose progression like the original engine (dynamic and other methods where they fit), not mostly double. Peak, maintenance and recovery now keep dynamic loading for quick-change compounds, and novices progress loadable stable compounds linearly. All 14 matrices were re-run at 91f8631: 70 cases, 43 standard outputs, 26 constrained reviews and the same one unresolved Full Body refusal, with 0 violations. No case changed status; the 43 standard fingerprints and constrained hashes changed because prescription methods changed.
 - focused-prescription-baseline.json and focused-review-disposition.json were rewritten from those outputs. The strict gate is unchanged.
+
+## Focus volume baseline re-freeze (2026-12-22)
+
+- The owner asked for more focus volume on long sessions (an advanced 60-90 minute ULPPL with chest, triceps, biceps, traps and forearms focus gave about 9-11 direct sets each). On days over an hour the engine now raises focus muscles' preferred dose toward the top of their range in training blocks and restores the ordinary dose in peak and deload. All 14 matrices were re-run at 4ef11e2: 70 cases, 44 standard outputs, 25 constrained reviews and the same one unresolved 3 x 40 Full Body refusal (refusal hash unchanged), zero prescription violations, every day within its time cap.
+- Status changes: only ppl:4:90 moves from constrained review to standard. No case moved from standard to constrained. Average hypertrophy-week direct sets for the five focus muscles rose in 42 cases, stayed equal in 27 (all 40 and 60 minute cases) and fell in one (full_body:5:150, 95.3 to 94.0).
+- focused-prescription-baseline.json and focused-review-disposition.json were rewritten from those outputs and the inventory counts in focused-release-quality.mjs are 44 / 26 (25 constrained, 1 unresolved). The strict gate is unchanged.

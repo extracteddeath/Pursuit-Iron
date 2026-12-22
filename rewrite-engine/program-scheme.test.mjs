@@ -56,8 +56,16 @@ test('5/3/1 on one lift changes only that lift in the blocks that can load it, t
     // Hypertrophy weeks keep the squat as planned; strength weeks carry 5/3/1.
     assert.deepEqual(squat(after).slice(0,5),squat(before).slice(0,5));
     assert.deepEqual(squat(after).slice(5),['531×3','531×3','531×3','531×3']);
-    // Every other lift on every day is byte-identical.
-    for(const day of ['d1','d3','d4','d5'])assert.deepEqual(rowsOf(after,day),rowsOf(before,day));
+    // Every other lift on every day is byte-identical. The constructor may
+    // add a row to keep a muscle's dose (a squat set fewer can bring leg
+    // press on leg day); every such row is named in the review.
+    const added=new Set(r.proposal.diff.filter(d=>d.kind==='program_scheme_added').map(d=>d.weekId+'|'+d.slotId));
+    for(const day of ['d1','d3','d4','d5']){
+        const was=rowsOf(before,day),now=rowsOf(after,day);
+        for(const [i,w] of was.entries())assert.deepEqual(now[i].filter(x=>w.some(y=>y[0]===x[0])),w);
+        for(const [i,w] of now.entries())for(const x of w)if(!was[i].some(y=>y[0]===x[0]))
+            assert.ok(added.has(after.weeks[i].id+'|'+x[0]),'undisclosed row '+day+' '+x[1]);
+    }
     const kept=rowsOf(before,'d2').map((w,i)=>w.filter(x=>x[1]!=='back_squat')),now=rowsOf(after,'d2');
     for(const [i,w] of kept.entries())for(const row of w)assert.deepEqual(now[i].find(x=>x[0]===row[0]),row);
     // Clearing gives the squat its own dose back.

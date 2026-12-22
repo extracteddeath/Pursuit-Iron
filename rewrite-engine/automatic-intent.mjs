@@ -15,6 +15,7 @@ import {isPersonalSelection} from './custom-exercise-catalog.mjs';
 // persistence. No calls to old generation, ranking or repair code.
 const CORE=['chest','back','side_delts','rear_delts','front_delts','biceps',
     'triceps','quads','hamstrings','glutes','calves','core'];
+const PRODUCTIVE=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'];
 const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
 const MUSCLES=new Set([...CORE,...OPTIONAL]);
 // Explicit per-muscle direct-set limits, not automatic inferred fatigue.
@@ -257,7 +258,31 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         ex.movementFamily==='horizontal_pull'&&wants('back')?(ex.legacyPart==='lats'&&ex.muscles.back?.credit===1?'lat_biased_horizontal_pull':'upper_back_row'):
         ex.movementFamily==='squat'&&wants('quads')?(ex.legacyPattern==='lunge'?'unilateral_squat':'bilateral_squat'):null;
     const pairedGroup=(ex,day)=>coached&&day&&day.maximumSeconds>3600?longCompound(ex):null;
+    // A focused small muscle on a day of more than an hour may take two
+    // distinct variants (a curl and a hammer curl, a pushdown and an
+    // overhead extension, a shrug and a Kelso shrug, wrist flexion and
+    // extension), so focus can raise its weekly dose past one visit a day.
+    const focused=m=>['high','specialization','primary'].includes(input.athlete.musclePriorities?.[m]);
+    // On a broad day (Upper, Full body) the second variant goes to the
+    // narrower day that trains the muscle (Push, Pull, Arms) when the week
+    // has one, so Upper does not carry every focused muscle twice.
+    const narrow=d=>(INTENT[dayIntent(input,d)]?.length??99)<=7;
+    const narrowHome=m=>days.some(d=>narrow(d)&&INTENT[dayIntent(input,d)].includes(m));
+    const twice=(m,day)=>focused(m)&&(narrow(day)||!narrowHome(m));
+    const variant=(ex,day)=>{
+        if(!day||!(day.maximumSeconds>3600))return null;
+        // Focused chest: an incline press and a flat press on the same day.
+        if(ex.flags.compound)return ex.movementFamily==='horizontal_press'&&twice('chest',day)?longCompound(ex):null;
+        if(ex.movementFamily==='elbow_flexion'&&twice('biceps',day))
+            return ['elbow-flexion-neutral','elbow-flexion-pronated'].includes(ex.legacyPattern)?'elbow_flexion_neutral':'elbow_flexion';
+        if(ex.movementFamily==='elbow_extension'&&twice('triceps',day))
+            return ex.legacyPattern==='elbow-extension-overhead'||/(^|[-_])(overhead|oh)([-_]|$)/.test(ex.id)?'elbow_extension_overhead':'elbow_extension';
+        if(ex.movementFamily==='shrug'&&twice('traps',day))return ex.id==='kelso-shrug'?'scapular_retraction_shrug':'shrug';
+        if(FOREARM_ISOLATION.includes(ex.movementFamily)&&twice('forearms',day))return ex.movementFamily;
+        return null;
+    };
     const family=(ex,day)=>{
+        const v=variant(ex,day);if(v)return v;
         if(coached&&FOREARM_ISOLATION.includes(ex.movementFamily)&&!ex.flags.compound)return 'forearm_isolation';
         if((compactPpl||distinctShoulderPatterns)&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
             ['front-raise','cable-front-raise'].includes(ex.id))return 'shoulder_flexion_isolation';
@@ -457,6 +482,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const pairedMembers=new Set(input.carryPairPredecessor===true?(input.predecessorWeek?.sessions??[]).flatMap(s=>
         (s.executionGroups??[]).flatMap(g=>g.optionIds.map(id=>JSON.stringify([s.dayId,s.exercises.find(e=>e.slotId===id)?.exerciseId])))):[]);
     const optional=[];
+    const tricepsHomes=days.filter(d=>INTENT[dayIntent(input,d)]?.includes('triceps')).length;
     for(const day of days){
         const groups=new Map();
         for(const ex of catalog){
@@ -470,6 +496,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             if(finisher(ex,day))row.balanceOnly=true;
+            // Triceps on a lower day ranks below the same work on Push or
+            // Upper when the week has two such days; still available when
+            // those days are full.
+            if(tricepsHomes>=2&&day.maximumSeconds>3600&&!matching(ex,dayIntent(input,day),false)&&matching(ex,dayIntent(input,day),true))row.awayFromHome=true;
             const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
             if(reservation){
                 if(row.id!==reservation.slotId||row.role!=='hypertrophy_isolation'||row.minimumVisitSets>reservation.sets||
@@ -558,6 +588,30 @@ export function sessionVisitBudget(maximumSeconds){
 export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null,frontRaiseFallback=false,compoundTwoSets=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
+    // Sessions of more than an hour have room for focus to change the
+    // plan: a focused muscle (high or above) then aims at three quarters of
+    // its range instead of a fifth more than normal. Floors are unchanged,
+    // so nothing new can be refused for time. A reviewed athlete bound
+    // keeps its reviewed dose, and chest in the reviewed five-day
+    // ULPPL/PPLUL high-volume profile keeps its own reviewed chest policy.
+    // Original preferred dose of each focus-raised target: taper and
+    // recovery weeks keep it, so focus grows productive weeks only.
+    const focusRaised=new Map();
+    const reviewedChestProfile=input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
+        input.athlete.musclePriorities?.chest==='high'&&['ulppl','pplul'].includes(input.split)&&input.days?.length===5&&
+        Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e));
+    if(Array.isArray(input.days)&&input.days.length&&input.days.every(d=>d?.maximumSeconds>3600)){
+        const reviewed=new Set((input.athlete.reviewedDoseBounds??[]).map(t=>t.id));
+        athlete.bounds=athlete.bounds.map(b=>{
+            if(b.weight<3||b.preferred<=0||reviewed.has(b.id)||reviewedChestProfile&&b.id.endsWith('.chest'))return b;
+            const share=b.id.startsWith('direct.')&&!b.id.endsWith('.lats')&&!b.id.endsWith('.upper_back')?.75:b.id.startsWith('fractional.')?.8:null;
+            const preferred=share===null?b.preferred:Math.max(b.preferred,Math.round(b.max*share));
+            if(preferred>b.preferred)focusRaised.set(b.id,b.preferred);
+            // basePreferred lets a week that cannot reach every floor at the
+            // raised dose fall back to the ordinary focus dose (construct-week).
+            return preferred>b.preferred?{...b,preferred,basePreferred:b.preferred}:b;
+        });
+    }
     // Isolated candidate: emphasize hypertrophy chest volume without
     // raising the reference dose of every subsequent phase. Explicit
     // reviewed athlete bounds remain authoritative. Only the evaluated
@@ -718,7 +772,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
-            ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
+            ...(chestTargetCurve||(focusRaised.size&&!PRODUCTIVE.includes(p.phase))?{targetCurves:{
+                ...(PRODUCTIVE.includes(p.phase)?{}:Object.fromEntries([...focusRaised].map(([id,before])=>{
+                    const raised=athlete.bounds.find(t=>t.id===id).preferred;
+                    return [id,curve(Math.round(phaseCurve.entryPermille*before/raised),Math.round(phaseCurve.exitPermille*before/raised))];
+                }))),
+                ...(chestTargetCurve?{'direct.chest':chestTargetCurve}:{})}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:continuation?1000:recovery?450:650,
@@ -727,10 +786,14 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
             }))):p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
-            ...(p.rosterFirst===true?{rosterFirst:true}:{}),
+            // A focus-raised dose ramps within the block: the later weeks add
+            // sets to the exercises already chosen before any new exercise,
+            // and the taper keeps them, unless that cannot reach every floor
+            // (then the ordinary choice decides).
+            ...(p.rosterFirst===true?{rosterFirst:true}:focusRaised.size&&(PRODUCTIVE.includes(p.phase)||p.phase==='peak')?{rosterFirstSoft:true}:{}),
             ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
-            ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
+            ...(p.phase==='peak'&&(athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'||focusRaised.size)?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,

@@ -424,6 +424,8 @@ fun PursuitIronRoot(
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onBack = viewModel::closeOverlay,
                         onReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                        onSetAutoCoach = viewModel::setAutoCoach,
+                        onSetSize = viewModel::setCoachProposalSize,
                         onSetPermission = viewModel::setCoachPermission,
                         onUndoDecision = viewModel::undoCoachDecision,
                     )
@@ -431,7 +433,7 @@ fun PursuitIronRoot(
                     ActiveOverlay.CoachReview -> CoachReviewScreen(
                         coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
                         state = viewModel.engineDraft.collectAsStateWithLifecycle().value,
-                        onOpen = viewModel::draftNextBlock,
+                        onDraft = viewModel::draftNextBlock,
                         onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
                         onAnswer = viewModel::answerDraft,
                     )
@@ -1117,7 +1119,7 @@ private fun MainTabHost(
                 val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
                 TodayScreen(
                     uiState = uiState.withEngineToday(engineToday),
-                    blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.continuous && it.blockDone } == true,
+                    blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.auto && it.blockDone } == true,
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },

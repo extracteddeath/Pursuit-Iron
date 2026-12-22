@@ -52,7 +52,11 @@ export async function reviewContinuousRenewal(workspace,request){
     }else if(assessment.state==='maintain'){
         phaseSelection=selectCoachPhase(context);
         if(phaseSelection.status==='phase_selection_ready')action='review_next_phase';
-        else if(['COACH_PHASE_PERMISSION_REQUIRED','REVIEWED_PHASE_STRATEGY_REQUIRED','MINIMUM_PHASE_DURATION_NOT_MET'].includes(phaseSelection.reason))
+        else if(['COACH_PHASE_PERMISSION_REQUIRED','REVIEWED_PHASE_STRATEGY_REQUIRED','MINIMUM_PHASE_DURATION_NOT_MET',
+            // A skipped set or a changed roster at the boundary is not a
+            // reason to stop the program: offer the same structure again and
+            // say why the next phase isn't available yet.
+            'PHASE_TRANSITION_EVIDENCE_REQUIRED','PHASE_TRANSITION_ROSTER_NOT_COMPARABLE'].includes(phaseSelection.reason))
             action='review_maintain_structure';
         else return hold('PHASE_REVIEW_REQUIRED',phaseSelection);
     }

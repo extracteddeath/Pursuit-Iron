@@ -25,6 +25,8 @@ object CoachText {
     "frequency" to ("Frequency" to "Change training days per week"),
   )
 
+  private const val CANT_CONVERT = "This program can't switch to Auto Coach. Create a new Auto Coach program instead."
+
   private val reasons = mapOf(
     "TWO_PRODUCTIVE_WEEKS_REQUIRED" to "Coach needs two finished training weeks before it can assess repeated hard misses.",
     "FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED" to "Coach needs recent training weeks it can compare.",
@@ -37,11 +39,27 @@ object CoachText {
     "PAIN_REPORTED" to "You reported discomfort, so this needs your review.",
     "TRAINING_BOUNDARY_NOT_COMPLETED" to "This block isn't finished yet. Coach drafts the next one after its last workout.",
     "CONTINUOUS_PLAN_REQUIRED" to "This program has a fixed end, so there is no next block to draft.",
+    "FIXED_COACH_CONVERSION_WEEK_IN_PROGRESS" to "Finish this week's workouts, then turn on Auto Coach.",
+    "FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK" to CANT_CONVERT,
+    "FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE" to CANT_CONVERT,
+    "FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE" to CANT_CONVERT,
     "ENGINE_UNAVAILABLE" to "The engine isn't running. Restart the app and try again.",
     "ACTIVE_WORKOUT_LOCK" to "Finish the workout in progress first.",
     "PHASE_TRANSITION_EVIDENCE_REQUIRED" to "Coach can't move to the next phase: the last two weeks need every set done as planned.",
     "PHASE_TRANSITION_ROSTER_NOT_COMPARABLE" to "Coach can't move to the next phase: the exercises in the last two weeks differ too much to compare.",
   )
+
+  val sizes = mapOf("small" to "Small", "medium" to "Medium", "large" to "Large")
+
+  // Why a draft repeats its phase. A repeated phase the lifter chose needs no reason.
+  private val phaseReasons = mapOf(
+    "PHASE_TRANSITION_EVIDENCE_REQUIRED" to "This phase repeats because moving on needs every set of the last two weeks done as planned.",
+    "PHASE_TRANSITION_ROSTER_NOT_COMPARABLE" to "This phase repeats because the exercises in the last two weeks differ too much to compare.",
+    "MINIMUM_PHASE_DURATION_NOT_MET" to "This phase repeats because it hasn't run its planned length yet.",
+    "COACH_PHASE_PERMISSION_REQUIRED" to "This phase repeats because Coach may not change phases. You can allow it in Coach.",
+  )
+
+  fun phaseReason(code: String?): String? = phaseReasons[code]
 
   fun reason(code: String?): String? = code?.let { reasons[it] ?: "Coach can't decide yet (${it.lowercase().replace('_', ' ')})." }
 

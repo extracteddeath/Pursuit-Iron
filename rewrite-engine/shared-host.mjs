@@ -303,6 +303,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
     const session=sessionOn(store);
+    // One Coach setting, reviewed and accepted in one call: the host's control
+    // is the lifter's acceptance.
+    const coachSetting=async(s,args)=>{
+        const review=await session.reviewPlanSettings({workspaceRevision:s?.workspaceRevision,...args});
+        if(review?.status!=='operation_review')return {ok:false,reason:review?.reason??review?.status??'REFUSED'};
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+        return a?.status==='transaction_committed'?{ok:true,review}:{ok:false,reason:a?.reason??a?.status??'REFUSED'};
+    };
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -346,18 +354,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const week=plan.weeks.find(w=>w.id===s.view.nextSession?.weekId)??plan.weeks.at(-1),workspaceRevision=s.workspaceRevision;
             const evidence=await session.readCoachBlockEvidence({workspaceRevision,planId:plan.id,planRevision:plan.revision,blockId:week?.blockId});
             const history=await session.readCoachingDecisionHistory({workspaceRevision,offset:0,limit:20});
-            return coachView(s,evidence,history);
+            const limits=plan.continuous?await session.readCoachProposalLimits({workspaceRevision}):null;
+            return coachView(s,evidence,history,limits);
         },
         // The next block as a draft to approve (answerDraft) or decline.
-        // Drafting changes nothing.
-        draftNextBlock:async()=>{
+        // Drafting changes nothing. reopen names a declined draft (coach().declined)
+        // to bring back exactly as it was.
+        draftNextBlock:async({reopen=null}={})=>{
             const s=await session.read();
-            return draftView(s,await session.reviewNextBlock({workspaceRevision:s.workspaceRevision}));
+            return draftView(s,await session.reviewNextBlock({workspaceRevision:s.workspaceRevision,...(reopen?{reconsideredDeclineId:reopen}:{})}),reopen);
         },
         // The lifter's own answer to the draft fingerprint names. A changed plan refuses it.
-        answerDraft:async({fingerprint,accepted}={})=>{
+        answerDraft:async({fingerprint,accepted,reconsiders=null}={})=>{
             if(typeof accepted!=='boolean')return {status:'draft_not_answered',reason:'EXPLICIT_ANSWER_REQUIRED'};
-            const r=accepted?await session.acceptPlanSettings({accepted:true,fingerprint}):await session.declineCoachingReview({fingerprint,declined:true});
+            const r=accepted?await session.acceptPlanSettings({accepted:true,fingerprint,...(reconsiders?{reconsideredDeclineId:reconsiders}:{})}):await session.declineCoachingReview({fingerprint,declined:true});
             const ok=accepted?['transaction_committed','transaction_already_applied']:['coaching_decline_recorded','coaching_decline_already_recorded'];
             return ok.includes(r?.status)?{status:accepted?'draft_approved':'draft_declined'}:{status:'draft_not_answered',reason:r?.reason??r?.status??'REFUSED'};
         },
@@ -370,10 +380,24 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         setCoachPermission:async({id,on}={})=>{
             const s=await session.read(),c=s?.view?.plan?.continuous;
             if(!c||!Object.hasOwn(c.permissions??{},id)||typeof on!=='boolean')return {status:'permission_not_changed',reason:'COACH_PERMISSION_REQUIRED'};
-            const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'coaching',preset:c.preset,permissions:{...c.permissions,[id]:on}});
-            if(r?.status!=='operation_review')return {status:'permission_not_changed',reason:r?.reason??r?.status??'REFUSED'};
-            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
-            return a?.status==='transaction_committed'?{status:'permission_changed'}:{status:'permission_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+            const r=await coachSetting(s,{kind:'coaching',preset:c.preset,permissions:{...c.permissions,[id]:on}});
+            return r.ok?{status:'permission_changed'}:{status:'permission_not_changed',reason:r.reason};
+        },
+        // Auto Coach on or off. Off pauses it: the block runs as written. On
+        // resumes it, or converts a fixed program, whose weeks stay as they are;
+        // afterWeek is then the last of them. Undo is undoCoachDecision.
+        setAutoCoach:async({on}={})=>{
+            const s=await session.read(),plan=s?.view?.plan,c=plan?.continuous;
+            if(!plan||typeof on!=='boolean')return {status:'auto_coach_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            const r=await coachSetting(s,{kind:'coaching',preset:on?'auto_coach':'guided',...(c?{permissions:c.permissions}:{})});
+            if(!r.ok)return {status:'auto_coach_not_changed',reason:r.reason};
+            const last=c?null:plan.weeks.findIndex(w=>w.id===r.review.proposal?.transition?.boundaryWeekId);
+            return {status:'auto_coach_changed',converted:!c,afterWeek:last===null||last<0?null:last+1};
+        },
+        // How far one draft may change the block: small, medium, large, or null for no limit.
+        setCoachProposalSize:async({size=null}={})=>{
+            const r=await coachSetting(await session.read(),{kind:'coach_proposal_size',proposalSize:size});
+            return r.ok?{status:'proposal_size_changed'}:{status:'proposal_size_not_changed',reason:r.reason};
         },
         // A host's gym, registered as the engine's default gym so it can set
         // loads: exact barbell and smith plates and a dumbbell range. Machines

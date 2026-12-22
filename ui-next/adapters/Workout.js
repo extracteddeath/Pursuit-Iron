@@ -275,7 +275,11 @@ export class WorkoutAdapter extends Adapter{
         // logged today. The engine still checks every load that is logged.
         const prev=t.load==null&&row.kind==='working'?(this.active?.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&
             r.identity?.slotId===row.identity?.slotId&&r.actual&&r.actual.unit===t.unit).sort((a,b)=>(a.completedAt??0)-(b.completedAt??0)).at(-1):null;
-        return {w:t.load==null?(prev?num(prev.actual.load):''):num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+        // With nothing logged today, start from what was lifted on this set
+        // last time (same row, same unit); the engine still checks the load.
+        const last=t.load==null&&row.kind==='working'&&!prev?this.wv?.previousActuals?.byRowId?.[row.id]?.actual:null;
+        const lastLoad=last&&last.unit===t.unit&&Number.isFinite(last.load)?last.load:null;
+        return {w:t.load==null?(prev?num(prev.actual.load):lastLoad!=null?num(lastLoad):''):num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
     loadable(ex,w){

@@ -204,7 +204,7 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
     catalog=mergeHistoricalCustomCatalog(catalog,replayed);
     if(!catalog)return {status:'unavailable',reason:'CUSTOM_EXERCISE_HISTORY_CREDIT_REVIEW_REQUIRED'};
     const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
-    const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m));
+    const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m),['region.lats','region.upper_back']);
     const result=executablePredecessor({sessions},catalog,ids);
     if(result.status!=='predecessor_ready')return {status:'unavailable',reason:result.reason};
     const rows=result.predecessor.ledger.filter(r=>r.actual>0).map(r=>({id:r.id,name:r.id.split('.')[1],sets:r.actual/1000}));
@@ -227,7 +227,9 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
     });
     return {status:'ready',workouts:recent.length,workingSets:result.predecessor.workingSets,
         partial:coverage.scope==='replay_history_only',direct:rows.filter(r=>r.id.startsWith('direct.')),
-        credited:rows.filter(r=>r.id.startsWith('fractional.')),recovery};
+        credited:rows.filter(r=>r.id.startsWith('fractional.')),
+        // Lats and upper back credited work (views of back work, not extra sets).
+        regions:rows.filter(r=>r.id.startsWith('region.')),recovery};
 }
 // Display-only actuals. Never feed these into load selection. Match the
 // physical equipment and exact working-set position; do not merge sessions

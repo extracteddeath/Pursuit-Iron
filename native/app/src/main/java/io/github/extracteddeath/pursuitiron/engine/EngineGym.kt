@@ -8,6 +8,9 @@ package io.github.extracteddeath.pursuitiron.engine
 
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymStations
+import io.github.extracteddeath.pursuitiron.model.GymType
+import iron.shared.BuilderChoices
+import iron.shared.CatalogLift
 import iron.shared.HostGym
 import iron.shared.HostStation
 
@@ -41,6 +44,34 @@ object EngineGym {
       dumbbellStepLbs = if (hasDumbbells) (if (d.stepLbs <= 2) 5 else d.stepLbs).toDouble() else null,
       stations = stations(g),
     )
+  }
+
+  /**
+   * The same choices, for this gym: its equipment, without the machine lifts it
+   * doesn't have. The engine's "machine" covers every machine on a full gym
+   * floor, so a home gym with one leg curl would otherwise get a pec deck.
+   */
+  fun fit(choices: BuilderChoices, g: GymProfile, catalog: List<CatalogLift>): BuilderChoices =
+    choices.copy(equipment = from(g).equipment, excludedExerciseIds = missingMachineLifts(g, catalog))
+
+  /**
+   * Lifts that need a machine this gym doesn't have. A commercial gym has a full
+   * floor, less any listed machine switched off. Any other gym has only the
+   * machines it lists; one the lifter added counts for the lifts it is named after.
+   */
+  fun missingMachineLifts(g: GymProfile, catalog: List<CatalogLift>): List<String> {
+    val (on, off) = g.machines.filter { it.category == "Machines" && it.id != "smith" }.partition { it.enabled }
+    val named = on.filter { it.id !in GymStations.MACHINE_LIFTS }.map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }
+    val owned = on.flatMap { GymStations.MACHINE_LIFTS[it.id].orEmpty() }.toSet()
+    val switchedOff = off.flatMap { GymStations.MACHINE_LIFTS[it.id].orEmpty() }.toSet()
+    val everything = from(g).equipment.toSet()
+    val withoutMachines = everything - setOf("machine", "leg_press")
+    return catalog.filter { lift ->
+      val name = lift.name.lowercase()
+      val here = lift.id in owned || named.any { it in name || name in it }
+      !here && lift.possibleWith(everything) && !lift.possibleWith(withoutMachines) &&
+        (g.gymType != GymType.Commercial || lift.id in switchedOff)
+    }.map { it.id }
   }
 
   private fun stations(g: GymProfile): List<HostStation> {

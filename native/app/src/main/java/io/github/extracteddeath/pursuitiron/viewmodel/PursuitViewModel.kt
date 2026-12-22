@@ -15,6 +15,7 @@ import iron.shared.reconstructPlan
 import iron.shared.selectPlan
 import iron.shared.undoPlanChange
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import iron.shared.catalog
 import iron.shared.createPlan
 import iron.shared.today
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
@@ -582,20 +583,23 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // [created] is the notice for the new program, [undo] its Undo.
     private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String, undo: () -> Unit) {
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
-        val choices = builder.choices(draft, _uiState.value.userProfile.experience)
+        val state = _uiState.value
+        val choices = builder.choices(draft, state.userProfile.experience)
         val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
         postNotice(if (note == null) created else "$created. $note", "Undo", undo)
         if (choices == null) return
         // The engine answers later: say so only while this is still the active program.
         fun previewOnly() {
             if (_uiState.value.activeProgramId == programId) {
-                postNotice("$created. Preview only: the engine didn't build it with these choices", "Undo", undo)
+                postNotice("$created. Preview only: the engine didn't build it with these choices and ${state.activeGym.name}'s equipment", "Undo", undo)
             }
         }
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
-                val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
-                if (engine.createPlan(choices) == "transaction_committed") engine.today() else null
+                // Built for the gym that was active when the lifter pressed Create.
+                val engine = engineWithGym(state)
+                val fitted = io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(choices, state.activeGym, engine.catalog())
+                if (engine.createPlan(fitted) == "transaction_committed") engine.today() else null
             }.onSuccess { today ->
                 val planId = today?.program?.planId ?: return@onSuccess previewOnly()
                 _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }

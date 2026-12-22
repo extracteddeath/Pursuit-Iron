@@ -143,6 +143,8 @@ data class BuilderChoices(
   val goal: String? = null,
   /** Engine muscle id → maintenance, high, specialization or primary. A muscle left out is normal. */
   val musclePriorities: Map<String, String> = emptyMap(),
+  /** Catalog lifts the program must not use. */
+  val excludedExerciseIds: List<String> = emptyList(),
 ) {
   fun toJson(): JsonObject = buildJsonObject {
     put("name", name); put("operation", operation); put("experience", experience)
@@ -153,7 +155,7 @@ data class BuilderChoices(
     put("includeWarmups", true); put("automaticPairing", "none"); put("strengthStyle", strengthStyle)
     put("split", split); put("count", count)
     put("phases", buildJsonArray { phases.forEach { (phase, weeks) -> add(buildJsonObject { put("phase", phase); put("weeks", weeks) }) } })
-    put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(emptyList()))
+    put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(excludedExerciseIds.map { JsonPrimitive(it) }))
     preset?.let { put("preset", it) }; goal?.let { put("goal", it) }
   }
 }

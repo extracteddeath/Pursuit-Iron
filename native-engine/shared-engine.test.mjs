@@ -212,6 +212,49 @@ test('Coach for a native host: observe a block, draft the next, decline, approve
     console.log('SHARED_COACH',JSON.stringify({observed:c.observed,draft:{...again,muscles:again.muscles.length},history:c.history.map(h=>h.operation+' '+h.outcome+' '+h.reason)}));
 });
 
+test('schedule for a native host: fixed weekdays, training early and late, moving, skipping and undoing',{timeout:900000},async()=>{
+    let saved=null,host;
+    const day=async d=>{host=bareEngine();await host.open(saved,d);};
+    const ask=async(m,arg)=>{const r=await host.call(m,arg);if(r.saved)saved=r.saved;return r.result;};
+    const train=async()=>{const q=(await ask('previewWorkout')).exercises;
+        return (await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??100,reps:y.reps,rir:2}))}))})).status;};
+    await day('2026-12-21'); // a Monday
+    assert.equal((await ask('schedule')).status,'schedule_unavailable');
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,minutes:40,operation:'create_program'})).status,'transaction_committed');
+    let v=await ask('schedule');
+    assert.equal(v.fixed,false);assert.equal(v.days.length,3);assert.equal(v.upcoming[0].date,null);
+    assert.deepEqual(await ask('trainToday'),{status:'schedule_unchanged'});
+    assert.equal((await ask('changeSchedule',{action:'weekdays',weekdays:[0,2]})).status,'schedule_not_changed','one weekday for each day');
+    const fixed=await ask('changeSchedule',{action:'weekdays',weekdays:[4,0,2]});
+    assert.equal(fixed.status,'schedule_changed',JSON.stringify(fixed));assert.ok(fixed.operationId);
+    v=await ask('schedule');
+    assert.deepEqual(v.days.map(d=>d.weekday),[0,2,4]);assert.deepEqual(v.upcoming.slice(0,3).map(e=>e.date),['2026-12-21','2026-12-23','2026-12-25']);
+    assert.equal(await train(),'workout_recorded');
+    const monday=saved;
+
+    await day('2026-12-22'); // a day early
+    assert.equal((await ask('schedule')).canStart,false);
+    const early=await ask('trainToday');
+    assert.deepEqual([early.status,early.from],['schedule_changed','2026-12-23'],JSON.stringify(early));
+    assert.equal(await train(),'workout_recorded');
+
+    saved=monday;await day('2026-12-24'); // Wednesday was missed
+    v=await ask('schedule');assert.equal(v.upcoming[0].missed,true);
+    assert.equal((await ask('trainToday')).status,'schedule_changed');
+    assert.equal(await train(),'workout_recorded');
+
+    saved=monday;await day('2026-12-24');
+    const id=(await ask('schedule')).upcoming[0].id,skip=await ask('changeSchedule',{action:'skip',sessionId:id});
+    assert.equal(skip.status,'schedule_changed');assert.equal((await ask('schedule')).skipped[0].id,id);
+    assert.equal((await ask('undoPlanChange',{operationId:skip.operationId})).status,'plan_change_undone');
+    assert.equal((await ask('schedule')).skipped.length,0);
+    assert.equal((await ask('changeSchedule',{action:'move',sessionId:id,date:'2026-12-26',rest:true})).status,'schedule_changed');
+    assert.equal((await ask('schedule')).upcoming[0].date,'2026-12-26');
+    assert.equal((await ask('changeSchedule',{action:'any_day'})).status,'schedule_changed');
+    assert.deepEqual([(await ask('schedule')).fixed,(await ask('schedule')).canStart],[false,true]);
+    assert.equal((await ask('changeSchedule',{action:'nope'})).status,'schedule_not_changed');
+});
+
 test('Coach options: change size, pause and resume, and a fixed program turned over to Auto Coach',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;

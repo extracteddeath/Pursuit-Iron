@@ -271,6 +271,28 @@ export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}
             declines:outcomes.map(x=>x.declines??[])});
     }
     if(!slots.some(x=>x.selected))return unresolved('EXPERIMENT_SLOT_NOT_FOUND');
+    // A protected lift (a strength anchor) that met its target before the
+    // trial and then missed it during the trial is a tradeoff the athlete
+    // weighs; the extra set is never credited as a win over it (register
+    // I19, case A051). A skipped working position counts as a miss.
+    const protectedSlots=new Set(window.flatMap(w=>w.sessions.flatMap(s=>s.exercises
+        .filter(e=>['primary_strength','secondary_strength'].includes(e.prescription?.role))
+        .map(e=>JSON.stringify([s.dayId,e.slotId])))));
+    const metTarget=r=>!!r&&Array.from({length:r.plannedWorkingSets},(_,k)=>r.sets.find(t=>t.position===k+1)).every(t=>{
+        if(!t||t.status!=='performed')return false;
+        const low=Number.isInteger(t.issuedReps)?t.issuedReps:r.progressionContext?.reps?.[0];
+        return !Number.isInteger(low)||t.reps>=low;
+    });
+    const protectedMisses=[];
+    for(const r of original){
+        if(!protectedSlots.has(JSON.stringify([r.dayId,r.identity.slotId]))||!metTarget(r))continue;
+        groups.slice(4).forEach((g,j)=>{
+            const x=g.find(y=>identity(y)===identity(r));
+            if(!metTarget(x))protectedMisses.push({slotId:r.identity.slotId,dayId:r.dayId,exerciseId:r.identity.exerciseId,followupWeek:j+1});
+        });
+    }
+    if(protectedMisses.length)return {...base,status:'volume_experiment_review',observedMilliSets:doses,slots,protectedMisses,
+        outcome:'protected_lift_tradeoff',recommendation:'REVIEW_WITH_ATHLETE_BEFORE_FURTHER_DOSE_CHANGE'};
     // Require the same improvement metric in both final exposures;
     // alternating isolated metrics are not sustained matched improvement.
     const sustained=slots.some(x=>x.gains.at(-2).some(metric=>x.gains.at(-1).includes(metric)));
@@ -292,7 +314,7 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
     const existing=planWeekHistory(p).findLast(w=>w.volumeExperiment);
     if(existing){
         const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
-        const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'];
+        const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'];
         const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'];
         // Acknowledge an interrupted experiment without claiming a result.
         // Pending evidence and corrupt provenance are never closable here.
@@ -358,7 +380,7 @@ export function reviewVolumeExperimentReversal({workspace,planId,catalog,asOf,ta
         return refused('CURRENT_COMPLETED_EXPERIMENT_REQUIRED');
     const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
     if(outcome.status!=='volume_experiment_review'||
-        !['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome.outcome))
+        !['no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'].includes(outcome.outcome))
         return refused('REVERSAL_OUTCOME_REVIEW_REQUIRED',outcome);
     if((p.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===first.id&&eq(d.outcome,outcome)))
         return refused('EXPERIMENT_ALREADY_RESOLVED');
@@ -382,7 +404,7 @@ export function reviewVolumeExperimentReversal({workspace,planId,catalog,asOf,ta
 }
 
 
-const measuredOutcomes=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'];
+const measuredOutcomes=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'];
 const inconclusiveOutcomes=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'];
 
 // Acknowledgement only: does not issue work, change dose, or promise

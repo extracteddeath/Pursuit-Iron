@@ -575,10 +575,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineWeeks = MutableStateFlow<iron.shared.PlanWeeks?>(null)
     val engineWeeks: StateFlow<iron.shared.PlanWeeks?> = _engineWeeks.asStateFlow()
 
-    private suspend fun followEngineWeeks() = _engineToday.collect { today ->
-        _engineWeeks.value = if (today?.program == null) null else runCatching {
-            io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).planWeeks()
-        }.getOrNull()
+    private suspend fun followEngineWeeks() {
+        _engineToday.collect { today ->
+            _engineWeeks.value = if (today?.program == null) null else runCatching {
+                io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).planWeeks()
+            }.getOrNull()
+        }
     }
 
     fun refreshEngineToday() {

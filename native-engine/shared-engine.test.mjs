@@ -141,6 +141,9 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     const sets=ex.map((e,i)=>({slotId:e.slotId,sets:Array.from({length:e.sets-(i===ex.length-1?1:0)},()=>({load:100,reps:8,rir:2}))}));
     const nothing=await host.call('recordWorkout',{exercises:[{slotId:ex[0].slotId,sets:[]}]});
     assert.equal(nothing.result.reason,'NO_LOGGED_SETS');assert.equal(nothing.saved,undefined,'nothing logged starts nothing');
+    const fresh=(await host.call('planWeeks')).result;
+    assert.equal(fresh.status,'plan_weeks_ready',JSON.stringify(fresh).slice(0,200));assert.equal(fresh.weeks.length,t.program.weeks);
+    assert.ok(fresh.weeks.every(w=>w.done===0&&w.planned>0&&w.muscles.length>0),'a new program shows its weeks before any workout');
     const r=await host.call('recordWorkout',{exercises:sets});
     assert.equal(r.result.status,'workout_recorded',JSON.stringify(r.result));
     assert.equal(r.result.completed,t.program.total-1);

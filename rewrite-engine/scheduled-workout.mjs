@@ -753,9 +753,10 @@ export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issu
 
 // Read-only, one-session substitution authority. The exact source week
 // stays intact; audit a detached candidate and retain both identities in
-// the issued workout. This first slice is ordinary finite-plan work only;
-// continuous dose/recovery and already-issued week edits need their own
-// evidence reconciliation before they are enabled.
+// the issued workout. Continuous (Auto Coach) plans may swap too: the
+// replacement's sets count as performed work for the week, never as
+// comparable progression evidence for the planned exercise (see
+// coach-assessment). Already-issued week edits stay out of scope.
 export function reviewSessionOnlySubstitution(workspace,request){
     if(!validWorkspace(workspace)||workspace.activeWorkout||request?.expectedWorkspaceRevision!==workspace.revision||
         dayNumber(request.today)===null||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
@@ -763,7 +764,7 @@ export function reviewSessionOnlySubstitution(workspace,request){
         return fail('INVALID_OR_STALE_SESSION_SUBSTITUTION');
     const plan=planFor(workspace,request.planId);
     if(!plan||plan.revision!==request.expectedPlanRevision||!validatePlanHistory(plan)||!validateCalendar(plan)||
-        plan.continuous||plan.customCatalogSnapshots||plan.legacyPercentageMigration)
+        plan.customCatalogSnapshots||plan.legacyPercentageMigration)
         return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
     const next=calendarToday(plan,request.today);
     if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');

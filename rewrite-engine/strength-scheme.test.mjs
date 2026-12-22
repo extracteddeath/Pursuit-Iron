@@ -166,10 +166,26 @@ test('top and backoff advance together only when all working positions support t
 test('top/backoff regression is bounded and incomplete, manual or changed-phase work requires review',()=>{
     const poor=exposure();poor.sets[0].reps=2;poor.sets[0].rir=1;
     assert.deepEqual(automatic(poor).targets.map(t=>t.load),[220,195,195,195]);
+    // A skipped, manual or off-weight back-off repeats the verified top set
+    // with planned back-offs and earns nothing; it never stops the lift.
     const incomplete=exposure();incomplete.sets[3].status='skipped';
-    assert.equal(automatic(incomplete).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const held=automatic(incomplete);
+    assert.equal(held.reason,'TOP_BACKOFF_INCOMPLETE_HOLD');
+    assert.deepEqual(held.targets.map(t=>[t.load,t.reps]),[[225,3],[200,4],[200,4],[200,4]]);
+    assert.equal(held.evidence.missedSets,1);assert.equal(held.mayAutoApply,false);
     const manual=exposure();manual.sets[1].nonComparable=true;
-    assert.equal(automatic(manual).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    assert.equal(automatic(manual).reason,'TOP_BACKOFF_INCOMPLETE_HOLD');
+    const heavy=exposure();for(const r of heavy.sets.slice(1))r.load=225;
+    assert.deepEqual(automatic(heavy).targets.map(t=>t.load),[225,200,200,200]);
+    // Without the top set, the last verified top set is the basis; with none, review.
+    const noTop=exposure({completedAt:2000,receiptId:'later'});noTop.sets[0].status='skipped';
+    assert.equal(automatic(noTop).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const fromEarlier=reviewTopBackoff({scheme,inventory,identity,history:[exposure(),noTop],asOf:3000});
+    assert.equal(fromEarlier.reason,'TOP_BACKOFF_INCOMPLETE_HOLD');assert.equal(fromEarlier.referenceId,'later');
+    assert.equal(fromEarlier.targets[0].load,225);
+    // Pain or an interruption is still a review.
+    const hurt=exposure();hurt.sets[2].status='skipped';hurt.sets[1].pain=true;
+    assert.equal(automatic(hurt).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
     const changed=compileTopBackoff({phase:'peak',role:'primary_strength',sets:3,rir:2,experience:'advanced'});
     assert.equal(automatic(exposure(),changed).reason,'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
     const nextRir=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:1,experience:'advanced'});

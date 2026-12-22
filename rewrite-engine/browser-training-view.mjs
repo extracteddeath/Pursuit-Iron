@@ -1265,6 +1265,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
         E1RM_TIME_LIMITED_HOLD:'Keep the verified working weight after a shortened workout. No new estimated-strength increase was earned.',
+        TOP_BACKOFF_INCOMPLETE_HOLD:'Some back-off sets were skipped or done at another weight last time. Repeat the verified top set with planned back-offs; no increase this time.',
         TOP_BACKOFF_TIME_LIMITED_HOLD:'Keep the verified top set and back-off weights after a shortened workout. No new intensity increase was earned.',
         HOLD_REVIEWED_REP_BRIDGE:'Repeat the reviewed flexible rep target. The previous effort or set results did not support another progression step yet.',
         SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD:'The plan changed after a shortened workout. Keep the verified weight and follow the new reviewed set and rep targets; no increase was earned.',

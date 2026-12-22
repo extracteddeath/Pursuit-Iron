@@ -50,7 +50,7 @@ try{
     await page.waitForSelector('[data-gym-loads=barbell]');
     for(const k of ['barbell','dumbbell','cable'])assert.ok(await page.$('[data-gym-loads='+k+']'),k+' weights are asked');
     await fill('input[name=db-step]','2.5');
-    await tap(/^Continue$/);
+    await tap(/^Save gym and continue$/);
     await page.waitForSelector('select[name=sex]',{timeout:30000});
     const gym=await page.evaluate(async()=>{const s=globalThis.__nx.session,r=await s.read();const g=await s.readGymDashboard({workspaceRevision:r.workspaceRevision});
         const d=g.registry.gyms.find(x=>x.id===g.registry.defaultGymId);return {id:d.id,stocks:d.stocks.map(x=>[x.id,x.inventory.kind,x.inventory.increment??x.inventory.barWeight??null]),movements:d.movements.length};});

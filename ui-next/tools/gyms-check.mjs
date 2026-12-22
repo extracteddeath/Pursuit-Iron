@@ -3,7 +3,7 @@
 // each change lands in the registry (re-read and re-rendered by the adapter).
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {extname,join} from 'node:path';
 import puppeteer from 'puppeteer-core';
-const root='/home/claude/wt-main';
+const root=new URL('../../',import.meta.url).pathname;
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{try{const p=join(root,decodeURIComponent(new URL(req.url,'http://x').pathname));res.writeHead(200,{'Content-Type':types[extname(p)]??'application/octet-stream'});res.end(await readFile(p));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(8777,'127.0.0.1',r));

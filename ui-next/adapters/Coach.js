@@ -116,10 +116,10 @@ export class CoachAdapter extends Adapter{
                 {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
-                flip:()=>this.ctx.go('CoachPermissions')};}),
+                flip:()=>this.ctx.go('CoachManage')};}),
             queuedOn:!!(plan.futureBlockIntent?.proposed||(this.queuedKey===key&&this.queued)),
             queuedTxt:queuedText(plan.futureBlockIntent?.proposed??(this.queuedKey===key?this.queued?.queued:null),s)+' · applies only after you review the next block',
-            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachManage')
         };
     }
 }

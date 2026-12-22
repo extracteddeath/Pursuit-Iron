@@ -248,7 +248,7 @@
 .nx [class^="b-"] .pi{padding-bottom:0}
 .nx [data-shell-nav] [class^="b-"] main{padding-bottom:96px!important}
 @media (min-width:840px){.nx [data-shell-nav] [class^="b-"] main{padding-bottom:24px!important}}
-.nx [data-shell-nav] .nx-classic{padding-bottom:96px}@media (min-width:840px){.nx [data-shell-nav] .nx-classic{padding-bottom:0}}
+
 /* Progression engine sheet (Android ProgressionRulesSheet). */
 .nx-ptabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--sch)}
 .nx-ptabs button{height:42px;border-radius:10px;font-size:14px;font-weight:500;color:var(--osv)}

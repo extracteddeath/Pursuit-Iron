@@ -119,9 +119,9 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
-        insight:schedulingInsight??readinessInsight??(reviewCount?{t:'Loads reviewed before training.',
-            d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
-        primary:'Review and start',outlook:audited,
+        insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
+            d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
+        primary:'Start workout',outlook:audited,
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
+            tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

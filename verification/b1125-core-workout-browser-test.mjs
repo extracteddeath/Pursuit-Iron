@@ -57,7 +57,8 @@ try{
     assert.doesNotMatch(await text(),/Arm pump|Hotel gym/,'Plan shows no demo routines');
 
     // Start the next workout and log the first set.
-    await tap(/^Start workout$/);await until(/Review before starting/);await tap(/^Start workout$/);
+    // Start goes straight into the workout; new lifts get their weight during it.
+    await tap(/^Start workout$/);
     await page.waitForSelector('[aria-label="Set 1 weight"]',{timeout:30000});
     await fill('[aria-label="Set 1 weight"]','50');await fill('[aria-label="Set 1 reps"]','10');await tap(/^Log$/);
     await until(/1\/\d+ sets/);

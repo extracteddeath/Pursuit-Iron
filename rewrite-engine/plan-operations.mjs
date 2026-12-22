@@ -5068,22 +5068,32 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         const personalStrength=customPhaseAction&&source.preferences.goal==='powerbuilding'&&phaseSelection&&
             phaseSelection.fromPhase!==phaseSelection.nextPhase?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
-        let result=request.construction.kind==='automatic'?
+        // Register I11 and I37: Refresh or Optimize of an approved automatic
+        // plan with no training done yet (so no new evidence) and no new
+        // settings rebuilds its saved recipe
+        // first, exactly as creation built it (constrained review included).
+        // When that reproduces every approved week, the plan is unchanged.
+        // Rebuilding with retention instead took a different construction
+        // path and silently added sets on each Refresh (B076, B077) or
+        // failed with MINIMUM_DOSE_UNRESOLVED (G10, G63, G64).
+        let result=null;
+        if((op==='refresh'||op==='optimize')&&source&&!coverage&&request.construction.kind==='automatic'&&
+            source.weeks.every(w=>w.status==='planned')&&
+            constructionInput.reviewedTopologyEdits===undefined&&!personalStrength&&!exactAutomaticPersonalCopy){
+            const {retentionWeeks,lockedWeeks,swapRetentionWeeks,...recipe}=constructionInput;
+            const baseline=planAutomaticCycle(recipe,{allowConstrainedReview:true});
+            // Creation pairs the generated weeks afterwards; do the same.
+            const pairing=source.preferences.automaticPairing;
+            const weeks=baseline.proposal?.weeks?.map(w=>['ordered_sequence','superset'].includes(pairing)?
+                reviewGeneratedPairs(w,constructionInput.catalog,pairing)??w:w);
+            if(baseline.status==='cycle_constructed_for_review'&&weeks?.length===source.weeks.length&&
+                source.weeks.every((w,i)=>same(executable(w),executable(weeks[i]))))
+                result={...baseline,proposal:{...baseline.proposal,weeks}};
+        }
+        result??=request.construction.kind==='automatic'?
             constructionInput.reviewedTopologyEdits!==undefined?rebuildReviewedAutomaticTopology(constructionInput):
             planAutomaticCycle(constructionInput,{allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
                 ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
-        // Register I11: a plan approved through the constrained (shortfall)
-        // review must still rebuild. Retry with that review, and keep the
-        // result only when it reproduces every approved week exactly: the
-        // athlete already accepted those shortfalls, and nothing new is
-        // reduced or inferred. Any difference keeps the refusal.
-        if(result.status!=='cycle_constructed_for_review'&&source&&!coverage&&request.construction.kind==='automatic'&&
-            constructionInput.reviewedTopologyEdits===undefined&&!personalStrength){
-            const retry=planAutomaticCycle(constructionInput,{allowConstrainedReview:true});
-            const weeks=retry.proposal?.weeks;
-            if(retry.status==='cycle_constructed_for_review'&&weeks?.length===source.weeks.length&&
-                source.weeks.every((w,i)=>same(executable(w),executable(weeks[i]))))result=retry;
-        }
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),
             ...result.proposal.weeks.map(w=>({...w,absoluteWeek:w.absoluteWeek+coverage.offset}))]:result.proposal.weeks;

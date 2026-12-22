@@ -8,6 +8,8 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
@@ -402,9 +404,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         createPlanFromChoices:async choices=>{
             // The split's own defaults first, as the web builder applies them
             // (for example PHAT's power-day lifts). Authored lifts are kept.
-            const seeded=choices&&typeof choices.split==='string'?
-                editBuilderTopology({...choices,split:null,anchors:Array.isArray(choices.anchors)?choices.anchors:[]},choices.split,choices.count):null;
-            const q=seeded?.split?seeded:choices;
+            const {mainLifts,...given}=choices??{};
+            const seeded=typeof given.split==='string'?
+                editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
+            const q=seeded?.split?seeded:given;
+            // A strength or powerbuilding goal without lifts of its own gets the
+            // default main lifts (mainLifts names the goal).
+            if(mainLifts&&seeded?.split&&!q.anchors.length&&Array.isArray(q.equipment)){
+                const gear=new Set(q.equipment),out=new Set(q.excludedExerciseIds??[]);
+                q.anchors=defaultMainLifts({...q,mainLifts},EXERCISES,ex=>catalogExerciseEligible(ex,gear,q.allowBodyweight!==false,out));
+            }
             const n=normalizeBuilderChoices(q);
             if(n?.status!=='builder_ready')return n;
             const s=await session.read();

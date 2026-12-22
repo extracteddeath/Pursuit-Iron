@@ -2506,6 +2506,37 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         if(event.approved!==true||fresh.status!==(average?'average_working_draft_review':'remaining_working_load_review')||JSON.stringify(fresh)!==JSON.stringify(q))
             return fail(fresh.reason??'EXACT_LEVEL_APPROVAL_REQUIRED',fresh);
     }
+    // Discard: the athlete throws the active workout away. Nothing is
+    // recorded; a scheduled session goes back to the calendar as planned and
+    // any training max approved inside it is revoked. Only an explicit,
+    // approved event for the current revision applies.
+    if(event.type==='discard_workout'){
+        if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,type,workoutId'||
+            !key(event.id)||event.workoutId!==state.workoutId||event.expectedRevision!==state.revision||
+            !int(event.at,state.lastEventAt??0,Number.MAX_SAFE_INTEGER))return fail('EXPLICIT_WORKOUT_DISCARD_APPROVAL_REQUIRED');
+        let next={...structuredClone(workspace),revision:workspace.revision+1};
+        if(state.issuance.freestyle===undefined){
+            const source=planFor(workspace,state.issuance.planId);
+            const plan=source&&structuredClone(source),entry=plan?.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
+            if(!entry)return fail('ISSUED_CALENDAR_LINK_MISSING');
+            if(plan.trainingMaxBases?.some(b=>b.discovery?.workoutId===state.workoutId)){
+                plan.trainingMaxBases=plan.trainingMaxBases.filter(b=>b.discovery?.workoutId!==state.workoutId);
+                if(!validTrainingMaxRegistry(plan))return fail('DISCARDED_WORKOUT_REGISTRY_CONFLICT');
+            }
+            entry.status='planned';delete entry.workoutId;delete entry.startedOn;
+            if(scheduleMode(plan.calendar)==='flexible')entry.date=null;
+            const week=plan.weeks.find(w=>w.id===entry.weekId);
+            if(!week)return fail('ISSUED_WEEK_MISSING');
+            week.status=plan.calendar.entries.some(e=>e.weekId===week.id&&e.status!=='planned')?'issued':'planned';
+            plan.revision++;
+            if(!validateCalendar(plan))return fail('DISCARDED_WORKOUT_CALENDAR_CONFLICT');
+            next=nextState(workspace,plan);
+        }
+        next.activeWorkout=null;
+        if(next.trainingNotes)next.trainingNotes=next.trainingNotes.filter(n=>!(n.scope?.kind==='session'&&n.scope.workoutId===state.workoutId));
+        delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;
+        return ready(next,'WORKOUT_DISCARDED');
+    }
     if(state.issuance.freestyle!==undefined)return applyFreestyleEvent(workspace,state,event);
     // A cold-replayed active trial must still possess its original
     // predecessor authority before recording another optional stage.

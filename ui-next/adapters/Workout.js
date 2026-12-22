@@ -424,7 +424,12 @@ export class WorkoutAdapter extends Adapter{
                 if(!this.fail(r,'Couldn\'t undo'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' un-logged');
                 return;
             }
-            if(row.status==='skipped')return;
+            if(row.status==='skipped'){
+                // B1127: a skipped set goes back to pending with a tap.
+                const r=await this.ev('undo',{rowId:row.id});
+                if(!this.fail(r,'Couldn\'t bring the set back'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' back to do');
+                return;
+            }
             const submittedDraft=this.drafts[row.id],d=this.draft(row),w=Number(d.w),reps=Number(d.r);
             if(d.w===''){this.snack('Enter the weight you used');return;}
             if(!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter the reps you did');return;}
@@ -926,14 +931,21 @@ export class WorkoutAdapter extends Adapter{
         const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>loggerActualEstimate(r)??0));
             return {d:DAY(s.at),sets,e:e||'—',rad:radOf(k,sess.length),ampOn:false,amp:''};});
         const finish=async()=>{
+            // B1127: with no working set logged there is nothing to save, so
+            // finishing offers discard instead of skipping every set.
+            if(!this.active.rows.some(r=>r.kind==='working'&&r.status==='performed')){
+                this.setState({sheet:'leave',discardConfirm:false});this.snack('Nothing logged yet. Discard the workout, or log a set first.');return;}
             // Pending rows are recorded as skipped (omitted, not failed), then the workout finishes.
+            const skipped=[];
+            const putBack=async()=>{for(const id of skipped.reverse())await this.ev('undo',{rowId:id});};
             for(const r of this.active.rows.filter(x=>x.status==='pending')){
                 const res=await this.ev('skip',{rowId:r.id});
-                if(this.fail(res,'Couldn\'t finish'))return;
+                if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
+                skipped.push(r.id);
             }
             const workoutId=this.active.workoutId;
             const res=await this.ev('finish');
-            if(this.fail(res,'Couldn\'t finish'))return;
+            if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
             if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'create',text:st.finNote.trim()}));
             this.setState({saved:true,sheet:null});
             this.ctx.go('Recap',{workoutId,performance:res.performance??null});
@@ -953,11 +965,18 @@ export class WorkoutAdapter extends Adapter{
             sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
             closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.wv.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
+            discardLabel:st.discardConfirm?(doneAll?'Tap again to delete '+doneAll+(doneAll===1?' set':' sets'):'Tap again to discard'):'Discard workout',
+            discardGo:async()=>{
+                if(!st.discardConfirm){this.setState({discardConfirm:true});return;}
+                const r=await this.ev('discard_workout',{approved:true});
+                this.setState({discardConfirm:false});
+                if(this.fail(r,'Couldn\'t discard'))return;
+                this.setState({sheet:null});this.ctx.go('Main');this.ctx.toast?.('Workout discarded');},
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
             ...this.swapVals(ex),
             shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:sh==='hurt',shSwap:sh==='swap',shInfo:false,shHist:false,
             openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
-            openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
+            openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave',{discardConfirm:false}),openAdd:()=>sk('add'),
             openSwap:()=>void this.openSwap(ex),openProg:()=>this.setState({sheet:null,prog:{slotId:ex.slotId}}),
             exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
             tabToday:(st.exTab||'today')==='today',tabHist:st.exTab==='hist',tabAbout:st.exTab==='about',

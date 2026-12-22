@@ -913,8 +913,17 @@ test('one-set dose experiment appends an audited executable week after four actu
             assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].outcome.outcome,'no_sustained_matched_improvement');
-            assert.equal(applyScheduledWorkoutEvent(reopened,historyCorrection(reopened,7)).reason,
-                'HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED');
+            // Register I19, A069: correcting a follow-up actual after the
+            // decision keeps the recorded decision and asks for a fresh one.
+            const corrected=applyScheduledWorkoutEvent(reopened,historyCorrection(reopened,7));
+            assert.equal(corrected.status,'training_ready',JSON.stringify(corrected).slice(0,400));
+            const recomputed=reviewVolumeExperimentOutcome({...outcomeArgs,workspace:corrected.workspace,asOf});
+            assert.notDeepEqual(recomputed,outcome);
+            assert.deepEqual(corrected.workspace.plans[0].volumeExperimentDecisions,reopened.plans[0].volumeExperimentDecisions);
+            const fresh=await reviewPlanOperation(corrected.workspace,{...decisionRequest,
+                expectedWorkspaceRevision:corrected.workspace.revision,expectedPlanRevision:corrected.workspace.plans[0].revision});
+            assert.equal(fresh.status,'operation_review',JSON.stringify(fresh).slice(0,400));
+            assert.equal(fresh.mayAutoApply,false);
             const again=await reviewPlanOperation(reopened,{...decisionRequest,
                 expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:reopened.plans[0].revision});
             assert.equal(again.detail.reason,'EXPERIMENT_ALREADY_RESOLVED');

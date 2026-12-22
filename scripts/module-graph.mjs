@@ -64,6 +64,23 @@ export function startupModuleGraph(indexHtml) {
 // regardless of whether it lives under rewrite-engine/ or uses .mjs.
 // Unreferenced rewrite research/pilot/test modules must not be shipped.
 export function releaseRuntimeFiles(indexHtml) {
+    // Production loads the startup bundle: ship exactly what runs. That is
+    // every bundle chunk, the import-map vendor files, and the plan-builder
+    // worker (loaded by URL, outside the bundle) with its static imports.
+    // Source modules stay in the repository for tests and development; the
+    // bundle's input hash (modules/bundle/manifest.json) certifies them.
+    if (fs.existsSync('modules/bundle/manifest.json')) {
+        const listJs = directory => fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+            const file = path.posix.join(directory, entry.name);
+            return entry.isDirectory() ? listJs(file) : /\.(?:m?js)$/.test(file) ? [file] : [];
+        });
+        const files = [...listJs('modules/bundle'), ...listJs('vendor'),
+            ...staticModuleGraph(indexHtml, 'modules/generation-worker.js')];
+        for (const file of files)
+            if (!/^(?:modules|vendor|rewrite-engine|ui-next)\//.test(file) || /(?:\.test\.|-pilot\.|\/verification\/)/.test(file))
+                throw new Error('Non-production module in release import graph: ' + file);
+        return [...new Set(files)].sort();
+    }
     const walk = directory => fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>{
         const file=path.posix.join(directory,entry.name);
         return entry.isDirectory()?walk(file):/\.(?:m?js)$/.test(file)?[file]:[];
@@ -115,7 +132,9 @@ export function releaseRuntimeFiles(indexHtml) {
 // palettes, bundled font and each compiled board's stylesheet. They go in the
 // offline shell next to the runtime modules.
 export function releaseAssetFiles(runtimeFiles) {
-    if (!runtimeFiles.some(file => file.startsWith('ui-next/'))) return [];
+    const bundled = fs.existsSync('modules/bundle/manifest.json')
+        && JSON.parse(fs.readFileSync('modules/bundle/manifest.json', 'utf8')).inputList.some(file => file.startsWith('ui-next/'));
+    if (!bundled && !runtimeFiles.some(file => file.startsWith('ui-next/'))) return [];
     const inDirectory = (directory, pattern) => fs.readdirSync(directory, { withFileTypes: true })
         .filter(entry => entry.isFile() && pattern.test(entry.name)).map(entry => directory + '/' + entry.name);
     return [

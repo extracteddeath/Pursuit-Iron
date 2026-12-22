@@ -2,9 +2,8 @@
 //
 // The app's single view model. Owns PursuitUiState and every user action.
 //
-// STATUS: state is in memory only and starts from PursuitSeedData, so nothing
-// survives a restart. Persistence and the :engine session runtime replace that;
-// see native/ENGINE-MAP.md.
+// State is saved by data/StateStore.kt. Programs, sessions and records of training
+// also live in the shared engine (engine/); see native/ENGINE-MAP.md.
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
@@ -102,7 +101,8 @@ import io.github.extracteddeath.pursuitiron.model.ProgramExerciseDiff
 import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
+import io.github.extracteddeath.pursuitiron.model.StartingGyms
+import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SessionRecapSummary
@@ -180,8 +180,8 @@ data class PursuitUiState(
     val onboardingStep: Int = 0,
     val userProfile: UserProfile = UserProfile(),
     // Programs, Cycles & Templates
-    val savedPrograms: List<TrainingProgram> = listOf(ProgramCatalog.initialDefaultProgram()),
-    val activeProgramId: String = "pursuit_default",
+    val savedPrograms: List<TrainingProgram> = emptyList(),
+    val activeProgramId: String = "",
     // Programs that also exist in the shared engine: native program id → engine
     // plan id. Today draws the engine's program only for a linked program.
     val enginePlans: Map<String, String> = emptyMap(),
@@ -209,20 +209,21 @@ data class PursuitUiState(
     val isRestDayPreview: Boolean = false,
     val selectedMood: ReadinessMood = ReadinessMood.Fresh,
     val outlineExpanded: Boolean = true,
-    val weekStrip: List<WeekDayCell> = PursuitSeedData.weekStrip,
+    /** The engine's days for this week; empty means the logged workouts say (WorkoutHistory.weekStrip). */
+    val weekStrip: List<WeekDayCell> = emptyList(),
     // Plan tab
     val selectedWeek: Int = 5,
-    val planDays: List<PlanDayItem> = PursuitSeedData.planDays,
-    val selectedPlanDayId: String = "sat",
+    val planDays: List<PlanDayItem> = emptyList(),
+    val selectedPlanDayId: String = "",
     // Program Editor
     val programBlockTab: Int = 0, // 0 = Block 3 current, 1 = Block 4 draft
-    val programDayDrafts: List<ProgramDayDraft> = PursuitSeedData.initialProgramDrafts,
-    val selectedEditorDayId: String = "day_b",
-    val expandedEditorExerciseId: String? = "b_sq",
+    val programDayDrafts: List<ProgramDayDraft> = emptyList(),
+    val selectedEditorDayId: String = "",
+    val expandedEditorExerciseId: String? = null,
     val progressionPickerExerciseId: String? = null,
     val programDirty: Boolean = false,
     // Gyms & Equipment
-    val gyms: List<GymProfile> = PursuitSeedData.initialGyms,
+    val gyms: List<GymProfile> = StartingGyms.all,
     val activeGymId: String = "home",
     // Progress tab
     val progressSubTab: ProgressSubTab = ProgressSubTab.Overview,
@@ -233,16 +234,15 @@ data class PursuitUiState(
     val showExerciseSheet: Boolean = false,
     val exerciseSheetTab: Int = 0,
     // Workout Logger state
-    val workoutTitle: String = "Full Body B",
-    val workoutExercises: List<WorkoutExercise> = PursuitSeedData.workoutExercises,
-    val libraryExercises: List<WorkoutExercise> = PursuitSeedData.libraryExtraExercises,
+    val workoutTitle: String = "Workout",
+    val workoutExercises: List<WorkoutExercise> = emptyList(),
     val activeExerciseIndex: Int = 0,
-    val activeSetIndex: Int = 1,
+    val activeSetIndex: Int = 0,
     val showLastInsteadOfTarget: Boolean = false,
     val warmupsExpanded: Boolean = false,
     val setupChipExpanded: Boolean = false,
     val cueChipExpanded: Boolean = false,
-    val workoutClockSeconds: Int = 32 * 60 + 16,
+    val workoutClockSeconds: Int = 0,
     val isWorkoutPaused: Boolean = false,
     val showResetTimerDialog: Boolean = false,
     val showAddSetSheet: Boolean = false,
@@ -282,12 +282,12 @@ data class PursuitUiState(
     val oneRmTestReps: Int = 8,
     val searchQuery: String = "",
     val searchFilter: String = "All",
-    val injuries: List<InjuryEntry> = PursuitSeedData.initialInjuries,
+    val injuries: List<InjuryEntry> = emptyList(),
     val showAddInjurySheet: Boolean = false,
     /** True once the lifter has given sex, age and experience; until then the profile holds only starting values. */
     val profileKnown: Boolean = false,
     val bodyweightLbs: Int = 180,
-    val bodyweightHistory: List<BodyweightEntry> = PursuitSeedData.initialBodyweightHistory,
+    val bodyweightHistory: List<BodyweightEntry> = emptyList(),
     val showBodyweightSheet: Boolean = false,
     // PR Engine & Records
     val recordProfiles: Map<String, LiftRecordProfile> = emptyMap(),
@@ -295,7 +295,7 @@ data class PursuitUiState(
     val prFilterType: PrType? = null,
     // Contextual Swapper & Library Filters
     val swapperState: SwapperSheetState? = null,
-    val favoriteExerciseIds: Set<String> = setOf("back_squat", "bench_press", "chest_supported_row", "rdl"),
+    val favoriteExerciseIds: Set<String> = emptySet(),
     val exerciseBenchFilter: BenchAngle? = null,
     val exerciseAttachmentFilter: CableAttachment? = null,
     val exerciseOnlyInGym: Boolean = false,
@@ -311,7 +311,10 @@ data class PursuitUiState(
     val activeSessionId: String? = null,
 ) {
     val activeProgram: TrainingProgram
-        get() = savedPrograms.find { it.id == activeProgramId } ?: savedPrograms.first()
+        get() = savedPrograms.find { it.id == activeProgramId } ?: savedPrograms.firstOrNull() ?: ProgramCatalog.noProgram
+
+    val hasProgram: Boolean
+        get() = savedPrograms.isNotEmpty()
 
     /** The records of this lift, built from logged workouts, or null before any. */
     fun recordFor(ex: WorkoutExercise): LiftRecordProfile? = recordProfiles[PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)]
@@ -474,9 +477,7 @@ data class PursuitUiState(
         }
 
     val activeExercise: WorkoutExercise
-        get() = workoutExercises.getOrElse(activeExerciseIndex.coerceIn(0, workoutExercises.lastIndex)) {
-            workoutExercises.first()
-        }
+        get() = workoutExercises.getOrNull(activeExerciseIndex) ?: workoutExercises.lastOrNull() ?: noExercise
 
     val totalSetsCount: Int
         get() = workoutExercises.sumOf { it.sets.size }
@@ -495,11 +496,8 @@ data class PursuitUiState(
     val inspectedExercise: WorkoutExercise?
         get() = allExercises.find { it.id == selectedExerciseDetailId }
 
-    val selectedPlanDay: PlanDayItem
-        get() = planDays.find { it.id == selectedPlanDayId } ?: planDays.last()
-
     val selectedEditorDay: ProgramDayDraft
-        get() = programDayDrafts.find { it.id == selectedEditorDayId } ?: programDayDrafts.first()
+        get() = programDayDrafts.find { it.id == selectedEditorDayId } ?: programDayDrafts.firstOrNull() ?: ProgramDayDraft("", "", emptyList())
 
     val filteredLibraryExercises: List<WorkoutExercise>
         get() {
@@ -527,6 +525,8 @@ data class PursuitUiState(
             }
         }
 }
+
+private const val QUICK_WORKOUT = "Quick workout"
 
 @OptIn(FlowPreview::class)
 class PursuitViewModel(application: Application) : AndroidViewModel(application) {
@@ -674,15 +674,43 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** The Start button: back to the workout under way, else the program's next session, else an empty workout. */
+    fun resumeOrStart(today: iron.shared.TodayView?) {
+        val s = _uiState.value
+        if (s.hasActiveWorkout || !s.hasProgram || s.workoutTitle == QUICK_WORKOUT && s.workoutExercises.isNotEmpty()) startQuickWorkout()
+        else startWorkoutFromToday(today)
+    }
+
+    /** An empty workout to add lifts to. The program is untouched. A workout under way reopens instead. */
+    fun startQuickWorkout() {
+        _uiState.update { s ->
+            if (s.hasActiveWorkout || s.workoutTitle == QUICK_WORKOUT && s.workoutExercises.isNotEmpty()) s
+            else s.fresh(QUICK_WORKOUT, emptyList())
+        }
+        openOverlay(ActiveOverlay.WorkoutLogger)
+    }
+
+    private fun PursuitUiState.fresh(title: String, exercises: List<WorkoutExercise>, planId: String? = null) = copy(
+        workoutTitle = title, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0,
+        workoutClockSeconds = 0, isWorkoutPaused = false, activeSessionId = null, engineWorkoutPlanId = planId,
+    )
+
     /**
-     * Start from Today. For a program linked to the engine, the logger opens on
-     * the engine's next session (its exercises, sets and reps); loads are entered
-     * in the logger until it reads them from the engine.
+     * Start from Today. A workout with logged sets reopens. For a program linked
+     * to the engine, the logger opens on the engine's next session. Any other
+     * program opens its own next day.
      */
     fun startWorkoutFromToday(today: iron.shared.TodayView?) {
         val state = _uiState.value
+        if (state.hasActiveWorkout) { openOverlay(ActiveOverlay.WorkoutLogger); return }
+        if (!state.hasProgram) { startQuickWorkout(); return }
         val shown = state.withEngineToday(today)
-        if (shown === state) { openOverlay(ActiveOverlay.WorkoutLogger); return }
+        if (shown === state) {
+            val day = ProgramWorkout.nextDay(state.activeProgram)
+            _uiState.update { it.fresh(day?.name ?: it.activeProgram.name, day?.let { d -> ProgramWorkout.exercises(d, it.workoutHistory) }.orEmpty()) }
+            openOverlay(ActiveOverlay.WorkoutLogger)
+            return
+        }
         viewModelScope.launch {
             // On fixed weekdays the engine starts a workout only on its own day,
             // so training on another day moves it to today.
@@ -698,7 +726,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 runCatching { engineWithGym(state).let { it.previewWorkout() to it.catalog().associateBy { l -> l.id } } }.getOrNull()
             } ?: (null to emptyMap<String, iron.shared.CatalogLift>())
             val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')]), lifts[ex.id.substringAfter(':')], state.activeGym.barWeights.barbellLbs) }
-            _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
+                .map { WorkoutHistory.withLast(it, state.workoutHistory) }
+            _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId) }
             openOverlay(ActiveOverlay.WorkoutLogger)
         }
     }
@@ -1080,7 +1109,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeOverlay = ActiveOverlay.None,
             )
         }
-        postNotice("Using Pursuit Cycle defaults · replay anytime in Settings")
+        postNotice("Setup skipped. Replay it anytime in Settings")
     }
 
     fun replayOnboarding() {
@@ -2155,7 +2184,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }
             SwapperMode.SwapInLogger -> {
                 val activeIdx = _uiState.value.activeExerciseIndex
-                val replacement = ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true)
+                val replacement = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true), _uiState.value.workoutHistory)
                 _uiState.update { s ->
                     val nextWorkout = s.workoutExercises.mapIndexed { idx, ex ->
                         if (idx == activeIdx) replacement else ex
@@ -2186,7 +2215,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             SwapperMode.AddToLogger -> {
-                val added = ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true)
+                val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true), _uiState.value.workoutHistory)
                 _uiState.update { s ->
                     s.copy(
                         swapperState = null,
@@ -2223,7 +2252,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(
                 favoriteExerciseIds = nextFavs,
                 workoutExercises = s.workoutExercises.map { if (it.id == exerciseId) it.copy(isFavorite = nowFav) else it },
-                libraryExercises = s.libraryExercises.map { if (it.id == exerciseId) it.copy(isFavorite = nowFav) else it },
             )
         }
         if (nextName.isNotEmpty()) {
@@ -2274,6 +2302,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectWorkoutExercise(index: Int) {
         _uiState.update { s ->
+            if (s.workoutExercises.isEmpty()) return@update s
             val clamped = index.coerceIn(0, s.workoutExercises.lastIndex)
             val ex = s.workoutExercises[clamped]
             val firstUnlogged = ex.sets.indexOfFirst { !it.isLogged }.let { if (it == -1) 0 else it }
@@ -2295,7 +2324,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun stepWorkoutExercise(delta: Int) {
-        val next = (_uiState.value.activeExerciseIndex + delta).coerceIn(0, _uiState.value.workoutExercises.lastIndex)
+        val next = (_uiState.value.activeExerciseIndex + delta).coerceIn(0, _uiState.value.workoutExercises.lastIndex.coerceAtLeast(0))
         selectWorkoutExercise(next)
     }
 
@@ -3780,9 +3809,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         amplifierRestJob?.cancel()
         recordInEngine(_uiState.value)
         _uiState.update { s ->
-            val updatedWeek = s.weekStrip.map { d ->
-                if (d.isToday) d.copy(status = "Done", isDone = true) else d
-            }
             val sessionId = s.activeSessionId ?: "w_${System.currentTimeMillis()}"
             val record = WorkoutHistory.capture(
                 id = sessionId,
@@ -3803,7 +3829,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 isRestRunning = false,
                 restPillVisible = false,
                 activeOverlay = ActiveOverlay.WorkoutRecap,
-                weekStrip = updatedWeek,
             )
         }
     }
@@ -3815,11 +3840,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    /**
-     * Leaves the recap. The finished workout is already in history; the logger is
-     * reset so the next session starts clean, with each set's Last showing what
-     * was just done. Sets added during the workout are dropped.
-     */
+    /** Leaves the recap. The finished workout is in history; the next one is opened fresh by Start. */
     fun finishRecap() {
         _uiState.update { s ->
             s.copy(
@@ -3831,31 +3852,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeSetIndex = 0,
                 workoutEffort = WorkoutEffort.Right,
                 dismissedSmartAlertIds = emptySet(),
-                workoutExercises = s.workoutExercises.map { ex ->
-                    ex.copy(
-                        amplifier = ex.amplifier?.let { a ->
-                            a.copy(
-                                status = if (a.status == AmplifierStatus.Unavailable) a.status else AmplifierStatus.Planned,
-                                currentStageIndex = 0,
-                                interStageSecondsRemaining = 0,
-                                stages = a.stages.map { it.copy(isCompleted = false) },
-                            )
-                        },
-                        sets = ex.sets.filterNot { it.isUserAdded }.map { set ->
-                            set.copy(
-                                lastWeightLbs = if (set.isLogged) set.weightLbs else set.lastWeightLbs,
-                                lastReps = if (set.isLogged) set.reps else set.lastReps,
-                                isLogged = false,
-                                isPr = false,
-                                prTypes = emptyList(),
-                                suggestion = null,
-                                restPauseClusters = emptyList(),
-                                dropStages = set.dropStages.map { it.copy(isLogged = false) },
-                                myoStoppedReason = null,
-                            )
-                        },
-                    )
-                },
+                workoutExercises = emptyList(),
             )
         }
     }
@@ -4014,9 +4011,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
  * reads as the lifter's own past is invented: no injuries, bodyweight log or
  * PR list.
  */
-private fun freshState() = PursuitUiState(
-    injuries = emptyList(),
-    bodyweightHistory = emptyList(),
-    prEvents = emptyList(),
-    workoutClockSeconds = 0,
+private fun freshState() = PursuitUiState()
+
+/** What the logger's numbers read when no lift is open. */
+private val noExercise = WorkoutExercise(
+    id = "", initials = "", name = "", subtitle = "", equipment = "", progressionMethod = "", coachingCue = "", setSummary = "",
+    usesBarbell = false, primaryMuscles = emptyList(), secondaryMuscles = emptyList(), techniqueCues = emptyList(), sets = emptyList(),
+    category = ExerciseCategory.All,
 )

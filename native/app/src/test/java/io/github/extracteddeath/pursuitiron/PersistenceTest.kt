@@ -6,6 +6,9 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
+import io.github.extracteddeath.pursuitiron.model.BuilderDraft
+import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
 import io.github.extracteddeath.pursuitiron.engine.lifterDetails
 import io.github.extracteddeath.pursuitiron.data.SavedState
@@ -96,7 +99,7 @@ class PersistenceTest {
 
     @Test
     fun captureKeepsOnlyLoggedSets() {
-        val exercises = PursuitUiState().workoutExercises
+        val exercises = SampleWorkout.exercises
         val first = exercises.first()
         val logged = exercises.mapIndexed { i, ex ->
             if (i == 0) ex.copy(sets = ex.sets.mapIndexed { j, s -> if (j == 0) s.copy(isLogged = true) else s.copy(isLogged = false) })
@@ -111,7 +114,7 @@ class PersistenceTest {
 
     @Test
     fun historyKeepsExactLoadsAndUnratedEffort() {
-        val ex = PursuitUiState().workoutExercises.first()
+        val ex = SampleWorkout.exercises.first()
         val base = ex.sets.first().copy(type = SetType.Working, reps = 10, isLogged = true, rirRated = false)
         val goal = base.copy(rir = base.targetRirLow)
         val w = WorkoutHistory.capture("w", "Day", "p", 60, WorkoutEffort.Right, listOf(ex.copy(sets = listOf(
@@ -125,17 +128,64 @@ class PersistenceTest {
     }
 
     @Test
+    fun aNewLifterStartsWithNothingOfAnyoneElses() {
+        val s = PursuitUiState()
+        assertFalse(s.hasProgram)
+        assertTrue(s.workoutExercises.isEmpty() && s.planDays.isEmpty() && s.injuries.isEmpty() && s.bodyweightHistory.isEmpty() && s.favoriteExerciseIds.isEmpty())
+        assertFalse(s.hasActiveWorkout)
+        // The numbers screens read are safe with no lift and no program.
+        assertEquals("" to "No program", s.activeExercise.id to s.activeProgram.name)
+        assertEquals(0, s.sessionRecapSummary.totalSets)
+        assertTrue(s.liveSessionMetrics.totalSets == 0 && s.programEditsDiff.isEmpty() && s.allExercises.isNotEmpty())
+        assertTrue(StateStore.restore(roundTrip(s), 0L).let { !it.hasProgram && it.workoutExercises.isEmpty() })
+        assertTrue("no lift starts at a guessed weight", s.allExercises.all { ex -> ex.sets.all { it.load == 0.0 && it.lastReps == 0 } })
+        assertEquals(7, WorkoutHistory.weekStrip(emptyList()).size)
+        assertTrue(WorkoutHistory.weekStrip(emptyList()).none { it.isDone })
+    }
+
+    @Test
+    fun anOlderSaveLosesTheSamplesAndKeepsTheRest() {
+        val own = ProgramCatalog.generateProgram(BuilderDraft(), id = "mine")
+        val old = PursuitUiState(
+            savedPrograms = listOf(own.copy(id = "pursuit_default"), own), activeProgramId = "pursuit_default",
+            workoutExercises = SampleWorkout.exercises, activeOverlay = ActiveOverlay.WorkoutLogger,
+        )
+        val s = StateStore.restore(roundTrip(old), 0L)
+        assertEquals(listOf("mine"), s.savedPrograms.map { it.id })
+        assertEquals("mine", s.activeProgramId)
+        assertEquals(own.dayDrafts, s.programDayDrafts)
+        assertTrue(s.workoutExercises.isEmpty())
+        assertEquals(ActiveOverlay.None, s.activeOverlay)
+        assertFalse(StateStore.restore(roundTrip(old.copy(savedPrograms = listOf(own.copy(id = "pursuit_default")))), 0L).hasProgram)
+    }
+
+    @Test
+    fun aProgramTheEngineDidntBuildOpensItsOwnDay() {
+        val program = ProgramCatalog.generateProgram(BuilderDraft(), id = "p")
+        val day = ProgramWorkout.nextDay(program)!!
+        assertEquals(program.planDays.first().title, day.name)
+        val first = ProgramWorkout.exercises(day, emptyList())
+        assertEquals(day.exercises.map { it.name to it.sets }, first.map { it.name to it.sets.size })
+        assertTrue(first.all { ex -> ex.sets.none { it.isLogged } && ex.sets.all { it.load == 0.0 } })
+        // Next time each set starts from what was lifted.
+        val done = first.take(1).map { ex -> ex.copy(sets = ex.sets.map { it.copy(weightLbs = 100, reps = 6, isLogged = true) }) }
+        val history = listOf(WorkoutHistory.capture("w", "Day", "p", 60, WorkoutEffort.Right, done, epochDay = 5))
+        val again = ProgramWorkout.exercises(day, history).first()
+        assertTrue(again.sets.all { it.load == 100.0 && it.lastWeightLbs == 100 && it.lastReps == 6 && !it.isLogged })
+    }
+
+    @Test
     fun recordsComeOnlyFromLoggedWorkouts() {
         assertEquals(0, PursuitUiState().recordProfiles.size)
         assertEquals(0, PursuitUiState().prEvents.size)
         assertNull(PursuitUiState().lifterDetails().reference)
-        val ex = PursuitUiState().workoutExercises.first()
+        val ex = SampleWorkout.exercises.first()
         fun w(day: Long, slot: String, lbs: Int) = WorkoutHistory.capture(
             "w$day", "Day", "p", 60, WorkoutEffort.Right,
             listOf(ex.copy(id = slot, catalogId = null, name = "Zercher thing", sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
             epochDay = day,
         )
-        val idle = PursuitUiState().workoutExercises.map { e -> e.copy(sets = e.sets.map { it.copy(isLogged = false) }) }
+        val idle = SampleWorkout.exercises.map { e -> e.copy(sets = e.sets.map { it.copy(isLogged = false) }) }
         // A save from before records came from history carries made-up ones; restoring drops them.
         val old = PursuitUiState(
             workoutExercises = idle, workoutHistory = listOf(w(12, "d3:zercher", 110), w(10, "d1:zercher", 100)),
@@ -152,7 +202,7 @@ class PersistenceTest {
 
     @Test
     fun trendsNeedTwoWorkoutsAndJoinTheSameLiftAcrossDays() {
-        val ex = PursuitUiState().workoutExercises.first()
+        val ex = SampleWorkout.exercises.first()
         fun w(day: Long, slot: String, lbs: Int) = WorkoutHistory.capture(
             "w$day", "Day", "p", 60, WorkoutEffort.Right,
             listOf(ex.copy(id = slot, catalogId = null, sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
@@ -171,7 +221,7 @@ class PersistenceTest {
         val monday = LocalDate.of(2026, 12, 21).toEpochDay() // a Monday
         fun w(day: Long, sets: Int) = WorkoutHistory.capture(
             "w$day", "Day", "p", 60, WorkoutEffort.Right,
-            PursuitUiState().workoutExercises.take(1).map { ex ->
+            SampleWorkout.exercises.take(1).map { ex ->
                 ex.copy(sets = List(sets) { i -> ex.sets.first().copy(id = "s$i", number = i + 1, type = SetType.Working, isLogged = true) })
             },
             epochDay = day,

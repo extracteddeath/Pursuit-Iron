@@ -634,7 +634,7 @@ fun PursuitIronRoot(
                                     FloatingActionButton(
                                         onClick = {
                                             haptics.confirm()
-                                            viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                                            viewModel.resumeOrStart(viewModel.engineToday.value)
                                         },
                                         shape = RoundedCornerShape(18.dp),
                                         containerColor = MaterialTheme.colorScheme.primary,
@@ -845,7 +845,7 @@ fun PursuitIronRoot(
                         FloatingActionButton(
                             onClick = {
                                 haptics.confirm()
-                                viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                                viewModel.resumeOrStart(viewModel.engineToday.value)
                             },
                             shape = RoundedCornerShape(22.dp),
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -1138,6 +1138,9 @@ private fun MainTabHost(
                     onSelectMood = viewModel::selectMood,
                     onToggleOutline = viewModel::toggleOutlineExpanded,
                     onToggleRestDayPreview = viewModel::toggleRestDayPreview,
+                    onQuickWorkout = viewModel::startQuickWorkout,
+                    onBuildProgram = { viewModel.openNewProgramBuilder() },
+                    onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
                     onNavigateToPlan = { viewModel.selectTab(AppTab.Plan) },
                     onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
                     sharedTransitionScope = sharedTransitionScope,

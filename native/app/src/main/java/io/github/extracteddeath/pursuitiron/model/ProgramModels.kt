@@ -1150,7 +1150,7 @@ object ProgramCatalog {
                 else defaultWeekdaysFor(c.daysPerWeek.coerceIn(2, 6)).sorted()
             }
         val dayNames = sortedWeekdays.map { wd -> weekdayFullNames[wd] ?: "Mon" }
-        val dateNums = sortedWeekdays.map { wd -> (6 + wd).toString() }
+        val dateNums = java.time.LocalDate.now().with(java.time.DayOfWeek.MONDAY).let { monday -> sortedWeekdays.map { wd -> monday.plusDays(wd - 1L).dayOfMonth.toString() } }
         val firstPhase = draft.activePhases.firstOrNull()
         val firstBlockDeload = firstPhase?.let { GoalPrescriptionEngine.isDeloadTag(it.focusTag, it.name) } ?: false
         val firstBlockGoal = firstPhase?.let { GoalPrescriptionEngine.resolveGoalFromTag(it.focusTag, draft.goal) } ?: draft.goal
@@ -1299,28 +1299,9 @@ object ProgramCatalog {
         else -> setOf(1, 2, 3, 4, 5, 6)
     }
 
-    fun initialDefaultProgram(): TrainingProgram = TrainingProgram(
-        id = "pursuit_default",
-        name = "Pursuit Cycle",
-        subtitle = "ULPPL · 5 days · Auto Coach",
-        mode = ProgramMode.AutoCoach,
-        split = ProgramSplit.ULPPL,
-        goal = TrainingGoal.Powerbuilding,
-        currentBlock = 3,
-        currentWeek = 5,
-        constraints = ProgramConstraints(
-            daysPerWeek = 5,
-            blockWeeks = 5,
-            sessionLength = SessionLengthPool.From40To60,
-            barbellLimit = BarbellLimit.MaxTwo,
-            allowBodyweight = true,
-            allowSupersets = true,
-            autoCoachEnabled = true,
-            trainingWeekdays = setOf(1, 2, 4, 5, 6),
-        ),
-        dayDrafts = PursuitSeedData.initialProgramDrafts,
-        planDays = PursuitSeedData.planDays,
-        templateId = "pursuit_cycle",
-        isBuiltIn = true,
+    /** Stands in while the lifter has no program (PursuitUiState.hasProgram). */
+    val noProgram = TrainingProgram(
+        id = "", name = "No program", subtitle = "", mode = ProgramMode.CustomProgram, split = ProgramSplit.ULPPL,
+        goal = TrainingGoal.GeneralFitness, constraints = ProgramConstraints(), dayDrafts = emptyList(), planDays = emptyList(),
     )
 }

@@ -144,6 +144,30 @@ object WorkoutHistory {
             )
         }
 
+    /**
+     * The lift with last time's weight and reps on each set, by position. A set
+     * without a planned weight starts from last time's, as on the web.
+     */
+    fun withLast(exercise: WorkoutExercise, history: List<CompletedWorkout>): WorkoutExercise {
+        val last = sessionsFor(history, exercise).firstOrNull()?.sets?.takeIf { it.isNotEmpty() } ?: return exercise
+        return exercise.copy(sets = exercise.sets.map { set ->
+            val then = last.find { it.setNumber == set.number } ?: last.last()
+            val filled = set.copy(lastWeightLbs = then.loadLbs.roundToInt(), lastReps = then.reps)
+            if (set.load == 0.0 && then.loadLbs > 0) filled.withLoad(then.loadLbs) else filled
+        })
+    }
+
+    /** This week, Monday first, from the workouts logged. */
+    fun weekStrip(history: List<CompletedWorkout>, today: LocalDate = LocalDate.now()): List<WeekDayCell> {
+        val done = history.map { it.epochDay }.toSet()
+        val monday = today.with(java.time.DayOfWeek.MONDAY)
+        return (0L..6L).map { n ->
+            val day = monday.plusDays(n)
+            val trained = day.toEpochDay() in done
+            WeekDayCell("MTWTFSS"[n.toInt()].toString(), if (trained) "Done" else if (day == today) "Today" else "–", trained, day == today)
+        }
+    }
+
     /** Whether an earlier workout logged this lift, by its record key. */
     fun hasLift(history: List<CompletedWorkout>, key: String): Boolean =
         history.any { w -> w.exercises.any { ex -> PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.exerciseId) == key } }

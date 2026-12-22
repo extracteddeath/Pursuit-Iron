@@ -106,7 +106,7 @@ fun WorkoutRecapScreen(
                 IconButton(
                     onClick = {
                         val shareText = buildString {
-                            appendLine("${uiState.workoutTitle} · ${uiState.activeProgram.name}")
+                            appendLine(uiState.workoutTitle + if (uiState.hasProgram) " · ${uiState.activeProgram.name}" else "")
                             appendLine("%02d:%02d · ${recap.loggedSets}/${recap.totalSets} sets · %.1fk lb moved".format(mins, secs, recap.totalVolumeLbs / 1000f))
                             appendLine("PRs today: ${recap.prCount} · All-time PRs: ${uiState.allTimePrCount}")
                             appendLine(driftLabel)
@@ -169,7 +169,7 @@ fun WorkoutRecapScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
-                                        text = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks} · ${uiState.activeProgram.name}",
+                                        text = if (uiState.hasProgram) "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks} · ${uiState.activeProgram.name}" else "No program",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                     )
@@ -447,5 +447,5 @@ private fun rememberNextDayLabel(uiState: PursuitUiState): String {
         ?: uiState.programDayDrafts.firstOrNull { !it.name.equals(uiState.workoutTitle, ignoreCase = true) }?.let {
             return "${it.name} · Next"
         }
-    return upcoming?.let { "${it.title} · Next" } ?: "Up next · ${uiState.activeProgram.name}"
+    return upcoming?.let { "${it.title} · Next" } ?: if (uiState.hasProgram) "Up next · ${uiState.activeProgram.name}" else "Nothing planned"
 }

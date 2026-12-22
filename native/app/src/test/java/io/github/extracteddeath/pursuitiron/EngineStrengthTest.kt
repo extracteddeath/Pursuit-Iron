@@ -69,7 +69,7 @@ class EngineStrengthTest {
       assertTrue(after.lifts.isNotEmpty() && after.lifts.all { it.load > 185 && it.toGo != null })
       assertTrue(after.clubEstimated > 185)
       val first = after.lifts.first()
-      val exercise = PursuitUiState().workoutExercises.first().copy(id = "d1:${first.exerciseId}", catalogId = null)
+      val exercise = SampleWorkout.exercises.first().copy(id = "d1:${first.exerciseId}", catalogId = null)
       assertEquals(first.level, after.levelOf(exercise)?.level)
     }
   }

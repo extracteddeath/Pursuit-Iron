@@ -11,7 +11,7 @@ import io.github.extracteddeath.pursuitiron.model.GymGear
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
+import io.github.extracteddeath.pursuitiron.model.StartingGyms
 import io.github.extracteddeath.pursuitiron.model.WeightStack
 import iron.shared.BuilderChoices
 import iron.shared.GraalRuntime
@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineGymTest {
-  private val home = PursuitSeedData.initialGyms.first { it.id == "home" }
+  private val home = StartingGyms.all.first { it.id == "home" }
 
   // A home gym with a few machines and a cable, as a lifter might pick it.
   private val gear = GymGear.PRESETS.getValue("home") +
@@ -132,14 +132,14 @@ class EngineGymTest {
       val catalog = engine.catalog()
       val base = BuilderChoices("A", "ulppl", 5, 60, listOf("hypertrophy_accumulation" to 5))
       suspend fun fit(gym: GymProfile) = EngineGym.fit(base, gym, engine.fitGymGear(GymGear.of(gym)), catalog)
-      for (gym in PursuitSeedData.initialGyms + equipped) {
+      for (gym in StartingGyms.all + equipped) {
         assertEquals("${gym.name}: the gym and the builder name the same equipment", EngineGym.from(gym).equipment.toSet(), fit(gym).equipment.toSet())
       }
 
       val out = fit(equipped).excludedExerciseIds
       assertTrue("$out", out.containsAll(listOf("pec-deck", "machine-crunch", "leg_extension", "lat-pulldown", "cable_lateral_raise", "trap-bar-deadlift")))
       assertTrue("$out", listOf("seated_leg_curl", "leg_press", "hack_squat", "barbell_bench", "rope-pushdown").none { it in out })
-      assertEquals(emptyList<String>(), fit(PursuitSeedData.initialGyms.first { it.id == "commercial" }).excludedExerciseIds)
+      assertEquals(emptyList<String>(), fit(StartingGyms.all.first { it.id == "commercial" }).excludedExerciseIds)
 
       // A machine added by name brings back only the lifts it is named after.
       val added = home.copy(machines = home.machines + MachineToggleItem("custom_1", "Pec deck", "Custom station", true, "Machines"))

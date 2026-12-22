@@ -301,17 +301,8 @@ object ExerciseCatalog {
 
     fun availableCountInGym(gym: GymProfile): Int = all.count { isAvailableInGym(it, gym) }
 
+    /** The lift with its usual sets and reps. Weights stay 0 until the lifter or their history fills them. */
     fun toWorkoutExercise(catalog: CatalogExercise): WorkoutExercise {
-        val baseWeight = when (catalog.equipment) {
-            EquipmentType.Bodyweight -> 0
-            EquipmentType.Barbell -> 135
-            EquipmentType.TrapBar -> 185
-            EquipmentType.Smith -> 115
-            EquipmentType.Machine -> 110
-            EquipmentType.Cable -> 55
-            EquipmentType.EzBar -> 65
-            EquipmentType.Dumbbell -> 45
-        }
         val targetRange = formatRepsAndRir(
             catalog.defaultRepsLow,
             catalog.defaultRepsHigh,
@@ -322,15 +313,15 @@ object ExerciseCatalog {
             ExerciseSet(
                 id = "${catalog.id}_s$idx",
                 number = idx,
-                targetLabel = "$targetRange · $baseWeight lb",
-                weightLbs = baseWeight,
+                targetLabel = targetRange,
+                weightLbs = 0,
                 reps = catalog.defaultRepsLow,
                 rir = catalog.defaultRirLow,
                 targetRir = catalog.defaultRirLow,
                 targetRirLow = catalog.defaultRirLow,
                 targetRirHigh = catalog.defaultRirHigh,
-                lastWeightLbs = (baseWeight - 5).coerceAtLeast(0),
-                lastReps = catalog.defaultRepsLow,
+                lastWeightLbs = 0,
+                lastReps = 0,
             )
         }
         val initials = catalog.name.split(" ", "-", "/")

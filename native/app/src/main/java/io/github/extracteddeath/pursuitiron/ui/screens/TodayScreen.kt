@@ -102,6 +102,9 @@ fun TodayScreen(
     onSelectMood: (ReadinessMood) -> Unit,
     onToggleOutline: () -> Unit,
     onToggleRestDayPreview: () -> Unit,
+    onQuickWorkout: () -> Unit,
+    onBuildProgram: () -> Unit,
+    onOpenTemplates: () -> Unit,
     onNavigateToPlan: () -> Unit,
     onInspectExercise: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -132,6 +135,12 @@ fun TodayScreen(
                     onOpenSearch = onOpenSearch,
                     onOpenCoach = onOpenCoach,
                 )
+            }
+
+            if (!uiState.hasProgram) {
+                item { NoProgramCard(onBuildProgram, onOpenTemplates) }
+                item { QuickWorkoutCard(onClick = onQuickWorkout) }
+                return@LazyColumn
             }
 
             if (isWide) {
@@ -181,7 +190,7 @@ fun TodayScreen(
                                 uiState = uiState,
                                 onPlanClick = onNavigateToPlan,
                             )
-                            QuickWorkoutCard(onClick = onStartWorkout)
+                            QuickWorkoutCard(onClick = onQuickWorkout)
                         }
                     }
                 }
@@ -235,7 +244,7 @@ fun TodayScreen(
                 }
 
                 item {
-                    QuickWorkoutCard(onClick = onStartWorkout)
+                    QuickWorkoutCard(onClick = onQuickWorkout)
                 }
 
                 if (blockDone) item { BlockEndsBannerCard(onClick = onOpenCoachReview) }
@@ -271,7 +280,7 @@ private fun TodayTopHeader(
             },
         ) {
             Text(
-                text = if (isRestDay) "Sunday, Dec 13" else "Saturday, Dec 12",
+                text = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -416,7 +425,7 @@ private fun ActiveWorkoutHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${uiState.workoutExercises.size} exercises · $total working sets · ~58 min",
+                            text = "${uiState.workoutExercises.size} exercises · ${uiState.totalSetsCount} working sets",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                         )
@@ -1063,7 +1072,7 @@ private fun ThisWeekStripCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                uiState.weekStrip.forEach { cell ->
+                uiState.weekStrip.ifEmpty { WorkoutHistory.weekStrip(uiState.workoutHistory) }.forEach { cell ->
                     val bg = when {
                         cell.isToday -> MaterialTheme.colorScheme.primary
                         cell.isDone -> MaterialTheme.colorScheme.primaryContainer
@@ -1106,6 +1115,24 @@ private fun ThisWeekStripCard(
     }
 }
 
+/** Today and Plan before there is a program. */
+@Composable
+internal fun NoProgramCard(onBuildProgram: () -> Unit, onOpenTemplates: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().testTag("no_program_card")) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("No program yet", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(
+                "Build one for your days, time and equipment, or start from a template.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.Button(onClick = onBuildProgram, modifier = Modifier.testTag("no_program_build")) { Text("Build a program") }
+                androidx.compose.material3.OutlinedButton(onClick = onOpenTemplates, modifier = Modifier.testTag("no_program_templates")) { Text("Templates") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun QuickWorkoutCard(onClick: () -> Unit) {
     Surface(
@@ -1143,7 +1170,7 @@ private fun QuickWorkoutCard(onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Pick lifts or a routine and go. Your plan stays put.",
+                    text = "Pick lifts and go. Your program stays as it is.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

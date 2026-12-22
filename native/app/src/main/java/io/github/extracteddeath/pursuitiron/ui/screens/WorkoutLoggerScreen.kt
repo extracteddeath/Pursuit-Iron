@@ -190,6 +190,19 @@ fun WorkoutLoggerScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
+    if (uiState.workoutExercises.isEmpty()) {
+        Column(
+            modifier = modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(uiState.workoutTitle, style = MaterialTheme.typography.headlineMedium)
+            Text("Add your first exercise to start logging.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.Button(onClick = onOpenAddExercise, modifier = Modifier.testTag("workout_empty_add")) { Text("Add exercise") }
+            androidx.compose.material3.TextButton(onClick = onCollapse) { Text("Back") }
+        }
+        return
+    }
     val activeExercise = uiState.activeExercise
     val liveMetrics = uiState.liveSessionMetrics
     val engineEval = uiState.activeEngineEvaluation

@@ -6,6 +6,7 @@
 
 package io.github.extracteddeath.pursuitiron.model
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 
 enum class AppTab(val label: String) {
@@ -224,7 +225,23 @@ data class ExerciseSet(
     val myoTargetMiniSets: Int = 3,
     val myoMaxMiniSets: Int = 5,
     val myoStoppedReason: String? = null,
+    /**
+     * The load in pounds when it isn't a whole number (a 12.5 lb dumbbell, a kg
+     * load). [weightLbs] is then this rounded; if something else changes
+     * [weightLbs], that wins. Read [load].
+     */
+    val exactLbs: Double? = null,
+    /** What one tap of − or + changes the load by, in pounds. */
+    val loadStepLbs: Double = 5.0,
 ) {
+    /** The set's load in pounds. */
+    val load: Double get() = exactLbs?.takeIf { it.roundToInt() == weightLbs } ?: weightLbs.toDouble()
+
+    /** [load] as the logger shows it: 45, 12.5, 16.5. */
+    val loadText: String get() = load.let { if (it % 1.0 == 0.0) "${it.toInt()}" else "${(it * 10).roundToInt() / 10.0}" }
+
+    fun withLoad(lbs: Double): ExerciseSet = copy(weightLbs = lbs.roundToInt(), exactLbs = lbs.takeIf { it % 1.0 != 0.0 })
+
     val targetRirText: String
         get() = formatRirRange(targetRirLow, targetRirHigh)
 

@@ -34,7 +34,21 @@ class EngineTargetsTest {
     assertEquals(listOf(false, true), shown.sets.map { it.isLogged })
     assertEquals(150, shown.defaultRestSeconds)
     assertEquals("8 reps · 2 RIR", shown.sets[0].targetLabel)
-    assertEquals("220 lb · 6 reps · 1 RIR", shown.sets[1].targetLabel)
+    assertEquals("220.5 lb · 6 reps · 1 RIR", shown.sets[1].targetLabel)
+  }
+
+  @Test
+  fun loadsStayExact() {
+    val shown = EngineTargets.apply(exercise, listOf(PlannedSet(12.5, "lb", 8, 2, 150, false), PlannedSet(7.5, "kg", 8, 2, 150, false)), 2.5)
+    assertEquals(listOf("12.5", "16.5"), shown.sets.map { it.loadText })
+    assertEquals("12.5 lb · 8 reps · 2 RIR", shown.sets[0].targetLabel)
+    assertEquals(2.5, shown.sets[0].loadStepLbs, 0.0)
+    val sent = EngineTargets.logged(listOf(shown.copy(sets = shown.sets.map { it.copy(isLogged = true) }))).exercises.single().sets.map { it.loadLbs }
+    assertEquals(12.5, sent[0], 0.0)
+    assertEquals("an untouched 7.5 kg goes back as 7.5 kg", 7.5, sent[1] / 2.20462262185, 1e-9)
+    // A step up lands on the next dumbbell; a load set elsewhere replaces the exact one.
+    assertEquals("15", shown.sets[0].withLoad(shown.sets[0].load + 2.5).loadText)
+    assertEquals(20.0, shown.sets[0].copy(weightLbs = 20).load, 0.0)
   }
 
   @Test

@@ -651,10 +651,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // The engine's own targets for each set (reps, reps in reserve, rest,
             // and the load where the engine sets one). Without a preview the
             // session still opens with Today's sets and reps.
-            val preview = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                runCatching { engineWithGym(state).previewWorkout() }.getOrNull()
-            }
-            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id)) }
+            val (preview, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                runCatching { engineWithGym(state).let { it.previewWorkout() to it.catalog().associateBy { l -> l.id } } }.getOrNull()
+            } ?: (null to emptyMap<String, iron.shared.CatalogLift>())
+            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')])) }
             _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
             openOverlay(ActiveOverlay.WorkoutLogger)
         }
@@ -2286,7 +2286,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     else ex.copy(
                         sets = ex.sets.map { set ->
                             if (set.id != setId) set
-                            else set.copy(weightLbs = (set.weightLbs + deltaLbs).coerceIn(0, 995))
+                            else set.withLoad((set.load + (if (deltaLbs < 0) -set.loadStepLbs else set.loadStepLbs)).coerceIn(0.0, 995.0))
                         },
                     )
                 },

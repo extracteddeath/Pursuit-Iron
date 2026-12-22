@@ -18,6 +18,11 @@ const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minu
     excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
+// What the engine really goes by (coach-assessment.mjs, performance-records.mjs,
+// coach-proposal-limits.mjs). None of these can be tuned yet.
+const RULES=[{t:'Lighter week',d:'Suggested when at least 25% of comparable sets miss their reps, two training weeks in a row, on two or more lifts.'},
+    {t:'Stalled lift',d:'Four comparable workouts of a lift with no gain.'},
+    {t:'Never swapped',d:'Lifts you edited yourself, and your favorites.'}];
 export class CoachAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={snoozed:false};this.blockEvidence=null;}
     mount(){this.closed=false;void this.load();}
@@ -100,13 +105,14 @@ export class CoachAdapter extends Adapter{
         const pickMode=m=>{if((m==='auto')!==auto)this.ctx.go('CoachModes',{want:m});};
         return {
             gC:on(!auto),aC:on(auto),gBg:auto?'transparent':'var(--s)',gFg:auto?'var(--osv)':'var(--os)',aBg:auto?'var(--p)':'transparent',aFg:auto?'var(--op)':'var(--osv)',
+            rules:RULES,modeText:(auto?'Auto Coach: when a block ends, Coach drafts the next one from your results. You approve it before anything changes.':'Guided: your program runs exactly as written. Coach shows how it\'s going and changes nothing.')+' In both, your next weights and reps come from what you log.',
             pickGuided:()=>pickMode('guided'),pickAuto:()=>pickMode('auto'),
             coachOver:(lib?.name??'Program')+' · Block '+(blocks.indexOf(curWeek?.blockId)+1),coachWeek:curWeek?'Week '+curWeek.weekInBlock+' of '+block.length:'',
             phases,phaseCols:segs.map(g=>g.n+'fr').join(' '),
             nextOver:plan.continuous?(allDone?'Next decision · now':'Next decision · after this block'):'Fixed '+(mode==='fixed_block'?'block':'cycle'),
-            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining===null?'Block status unavailable':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
+            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining===null?'Block status unavailable':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Runs as written',
             nextText:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Small accessory reductions you allowed apply when you continue; anything bigger is drafted for your approval.':'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.'):('When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.'+(reasonText?' '+reasonText:'')))
-                :'This program runs as written. Turn on Auto Coach to have each block drafted from your results; you approve every change.',
+                :'Switch to Auto Coach to have each block drafted from your results; you approve every change.',
             changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
             reviewLbl:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Continue':'Review changes'):'Preview next block'):'Coaching options',review:()=>void review(),
             laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),

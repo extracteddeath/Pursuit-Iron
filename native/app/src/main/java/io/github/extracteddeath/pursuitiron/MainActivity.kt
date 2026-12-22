@@ -262,6 +262,7 @@ fun PursuitIronRoot(
             onUpdateDumbbells = viewModel::updateActiveDumbbells,
             onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
             onToggleMachine = viewModel::toggleGymMachine,
+            onApplyGymPreset = viewModel::applyGymPreset,
             onAddCustomMachine = viewModel::addCustomGymMachine,
             onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
             onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
@@ -578,6 +579,7 @@ fun PursuitIronRoot(
                         onUpdateDumbbells = viewModel::updateActiveDumbbells,
                         onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
                         onToggleMachine = viewModel::toggleGymMachine,
+                        onApplyGymPreset = viewModel::applyGymPreset,
                         onUpdateMachine = viewModel::updateGymMachine,
                         onAddCustomMachine = viewModel::addCustomGymMachine,
                     )

@@ -107,6 +107,7 @@ class StateStore(context: Context) {
             val inWorkout = s.activeOverlay == ActiveOverlay.WorkoutLogger
             val away = ((nowMillis - saved.savedAtMillis) / 1000L).coerceIn(0L, 6L * 3600L).toInt()
             return s.copy(
+                gyms = s.gyms.map(io.github.extracteddeath.pursuitiron.model.GymGear::complete),
                 activeOverlay = if (inWorkout) ActiveOverlay.WorkoutLogger else ActiveOverlay.None,
                 workoutClockSeconds = if (inWorkout && !s.isWorkoutPaused) s.workoutClockSeconds + away else s.workoutClockSeconds,
                 isRestRunning = false,

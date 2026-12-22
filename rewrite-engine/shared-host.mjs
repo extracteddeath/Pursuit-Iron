@@ -8,6 +8,7 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -312,6 +313,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
         catalog:()=>EXERCISES,
+        // A gym item by item: the list to pick from with its starting points, and
+        // what a picked list means to the builder (its coarse equipment, and the
+        // lifts that gym can't do). Read-only; both apps use these rules.
+        gymGear:()=>({groups:GEAR_GROUPS.map(([label,items])=>({label,items:items.map(([id,name])=>({id,label:name}))})),
+            presets:Object.fromEntries(Object.entries(GEAR_PRESETS).map(([k,v])=>[k,[...v]]))}),
+        fitGymGear:({gear=[]}={})=>{const known=ALL_GEAR.filter(k=>gear.includes(k));
+            return {equipment:coarseEquipment(known),excludedExerciseIds:gearExclusions(known)};},
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),
         // A host's gym, registered as the engine's default gym so it can set

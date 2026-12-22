@@ -409,8 +409,12 @@ object GymStations {
         "hack_b" to listOf("hack_squat"),
         "chest_press" to listOf("machine_press"),
     )
-    fun isCable(m: MachineToggleItem) = m.category == "Cables & Attachments" && m.id != "attachments"
-    fun isMachine(m: MachineToggleItem) = m.category == "Machines" && m.id in MACHINE_LIFTS
+    /** Cable stations by id; an added one by its category. */
+    private val STATIONS = setOf("cables", "dualcable", "latpulldown", "cablerow")
+    fun isStation(m: MachineToggleItem) = m.id in STATIONS || (m.category == "Cables & Attachments" && m.id != "attachments")
+    /** Stations whose one stack loads every cable lift. A pulldown or row has its own stack, so its loads stay manual. */
+    fun isCable(m: MachineToggleItem) = isStation(m) && m.id != "latpulldown" && m.id != "cablerow"
+    fun isMachine(m: MachineToggleItem) = m.id in MACHINE_LIFTS
     fun takesStack(m: MachineToggleItem) = isCable(m) || isMachine(m)
     fun defaultStack(m: MachineToggleItem) = if (isCable(m)) WeightStack(5, 200, 5) else WeightStack(10, 250, 10)
 }
@@ -670,17 +674,7 @@ object PursuitSeedData {
                 5.0 to 2,
                 2.5 to 2,
             ),
-            machines = listOf(
-                MachineToggleItem("power_rack", "Power rack & bench", "J-cups, safeties, incline bench", true, "Racks & Free Weights"),
-                MachineToggleItem("pullup_bar", "Pull-up / dip station", "Bodyweight & weighted belt", true, "Racks & Free Weights"),
-                MachineToggleItem("hack_a", "Hack squat · A", "Plate-loaded, sled 75 lb", true, "Machines"),
-                MachineToggleItem("leg_press", "Leg press", "Plate-loaded, sled 110 lb", true, "Machines"),
-                MachineToggleItem("leg_curl", "Seated leg curl", "Selectorized, 10 lb steps", true, "Machines"),
-                MachineToggleItem("smith", "Smith machine", "Track bar weight editable above", false, "Machines"),
-                MachineToggleItem("hack_b", "Hack squat · B", "Other gym; separate history", false, "Machines"),
-                MachineToggleItem("cables", "Functional trainer", "Dual pulleys, 2:1 ratio", true, "Cables & Attachments"),
-                MachineToggleItem("attachments", "V-bar, rope, straight bar", "Cable attachments", true, "Cables & Attachments"),
-            ),
+            machines = GymGear.items(GymGear.PRESETS.getValue("home")),
         ),
         GymProfile(
             id = "commercial",
@@ -698,18 +692,7 @@ object PursuitSeedData {
                 5.0 to 4,
                 2.5 to 4,
             ),
-            machines = listOf(
-                MachineToggleItem("power_rack", "Power racks & platforms", "Multiple Olympic stations", true, "Racks & Free Weights"),
-                MachineToggleItem("pullup_bar", "Pull-up / assisted dip", "Weighted or assisted", true, "Racks & Free Weights"),
-                MachineToggleItem("hack_a", "Hack squat · A", "Plate-loaded, sled 75 lb", true, "Machines"),
-                MachineToggleItem("leg_press", "Leg press", "Plate-loaded, sled 110 lb", true, "Machines"),
-                MachineToggleItem("leg_curl", "Seated leg curl", "Selectorized, 10 lb steps", true, "Machines"),
-                MachineToggleItem("leg_ext", "Leg extension", "Selectorized, cam loaded", true, "Machines"),
-                MachineToggleItem("smith", "Smith machine", "Track bar weight editable above", true, "Machines"),
-                MachineToggleItem("chest_press", "Converging chest press", "Plate-loaded iso-lateral", true, "Machines"),
-                MachineToggleItem("cables", "Dual cable crossover", "High/low pulleys", true, "Cables & Attachments"),
-                MachineToggleItem("attachments", "V-bar, rope, straight bar", "Full attachment rack", true, "Cables & Attachments"),
-            ),
+            machines = GymGear.items(GymGear.PRESETS.getValue("full")),
         ),
     )
 

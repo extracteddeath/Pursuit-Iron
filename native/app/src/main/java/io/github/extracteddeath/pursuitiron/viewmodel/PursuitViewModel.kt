@@ -17,6 +17,7 @@ import iron.shared.undoPlanChange
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.catalog
 import iron.shared.createPlan
+import iron.shared.fitGymGear
 import iron.shared.today
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
@@ -598,7 +599,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             runCatching {
                 // Built for the gym that was active when the lifter pressed Create.
                 val engine = engineWithGym(state)
-                val fitted = io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(choices, state.activeGym, engine.catalog())
+                val fitted = io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(
+                    choices, state.activeGym,
+                    engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
+                )
                 if (engine.createPlan(fitted) == "transaction_committed") engine.today() else null
             }.onSuccess { today ->
                 val planId = today?.program?.planId ?: return@onSuccess previewOnly()
@@ -1841,6 +1845,16 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Sets the active gym's equipment to a starting point (GymGear.PRESETS); stacks and added stations stay. */
+    fun applyGymPreset(preset: String) {
+        val gear = io.github.extracteddeath.pursuitiron.model.GymGear
+        val on = gear.PRESETS[preset] ?: return
+        val type = gear.PRESET_CHOICES.first { it.first == preset }.third
+        _uiState.update { s ->
+            s.copy(gyms = s.gyms.map { gym -> if (gym.id != s.activeGymId) gym else gym.copy(gymType = type, machines = gear.items(on, gym.machines)) })
+        }
+    }
+
     fun toggleGymMachine(machineId: String) {
         _uiState.update { s ->
             s.copy(
@@ -1876,7 +1890,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 5.0 to 2,
                 2.5 to 2,
             ),
-            machines = template.machines.map { it.copy(enabled = true) },
+            machines = io.github.extracteddeath.pursuitiron.model.GymGear.items(io.github.extracteddeath.pursuitiron.model.GymGear.ALL),
         )
         _uiState.update { s ->
             s.copy(

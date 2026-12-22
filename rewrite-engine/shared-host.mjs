@@ -21,6 +21,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
+import {planWeeks} from './plan-weeks.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -324,6 +325,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return {equipment:coarseEquipment(known),excludedExerciseIds:gearExclusions(known)};},
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),
+        // Every week of the selected program, with sets planned, done and per muscle.
+        planWeeks:async()=>{
+            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
+            if(!planId)return planWeeks(s);
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
+                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+            }
+            return planWeeks(s,workouts);
+        },
         // A host's gym, registered as the engine's default gym so it can set
         // loads: exact barbell and smith plates and a dumbbell range. Machines
         // and cables stay unregistered (no assumed stack): their loads are

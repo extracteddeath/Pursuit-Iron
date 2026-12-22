@@ -30,11 +30,12 @@ try{
     ok('smith toggled on',await clickText('.nx-gyms-eq','Smith machine'));await wait(2500);
     ok('smith now pressed',await p.evaluate(()=>[...document.querySelectorAll('.nx-gyms-eq')].find(e=>e.textContent.includes('Smith'))?.getAttribute('aria-pressed')==='true'));
     // Clear all benches
+    await p.evaluate(()=>{const g=[...document.querySelectorAll('.nx-gyms-group')].find(x=>x.textContent.includes('Benches'));const b=g.querySelector('.hd .nx-btn');if(/Select/.test(b.textContent))b.click();});await wait(2500);
     await p.evaluate(()=>{const g=[...document.querySelectorAll('.nx-gyms-group')].find(x=>x.textContent.includes('Benches'));g.querySelector('.hd .nx-btn').click();});await wait(2500);
     ok('benches cleared',await p.evaluate(()=>{const g=[...document.querySelectorAll('.nx-gyms-group')].find(x=>x.textContent.includes('Benches'));return [...g.querySelectorAll('.nx-gyms-eq')].every(e=>e.getAttribute('aria-pressed')==='false');}));
     // Filter
     await type('input[aria-label="Filter equipment by name"]','cable');await wait(400);
-    ok('filter narrows',await p.evaluate(()=>[...document.querySelectorAll('.nx-gyms-eq')].map(e=>e.textContent).join('|')==='Cable machine'||[...document.querySelectorAll('.nx-gyms-eq')].length===1));
+    ok('filter narrows',await p.evaluate(()=>[...document.querySelectorAll('.nx-gyms-eq')].map(e=>e.textContent).join('|').includes('Adjustable cable')&&![...document.querySelectorAll('.nx-gyms-eq')].some(e=>/leg press/i.test(e.textContent))));
     await type('input[aria-label="Filter equipment by name"]','');await wait(300);
     // New gym from preset
     await click('.nx-gyms-new');await wait(500);

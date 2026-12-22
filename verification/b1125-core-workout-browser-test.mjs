@@ -47,7 +47,7 @@ try{
     await open();
 
     // Onboarding straight into the builder: a fixed program.
-    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Continue$/);
+    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Save gym and continue$/);
     // About you: the standards table is Male or Female, and it reaches the engine's profile.
     await page.waitForSelector('select[name=sex]');
     assert.deepEqual(await page.$$eval('select[name=sex] option',o=>o.map(x=>x.value)),['','male','female']);

@@ -6,20 +6,16 @@
 // Gym-level setup from the original web app, which the board has no markup
 // for (layouts/Gyms.js draws it): rename, new gym (blank or from a preset),
 // equipment by group with search and Select all / Clear all, default gym and
-// archive. Equipment uses the engine's own tokens (BUILDER_EQUIPMENT); the
-// original app's per-machine list isn't read by the new engine, so it isn't
-// offered. Plates, bars, dumbbells and stacks stay in Inventory.
+// archive. Equipment is the same item-by-item list as first setup
+// (models/gear.mjs): each machine, cable station and attachment. Plates, bars, dumbbells and stacks stay in Inventory.
 import {Adapter} from '../board.js';
-import {EQUIP_LABEL} from '../screens/builder-equipment.js';
 import {EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
+import {GEAR_GROUPS,GEAR_LABEL,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,editableGear,hasGear,storedEquipment} from '../models/gear.mjs';
 import {setDiscoveryVariantActive} from '../models/exercise-filters.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
-// Groups as the original web app's gym sheet showed them.
-export const EQUIP_GROUPS=[['Bars and racks',['barbell','rack','smith']],['Benches',['bench','inclinebench']],
-    ['Free weights',['dumbbell','bands']],['Machines',['machine','cable','leg_press','pullup_bar']]];
 const clone=x=>structuredClone(x);
 
 export class GymsAdapter extends Adapter{
@@ -44,15 +40,17 @@ export class GymsAdapter extends Adapter{
         const st=this.state,set=o=>this.setState(o),busy=this.busy,isDef=gym.id===reg.defaultGymId;
         const taken=(label,except)=>reg.gyms.some(g=>g.id!==except&&g.label.trim().toLowerCase()===label.trim().toLowerCase());
         const name=st.name??gym.label,q=st.q.trim().toLowerCase();
-        const groups=EQUIP_GROUPS.map(([label,keys])=>{
-            const items=keys.filter(k=>!q||EQUIP_LABEL[k].toLowerCase().includes(q));
-            const allOn=items.length>0&&items.every(k=>gym.equipment.includes(k));
+        const gear=editableGear(gym),on=new Set(gear),cables=CABLE_STATIONS.some(k=>on.has(k));
+        const save=(next,msg)=>void this.commit(gs=>{const has=new Set(next);
+            if(!CABLE_STATIONS.some(k=>has.has(k)))for(const k of CABLE_ATTACHMENTS)has.delete(k);
+            gs[gi].equipment=storedEquipment([...has]);},msg);
+        const groups=GEAR_GROUPS.filter(([,items])=>cables||items[0][0]!==CABLE_ATTACHMENTS[0]).map(([label,entries])=>{
+            const items=entries.map(([k])=>k).filter(k=>!q||GEAR_LABEL[k].toLowerCase().includes(q));
+            const allOn=items.length>0&&items.every(k=>on.has(k));
             return {label,allOn,allLbl:allOn?'Clear all':'Select all',
-                toggleAll:()=>void this.commit(gs=>{const e=new Set(gs[gi].equipment);for(const k of items)allOn?e.delete(k):e.add(k);gs[gi].equipment=[...e];},
-                    (allOn?'Cleared ':'Added ')+label.toLowerCase()),
-                items:items.map(k=>{const on=gym.equipment.includes(k);return {k,label:EQUIP_LABEL[k],on,
-                    toggle:()=>void this.commit(gs=>{gs[gi].equipment=on?gs[gi].equipment.filter(x=>x!==k):[...gs[gi].equipment,k];},
-                        (on?'Removed ':'Added ')+EQUIP_LABEL[k].toLowerCase())};})};
+                toggleAll:()=>save(allOn?gear.filter(k=>!items.includes(k)):[...gear,...items],(allOn?'Cleared ':'Added ')+label.toLowerCase()),
+                items:items.map(k=>({k,label:GEAR_LABEL[k],on:on.has(k),
+                    toggle:()=>save(on.has(k)?gear.filter(x=>x!==k):[...gear,k],(on.has(k)?'Removed ':'Added ')+GEAR_LABEL[k])}))};
         }).filter(g=>g.items.length);
         return {
             busy,gymId:gym.id,gymLabel:gym.label,isDefault:isDef,
@@ -61,18 +59,18 @@ export class GymsAdapter extends Adapter{
             saveName:()=>{const n=name.trim();if(!n||n.length>80)return;if(taken(n,gym.id)){this.snack('Another gym already uses that name.');return;}
                 void this.commit(gs=>{gs[gi].label=n;},'Renamed to '+n).then(ok=>{if(ok)set({name:null});});},
             makeDefault:()=>{if(isDef)return;void this.commit((gs,setDef)=>{setDef(gym.id);},gym.label+' is now your default gym');},
-            q:st.q,setQ:e=>set({q:e.target.value}),groups,equipCount:gym.equipment.filter(k=>EQUIP_LABEL[k]).length,
-            noRack:gym.equipment.includes('barbell')&&!gym.equipment.includes('rack'),
+            q:st.q,setQ:e=>set({q:e.target.value}),groups,equipCount:gear.length,unchecked:!hasGear(gym),confirmGear:()=>save(gear,'Equipment list saved'),noAttachments:cables&&!CABLE_ATTACHMENTS.some(k=>on.has(k)),
+            noRack:on.has('barbell')&&!on.has('rack'),
             inventory:()=>this.ctx.go('Inventory',{gym:gym.id}),lifts:()=>this.ctx.go('GymEditor',{gym:gym.id}),
             liftCount:gym.movements.length,stockCount:gym.stocks.length,
             // New gym: blank stock; its equipment comes from a preset or from scratch.
             adding:st.adding,openAdd:()=>set({adding:true,newName:'',preset:'full'}),closeAdd:()=>set({adding:false}),
             newName:st.newName,setNewName:e=>set({newName:e.target.value}),
-            presets:[...Object.entries(EQUIPMENT_PRESETS).map(([k,p])=>({k,label:p.label,sub:p.list.map(x=>EQUIP_LABEL[x]).join(', ')})),
+            presets:[...Object.entries(EQUIPMENT_PRESETS).map(([k,p])=>({k,label:p.label,sub:k==='full'?'Everything on; turn off what it lacks':GEAR_PRESETS[k].length+' items'})),
                 {k:'none',label:'Start empty',sub:'Pick equipment after it is created'}].map(p=>({...p,on:st.preset===p.k,pick:()=>set({preset:p.k})})),
             createGym:()=>{const n=st.newName.trim();if(!n||n.length>80)return;if(taken(n)){this.snack('Another gym already uses that name.');return;}
                 const id='gym-'+Date.now().toString(36);
-                void this.commit(gs=>{gs.push({id,label:n,active:true,equipment:[...(EQUIPMENT_PRESETS[st.preset]?.list??[])],stocks:[],movements:[]});},
+                void this.commit(gs=>{gs.push({id,label:n,active:true,equipment:storedEquipment(GEAR_PRESETS[st.preset]??[]),stocks:[],movements:[]});},
                     'Added '+n).then(ok=>{if(ok)set({adding:false,gym:id,name:null});});},
             // Archive keeps history; the default gym can't be archived.
             confirmArchive:st.confirmArchive,askArchive:()=>{if(isDef){this.snack('Make another gym the default before archiving this one.');return;}set({confirmArchive:true});},

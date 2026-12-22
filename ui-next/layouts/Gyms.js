@@ -39,6 +39,9 @@ function Equipment(v){
             h('div',{className:'nx-gyms-chips'},g.items.map(e=>h('button',{key:e.k,type:'button','aria-pressed':e.on?'true':'false',
                 className:'nx-gyms-eq',disabled:v.busy,onClick:e.toggle},e.on&&check,e.label))))):
             h('div',{className:'s'},'No equipment matches.'),
+        v.unchecked&&h('div',{className:'nx-gyms-note',role:'note'},'This gym was saved before machines and attachments were listed one by one. Turn off what it lacks, or ',
+            h('button',{type:'button',className:'nx-btn','data-kind':'text',disabled:v.busy,onClick:v.confirmGear},'save it as shown')),
+        v.noAttachments&&h('div',{className:'nx-gyms-note',role:'note'},'No cable attachments picked, so cable exercises are left out.'),
         v.noRack&&h('div',{className:'nx-gyms-note',role:'note'},'No squat rack: squats and heavy presses from the rack are left out.'));
 }
 function Stock(v){

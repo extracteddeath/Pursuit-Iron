@@ -1,8 +1,8 @@
 // First run — board Onboarding (+ Tablet). Shown on Today when the workspace
 // has no saved program (screen status training_screen_selection_required with
 // an empty library).
-//   Start fresh: experience and gym type seed the builder draft (experience,
-//   equipment preset), then "Build my program" opens the Builder.
+//   Start fresh: experience and the gym, item by item (models/gear.mjs). The gym
+//   is saved as the default and seeds the builder draft, then "Build my program" opens the Builder.
 //   Restore a backup / Upgrade from the old app: the existing reviewed import
 //   flows (Data and backup). Nothing is restored or migrated from this screen.
 // Units: the engine's durable preferred unit (profile event preferred_unit,
@@ -45,8 +45,9 @@ function profileForm(a){
     Object.keys(saved).length?button('Clear saved profile',()=>{try{localStorage.removeItem(profileKey);finish()}catch{a.setState({problem:'Could not clear profile.'})}}):null);
 }
 import {Adapter} from '../board.js';
-import {GymChecklist,gymEquipment} from '../screens/builder-equipment.js';
-import {builderDraft,resetBuilderDraft,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
+import {GearSuite,gearHint,saveGearGym,gymEquipment,gymChoice} from '../screens/builder-equipment.js';
+import {GEAR_PRESETS,editableGear,hasGear,gearChoice} from '../models/gear.mjs';
+import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
 // The engine's preferred unit for new manual weights (defaults to lb).
 export const readUnit=screen=>screen?.preferredUnit==='kg'?'kg':'lb';
@@ -72,7 +73,9 @@ async function saveStrengthProfile(a,p){
         if(Number.isFinite(w)&&w>0)await change('weigh_in',{measurementId:'w-'+Date.now().toString(36),observedAt:Date.now()-1000,mass:{value:w,unit:p.unit??'lb'}},null);
     }catch{}
 }
-const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, barbell, dumbbells','home'],['Dumbbells only','Adjustable or fixed','dumbbell']];
+// Starting points; everything is then switched on or off by item below them.
+const GYMS=[['Full gym','Everything on; turn off what yours lacks','full','My gym'],['Commercial basics','Common machines, cables and bars','standard','My gym'],
+    ['Home gym','Rack, barbell, dumbbells','home','Home gym'],['Dumbbells only','Dumbbells and a flat bench','dumbbell','Home gym']];
 
 export class OnboardingAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={step:ctx.params?.profile==='1'?2:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
@@ -81,17 +84,28 @@ export class OnboardingAdapter extends Adapter{
             if(r?.status!=='gym_registry_ready')return;
             const gyms=r.registry.gyms.filter(g=>g.active&&gymEquipment(g).length);
             const def=gyms.find(g=>g.id===r.registry.defaultGymId);
-            this.setState({gyms,...(def&&!this.state.touched?{savedGym:def,gear:gymEquipment(def)}:{})});
+            this.setState({gyms,...(def&&!this.state.touched?{savedGym:def,gear:editableGear(def)}:{})});
         });
     }
-    gear(){return this.state.gear??EQUIPMENT_PRESETS[GYMS[this.state.gym][2]].list;}
+    gear(){return this.state.gear??GEAR_PRESETS[GYMS[this.state.gym][2]];}
+    gymName(){return this.state.gymName??this.state.savedGym?.label??GYMS[this.state.gym][3];}
+    // Keeps the list as the default gym, then moves on. A save the engine
+    // refuses doesn't block setup: the program still uses this list.
+    async keepGym(){
+        if(this.state.saving||!this.gear().length)return;
+        const S=this.state,gear=[...this.gear()];
+        if(S.savedGym&&hasGear(S.savedGym)&&!S.edited){this.setState({step:2,gymMsg:''});return;}
+        this.setState({saving:true});
+        const gym=await saveGearGym(this.session,{gear,label:this.gymName(),gymId:S.savedGym?.id??null}).catch(()=>null);
+        this.setState({saving:false,step:2,gear,edited:!gym,...(gym?{savedGym:gym,gymMsg:''}:{gymMsg:'Your gym could not be saved, but this program uses the equipment you picked. You can add the gym later in Gyms.'})});
+    }
     finish(){
         if(builderDraft.state){this.ctx.go('Builder',{resume:'1'});return;}
         resetBuilderDraft();
         builderDraft.state={step:0,fromSetup:true,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
         builderDraft.adv={equipment:GYMS[this.state.gym][2]};
         const g=this.state.savedGym;
-        builderDraft.equip={source:g?'gym':'custom',key:g?.id??'setup',label:g?.label??GYMS[this.state.gym][0]+' setup',list:[...this.gear()]};
+        builderDraft.equip=g&&!this.state.edited?gymChoice(g):gearChoice(this.gear(),{source:'custom',key:'setup',label:this.gymName()});
         this.ctx.go('Builder',{resume:'1'});
     }
     renderVals(){
@@ -107,16 +121,23 @@ export class OnboardingAdapter extends Adapter{
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]
                 .map((e,i)=>({t:e[0],d:e[1],...card(S.exp===i),pick:()=>set({exp:i})})),
-            gyms:[...GYMS.map((g,i)=>({t:g[0],d:g[1],...card(!S.savedGym&&S.gym===i),pick:()=>set({gym:i,gear:null,savedGym:null,touched:true})})),
-                ...(S.gyms??[]).map(g=>({t:g.label,d:'Saved gym',...card(S.savedGym?.id===g.id),pick:()=>set({savedGym:g,gear:gymEquipment(g),touched:true})}))],
-            gearCheck:S.step===1?h(GymChecklist,{session:this.session,list:this.gear(),allowSave:true,onChange:(gear,g)=>set({gear,savedGym:g??null,touched:true})}):null,
+            gyms:[...GYMS.map((g,i)=>({t:g[0],d:g[1],...card(!S.savedGym&&S.gym===i),pick:()=>set({gym:i,gear:null,savedGym:null,gymName:null,edited:false,touched:true})})),
+                ...(S.gyms??[]).map(g=>({t:g.label,d:'Saved gym',...card(S.savedGym?.id===g.id),pick:()=>set({savedGym:g,gear:editableGear(g),gymName:null,edited:false,touched:true})}))],
+            gearCheck:S.step===1?h('section',{key:'gear',style:{display:'grid',gap:14,padding:14,borderRadius:20,background:'var(--scl)',fontSize:14}},
+                h('div',{style:{display:'grid',gap:3}},h('strong',{style:{fontSize:16}},'What does it have?'),
+                    h('span',{style:{color:'var(--osv)',lineHeight:1.4}},'Your programs only use exercises this gym can do, so turn off anything it lacks.')),
+                h(GearSuite,{gear:this.gear(),disabled:!!S.saving,onChange:gear=>set({gear,edited:true,touched:true})}),
+                gearHint(this.gear())&&h('strong',{role:'alert'},gearHint(this.gear())),
+                S.savedGym?null:h('label',{style:{display:'grid',gap:5,fontWeight:600}},'Gym name',
+                    h('input',{name:'gym-name',value:this.gymName(),maxLength:70,disabled:!!S.saving,onChange:e=>set({gymName:e.target.value}),
+                        style:{boxSizing:'border-box',width:'100%',padding:'13px 16px',borderRadius:16,border:'1px solid var(--ol)',color:'var(--os)',background:'var(--sch)',fontSize:16}}))):null,
             restoreTitle:'',restoreText:'',restoreRows:[],
-            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+(S.savedGym?.label??GYMS[S.gym][0])+' · '+this.gear().length+' equipment types · '+S.unit+'. Next, choose your schedule, supersets and barbell limit. You can edit everything before you create the plan.',
+            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+this.gymName()+' · '+this.gear().length+' equipment items · '+S.unit+'. '+(S.gymMsg?S.gymMsg+' ':'')+'Next, choose your schedule, supersets and barbell limit. You can edit everything before you create the plan.',
             doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
-            next:()=>{if(S.step===1&&!this.gear().length)return;if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
-            nextLbl:S.step===0&&S.path===3?'View templates':S.step===0&&S.path>0?'Open Data and backup':'Continue'
+            next:()=>{if(S.step===1){void this.keepGym();return;}if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
+            nextLbl:S.step===0&&S.path===3?'View templates':S.step===0&&S.path>0?'Open Data and backup':S.step===1?(S.saving?'Saving…':S.savedGym&&hasGear(S.savedGym)&&!S.edited?'Continue':'Save gym and continue'):'Continue'
         };
     }
 }

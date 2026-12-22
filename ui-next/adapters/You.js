@@ -132,7 +132,7 @@ export class SettingsAdapter extends Adapter{
                 ['Schedule','Training days and order','Schedule'],['Reminders','Training days and backups','Reminders'],
                 ['Health data','Health Connect · sleep, heart rate, weight','HealthData'],['Rest timer and alerts','Sound and vibration','Reminders'],
                 ['Coaching','Auto Coach permissions and preferences','CoachModes'],['Data, backup and engine','Encrypted backup · CSV · self-check','Data'],
-                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about','Changelog · version · offline help','Search']]
+                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about',(globalThis.__pursuitRelease?.build?'Build '+globalThis.__pursuitRelease.build+' · ':'')+'Changelog · offline help','Search']]
                 .map(([t,d,b])=>({t,d,href:b+'.dc.html',line:'0'}))
         };
     }

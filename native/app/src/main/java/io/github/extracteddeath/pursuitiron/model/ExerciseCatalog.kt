@@ -283,14 +283,20 @@ object ExerciseCatalog {
 
     fun isAvailableInGym(exercise: CatalogExercise, gym: GymProfile): Boolean {
         if (exercise.equipment == EquipmentType.Bodyweight) return true
-        if (exercise.equipment == EquipmentType.Dumbbell) return gym.dumbbells.maxLbs > 0
-        if (exercise.equipment == EquipmentType.Barbell || exercise.equipment == EquipmentType.TrapBar || exercise.equipment == EquipmentType.EzBar) {
-            return true
+        fun has(item: String) = gym.machines.find { it.id == item }?.enabled ?: true
+        when (exercise.equipment) {
+            EquipmentType.Dumbbell -> return gym.dumbbells.maxLbs > 0 && has("dumbbell")
+            EquipmentType.Barbell -> return has("barbell")
+            EquipmentType.TrapBar -> return has("trapbar")
+            EquipmentType.EzBar -> return has("ezbar")
+            else -> Unit
         }
         val keyword = exercise.gymMachineKeyword?.lowercase() ?: return true
-        val owned = gym.machines.filter { it.enabled }.map { it.name.lowercase() }
-        if (owned.isEmpty() && gym.gymType == GymType.Commercial) return true
-        return owned.any { it.contains(keyword) } || gym.gymType == GymType.Commercial
+        // Whole words, so "ab" isn't found in "cable". A machine the list doesn't
+        // cover is assumed only in a commercial gym.
+        fun words(text: String) = text.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
+        val listed = gym.machines.filter { words(it.name).containsAll(words(keyword)) }
+        return if (listed.isEmpty()) gym.gymType == GymType.Commercial else listed.any { it.enabled }
     }
 
     fun availableCountInGym(gym: GymProfile): Int = all.count { isAvailableInGym(it, gym) }

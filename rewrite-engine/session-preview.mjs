@@ -39,7 +39,8 @@ export async function readSessionPreview(session,{minutes=PREVIEW_MINUTES,live=(
     return {status:'preview_ready',workspaceRevision:s.workspaceRevision,title:sessionTitle(day),seconds:total,sets:lifts.reduce((n,l)=>n+l.sets,0),lifts,lengths};
 }
 
-// The workout under way, lift by lift, in its own order; null without one.
+// The workout under way, lift by lift, in its own order; null without one. sets
+// counts done and still to do: 0 for a lift that a shorter workout left out.
 export function workoutProgress(screen){
     const active=screen?.freestyleView?.activeWorkout??screen?.view?.activeWorkout;
     if(!active)return null;
@@ -54,10 +55,10 @@ export function workoutProgress(screen){
     const lifts=[...by].map(([slotId,rows],i)=>{
         const done=rows.filter(r=>r.status==='performed'),next=rows.find(r=>r.status==='pending'),t=next?.target??next?.issuedTarget,last=done.at(-1)?.actual;
         const reps=Array.isArray(t?.reps)?[...new Set(t.reps)].join('–'):t?.reps;
-        return {n:i+1,slotId,exerciseId:rows[0].identity?.exerciseId,name:exerciseName(screen,rows[0].identity?.exerciseId),done:done.length,sets:rows.length,
+        return {n:i+1,slotId,exerciseId:rows[0].identity?.exerciseId,name:exerciseName(screen,rows[0].identity?.exerciseId),done:done.length,sets:done.length+rows.filter(r=>r.status==='pending').length,
             left:rows.filter(r=>r.status==='pending').length,
-            next:next?[num(t?.load)&&num(t.load)+' '+(t.unit??'lb'),reps!=null&&reps+' reps',Number.isFinite(t?.rir)&&t.rir+' RIR'].filter(Boolean).join(' · '):null,
-            last:last?[num(last.load)&&num(last.load)+' '+(last.unit??t?.unit??'lb'),last.reps+' reps'].filter(Boolean).join(' × '):null};
+            next:next?[t?.load>0&&num(t.load)+' '+(t.unit??'lb'),reps!=null&&reps+' reps',Number.isFinite(t?.rir)&&t.rir+' RIR'].filter(Boolean).join(' · '):null,
+            last:last?[last.load>0&&num(last.load)+' '+(last.unit??t?.unit??'lb'),last.reps+' reps'].filter(Boolean).join(' × '):null};
     });
     const current=lifts.find(l=>l.left>0&&l.done>0)??lifts.find(l=>l.left>0)??null;
     return {workoutId:active.workoutId,revision:active.revision,lifts,currentSlotId:current?.slotId??null,

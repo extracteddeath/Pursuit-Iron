@@ -198,6 +198,12 @@ export class BuilderAdapter extends Adapter{
                 if(g&&gymEquipment(g).length){builderDraft.equip={source:'gym',key:g.id,label:g.label,list:gymEquipment(g)};this.edit({});}
             });
         }
+        // B1128: experience is the athlete's, set in onboarding and edited in
+        // the profile; program creation reads it and never asks.
+        void this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})).then(d=>{
+            const i=['novice','intermediate','advanced'].indexOf(d?.profile?.settings?.experience);
+            if(!this.alive)return;this.profileExp=i>=0;if(i>=0&&i!==this.state.exp)this.edit({exp:i});else this.forceUpdate();
+        });
         if(!this.state.splitPicked)this.edit({});
         if(this.state.step===5)void this.review();
     }
@@ -313,7 +319,7 @@ export class BuilderAdapter extends Adapter{
             next:()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},
             goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Build muscle and strength. A cycle finishes with a peak.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
-            hasExperience:S.fromSetup&&!this.editLevel,levelName:['New','Intermediate','Advanced'][S.exp],changeLevel:()=>{this.editLevel=true;this.forceUpdate()},
+            hasExperience:true,levelName:['New','Intermediate','Advanced'][S.exp]+(this.profileExp===false?' (set it in your profile)':''),changeLevel:()=>this.ctx.go('Onboarding',{profile:'1'}),
             exp:['New','Intermediate','Advanced'].map((t,i)=>({t,on:S.exp===i?'true':'false',bg:S.exp===i?'var(--s)':'transparent',pick:()=>set({exp:i})})),
             days:[2,3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
                 r:on?'16px':(i===0?'28px 8px 8px 28px':i===3?'8px 28px 28px 8px':'8px'),

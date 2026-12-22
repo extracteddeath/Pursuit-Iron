@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-2F53LQC7.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-77IKH5Y3.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-YSWLYYT4.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-PBWNHNOJ.js"
   },
   "inputs": {
-    "files": 460,
-    "aggregate": "98ef7cecb46ab8db73d03e37360497877eb59b2d5f02148506bf0cd046dd9cbf"
+    "files": 464,
+    "aggregate": "370eb01087af38efdfad8ccbe921cec1157511aadcca0a2ec2e6de4af2cd0eb1"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -226,6 +226,7 @@
     "rewrite-engine/session-readiness.mjs",
     "rewrite-engine/session-runtime.mjs",
     "rewrite-engine/shared-basis-recovery.mjs",
+    "rewrite-engine/shared-host.mjs",
     "rewrite-engine/shared-strength.mjs",
     "rewrite-engine/short-session.mjs",
     "rewrite-engine/staged-legacy-calibration.mjs",
@@ -242,6 +243,7 @@
     "rewrite-engine/temporary-load.mjs",
     "rewrite-engine/texas-progression.mjs",
     "rewrite-engine/today-outlook.mjs",
+    "rewrite-engine/today-view.mjs",
     "rewrite-engine/training-calendar.mjs",
     "rewrite-engine/training-max.mjs",
     "rewrite-engine/training-mode-view.mjs",
@@ -251,6 +253,7 @@
     "rewrite-engine/wave-renewal.mjs",
     "rewrite-engine/workout-clock.mjs",
     "rewrite-engine/workspace-backup.mjs",
+    "rewrite-engine/workspace-write-rules.mjs",
     "ui-next/adapters/BackupRestore.js",
     "ui-next/adapters/BlockCompare.js",
     "ui-next/adapters/Body.js",
@@ -458,6 +461,7 @@
     "ui-next/screens/builder-equipment.js",
     "ui-next/screens/cycle-editor.js",
     "ui-next/screens/cycle.js",
+    "ui-next/screens/gym-loads.js",
     "ui-next/screens/hold-timer.js",
     "ui-next/screens/library.js",
     "ui-next/screens/peak.js",

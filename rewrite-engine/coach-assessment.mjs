@@ -40,7 +40,11 @@ function inspectWeek(plan,week,receipts,clockInterrupted=new Set()){
             r={...r,sets:group.flatMap(x=>x.sets.filter(s=>!outsideEquipmentPosition(s))).sort((a,b)=>a.position-b.position)};
         }else if(r.mixedEquipment)return null;
         const id=identity(r.weekId,r.dayId,r.identity?.slotId),ex=expected.get(id);
-        if(!ex||seen.has(id)||r.planId!==plan.id||r.identity.exerciseId!==ex.exerciseId||
+        // A one-session swap is performed work in the planned slot, never
+        // comparable evidence for the planned exercise.
+        const swapped=r.sessionSubstitution?.policyVersion==='session-substitution-v1'&&ex&&
+            r.sessionSubstitution.sourceExerciseId===ex.exerciseId&&r.sessionSubstitution.replacementExerciseId===r.identity.exerciseId;
+        if(!ex||seen.has(id)||r.planId!==plan.id||(r.identity.exerciseId!==ex.exerciseId&&!swapped)||
             !key(r.receiptId)||r.verified!==true||r.completed!==true||
             !int(r.completedAt,1,Number.MAX_SAFE_INTEGER)||r.plannedWorkingSets!==ex.sets||
             !Array.isArray(r.sets)||r.sets.length!==ex.sets)return null;
@@ -60,7 +64,7 @@ function inspectWeek(plan,week,receipts,clockInterrupted=new Set()){
             if(interruptedClock||s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
                 interrupted++;continue;
             }
-            if(r.mixedEquipment||s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
+            if(swapped||r.mixedEquipment||s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
                 ex.prescription.percentageProtocol||ex.prescription.progressionMethod==='wave')continue;
             const scheme=ex.prescription.strengthScheme;
             if(scheme&&JSON.stringify(scheme)!==JSON.stringify(r.strengthScheme))continue;

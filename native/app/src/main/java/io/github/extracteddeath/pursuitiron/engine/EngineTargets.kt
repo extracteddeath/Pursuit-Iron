@@ -11,7 +11,10 @@ import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import iron.shared.LoggedExercise
 import iron.shared.LoggedSet
+import iron.shared.CatalogLift
+import iron.shared.PlannedLift
 import iron.shared.PlannedSet
+import io.github.extracteddeath.pursuitiron.model.WarmupTarget
 
 object EngineTargets {
   private const val LB_PER_KG = 2.20462262185
@@ -38,8 +41,20 @@ object EngineTargets {
     return Logged(lifts, extra)
   }
 
-  /** [loadStep] is the gym's smallest step for this lift (EngineGym.loadStep). */
-  fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double = 5.0): WorkoutExercise {
+  /**
+   * [loadStep] is the gym's smallest step for this lift (EngineGym.loadStep).
+   * [lift] is its catalog entry: equipment, muscles and whether plates go on a bar.
+   */
+  fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double = 5.0, lift: CatalogLift? = null, barLbs: Int = 45): WorkoutExercise =
+    withSets(if (lift == null) exercise else exercise.copy(
+      equipment = lift.setups.first().joinToString(", ") { plain(it) },
+      usesBarbell = lift.barbell, barWeightLbs = barLbs,
+      primaryMuscles = lift.primaryMuscles.map(::plain), secondaryMuscles = lift.secondaryMuscles.map(::plain),
+    ), planned, loadStep)
+
+  private fun plain(id: String) = id.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+  private fun withSets(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double): WorkoutExercise {
     if (planned.isNullOrEmpty()) return exercise
     val sets = planned.mapIndexed { n, p ->
       val lbs = p.load?.let { if (p.unit == "kg") it * LB_PER_KG else it }
@@ -64,6 +79,7 @@ object EngineTargets {
     }
     return exercise.copy(
       sets = sets,
+      warmups = (planned as? PlannedLift)?.warmups.orEmpty().map { w -> WarmupTarget(w.load?.let { if (w.unit == "kg") it * LB_PER_KG else it }, w.reps, w.restSeconds) },
       setSummary = "${sets.size} × ${sets.first().reps} @ ${sets.first().rir} RIR",
       defaultRestSeconds = planned.firstOrNull()?.restSeconds ?: exercise.defaultRestSeconds,
     )

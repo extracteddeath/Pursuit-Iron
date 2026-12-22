@@ -294,6 +294,10 @@ data class ExerciseSet(
         }
 }
 
+/** weightLbs is null until the lift has a weight. */
+@Serializable
+data class WarmupTarget(val weightLbs: Double?, val reps: Int, val restSeconds: Int?)
+
 @Serializable
 data class WorkoutExercise(
     val id: String,
@@ -306,7 +310,8 @@ data class WorkoutExercise(
     val setSummary: String,
     val usesBarbell: Boolean,
     val barWeightLbs: Int = 45,
-    val warmupsCount: Int = 0,
+    /** Warm-ups the plan issues before this lift; empty when it has none. */
+    val warmups: List<WarmupTarget> = emptyList(),
     val pinnedSetup: PinnedSetup = PinnedSetup(),
     val supersetBadge: String? = null,
     val supersetNote: String? = null,
@@ -314,9 +319,6 @@ data class WorkoutExercise(
     val primaryMuscles: List<String>,
     val secondaryMuscles: List<String>,
     val techniqueCues: List<String>,
-    val e1rmCurrent: Int,
-    val e1rmDelta: Int,
-    val e1rmSeries: List<Int>,
     val sets: List<ExerciseSet>,
     val category: ExerciseCategory,
     val isFavorite: Boolean = false,
@@ -689,7 +691,6 @@ object PursuitSeedData {
             coachingCue = "Top set 245 × 6–8 at 2 RIR, then back-offs at -10%.",
             setSummary = "4 × 6–8",
             usesBarbell = true,
-            warmupsCount = 2,
             pinnedSetup = PinnedSetup(rack = "4", safeties = "9", note = "Belt from the top set."),
             amplifier = AmplifierState(
                 type = AmplifierType.DropSet,
@@ -705,9 +706,6 @@ object PursuitSeedData {
                 "Knees track over toes; sit between the hips.",
                 "Drive the floor away; chest stays up.",
             ),
-            e1rmCurrent = 304,
-            e1rmDelta = 43,
-            e1rmSeries = listOf(261, 270, 276, 285, 291, 298, 304),
             category = ExerciseCategory.Legs,
             isFavorite = true,
             sets = listOf(
@@ -735,9 +733,6 @@ object PursuitSeedData {
                 "Pause 1 second at full scapular retraction.",
                 "Keep chest glued to the pad.",
             ),
-            e1rmCurrent = 124,
-            e1rmDelta = 14,
-            e1rmSeries = listOf(110, 112, 116, 118, 120, 122, 124),
             category = ExerciseCategory.Back,
             isFavorite = true,
             sets = listOf(
@@ -779,9 +774,6 @@ object PursuitSeedData {
                 "Lower dumbbells to upper chest line.",
                 "Drive smoothly without locking hard.",
             ),
-            e1rmCurrent = 93,
-            e1rmDelta = 8,
-            e1rmSeries = listOf(85, 88, 93, 93, 91, 93, 93),
             category = ExerciseCategory.Chest,
             sets = listOf(
                 ExerciseSet("ip1", 1, "8–12 @ 70", 70, 10, 2, 2, 70, 10),
@@ -799,7 +791,6 @@ object PursuitSeedData {
             coachingCue = "Shave thighs; reverse just below the kneecap.",
             setSummary = "3 × 8",
             usesBarbell = true,
-            warmupsCount = 1,
             pinnedSetup = PinnedSetup(rack = "2", note = "Straps on set 2+."),
             primaryMuscles = listOf("Hamstrings", "Glutes"),
             secondaryMuscles = listOf("Lower back", "Forearms"),
@@ -808,9 +799,6 @@ object PursuitSeedData {
                 "Push hips straight back until hamstrings lock.",
                 "Snap hips forward to stand tall.",
             ),
-            e1rmCurrent = 279,
-            e1rmDelta = 24,
-            e1rmSeries = listOf(255, 260, 265, 268, 272, 276, 279),
             category = ExerciseCategory.Legs,
             isFavorite = true,
             sets = listOf(
@@ -839,9 +827,6 @@ object PursuitSeedData {
                 "Lead with the elbow and sweep out wide.",
                 "Control the lowering back across the thigh.",
             ),
-            e1rmCurrent = 31,
-            e1rmDelta = 4,
-            e1rmSeries = listOf(23, 25, 26, 28, 29, 30, 31),
             category = ExerciseCategory.Arms,
             sets = listOf(
                 ExerciseSet("lr1", 1, "12–20 @ 20", 20, 15, 2, 2, 20, 14),
@@ -881,9 +866,6 @@ object PursuitSeedData {
                 "Rest forearms flat on thighs or bench.",
                 "Curl knuckles upward without lifting elbow.",
             ),
-            e1rmCurrent = 47,
-            e1rmDelta = 5,
-            e1rmSeries = listOf(40, 41, 43, 44, 45, 46, 47),
             category = ExerciseCategory.Arms,
             sets = listOf(
                 ExerciseSet("wc1", 1, "15–20 @ 30", 30, 18, 2, 2, 30, 17),
@@ -924,9 +906,6 @@ object PursuitSeedData {
             primaryMuscles = listOf("Chest", "Triceps"),
             secondaryMuscles = listOf("Front delts"),
             techniqueCues = listOf("Set arch and shoulder blades before unrack.", "Bar path angles subtly back toward rack."),
-            e1rmCurrent = 232,
-            e1rmDelta = 18,
-            e1rmSeries = listOf(214, 218, 222, 225, 228, 230, 232),
             category = ExerciseCategory.Chest,
             isFavorite = true,
             isToday = false,
@@ -945,9 +924,6 @@ object PursuitSeedData {
             primaryMuscles = listOf("Lats"),
             secondaryMuscles = listOf("Biceps", "Upper back"),
             techniqueCues = listOf("Slight torso lean only.", "Full overhead stretch on every rep."),
-            e1rmCurrent = 188,
-            e1rmDelta = 15,
-            e1rmSeries = listOf(173, 176, 180, 182, 185, 186, 188),
             category = ExerciseCategory.Back,
             isToday = false,
             sets = emptyList(),
@@ -965,9 +941,6 @@ object PursuitSeedData {
             primaryMuscles = listOf("Brachialis", "Forearms"),
             secondaryMuscles = listOf("Biceps"),
             techniqueCues = listOf("Neutral thumbs-up grip.", "Zero shoulder swing."),
-            e1rmCurrent = 61,
-            e1rmDelta = 6,
-            e1rmSeries = listOf(55, 56, 57, 58, 59, 60, 61),
             category = ExerciseCategory.Arms,
             isToday = false,
             sets = emptyList(),

@@ -75,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
 import iron.shared.StrengthView
+import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
@@ -82,7 +83,6 @@ import io.github.extracteddeath.pursuitiron.model.formatPrescription
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.formatRirRange
 import io.github.extracteddeath.pursuitiron.model.formatWeightDisplay
-import io.github.extracteddeath.pursuitiron.ui.components.E1rmAreaChart
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
@@ -98,6 +98,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 fun ExercisesScreen(
     uiState: PursuitUiState,
     strength: StrengthView?,
+    warmups: WarmupLookup,
     onSearchChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSelectCategory: (ExerciseCategory) -> Unit,
@@ -162,7 +163,7 @@ fun ExercisesScreen(
                                 ExerciseLibraryRow(
                                     exercise = ex,
                                     selected = detailExercise?.id == ex.id,
-                                    showE1rmInsteadOfStar = true,
+                                    bestE1rmLbs = uiState.recordFor(ex)?.bestE1rmLbs ?: 0,
                                     index = idx,
                                     count = exercises.size,
                                     onToggleFavorite = { onToggleFavorite(ex.id) },
@@ -195,6 +196,7 @@ fun ExercisesScreen(
                                     onSelectTab = onSelectDetailTab,
                                     onToggleFavorite = { onToggleFavorite(detailExercise.id) },
                                     strength = strength,
+                                    warmups = warmups,
                                     trainingPrefs = uiState.trainingPrefs,
                                     activeGym = uiState.activeGym,
                                     history = uiState.workoutHistory,
@@ -244,7 +246,7 @@ fun ExercisesScreen(
                         ExerciseLibraryRow(
                             exercise = ex,
                             selected = false,
-                            showE1rmInsteadOfStar = false,
+                            bestE1rmLbs = null,
                             index = idx,
                             count = exercises.size,
                             onToggleFavorite = { onToggleFavorite(ex.id) },
@@ -425,7 +427,8 @@ private fun ExercisesHeaderAndFilter(
 private fun ExerciseLibraryRow(
     exercise: WorkoutExercise,
     selected: Boolean,
-    showE1rmInsteadOfStar: Boolean,
+    /** Shown in place of the star when set; 0 means nothing is logged. */
+    bestE1rmLbs: Int?,
     index: Int = 0,
     count: Int = 1,
     onToggleFavorite: () -> Unit,
@@ -510,9 +513,9 @@ private fun ExerciseLibraryRow(
                 )
             }
 
-            if (showE1rmInsteadOfStar) {
+            if (bestE1rmLbs != null) {
                 Text(
-                    text = "${exercise.e1rmCurrent}",
+                    text = if (bestE1rmLbs > 0) "$bestE1rmLbs" else "—",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 8.dp),
@@ -546,6 +549,7 @@ fun ExerciseDetailContent(
     onSelectTab: (Int) -> Unit,
     onToggleFavorite: () -> Unit = {},
     strength: StrengthView? = null,
+    warmups: WarmupLookup,
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
     history: List<CompletedWorkout> = emptyList(),
@@ -622,8 +626,9 @@ fun ExerciseDetailContent(
                 val setCount = exercise.sets.size.coerceAtLeast(3)
                 val prescription = formatPrescription(setCount, repLowParsed, repHighParsed, rirLow, rirHigh)
                 val restLabel = formatRestDuration(exercise.defaultRestSeconds)
-                val defaultWorking = exercise.sets.firstOrNull()?.weightLbs?.takeIf { it > 0 }
-                    ?: (analytics.bestE1rmLbs * 0.78f).toInt().coerceAtLeast(45)
+                // An engine lift's own planned load, else the last session's heaviest set.
+                val startingLoad = exercise.sets.firstOrNull { it.type != SetType.WarmUp }?.load?.takeIf { it > 0 && ':' in exercise.id }
+                    ?: analytics.sessionHistory.firstOrNull { !it.isToday }?.sets?.maxOfOrNull { it.loadLbs }?.takeIf { it > 0 }
 
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -662,9 +667,10 @@ fun ExerciseDetailContent(
                 // Interactive Warmup Calculator + Plate Breakdown
                 LiftWarmupCalculatorCard(
                     exercise = exercise,
-                    defaultWorkingWeightLbs = defaultWorking,
+                    startingLoadLbs = startingLoad,
                     activeGym = activeGym,
                     prefs = trainingPrefs,
+                    warmups = warmups,
                 )
 
                 if (onSwapLift != null) {
@@ -695,8 +701,7 @@ fun ExerciseDetailContent(
                 )
 
                 val heaviest = recordProfile?.heaviestWeightLbs?.takeIf { it > 0 }?.let { formatWeightDisplay(it, trainingPrefs.weightUnit) } ?: "—"
-                val bestE1rm = recordProfile?.bestE1rmLbs?.takeIf { it > 0 }?.let { "$it lb" }
-                    ?: if (exercise.e1rmCurrent > 0) "${exercise.e1rmCurrent} lb" else "—"
+                val bestE1rm = recordProfile?.bestE1rmLbs?.takeIf { it > 0 }?.let { formatWeightDisplay(it, trainingPrefs.weightUnit) } ?: "—"
                 val bestSetVol = recordProfile?.bestSetVolume?.takeIf { it > 0 }?.let { "$it lb" } ?: "—"
                 val bestSessionVol = recordProfile?.bestSessionVolume?.takeIf { it > 0 }?.let {
                     if (it >= 1000) "%.1fk".format(it / 1000f) else "$it"
@@ -829,45 +834,6 @@ fun ExerciseDetailContent(
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-
-                if (exercise.e1rmSeries.size >= 2) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column {
-                                    Text("Estimated 1RM trend", style = MaterialTheme.typography.titleSmall)
-                                    Text("${exercise.e1rmSeries.size} exposures · ${exercise.progressionMethod}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("${exercise.e1rmCurrent} lb", style = MonoStatMedium, color = MaterialTheme.colorScheme.primary)
-                                    if (exercise.e1rmDelta != 0) {
-                                        Text(
-                                            text = "${if (exercise.e1rmDelta > 0) "+" else ""}${exercise.e1rmDelta} lb trend",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-
-                            E1rmAreaChart(
-                                series = exercise.e1rmSeries,
-                                goalLbs = exercise.e1rmCurrent + 16,
-                            )
                         }
                     }
                 }

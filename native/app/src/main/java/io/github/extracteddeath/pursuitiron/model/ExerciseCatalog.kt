@@ -333,7 +333,6 @@ object ExerciseCatalog {
                 lastReps = catalog.defaultRepsLow,
             )
         }
-        val e1rm = if (baseWeight > 0) (baseWeight * (1f + catalog.defaultRepsLow / 30f)).toInt() else catalog.defaultRepsHigh
         val initials = catalog.name.split(" ", "-", "/")
             .filter { it.isNotBlank() }
             .take(2)
@@ -361,16 +360,6 @@ object ExerciseCatalog {
                 catalog.coachingCue,
                 "Keep tension through the full range of motion.",
                 "Stop within ${formatRirRange(catalog.defaultRirLow, catalog.defaultRirHigh)} on working sets.",
-            ),
-            e1rmCurrent = e1rm,
-            e1rmDelta = 12,
-            e1rmSeries = listOf(
-                (e1rm - 18).coerceAtLeast(10),
-                (e1rm - 14).coerceAtLeast(12),
-                (e1rm - 10).coerceAtLeast(14),
-                (e1rm - 6).coerceAtLeast(16),
-                (e1rm - 3).coerceAtLeast(18),
-                e1rm,
             ),
             sets = sets,
             category = catalog.category,

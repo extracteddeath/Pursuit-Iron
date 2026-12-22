@@ -98,7 +98,6 @@ import io.github.extracteddeath.pursuitiron.model.SessionLengthPool
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingProgram
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
-import io.github.extracteddeath.pursuitiron.model.WarmupPreset
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.weekdayFullNames
 import io.github.extracteddeath.pursuitiron.model.weekdayLabels
@@ -2112,24 +2111,10 @@ private fun BuilderPrescriptionDefaultsCard(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Warmup & rest timing", style = MaterialTheme.typography.titleMedium)
+                Text("Warm-up & rest", style = MaterialTheme.typography.titleMedium)
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Warmup ramp", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        WarmupPreset.entries.forEach { preset ->
-                            SelectablePill(
-                                label = preset.label,
-                                selected = constraints.warmupPreset == preset,
-                                onClick = { onUpdate(constraints.copy(warmupPreset = preset)) },
-                                tag = "builder_warmup_${preset.name.lowercase()}",
-                            )
-                        }
-                    }
-                }
+                // The engine issues warm-ups itself; the calculator's preset is in Settings.
+                Text("Main strength lifts get warm-up sets automatically.", style = MaterialTheme.typography.bodyMedium)
 
                 BuilderMiniStepperRow(
                     label = "Compound rest",

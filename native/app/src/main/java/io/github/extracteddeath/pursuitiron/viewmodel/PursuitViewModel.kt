@@ -29,6 +29,7 @@ import iron.shared.setCoachPermission
 import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import iron.shared.strength
+import iron.shared.warmups
 import iron.shared.syncProfile
 import io.github.extracteddeath.pursuitiron.engine.lifterDetails
 import kotlinx.coroutines.flow.first
@@ -362,7 +363,8 @@ data class PursuitUiState(
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
-            return WorkoutFocusEngine.buildSparklineSeries(activeExercise, recordFor(activeExercise))
+            val e1rms = WorkoutHistory.sessionsFor(workoutHistory, activeExercise).reversed().map { it.topE1rm }
+            return WorkoutFocusEngine.buildSparklineSeries(e1rms, recordFor(activeExercise))
         }
 
     val activeEngineEvaluation: EngineEvaluation
@@ -636,6 +638,18 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         return engine
     }
 
+    /** Warm-ups for a lift at the active gym, or null when the engine has no weights for it there. */
+    suspend fun warmups(exercise: WorkoutExercise, load: Double?, preset: io.github.extracteddeath.pursuitiron.model.WarmupPreset): iron.shared.WarmupPlan? =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val state = _uiState.value
+                val engine = engineWithGym(state)
+                val id = exercise.id.substringAfter(':')
+                val lift = engine.catalog().let { all -> all.find { it.id == id } ?: all.find { it.name.equals(exercise.name, ignoreCase = true) } }
+                lift?.let { engine.warmups(it.id, load, preset.engineId, state.trainingPrefs.includeBarOnlyWarmup) }
+            }.getOrNull()
+        }
+
     // A workout started from the engine's session is recorded in the engine as
     // well (iron.shared.recordWorkout), so its history, progression and next
     // session are the engine's. The phone's own history keeps the workout
@@ -683,7 +697,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val (preview, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 runCatching { engineWithGym(state).let { it.previewWorkout() to it.catalog().associateBy { l -> l.id } } }.getOrNull()
             } ?: (null to emptyMap<String, iron.shared.CatalogLift>())
-            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')])) }
+            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')]), lifts[ex.id.substringAfter(':')], state.activeGym.barWeights.barbellLbs) }
             _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
             openOverlay(ActiveOverlay.WorkoutLogger)
         }

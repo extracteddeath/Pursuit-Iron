@@ -294,12 +294,18 @@ suspend fun SharedEngine.registerHostGym(g: HostGym): Boolean {
 /** One set as the engine would issue it. load is null where the lifter enters it. */
 data class PlannedSet(val load: Double?, val unit: String, val reps: Int?, val rir: Int?, val restSeconds: Int?, val done: Boolean)
 
+/** A warm-up the plan issues before a main lift. load is null until the lift has a weight. */
+data class PlannedWarmup(val load: Double?, val unit: String, val reps: Int, val restSeconds: Int?)
+
+/** One lift's working sets in order, and its planned warm-ups. */
+class PlannedLift(sets: List<PlannedSet>, val warmups: List<PlannedWarmup>) : List<PlannedSet> by sets
+
 /**
  * The next workout's sets per engine slot (or the active workout's), as the
  * engine would issue them now. Nothing starts and nothing is saved. Null
  * when the engine can't preview (no program, no next session).
  */
-suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
+suspend fun SharedEngine.previewWorkout(): Map<String, PlannedLift>? {
   val answer = call("previewWorkout")
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   val r = answer.result as? JsonObject ?: return null
@@ -307,7 +313,12 @@ suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
   return (r["exercises"] as? JsonArray).orEmpty().mapNotNull { e ->
     val o = e as? JsonObject ?: return@mapNotNull null
     val slot = (o["slotId"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-    slot to (o["sets"] as? JsonArray).orEmpty().map { x ->
+    val warmups = (o["warmups"] as? JsonArray).orEmpty().mapNotNull { x ->
+      val w = x as? JsonObject ?: return@mapNotNull null
+      fun p(k: String) = (w[k] as? JsonPrimitive)?.takeUnless { it is JsonNull }
+      PlannedWarmup(p("load")?.doubleOrNull, p("unit")?.contentOrNull ?: "lb", p("reps")?.intOrNull ?: 0, p("restSeconds")?.intOrNull)
+    }
+    slot to PlannedLift((o["sets"] as? JsonArray).orEmpty().map { x ->
       val s = x as? JsonObject ?: JsonObject(emptyMap())
       fun p(k: String) = s[k] as? JsonPrimitive
       PlannedSet(
@@ -316,6 +327,6 @@ suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
         reps = p("reps")?.intOrNull, rir = p("rir")?.intOrNull, restSeconds = p("restSeconds")?.intOrNull,
         done = p("done")?.booleanOrNull ?: false,
       )
-    }
+    }, warmups)
   }.toMap()
 }

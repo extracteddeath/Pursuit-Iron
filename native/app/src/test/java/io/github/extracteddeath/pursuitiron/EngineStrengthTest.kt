@@ -23,6 +23,8 @@ import iron.shared.recordWorkout
 import iron.shared.registerHostGym
 import iron.shared.strength
 import iron.shared.syncProfile
+import iron.shared.catalog
+import iron.shared.warmups
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +71,24 @@ class EngineStrengthTest {
       val first = after.lifts.first()
       val exercise = PursuitUiState().workoutExercises.first().copy(id = "d1:${first.exerciseId}", catalogId = null)
       assertEquals(first.level, after.levelOf(exercise)?.level)
+    }
+  }
+
+  @Test
+  fun warmupsUseTheGymsOwnWeights() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore()).use { engine ->
+      engine.start(bundle)
+      assertNull("no gym, no weights", engine.warmups("barbell_bench", 185.0, "standard"))
+      engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "bench", "rack", "dumbbell"), 45.0, mapOf(45.0 to 2, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 75.0, 5.0))
+      val pick = engine.warmups("barbell_bench", null, "standard")!!
+      assertTrue(pick.working == null && pick.sets.isEmpty() && pick.loads.first() == 45.0)
+      io.github.extracteddeath.pursuitiron.model.WarmupPreset.entries.forEach { preset ->
+        val plan = engine.warmups("barbell_bench", 187.0, preset.engineId)!!
+        assertEquals(185.0, plan.working!!, 0.0)
+        assertTrue(preset.name, plan.sets.isNotEmpty() && plan.sets.all { it.load in plan.loads && it.load < 185 })
+      }
+      val bench = engine.catalog().first { it.id == "barbell_bench" }
+      assertTrue(bench.barbell && bench.primaryMuscles == listOf("chest") && "triceps" in bench.secondaryMuscles)
     }
   }
 }

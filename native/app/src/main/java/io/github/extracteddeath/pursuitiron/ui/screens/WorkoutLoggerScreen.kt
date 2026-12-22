@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -649,6 +650,7 @@ fun WorkoutLoggerScreen(
         if (uiState.showProgressionRulesSheet) {
             ProgressionRulesSheet(
                 exercise = activeExercise,
+                bestE1rmLbs = uiState.recordFor(activeExercise)?.bestE1rmLbs ?: 0,
                 gym = uiState.activeGym,
                 activeMethod = engineEval.method,
                 whyDetail = engineEval.whyDetail,
@@ -1397,14 +1399,10 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
-                // Real equipment-rounded warm-up ramp (rewrite-engine warmup-policy.mjs)
-                val warmupRows = engineEval.warmupRamp
-                if (activeExercise.warmupsCount > 0 || warmupRows.isNotEmpty()) {
-                    val headerText = if (warmupRows.isNotEmpty()) {
-                        "Suggested warm-up ramp · ${warmupRows.size} ${if (warmupRows.size == 1) "set" else "sets"}"
-                    } else {
-                        "${activeExercise.warmupsCount} warm-ups done"
-                    }
+                // The warm-ups the engine's plan issues before this lift.
+                val warmupRows = activeExercise.warmups
+                if (warmupRows.isNotEmpty()) {
+                    val headerText = "Warm up first · ${warmupRows.size} ${if (warmupRows.size == 1) "set" else "sets"}"
                     Surface(
                         onClick = { haptics.tick(); onToggleWarmups() },
                         shape = RoundedCornerShape(50),
@@ -1443,18 +1441,18 @@ private fun WorkoutLoggerBody(
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            warmupRows.forEach { w ->
+                            warmupRows.forEachIndexed { n, w ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "Warm-up ${w.stepNumber} · ${w.percentOfWorking}%",
+                                        text = "Warm-up ${n + 1}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = "${w.weightLbs} lb × ${w.reps} · ${w.restSeconds}s rest",
+                                        text = (w.weightLbs?.let { "${formatLoadDisplay(it, uiState.trainingPrefs.weightUnit)} × ${w.reps}" } ?: "Light weight × ${w.reps}") + (w.restSeconds?.let { " · ${it}s rest" } ?: ""),
                                         style = MonoStatSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )

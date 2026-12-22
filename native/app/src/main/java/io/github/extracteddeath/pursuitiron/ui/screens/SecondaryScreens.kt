@@ -1041,7 +1041,7 @@ fun SearchScreen(
                                             Text(ex.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
-                                            text = if (ex.e1rmCurrent > 0) "e1RM ${ex.e1rmCurrent} lb" else (ex.pattern?.label ?: ex.equipment),
+                                            text = uiState.recordFor(ex)?.let { "e1RM ${it.bestE1rmLbs} lb" } ?: ex.pattern?.label ?: ex.equipment,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )

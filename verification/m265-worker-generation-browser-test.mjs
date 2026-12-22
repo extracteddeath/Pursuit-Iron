@@ -278,7 +278,10 @@ try {
             return { active: !!reg?.active, worker: (await caches.match('/modules/generation-worker.js'))?.status,
                 transport: (await caches.match('/modules/generation-runtime.js'))?.status, names };
         });
-        assert.equal(cache.worker, 200); assert.equal(cache.transport, 200);
+        assert.equal(cache.worker, 200);
+        // The page side of the transport ships in the precached startup bundle; the worker keeps its own module closure.
+        const bundled = JSON.parse(fs.readFileSync(new URL('../modules/bundle/manifest.json', import.meta.url), 'utf8')).inputList.includes('modules/generation-runtime.js');
+        assert.ok(cache.transport === 200 || bundled, 'the generation transport must be available offline');
         await page.setOfflineMode(true);
         await template(page); await done(page); await page.waitForSelector('.wpb-program');
         assert.deepEqual(await page.evaluate(() => window.__m265.jobs.map(j => j.operation)), ['program']);

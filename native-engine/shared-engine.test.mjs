@@ -212,6 +212,34 @@ test('Coach for a native host: observe a block, draft the next, decline, approve
     console.log('SHARED_COACH',JSON.stringify({observed:c.observed,draft:{...again,muscles:again.muscles.length},history:c.history.map(h=>h.operation+' '+h.outcome+' '+h.reason)}));
 });
 
+test('strength for a native host: nothing invented, then levels from logged lifts and the lifter\'s details',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    let v=await ask('strength');
+    assert.deepEqual([v.status,v.score,v.lifts.length,v.levels.length,v.club.estimated],['strength_ready',null,0,0,0]);
+    assert.deepEqual(v.missing,['body_weight','reference']);
+    const me={reference:'male',age:30,experience:'advanced',bodyWeightLbs:180};
+    assert.deepEqual(await ask('syncProfile',me),{status:'profile_synced',saved:2});
+    assert.deepEqual(await ask('syncProfile',me),{status:'profile_synced',saved:0},'the same details save nothing');
+    assert.equal((await ask('syncProfile',{bodyWeightLbs:181.5})).saved,1);
+    assert.equal((await ask('syncProfile',{reference:'other'})).status,'profile_not_synced');
+    v=await ask('strength');assert.deepEqual([v.bodyWeight,v.reference,v.age,v.missing.length,v.score],[181.5,'male',30,0,null]);
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]})).status,'transaction_committed');
+    for(let i=0;i<3;i++){
+        const q=(await ask('previewWorkout')).exercises;
+        assert.equal((await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map((y,n)=>({load:y.load??(/bench|squat|deadlift/.test(x.slotId)?(n?160:185):60),reps:y.reps??8,rir:2}))}))})).status,'workout_recorded');
+    }
+    v=await ask('strength');
+    assert.ok(v.score>0&&v.score<=100&&v.level,JSON.stringify(v).slice(0,400));
+    assert.deepEqual(v.lifts.map(l=>l.exerciseId).sort(),['back_squat','barbell_bench','conventional_deadlift']);
+    assert.equal(v.lifts.filter(l=>l.weakest).length,1);
+    const bench=v.lifts.find(l=>l.exerciseId==='barbell_bench');
+    assert.ok(bench.load>185&&bench.next.toGo>0&&bench.next.load===bench.next.toGo+Math.floor(bench.load),JSON.stringify(bench));
+    assert.equal(v.club.lifted,555);assert.ok(v.club.complete&&v.club.estimated>555);
+    console.log('SHARED_STRENGTH',JSON.stringify({score:v.score,level:v.level,lifts:v.lifts.map(l=>l.name+' '+l.load+' '+l.level),related:v.levels.filter(l=>l.related).map(l=>l.name+' as '+l.related),club:v.club.estimated}));
+});
+
 test('schedule for a native host: fixed weekdays, training early and late, moving, skipping and undoing',{timeout:900000},async()=>{
     let saved=null,host;
     const day=async d=>{host=bareEngine();await host.open(saved,d);};

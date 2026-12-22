@@ -30,7 +30,7 @@ object EngineTargets {
     var extra = 0
     val lifts = exercises.mapNotNull { ex ->
       val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }.mapNotNull { set ->
-        val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()
+        val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
         if (place == null) { extra++; null } else LoggedSet(set.weightLbs.toDouble(), set.reps, set.rir, place)
       }
       if (sets.isEmpty()) null else LoggedExercise(ex.id, sets)

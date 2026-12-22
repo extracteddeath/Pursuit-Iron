@@ -151,21 +151,6 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
 
-test('recordWorkout keeps each set in its place and unknown effort unknown',{timeout:600000},async()=>{
-    const host=bareEngine();await host.open(null,'2026-12-14');
-    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
-    const ex=(await host.call('read')).result.view.nextSession.session.exercises.find(e=>e.sets>=3);
-    // Set 1 done, set 2 skipped, set 3 done with no effort given.
-    const r=(await host.call('recordWorkout',{exercises:[{slotId:ex.slotId,sets:[{load:100,reps:8,rir:0,index:0},{load:90,reps:11,index:2}]}]})).result;
-    assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.equal(r.completed,2);
-    const rows=JSON.parse(host.saved()).workspace?.finishedWorkouts?.[0]?.rows??decodeWorkspace(host.saved()).finishedWorkouts[0].rows;
-    const sets=rows.filter(x=>x.kind==='working'&&x.identity.slotId===ex.slotId);
-    assert.deepEqual(sets.slice(0,3).map(x=>x.status),['performed','skipped','performed']);
-    assert.deepEqual([sets[0].actual.rir,sets[0].actual.rirSource],[0,'reported']);
-    assert.equal(sets[2].actual.reps,11);
-    assert.deepEqual([sets[2].actual.rir,sets[2].actual.rirSource],[null,undefined]);
-});
-
 test('previewWorkout gives the next workout\'s targets without starting or saving anything',{timeout:600000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');

@@ -13,7 +13,17 @@ const baseMatch = originalSw.match(/const CACHE="([^"]+)"/);
 assert.ok(baseMatch, 'service-worker cache id must be discoverable');
 const oldCache = baseMatch[1];
 const runtimePath = new URL('../modules/training-domain/analytics.js', import.meta.url);
-const revisionProbe = '// m178 runtime content revision probe';
+// The release ships a minified bundle, so the probe is code that survives bundling, not a comment.
+const revisionProbe = 'm178 runtime content revision probe';
+const probeLine = probe => `globalThis.__m178Probe = ${JSON.stringify(probe)};`;
+const bundleDir = new URL('../modules/bundle/', import.meta.url);
+const originalBundle = new Map(fs.readdirSync(bundleDir).map(file => [file, fs.readFileSync(new URL(file, bundleDir))]));
+const originalIncumbent = './' + JSON.parse(originalBundle.get('manifest.json')).incumbent;
+const chunkWith = probe => {
+  const file = fs.readdirSync(bundleDir).find(name => name.endsWith('.js') && fs.readFileSync(new URL(name, bundleDir), 'utf8').includes(probe));
+  assert.ok(file, `the rebuilt bundle must contain ${probe}`);
+  return './modules/bundle/' + file;
+};
 const originalRuntime = fs.readFileSync(runtimePath, 'utf8');
 const originalBuild = JSON.parse(fs.readFileSync(new URL('../RELEASE_MANIFEST.json', import.meta.url))).build;
 const originalReleaseFiles = ['sw.js', 'RELEASE_MANIFEST.json', 'BUILD_PROFILE.json', 'modules/App.js', 'index.html'].map(file => {
@@ -64,7 +74,7 @@ try {
 
   // A numbered runtime release must produce a waiting update through the actual release writer.
   // It must keep the active tab on its old cached source until the user accepts Restart.
-  fs.writeFileSync(runtimePath, originalRuntime + '\n' + revisionProbe + '\n');
+  fs.writeFileSync(runtimePath, originalRuntime + '\n' + probeLine(revisionProbe) + '\n');
   execFileSync(process.execPath, ['scripts/finalize-release.mjs', '--next-build'], { cwd: root, stdio: 'pipe' });
   newCache = fs.readFileSync(swPath, 'utf8').match(/const CACHE="([^"]+)"/)[1];
   assert.notEqual(newCache, oldCache, 'runtime-only changes must create a distinct offline release');
@@ -115,23 +125,25 @@ try {
     return !!reg?.waiting;
   });
   assert.equal(waitingBeforeClick, true, 'new worker must wait until the in-app Restart action');
-  const activeRuntime = await page.evaluate(async () => (await fetch('./modules/training-domain/analytics.js')).text());
-  assert.equal(activeRuntime.includes(revisionProbe), false, 'installing a repair cannot overwrite the active release cache');
-  assert.ok(await page.evaluate(async b => (await (await fetch('./modules/App.js')).text()).includes(`const __BUILD__='${b}'`), originalBuild),
+  const activeEntry = await page.evaluate(async () => (await fetch('./modules/bundle/main.js')).text());
+  assert.equal(activeEntry, originalBundle.get('main.js').toString(), 'installing a repair cannot overwrite the active release cache');
+  assert.equal(await page.evaluate(() => globalThis.__m178Probe), undefined, 'the running page keeps its old runtime');
+  assert.ok(await page.evaluate(async ([path, b]) => (await (await fetch(path)).text()).includes(`"${b}"`), [originalIncumbent, String(originalBuild)]),
     'The running installed app must retain its old build until Restart');
+  const repairedChunk = chunkWith(revisionProbe);
 
   const nav = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 30000 });
   await page.locator('button.wpb-notice-in').click();
   await nav;
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, { timeout: 15000 });
 
-  const after = await page.evaluate(async () => ({
+  const after = await page.evaluate(async path => ({
     caches: await caches.keys(),
     sentinel: localStorage.getItem('wpb:m178-update-sentinel'),
     requested: !!window.__pursuitUpdateRequested,
     mounted: !!window.__pursuitMounted,
-    runtime: await (await fetch('./modules/training-domain/analytics.js')).text()
-  }));
+    runtime: await (await fetch(path)).text()
+  }), repairedChunk);
   assert.equal(after.sentinel, before.sentinel, 'service-worker takeover/reload must preserve local training storage');
   assert.ok(after.caches.includes(newCache), 'new release cache must become active');
   assert.ok(!after.caches.includes(oldCache), 'old production cache must be removed after activation');
@@ -151,7 +163,7 @@ try {
   // Another window can activate the update while this renderer still shows its old prompt.
   // Merely posting SKIP_WAITING to that now-active worker cannot trigger controllerchange again.
   const raceProbe = revisionProbe + ' activated-by-companion';
-  fs.writeFileSync(runtimePath, originalRuntime + '\n' + raceProbe + '\n');
+  fs.writeFileSync(runtimePath, originalRuntime + '\n' + probeLine(raceProbe) + '\n');
   execFileSync(process.execPath, ['scripts/finalize-release.mjs'], { cwd: root, stdio: 'pipe' });
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
   await page.waitForSelector('button.wpb-notice-in');
@@ -172,7 +184,7 @@ try {
   await staleNav;
   await page.waitForFunction(() => window.__pursuitMounted);
   assert.equal(await page.evaluate(() => localStorage.getItem('wpb:m178-update-sentinel')), before.sentinel);
-  assert.ok(await page.evaluate(async probe => (await (await fetch('./modules/training-domain/analytics.js')).text()).includes(probe), raceProbe));
+  assert.ok(await page.evaluate(async ([path, probe]) => (await (await fetch(path)).text()).includes(probe), [chunkWith(raceProbe), raceProbe]));
   await companion.close();
   console.log('PASS stale update prompt: companion activation stays user-gated; real Restart click reloads and retains training storage.');
 
@@ -180,6 +192,8 @@ try {
 } finally {
   fs.writeFileSync(runtimePath, originalRuntime);
   for (const [url, bytes] of originalReleaseFiles) fs.writeFileSync(url, bytes);
+  for (const file of fs.readdirSync(bundleDir)) if (!originalBundle.has(file)) fs.rmSync(new URL(file, bundleDir));
+  for (const [file, bytes] of originalBundle) fs.writeFileSync(new URL(file, bundleDir), bytes);
   if (browser) await browser.close();
   await new Promise(resolve => server.close(resolve));
 }

@@ -40,8 +40,11 @@ const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 // The modulepreload list names the canonical adapter by path; only the import map could substitute it.
 assert.doesNotMatch(index.match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0] ?? '', /app-shell-adapter/, 'browser must use the same canonical adapter as Node without an import-map substitution');
 assert.match(main, /wizard-stability\.js/, 'wizard stability guard must load before App');
+// A module compiled into the startup bundle is cached through the bundle's precached chunks.
+const bundle = JSON.parse(fs.readFileSync(new URL('../modules/bundle/manifest.json', import.meta.url), 'utf8'));
+assert.ok(sw.includes('./' + bundle.entry), 'service worker must precache the startup bundle');
 for (const asset of ['capacity-policy.js', 'app-shell-adapter.js', 'wizard-stability.js'])
-  assert.ok(sw.includes(asset), `service worker must precache ${asset}`);
+  assert.ok(sw.includes(asset) || bundle.inputList.some(file => file.endsWith('/' + asset)), `service worker must precache ${asset}`);
 assert.ok(sw.includes('"./modules/next-engine/app-shell-adapter.js"'), 'offline cache must include the base shell adapter');
 assert.ok(/c\.match\(r,\{ignoreSearch:true\}\)/.test(sw), 'offline runtime must resolve query-mapped adapter imports from the cached base module');
 

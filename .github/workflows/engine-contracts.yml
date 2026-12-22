@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22'
+      # Release contracts rebuild the startup bundle (esbuild, pinned in package-lock).
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify contract group
         run: node scripts/verify-engine-contracts.mjs ${{ matrix.group }}
 

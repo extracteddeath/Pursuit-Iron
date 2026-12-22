@@ -5,6 +5,7 @@
 // engine's own audit ledgers (direct and fractional credit, minimum = MEV tick).
 import {Adapter} from '../board.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
+import {muscleRows} from '../models/muscle-rows.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -48,9 +49,7 @@ export class PlanAdapter extends Adapter{
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
-        const L=new Map((week?.audit?.ledgers??[]).map(l=>[l.id,l]));
-        const rows=MUS.map(([k,m])=>{const d=L.get('direct.'+k),f=L.get('fractional.'+k);if(!d&&!f)return null;
-            const dv=(d?.actual??0)/1000,fv=Math.max(0,((f?.actual??0)-(d?.actual??0))/1000),mev=(d?.min??0)/1000;return {m,dv,fv,mev};}).filter(r=>r&&(r.dv+r.fv)>0);
+        const rows=muscleRows(week?.audit?.ledgers,MUS);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
         const sel=days[selIdx]??days[0];

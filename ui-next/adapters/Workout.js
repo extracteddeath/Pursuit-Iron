@@ -7,6 +7,7 @@
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
 import {createElement as h} from 'react';
+import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
@@ -740,15 +741,18 @@ export class WorkoutAdapter extends Adapter{
             d:'Review the training max this set gives before your working sets.',btnOn:true,btn:'Review today’s max',
             go:async()=>{const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot,trainingMaxPercent:pctOf(st,slot)});this.setState({calRev:{...st.calRev,[slot]:r}});},...abandon};
     }
+    // Options this gym can do now; the program may have been made for another list.
+    async gymFits(){const d=await readDefaultGear(this.session,this.screen).catch(()=>null);return o=>fitsGear(o.exerciseId,d?.gear??null);}
     async openSwap(ex){
         const s=this.screen,a=this.active;
         if(ex.slotId.startsWith('live-replace:')||ex.rows.some(r=>r.liveSubstituted))return this.undoSwap(ex);
         this.setState({sheet:'swap',swap:{loading:true,source:ex.slotId,options:[],sel:null,raw:{},review:null,err:''}});
         const r=await this.run(()=>this.session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:ex.slotId}),{refresh:false});
+        const fits=await this.gymFits();
         const started=ex.rows.some(x=>x.status==='performed');
         const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
-        this.setState({swap:{...this.state.swap,loading:false,options:r?.options??[],sets:r?.sets,preserved:r?.preservedSets??0,
-            err:r?.status==='live_substitution_options_ready'?(r.options.length?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
+        this.setState({swap:{...this.state.swap,loading:false,options:(r?.options??[]).filter(fits),sets:r?.sets,preserved:r?.preservedSets??0,
+            err:r?.status==='live_substitution_options_ready'?(r.options.some(fits)?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
     }
     // Add an exercise for today only (readLiveAdditionOptions → reviewLiveExerciseAddition
     // → acceptLiveExerciseAddition). Reuses the swap sheet; defaults come from the
@@ -761,7 +765,7 @@ export class WorkoutAdapter extends Adapter{
         const why={LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION:'Extra exercises can be added in building weeks of a planned program.',
             LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT:'This workout has a special structure (supersets, techniques or percentages), so extra exercises can’t be added.',
             LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT:'Not while an injury report is active.',LIVE_ADDITION_EXACT_GYM_REQUIRED:'Set up this gym first; extra exercises need registered equipment.'}[r?.reason];
-        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).slice(0,30);
+        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(await this.gymFits()).slice(0,30);
         this.setState({swap:{...this.state.swap,loading:false,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
     // Switch equipment for the rest of this exercise today (readWorkoutEquipment →

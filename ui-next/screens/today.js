@@ -12,7 +12,7 @@ import {OutlineButton} from '../kit.js';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
-export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast}){
+export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast,notice}){
     // A progression change chosen during a workout waits here until it ends.
     const [pending,setPending]=useState(readPendingProgression),[prog,setProg]=useState(false);
     useEffect(()=>{const f=()=>setPending(readPendingProgression());addEventListener('pi:pending-progression',f);return ()=>removeEventListener('pi:pending-progression',f);},[]);
@@ -52,7 +52,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
             h('div',{className:'acts'},
                 h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
                 h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),screen?.view?.plan?.continuous?'Auto Coach':'Coach'))),
-        h(Scroll,null,
+        h(Scroll,null,notice,
             pendingReady&&h('div',{className:'nx-note','data-tone':'pc','data-pending-progression':''},
                 h('div',{className:'head'},h(Icon,{name:'trend',size:18}),h('span',{className:'emph t'},'Progression change ready')),
                 h('div',{className:'body'},pending.label+'. You chose this during your workout; review it to apply it to your upcoming sessions.'),

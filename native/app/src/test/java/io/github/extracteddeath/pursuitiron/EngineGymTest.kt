@@ -7,8 +7,16 @@ package io.github.extracteddeath.pursuitiron
 
 import io.github.extracteddeath.pursuitiron.engine.EngineGym
 import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
+import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
 import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import io.github.extracteddeath.pursuitiron.model.WeightStack
+import iron.shared.BuilderChoices
+import iron.shared.GraalRuntime
+import iron.shared.MemoryStore
+import iron.shared.SharedEngine
+import iron.shared.catalog
+import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -71,5 +79,31 @@ class EngineGymTest {
     assertEquals(listOf("rope", "v_bar", "straight_bar"), EngineGym.from(gym).stations.single().attachments)
     val off = gym.copy(machines = gym.machines.map { if (it.id == "attachments") it.copy(enabled = false) else it })
     assertTrue(EngineGym.from(off).stations.single().attachments.isEmpty())
+  }
+
+  @Test
+  fun programsLeaveOutMachinesTheGymDoesNotHave() = runBlocking {
+    val catalog = SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-21").use { engine ->
+      engine.start(File(System.getProperty("pursuit.engine.bundle")).readText())
+      engine.catalog()
+    }
+    val missing = EngineGym.missingMachineLifts(home, catalog).toSet()
+    assertTrue("$missing", missing.containsAll(listOf("pec-deck", "machine-crunch", "leg_extension", "machine_press")))
+    // The home gym's own machines stay, and so does a lift dumbbells can do.
+    assertTrue("$missing", listOf("seated_leg_curl", "leg_press", "hack_squat", "preacher_curl", "barbell_bench").none { it in missing })
+
+    // A machine the lifter added by name counts.
+    val added = home.copy(machines = home.machines + MachineToggleItem("custom_1", "Pec deck", "Custom station", true, "Machines"))
+    assertTrue("pec-deck" !in EngineGym.missingMachineLifts(added, catalog))
+
+    // A commercial gym has a full floor, except what is switched off.
+    val commercial = PursuitSeedData.initialGyms.first { it.id == "commercial" }
+    assertEquals(emptyList<String>(), EngineGym.missingMachineLifts(commercial, catalog))
+    val noLegExt = commercial.copy(machines = commercial.machines.map { if (it.id == "leg_ext") it.copy(enabled = false) else it })
+    assertEquals(listOf("leg_extension"), EngineGym.missingMachineLifts(noLegExt, catalog))
+
+    val choices = EngineGym.fit(BuilderChoices("A", "ulppl", 5, 60, listOf("hypertrophy_accumulation" to 5)), home, catalog)
+    assertEquals(EngineGym.from(home).equipment, choices.equipment)
+    assertEquals(missing, choices.excludedExerciseIds.toSet())
   }
 }

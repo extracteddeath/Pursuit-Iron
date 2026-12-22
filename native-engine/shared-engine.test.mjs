@@ -197,8 +197,11 @@ test('Coach for a native host: observe a block, draft the next, decline, approve
     const weeks=async()=>(await ask('planWeeks')).weeks.length;
     assert.equal(await weeks(),2,'a decline changes no plan');
     assert.equal((await ask('answerDraft',{fingerprint:d.fingerprint,accepted:true})).status,'draft_not_answered','a used draft is not approved');
-    const again=await ask('draftNextBlock');
-    assert.equal((await ask('answerDraft',{fingerprint:again.fingerprint,accepted:true})).status,'draft_approved');
+    const declined=(await ask('coach')).declined;assert.ok(declined?.id,'the declined draft can be reopened');
+    const again=await ask('draftNextBlock',{reopen:declined.id});
+    assert.equal(again.status,'draft_ready',JSON.stringify(again));assert.equal(again.reconsiders,declined.id);
+    assert.equal((await ask('answerDraft',{fingerprint:again.fingerprint,accepted:true})).status,'draft_not_answered','reopening must be named in the answer');
+    assert.equal((await ask('answerDraft',{fingerprint:again.fingerprint,accepted:true,reconsiders:again.reconsiders})).status,'draft_approved');
     assert.equal(await weeks(),2+again.weeks);
     c=await ask('coach');
     assert.deepEqual([c.block,c.blockDone],[2,false]);
@@ -207,6 +210,35 @@ test('Coach for a native host: observe a block, draft the next, decline, approve
     assert.equal((await ask('undoCoachDecision',{operationId:approved.id})).status,'decision_undone');
     assert.equal(await weeks(),2);
     console.log('SHARED_COACH',JSON.stringify({observed:c.observed,draft:{...again,muscles:again.muscles.length},history:c.history.map(h=>h.operation+' '+h.outcome+' '+h.reason)}));
+});
+
+test('Coach options: change size, pause and resume, and a fixed program turned over to Auto Coach',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    const base={...CHOICES,split:'full_body',count:2,minutes:40,phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
+    assert.equal((await ask('createPlanFromChoices',{...base,operation:'create_continuous',preset:'auto_coach',goal:'manual'})).status,'transaction_committed');
+    let c=await ask('coach');
+    assert.equal(c.limits.size,null);assert.deepEqual(c.limits.options.map(o=>o.id),['small','medium','large']);
+    assert.equal((await ask('setCoachProposalSize',{size:'small'})).status,'proposal_size_changed');
+    assert.equal((await ask('coach')).limits.size,'small');
+    assert.equal((await ask('setCoachProposalSize',{size:'huge'})).status,'proposal_size_not_changed');
+    assert.equal((await ask('setCoachProposalSize',{size:null})).status,'proposal_size_changed');
+    assert.equal((await ask('coach')).limits.size,null);
+    assert.equal((await ask('setAutoCoach',{on:false})).status,'auto_coach_changed');
+    c=await ask('coach');assert.deepEqual([c.continuous,c.auto],[true,false]);
+    assert.deepEqual(await ask('setAutoCoach',{on:true}),{status:'auto_coach_changed',converted:false,afterWeek:null});
+    assert.equal((await ask('coach')).auto,true);
+
+    assert.equal((await ask('createPlanFromChoices',{...base,name:'Fixed',operation:'create_program'})).status,'transaction_committed');
+    c=await ask('coach');assert.deepEqual([c.continuous,c.auto,c.limits],[false,false,null]);
+    const weeks=(await ask('planWeeks')).weeks,t=await ask('setAutoCoach',{on:true});
+    assert.equal(t.status,'auto_coach_changed',JSON.stringify(t));assert.equal(t.converted,true);assert.equal(t.afterWeek,4);
+    c=await ask('coach');assert.equal(c.auto,true);
+    assert.deepEqual((await ask('planWeeks')).weeks.map(w=>w.planned),weeks.map(w=>w.planned),'the weeks it has stay as they are');
+    const undo=c.history.find(h=>h.canUndo);assert.ok(undo,JSON.stringify(c.history));
+    assert.equal((await ask('undoCoachDecision',{operationId:undo.id})).status,'decision_undone');
+    assert.equal((await ask('coach')).continuous,false);
+    console.log('COACH_OPTIONS',JSON.stringify({t,undo}));
 });
 
 test('a strength goal gets main lifts; without the goal nothing is added',{timeout:600000},async()=>{

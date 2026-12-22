@@ -49,3 +49,36 @@ export function warmupSetupSeconds(exercise,targets){
     if(!targets.length)return exercise.setupSeconds;
     return Math.max(exercise.setupSeconds,45+targets.reduce((n,t)=>n+exercise.activeSeconds+t.restSeconds,0));
 }
+
+// Warm-up calculator presets (read-only; nothing is issued or changed).
+// [permille of the working load, reps, rest seconds before the next set].
+// standard is the issued primary-strength ramp. Loads round down to the
+// athlete's own stock; a barbell may open with the empty bar.
+export const WARMUP_PRESETS=Object.freeze({
+    minimal:[[700,3,60]],
+    express:[[500,5,45],[800,2,90]],
+    standard:ramps.primary_strength,
+    heavy_ramp:[[400,8,45],[550,5,60],[700,3,90],[800,2,120],[900,1,150]]
+});
+export function reviewWarmupPreset({preset,target,inventory,emptyBar=null}={}){
+    if(!Object.hasOwn(WARMUP_PRESETS,preset))return fail('UNKNOWN_WARMUP_PRESET');
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready')return fail(stock.reason);
+    const first=loadHundredths(target);
+    if(first===null||first<=0||!stock.loads.includes(first))return fail('INVALID_WARMUP_WORKING_BASE');
+    const bar=emptyBar===null?null:loadHundredths(emptyBar);
+    if(emptyBar!==null&&(bar===null||bar<=0||!stock.loads.includes(bar)))return fail('INVALID_EMPTY_BAR');
+    const targets=[];
+    const push=(n,reps,restSeconds,step)=>targets.push({load:n/100,reps,restSeconds,unit:stock.unit,
+        percent:Math.round(n*100/first),step});
+    if(bar!==null&&preset!=='minimal'&&bar<first)push(bar,10,45,'empty_bar');
+    for(const [fraction,reps,restSeconds] of WARMUP_PRESETS[preset]){
+        const n=loadAtOrBelow(stock.loads,Math.floor(first*fraction/1000));
+        if(n===null||n<=0||n>=first||(targets.length&&n<=Math.round(targets.at(-1).load*100)))continue;
+        push(n,reps,restSeconds,'ramp');
+    }
+    // The heaviest ramp set primes the first working set.
+    if(targets.at(-1)?.step==='ramp')targets.at(-1).step='primer';
+    return {status:'warmup_preset_ready',preset,unit:stock.unit,working:first/100,targets,
+        seconds:targets.reduce((n,t)=>n+t.restSeconds,0),reason:targets.length?'EQUIPMENT_ROUNDED_RAMP':'NO_LIGHTER_STOCK'};
+}

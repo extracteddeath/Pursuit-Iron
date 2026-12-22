@@ -27,6 +27,7 @@ import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
 import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
 import {EQUIP_LABEL} from './builder-equipment.js';
+import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
@@ -461,7 +462,9 @@ function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,on
 }
 
 function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
-    const [alt,setAlt]=useState(null),[rv,setRv]=useState(null),[msg,setMsg]=useState('');
+    const [alt,setAlt]=useState(null),[rv,setRv]=useState(null),[msg,setMsg]=useState(''),[gear,setGear]=useState(null);
+    // The gym may have changed since the program was made: offer only what it can do now.
+    useEffect(()=>{let live=true;readDefaultGear(session,screen).then(d=>{if(live)setGear(d?.gear??null);}).catch(()=>{});return ()=>{live=false;};},[session,screen?.workspaceRevision]);
     useEffect(()=>{(async()=>{const s=await session.read();setAlt(await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId}));})();},[]);
     const pick=async c=>{setMsg('');const s=await session.read();
         const r=await session.reviewSavedExerciseSwap({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId,exerciseId:c.exerciseId});
@@ -469,7 +472,7 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
     const accept=async()=>{const a=await session.acceptPlanSettings({accepted:true,fingerprint:rv.r.approvalFingerprint});
         if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId),a);else setMsg('Not replaced: '+why(a?.reason));};
     const [query,update]=useState('');
-    const name=exerciseName(screen,e.exerciseId),c=(alt?.candidates??[]).filter(x=>fitsSavedPlan(screen.view?.plan,x,week,day.dayId));
+    const name=exerciseName(screen,e.exerciseId),c=(alt?.candidates??[]).filter(x=>fitsSavedPlan(screen.view?.plan,x,week,day.dayId)&&fitsGear(x.exerciseId,gear));
     const search=exerciseSearch(query,update,c,screen);
     if(rv){const diff=rv.r.proposal?.diff??[],weeks=diff.map(x=>x.week).filter(Boolean),dose=diff.flatMap(x=>x.doseComparison?.ledger??[]).filter(l=>l.delta&&l.id.startsWith('direct.'));
         return h(Sheet,{title:'Replace '+name+'?',onClose},

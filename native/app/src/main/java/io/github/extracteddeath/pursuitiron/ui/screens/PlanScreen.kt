@@ -91,6 +91,13 @@ fun PlanScreen(
     onOpenTemplates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!uiState.hasProgram) {
+        Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Plan", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
+            NoProgramCard(onOpenProgramBuilder, onOpenTemplates)
+        }
+        return
+    }
     val activeProgram = uiState.activeProgram
     // The engine's weeks when it built this program: open on the current one,
     // any other can be browsed. Otherwise the program's own days, without volume.
@@ -251,7 +258,6 @@ fun PlanScreen(
                                     )
                                 }
                             }
-                            if (!linked) RoutinesRow(onStartRoutine = onStartWorkout)
                         }
 
                         Column(
@@ -333,10 +339,6 @@ fun PlanScreen(
                         showTodaySplit = false,
                         footerText = "Planned for week $weekNumber. Tick = the week's minimum. Credited sets come from other lifts.",
                     )
-                }
-
-                if (!linked) item {
-                    RoutinesRow(onStartRoutine = onStartWorkout)
                 }
 
                 item {
@@ -845,60 +847,6 @@ private fun SelectedDayDetailCard(
                     if (flexibleMode && day.isToday) "Start next session" else "Start workout",
                     style = MaterialTheme.typography.labelLarge,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RoutinesRow(onStartRoutine: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Routines", style = MaterialTheme.typography.titleMedium)
-            Text("Outside the plan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RoutineQuickCard("Arm pump", "4 lifts · ~25 min", onStartRoutine, Modifier.weight(1f), "routine_arm_pump")
-            RoutineQuickCard("Hotel gym", "5 lifts · dumbbells only", onStartRoutine, Modifier.weight(1f), "routine_hotel_gym")
-        }
-    }
-}
-
-@Composable
-private fun RoutineQuickCard(
-    title: String,
-    subtitle: String,
-    onStart: () -> Unit,
-    modifier: Modifier,
-    tag: String,
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(
-                onClick = onStart,
-                shape = RoundedCornerShape(50),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                modifier = Modifier.testTag(tag),
-            ) {
-                Text("Start", style = MaterialTheme.typography.labelMedium)
             }
         }
     }

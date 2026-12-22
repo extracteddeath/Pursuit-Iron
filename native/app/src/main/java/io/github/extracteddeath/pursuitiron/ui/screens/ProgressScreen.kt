@@ -314,38 +314,30 @@ fun ProgressScreen(
                 }
 
                 ProgressSubTab.History -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uiState.planDays.filter { it.isDone }.reversed().forEach { day ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column {
-                                            Text("${day.dayName} Dec ${day.dateNum} · ${day.title}", style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                text = "${day.liftsCount} lifts · ${day.setsCount} sets · ${day.durationMin} min · ${uiState.activeGym.name}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        val extended = LocalPursuitColors.current
-                                        ExpressiveChipBadge(
-                                            text = "Logged",
-                                            containerColor = extended.successContainer,
-                                            contentColor = extended.onSuccessContainer,
-                                        )
-                                    }
-                                }
+                    val workouts = uiState.workoutHistory.sortedByDescending { it.epochDay }
+                    if (workouts.isEmpty()) item {
+                        Text(
+                            "No workouts yet. Finished workouts are listed here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(workouts.size, key = { workouts[it].id }) { n ->
+                        val w = workouts[n]
+                        val sets = w.exercises.sumOf { it.sets.size }
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("${w.dateLabel} · ${w.title}", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${w.exercises.size} ${if (w.exercises.size == 1) "lift" else "lifts"} · $sets ${if (sets == 1) "set" else "sets"} · ${w.durationSeconds / 60} min",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

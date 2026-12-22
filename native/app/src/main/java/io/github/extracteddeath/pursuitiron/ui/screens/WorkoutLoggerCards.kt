@@ -598,7 +598,7 @@ internal fun ActiveSetExpandedCard(
             // Clean quick-fill row (no detached RP button!)
             if (set.type != SetType.TimedHold) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickFillPill("Last ${set.lastReps} × ${set.lastWeightLbs}") { haptics.tick(); onSetExactLoadReps(set.lastWeightLbs, set.lastReps) }
+                    if (set.lastReps > 0) QuickFillPill("Last ${set.lastReps} × ${set.lastWeightLbs}") { haptics.tick(); onSetExactLoadReps(set.lastWeightLbs, set.lastReps) }
                     if (set.weightLbs >= 20) {
                         QuickFillPill("-10% · $backoff10") { haptics.tick(); onSetExactLoadReps(backoff10, set.reps) }
                     }
@@ -940,7 +940,7 @@ internal fun CompactSetRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (showLast) "${set.lastReps} @ ${set.lastWeightLbs}" else set.targetLabel,
+                        text = if (showLast) if (set.lastReps == 0) "First time" else "${set.lastReps} @ ${set.lastWeightLbs}" else set.targetLabel,
                         style = MaterialTheme.typography.titleSmall,
                         color = if (set.isLogged) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

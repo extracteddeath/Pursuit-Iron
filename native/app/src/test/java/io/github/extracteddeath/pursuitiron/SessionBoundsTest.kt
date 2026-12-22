@@ -91,7 +91,7 @@ class SessionBoundsTest {
 
     @Test
     fun historyNeverMergesByName() {
-        val ex = PursuitUiState().workoutExercises.first()
+        val ex = SampleWorkout.exercises.first()
         val sameNameOtherLift = CompletedExercise(exerciseId = "other", catalogId = "other_cat", name = ex.name, sets = emptyList())
         assertFalse(WorkoutHistory.matches(sameNameOtherLift, ex.copy(catalogId = "this_cat")))
         val sameId = CompletedExercise(exerciseId = ex.id, catalogId = null, name = "Renamed", sets = emptyList())

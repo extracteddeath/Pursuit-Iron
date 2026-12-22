@@ -69,9 +69,10 @@ unsigned. Nothing here publishes.
   (`engine/EngineStrength.kt`). Sex, age and experience are sent only once given.
 - Warm-ups are the engine's: the plan's own in the logger, and presets on the gym's
   weights in the lift sheet. No estimated max is shown for a lift with nothing logged.
-- The sample program, gym and workout still fill the screens until the engine is
-  connected, and the numbers on them come from preview rules in `model/`. These
-  have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.
+- A new install has no program, workout, records or weights. Without a program, Start opens
+  an empty workout; a program the engine didn't build opens its own next day,
+  and its numbers come from preview rules in `model/` that were never checked against the
+  engine. `ENGINE-MAP.md` lists them.
 - Requirements come from `rewrite-engine/REMAINING-FEATURE-PORTS.md` and
   `rewrite-engine/WHOLE-APP-QUALITY-REGISTER.md`. This folder does not keep a
   separate roadmap.

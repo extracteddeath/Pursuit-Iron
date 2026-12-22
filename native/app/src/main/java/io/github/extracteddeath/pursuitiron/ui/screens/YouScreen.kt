@@ -148,7 +148,7 @@ fun YouScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${uiState.userProfile.experience.label} · ${uiState.activeProgram.constraints.daysPerWeek} days a week · ${uiState.userProfile.unit.label}",
+                                text = "${uiState.userProfile.experience.label} · " + (if (uiState.hasProgram) "${uiState.activeProgram.constraints.daysPerWeek} days a week · " else "") + uiState.userProfile.unit.label,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

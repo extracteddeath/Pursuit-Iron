@@ -11,14 +11,13 @@ import iron.shared.PlannedWarmup
 import iron.shared.PlannedLift
 import iron.shared.CatalogLift
 import io.github.extracteddeath.pursuitiron.engine.EngineTargets
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import iron.shared.PlannedSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 
 class EngineTargetsTest {
-  private val exercise = PursuitSeedData.workoutExercises.first()
+  private val exercise = SampleWorkout.exercises.first()
 
   @Test
   fun noPreviewKeepsTheSets() {
@@ -84,7 +83,7 @@ class EngineTargetsTest {
 
   @Test
   fun aLiftBringsItsWarmupsMusclesAndBar() {
-    val exercise = PursuitUiState().workoutExercises.first().copy(id = "d1:barbell_bench", warmups = emptyList())
+    val exercise = SampleWorkout.exercises.first().copy(id = "d1:barbell_bench", warmups = emptyList())
     val planned = PlannedLift(listOf(PlannedSet(185.0, "lb", 5, 2, 180, false)), listOf(PlannedWarmup(90.0, "lb", 5, 60), PlannedWarmup(null, "lb", 3, 90)))
     val lift = CatalogLift("barbell_bench", "Barbell Bench Press", listOf(setOf("barbell", "bench", "rack")), true, listOf("chest"), listOf("front_delts"))
     val shown = EngineTargets.apply(exercise, planned, 5.0, lift, 35)

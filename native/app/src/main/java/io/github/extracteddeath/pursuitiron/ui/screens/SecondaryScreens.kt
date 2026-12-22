@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import io.github.extracteddeath.pursuitiron.model.ToolsTab
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WarmupPreset
@@ -979,9 +978,9 @@ fun SearchScreen(
                 }
 
                 item {
-                    Text("RECENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("TRY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        listOf("incline", "plates", "Dec 11").forEach { term ->
+                        listOf("incline", "plates", "row").forEach { term ->
                             Surface(
                                 onClick = { onQueryChange(term) },
                                 shape = RoundedCornerShape(50),

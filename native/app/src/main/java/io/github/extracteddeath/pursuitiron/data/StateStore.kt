@@ -96,6 +96,23 @@ class StateStore(context: Context) {
             return restore(saved, nowMillis).copy(activeOverlay = ActiveOverlay.None, activeTab = io.github.extracteddeath.pursuitiron.model.AppTab.Today)
         }
 
+        /** Earlier versions started everyone on a sample program and a half-logged sample workout. */
+        private fun withoutSamples(s: PursuitUiState): PursuitUiState {
+            val sampleWorkout = s.workoutExercises.any { ex -> ex.sets.any { it.id == "sq1" } }
+            val cleaned = if (!sampleWorkout) s else s.copy(
+                workoutExercises = emptyList(), workoutClockSeconds = 0,
+                activeOverlay = if (s.activeOverlay == ActiveOverlay.WorkoutLogger) ActiveOverlay.None else s.activeOverlay,
+            )
+            val own = cleaned.savedPrograms.filterNot { it.id == "pursuit_default" }
+            if (own.size == cleaned.savedPrograms.size) return cleaned
+            if (cleaned.activeProgramId != "pursuit_default") return cleaned.copy(savedPrograms = own)
+            val next = own.firstOrNull()
+            return cleaned.copy(
+                savedPrograms = own, activeProgramId = next?.id.orEmpty(), planDays = next?.planDays.orEmpty(),
+                programDayDrafts = next?.dayDrafts.orEmpty(), selectedWeek = next?.currentWeek ?: 1,
+            )
+        }
+
         /**
          * Drops screen-only state. A workout in progress reopens in the logger, and
          * its clock adds the time the app was closed unless it was paused. Rest
@@ -103,10 +120,12 @@ class StateStore(context: Context) {
          * process death; the logged sets themselves are all kept.
          */
         fun restore(saved: SavedState, nowMillis: Long): PursuitUiState {
-            val s = saved.state
+            val s = withoutSamples(saved.state)
             val inWorkout = s.activeOverlay == ActiveOverlay.WorkoutLogger
             val away = ((nowMillis - saved.savedAtMillis) / 1000L).coerceIn(0L, 6L * 3600L).toInt()
             return s.copy(
+                // Older saves kept a sample or stale week here.
+                weekStrip = emptyList(),
                 gyms = s.gyms.map(io.github.extracteddeath.pursuitiron.model.GymGear::complete),
                 activeOverlay = if (inWorkout) ActiveOverlay.WorkoutLogger else ActiveOverlay.None,
                 workoutClockSeconds = if (inWorkout && !s.isWorkoutPaused) s.workoutClockSeconds + away else s.workoutClockSeconds,

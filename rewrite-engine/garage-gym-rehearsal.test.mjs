@@ -14,7 +14,7 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
     const oldDefault=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
     assert.deepEqual(DEFAULT_BUILDER_EQUIPMENT,oldDefault.filter(k=>k!=='bands'));
     assert.equal(DEFAULT_BUILDER_EQUIPMENT.includes('pullup_bar'),false);
-    assert.deepEqual(BUILDER_EQUIPMENT,[...oldDefault,'pullup_bar']);
+    assert.deepEqual(BUILDER_EQUIPMENT,[...oldDefault,'pullup_bar','abwheel','wristroller','gripper','neckharness']);
     const canonical=await fingerprint(EXERCISES),audit=garageGymStarterAudit(EXERCISES);
     assert.ok(audit);
     const q={name:'Garage Gym',operation:'create_program',preset:'guided',goal:'manual',experience:'intermediate',volumeApproach:'balanced',

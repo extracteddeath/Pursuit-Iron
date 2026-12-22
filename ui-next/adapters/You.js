@@ -126,8 +126,8 @@ export class SettingsAdapter extends Adapter{
                     ()=>void savePreferredUnit(this,readUnit(this.screen)==='kg'?'lb':'kg').then(()=>this.forceUpdate()))],
             dirs:[['All settings','Search every setting by name','SettingsDirectory'],
                 ['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],
-                ['Schedule','Training days and order','Schedule'],['Reminders','Training days and backups','Reminders'],
-                ['Health data','Health Connect · sleep, heart rate, weight','HealthData'],['Rest timer and alerts','Sound and vibration','Reminders'],
+                ['Schedule','Training days and order','Schedule'],['Reminders','On the phone app','Reminders'],
+                ['Health data','On the phone app','HealthData'],
                 ['Coaching','Auto Coach permissions and preferences','CoachModes'],['Data, backup and engine','Encrypted backup · CSV · self-check','Data'],
                 ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about',(globalThis.__pursuitRelease?.build?'Build '+globalThis.__pursuitRelease.build+' · ':'')+'Changelog · offline help','Search']]
                 .map(([t,d,b])=>({t,d,href:b+'.dc.html',line:'0'}))

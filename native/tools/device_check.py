@@ -39,7 +39,18 @@ def shot(name):
     count += 1
     with open(f'{out}/{count:02d}-{name}.png', 'wb') as f:
         f.write(adb('exec-out', 'screencap', '-p', raw=True))
-    texts = [t for n in nodes() if (t := n.get('text') or n.get('content-desc'))]
+    seen = nodes()
+    texts = [t for n in seen if (t := n.get('text') or n.get('content-desc'))]
+    # Android's status bar takes taps in its strip: nothing to press may sit there.
+    bar = re.search(r'statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]', adb('shell', 'dumpsys', 'window'))
+    height = int(bar.group(1)) if bar else 0
+    for n in seen:
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
+        if n.get('package') == APP and n.get('clickable') == 'true' and y2 > y1 and (y1 + y2) // 2 < height:
+            problems.append(f'{name}: {n.get("resource-id") or n.get("content-desc")} is under the {height}px status bar')
+            print(f'!! {problems[-1]}', flush=True)
+    if not height:
+        print('no status bar height found', flush=True)
     print(f'== {count:02d} {name}: ' + ' | '.join(texts)[:1500], flush=True)
 
 
@@ -124,7 +135,6 @@ for n in range(5):
         continue
     problems.append(f'Skip did nothing on fresh start {n + 1}')
     shot('skip-did-nothing'); log(); state('after a dead tap')
-    print([x.strip()[:200] for x in adb('shell', 'dumpsys', 'input').splitlines() if 'touchableRegion' in x][:14])
     print('DEVICE_CHECK FAILED', problems)
     sys.exit(1)
 shot('today-empty')

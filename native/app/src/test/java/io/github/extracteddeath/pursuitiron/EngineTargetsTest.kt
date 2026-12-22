@@ -37,7 +37,7 @@ class EngineTargetsTest {
     assertEquals(listOf(0, 220), shown.sets.map { it.weightLbs })
     assertEquals(listOf(false, true), shown.sets.map { it.isLogged })
     assertEquals(150, shown.defaultRestSeconds)
-    assertEquals("8 reps · 2 RIR", shown.sets[0].targetLabel)
+    assertEquals("no weight yet: the lift's own range", "6–8 reps · 2 RIR", shown.sets[0].targetLabel)
     assertEquals("220.5 lb · 6 reps · 1 RIR", shown.sets[1].targetLabel)
   }
 

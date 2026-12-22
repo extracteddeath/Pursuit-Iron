@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
@@ -198,6 +199,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Setup runs outside the app's own frame, so it keeps clear of the status and navigation bars here. */
+@Composable
+private fun SetupFrame(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) { content() }
+}
+
 private data class TabItemSpec(
     val tab: AppTab,
     val labelRes: Int,
@@ -243,20 +250,20 @@ fun PursuitIronRoot(
             BackHandler {
                 viewModel.setOnboardingStep(3)
             }
-            ProgramBuilderScreen(
+            SetupFrame { ProgramBuilderScreen(
                 uiState = uiState,
                 onBack = { viewModel.setOnboardingStep(3) },
                 onUpdateDraft = viewModel::updateBuilderDraft,
                 onSave = { viewModel.completeOnboarding(null, null) },
                 finalCtaLabel = "Launch Pursuit Iron",
                 footerNote = "Finish setup · edit your cycle anytime in Plan",
-            )
+            ) }
             return
         }
         BackHandler(enabled = uiState.onboardingStep > 0) {
             viewModel.setOnboardingStep(uiState.onboardingStep - 1)
         }
-        OnboardingScreen(
+        SetupFrame { OnboardingScreen(
             uiState = uiState,
             onStepChange = viewModel::setOnboardingStep,
             onSelectPalette = viewModel::selectPalette,
@@ -277,7 +284,7 @@ fun PursuitIronRoot(
             onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
             onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
             onSkip = viewModel::skipOnboarding,
-        )
+        ) }
         return
     }
 

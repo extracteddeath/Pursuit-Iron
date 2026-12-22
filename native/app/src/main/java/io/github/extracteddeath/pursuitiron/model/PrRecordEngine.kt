@@ -67,10 +67,13 @@ data class PrEvaluationResult(
 )
 
 object PrRecordEngine {
-    fun estimateE1rm(weightLbs: Int, reps: Int): Int {
+    fun estimateE1rm(weightLbs: Int, reps: Int): Int = estimateE1rm(weightLbs.toDouble(), reps)
+
+    fun estimateE1rm(weightLbs: Double, reps: Int): Int {
         if (weightLbs <= 0 || reps <= 0) return 0
-        if (reps == 1) return weightLbs
-        return (weightLbs * (1f + reps / 30f)).toInt()
+        if (reps == 1) return weightLbs.toInt()
+        // The factor stays a Float, so whole pounds estimate exactly as before.
+        return (weightLbs.toFloat() * (1f + reps / 30f)).toInt()
     }
 
     private fun repEntry(reps: Int, weight: Int, date: String, note: String = ""): RepBestEntry =

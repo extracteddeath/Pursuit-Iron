@@ -907,7 +907,7 @@ fun ExerciseDetailContent(
                                 ) {
                                     Column {
                                         Text(
-                                            text = "Set ${set.number} · ${set.weightLbs} lb × ${set.reps}",
+                                            text = "Set ${set.number} · ${set.loadText} lb × ${set.reps}",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.SemiBold,
                                         )

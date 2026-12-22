@@ -13,9 +13,10 @@ import kotlin.math.roundToInt
 
 data class LiftSessionSetLog(
     val setNumber: Int,
-    val weightLbs: Int,
+    val loadLbs: Double,
     val reps: Int,
-    val rir: Int,
+    /** Null when the set wasn't rated. */
+    val rir: Int?,
     val targetRir: Int,
     val prTypes: List<PrType> = emptyList(),
 )
@@ -27,7 +28,8 @@ data class LiftSessionLogEntry(
     val sets: List<LiftSessionSetLog>,
     val totalVolumeLbs: Int,
     val topE1rm: Int,
-    val avgRirDrift: Float,
+    /** Null when no set was rated. */
+    val avgRirDrift: Float?,
     val hasPr: Boolean,
     val isToday: Boolean = false,
 )
@@ -87,16 +89,16 @@ object LiftAnalyticsEngine {
             val mapped = todayLogged.map {
                 LiftSessionSetLog(
                     setNumber = it.number,
-                    weightLbs = it.weightLbs,
+                    loadLbs = it.load,
                     reps = it.reps,
-                    rir = it.rir,
+                    rir = it.shownRir,
                     targetRir = it.targetRir,
                     prTypes = it.prTypes,
                 )
             }
-            val top = todayLogged.maxOfOrNull { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) } ?: baseE1rm
-            val vol = todayLogged.sumOf { it.weightLbs * it.reps }
-            val drift = todayLogged.map { (it.rir - it.targetRir).toFloat() }.average().toFloat()
+            val top = todayLogged.maxOfOrNull { PrRecordEngine.estimateE1rm(it.load, it.reps) } ?: baseE1rm
+            val vol = todayLogged.sumOf { it.load * it.reps }.roundToInt()
+            val drift = WorkoutHistory.rirDrift(todayLogged.mapNotNull { s -> s.shownRir?.let { it - s.targetRir } })
             LiftSessionLogEntry(
                 id = "${exercise.id}_today",
                 dateLabel = "Today",
@@ -129,7 +131,7 @@ object LiftAnalyticsEngine {
             RepBucketStat(
                 label = label,
                 setsCount = matching.size,
-                volumeLbs = matching.sumOf { it.weightLbs * it.reps },
+                volumeLbs = matching.sumOf { it.loadLbs * it.reps }.roundToInt(),
             )
         }
 

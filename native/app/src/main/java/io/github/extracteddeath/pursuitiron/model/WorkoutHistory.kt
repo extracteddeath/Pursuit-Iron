@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Serializable
 data class CompletedSet(
@@ -27,7 +28,18 @@ data class CompletedSet(
     val targetRir: Int,
     val isWorking: Boolean,
     val prTypes: List<PrType> = emptyList(),
-)
+    /** The load in pounds when it isn't a whole number; [weightLbs] is then this rounded. Read [load]. */
+    val exactLbs: Double? = null,
+    /** False when the lifter never rated the set: [rir] is then only the goal. Older saves didn't say. */
+    val rirRated: Boolean = true,
+) {
+    val load: Double get() = exactLbs ?: weightLbs.toDouble()
+    val loadText: String get() = loadText(load)
+    val shownRir: Int? get() = rir.takeIf { rirRated }
+}
+
+/** 45, 12.5, 16.5: a load in pounds as the logger shows it. */
+fun loadText(lbs: Double): String = ((lbs * 10).roundToInt() / 10.0).let { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it" }
 
 @Serializable
 data class CompletedExercise(
@@ -49,7 +61,7 @@ data class CompletedWorkout(
     val exercises: List<CompletedExercise>,
 ) {
     val workingSets: Int get() = exercises.sumOf { ex -> ex.sets.count { it.isWorking } }
-    val volumeLbs: Int get() = exercises.sumOf { ex -> ex.sets.sumOf { it.weightLbs * it.reps } }
+    val volumeLbs: Int get() = exercises.sumOf { ex -> ex.sets.sumOf { it.load * it.reps } }.roundToInt()
     val dateLabel: String get() = dateLabelFor(epochDay)
 }
 
@@ -105,6 +117,8 @@ object WorkoutHistory {
                         targetRir = it.targetRir,
                         isWorking = it.type != SetType.WarmUp,
                         prTypes = it.prTypes,
+                        exactLbs = it.load.takeIf { lbs -> lbs % 1.0 != 0.0 },
+                        rirRated = it.shownRir != null,
                     )
                 },
             )
@@ -121,14 +135,17 @@ object WorkoutHistory {
                 dateLabel = w.dateLabel,
                 sessionName = w.title,
                 sets = sets.map {
-                    LiftSessionSetLog(it.number, it.weightLbs, it.reps, it.rir, it.targetRir, it.prTypes)
+                    LiftSessionSetLog(it.number, it.load, it.reps, it.shownRir, it.targetRir, it.prTypes)
                 },
-                totalVolumeLbs = sets.sumOf { it.weightLbs * it.reps },
-                topE1rm = sets.maxOf { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) },
-                avgRirDrift = sets.map { (it.rir - it.targetRir).toFloat() }.average().toFloat(),
+                totalVolumeLbs = sets.sumOf { it.load * it.reps }.roundToInt(),
+                topE1rm = sets.maxOf { PrRecordEngine.estimateE1rm(it.load, it.reps) },
+                avgRirDrift = rirDrift(sets.mapNotNull { s -> s.shownRir?.let { it - s.targetRir } }),
                 hasPr = sets.any { it.prTypes.isNotEmpty() },
             )
         }
+
+    /** Average effort against the goal over the sets the lifter rated; null when none were. */
+    internal fun rirDrift(differences: List<Int>): Float? = if (differences.isEmpty()) null else differences.average().toFloat()
 
     /**
      * Estimated max per workout, oldest first, for lifts logged in at least two
@@ -141,7 +158,7 @@ object WorkoutHistory {
             .groupBy { (_, ex) -> ex.catalogId ?: ex.exerciseId.substringAfter(':') }
             .mapNotNull { (_, done) ->
                 val best = done.groupBy { (w, _) -> w.id }.mapNotNull { (_, day) ->
-                    day.flatMap { (_, ex) -> ex.sets.filter { it.isWorking } }.maxOfOrNull { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) }?.takeIf { it > 0 }
+                    day.flatMap { (_, ex) -> ex.sets.filter { it.isWorking } }.maxOfOrNull { PrRecordEngine.estimateE1rm(it.load, it.reps) }?.takeIf { it > 0 }
                 }
                 val (lastWorkout, last) = done.last()
                 if (best.size < 2) null

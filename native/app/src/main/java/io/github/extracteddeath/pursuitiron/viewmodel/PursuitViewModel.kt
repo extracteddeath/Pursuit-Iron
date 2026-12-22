@@ -19,14 +19,18 @@ import iron.shared.catalog
 import iron.shared.createPlan
 import iron.shared.fitGymGear
 import iron.shared.answerDraft
+import iron.shared.changeSchedule
 import iron.shared.coach
 import iron.shared.draftNextBlock
 import iron.shared.planWeeks
+import iron.shared.schedule
 import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
 import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import iron.shared.today
+import kotlin.math.roundToInt
+import iron.shared.trainToday
 
 
 import io.github.extracteddeath.pursuitiron.model.ProgramOperations
@@ -552,10 +556,14 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineDraft = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.DraftState?>(null)
     val engineDraft: StateFlow<io.github.extracteddeath.pursuitiron.engine.DraftState?> = _engineDraft.asStateFlow()
 
+    private val _engineSchedule = MutableStateFlow<iron.shared.ScheduleView?>(null)
+    val engineSchedule: StateFlow<iron.shared.ScheduleView?> = _engineSchedule.asStateFlow()
+
     private suspend fun followEngineToday() {
         _engineToday.collect { today ->
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
+            _engineSchedule.value = if (today?.program == null) null else runCatching { engine().schedule() }.getOrNull()
         }
     }
 
@@ -592,7 +600,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     choices, state.activeGym,
                     engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
                 )
-                if (engine.createPlan(fitted) == "transaction_committed") engine.today() else null
+                if (engine.createPlan(fitted) != "transaction_committed") null
+                else {
+                    // The days picked in the builder. If the engine can't use them, sessions run in order.
+                    val c = draft.constraints
+                    if (!c.flexibleSchedule) engine.changeSchedule(iron.shared.ScheduleChoice.Weekdays(c.trainingWeekdays.map { it - 1 }.toSet()))
+                    engine.today()
+                }
             }.onSuccess { today ->
                 val planId = today?.program?.planId ?: return@onSuccess previewOnly()
                 _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }
@@ -620,7 +634,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val (logged, extra) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
         if (logged.isEmpty()) return
         viewModelScope.launch(Dispatchers.Default) {
-            runCatching { engineWithGym(state).recordWorkout(logged) }
+            runCatching {
+                // A workout finished after midnight, or opened before its day, still counts today.
+                engineWithGym(state).let { it.trainToday(); it.recordWorkout(logged) }
+            }
                 .onSuccess { r ->
                     if (r.recorded) refreshEngineToday()
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
@@ -641,6 +658,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val shown = state.withEngineToday(today)
         if (shown === state) { openOverlay(ActiveOverlay.WorkoutLogger); return }
         viewModelScope.launch {
+            // On fixed weekdays the engine starts a workout only on its own day,
+            // so training on another day moves it to today.
+            val moved = kotlinx.coroutines.withContext(Dispatchers.Default) { runCatching { engine().trainToday() }.getOrNull() }
+            if (moved?.moved == true) {
+                postNotice("${moved.title ?: "Workout"} moved to today" + if (moved.restMoved) ", and the rest moved with it" else "")
+                refreshEngineToday()
+            } else if (moved?.refused != null) postNotice("The engine couldn't move this workout to today, so it will be saved on this phone only")
             // The engine's own targets for each set (reps, reps in reserve, rest,
             // and the load where the engine sets one). Without a preview the
             // session still opens with Today's sets and reps.
@@ -808,7 +832,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // Workout history ---------------------------------------------------------
 
     /** Corrects one logged set. Its PR mark is dropped because the record no longer matches it. */
-    fun editHistorySet(workoutId: String, exerciseId: String, setNumber: Int, weightLbs: Int, reps: Int, rir: Int) {
+    fun editHistorySet(workoutId: String, exerciseId: String, setNumber: Int, loadLbs: Double, reps: Int, rir: Int?) {
         val prev = _uiState.value.workoutHistory
         _uiState.update { s ->
             s.copy(workoutHistory = s.workoutHistory.map { w ->
@@ -816,8 +840,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     if (ex.exerciseId != exerciseId) ex else ex.copy(sets = ex.sets.map { set ->
                         if (set.number != setNumber) set
                         else {
-                            val changed = set.weightLbs != weightLbs || set.reps != reps || set.rir != rir
-                            set.copy(weightLbs = weightLbs, reps = reps, rir = rir, prTypes = if (changed) emptyList() else set.prTypes)
+                            val changed = set.load != loadLbs || set.reps != reps || set.shownRir != rir
+                            set.copy(
+                                weightLbs = loadLbs.roundToInt(), exactLbs = loadLbs.takeIf { it % 1.0 != 0.0 }, reps = reps,
+                                rir = rir ?: set.targetRir, rirRated = rir != null, prTypes = if (changed) emptyList() else set.prTypes,
+                            )
                         }
                     })
                 })
@@ -3845,6 +3872,25 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val undo = if (undoable) runCatching { engine().coach()?.history?.firstOrNull { it.canUndo }?.id }.getOrNull() else null
             val said = done()
             if (said != null && undo != null) postNotice(said, "Undo") { undoCoachDecision(undo) } else if (said != null) postNotice(said)
+        }
+    }
+
+    // Schedule: each choice is the lifter's, saved by the engine, with Undo.
+    fun changeSchedule(choice: iron.shared.ScheduleChoice, done: String) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val r = runCatching { engine().changeSchedule(choice) }.getOrElse { iron.shared.ScheduleChange("ENGINE_UNAVAILABLE", null) }
+            refreshEngineToday()
+            val undo = r.operationId
+            when {
+                r.refused != null -> postNotice("Not changed. ${io.github.extracteddeath.pursuitiron.engine.ScheduleText.reason(r.refused!!)}")
+                undo == null -> postNotice(done)
+                else -> postNotice(done, "Undo") {
+                    viewModelScope.launch(Dispatchers.Default) {
+                        if (runCatching { engine().undoPlanChange(undo) }.getOrNull() == null) postNotice("The engine couldn't undo that")
+                        refreshEngineToday()
+                    }
+                }
+            }
         }
     }
 

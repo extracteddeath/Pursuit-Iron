@@ -148,6 +148,10 @@ fun formatWeightDisplay(weightLbs: Number, unit: WeightUnit, includeUnit: Boolea
     return if (includeUnit) "$numText ${unit.label}" else numText
 }
 
+/** A logged load, keeping the half pounds formatWeightDisplay drops. */
+fun formatLoadDisplay(lbs: Double, unit: WeightUnit): String =
+    if (unit == WeightUnit.Lb) "${loadText(lbs)} ${unit.label}" else "${loadText(lbs * 0.45359237)} ${unit.label}"
+
 val weekdayLabels = listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 7 to "S")
 val weekdayFullNames = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
 

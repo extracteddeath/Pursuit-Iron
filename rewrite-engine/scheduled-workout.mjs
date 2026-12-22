@@ -2791,9 +2791,13 @@ function correctFinishedWorkout(workspace,request,snapshot){
             const e=w.volumeExperiment;
             if(!e)return false;
             if(e.baselineWeekIds?.includes(weekId))return true;
-            const resolved=(experimentPlan.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===w.id)||
-                weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
-            return resolved&&weeks.slice(i,i+4).some(v=>v.id===weekId);
+            // A recorded keep/close decision stays in history; correcting a
+            // follow-up actual makes it stale, so the trial is shown for a
+            // fresh review rather than refusing the correction (register
+            // I19, A069). A reversal already changed the plan from that
+            // evidence, so its follow-up weeks stay locked.
+            const reversed=weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
+            return reversed&&weeks.slice(i,i+4).some(v=>v.id===weekId);
         });
         if(depends)return fail('HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
         // Phase decisions use ordinary working-set evidence. A warmup

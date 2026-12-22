@@ -1,7 +1,7 @@
 // Pursuit Iron — model/LiftAnalyticsEngine.kt
 //
 // Per-lift analytics for the lift detail screen: session log, rep-bucket bests
-// and warm-up plan.
+//.
 //
 // Session history comes from the lifter's saved workouts (WorkoutHistory) plus
 // today's logged sets. With no logged sessions the charts and log stay empty.
@@ -38,15 +38,6 @@ data class RepBucketStat(
     val label: String,
     val setsCount: Int,
     val volumeLbs: Int,
-)
-
-data class WarmupSetPlan(
-    val step: Int,
-    val label: String,
-    val weightLbs: Int,
-    val reps: Int,
-    val percentOfWorking: Int,
-    val restLabel: String,
 )
 
 data class LiftAnalyticsSnapshot(
@@ -139,74 +130,5 @@ object LiftAnalyticsEngine {
             trendDeltaLbs = deltaLbs,
             trendDeltaPct = deltaPct,
         )
-    }
-
-    fun calculateWarmups(
-        workingWeightLbs: Int,
-        barWeightLbs: Int,
-        preset: WarmupPreset,
-        includeBarOnlyFirst: Boolean,
-        roundingStepLbs: Float,
-        usesBarbell: Boolean,
-    ): List<WarmupSetPlan> {
-        val target = workingWeightLbs.coerceAtLeast(barWeightLbs.coerceAtLeast(20))
-        val step = roundingStepLbs.coerceAtLeast(2.5f)
-        fun snap(raw: Float): Int {
-            val min = if (usesBarbell && includeBarOnlyFirst) barWeightLbs else 10
-            val rounded = ((raw / step).roundToInt() * step).roundToInt()
-            return rounded.coerceIn(min, target)
-        }
-
-        val scheme = when (preset) {
-            WarmupPreset.Express -> listOf(
-                Triple(0.50f, 8, "0:45"),
-                Triple(0.75f, 4, "1:00"),
-            )
-            WarmupPreset.Standard -> listOf(
-                Triple(0.45f, 8, "0:45"),
-                Triple(0.65f, 5, "1:00"),
-                Triple(0.85f, 2, "1:30"),
-            )
-            WarmupPreset.HeavyRamp -> listOf(
-                Triple(0.40f, 8, "0:45"),
-                Triple(0.58f, 5, "1:00"),
-                Triple(0.74f, 3, "1:15"),
-                Triple(0.88f, 1, "2:00"),
-            )
-            WarmupPreset.Minimal -> listOf(
-                Triple(0.60f, 6, "0:45"),
-            )
-        }
-
-        val result = mutableListOf<WarmupSetPlan>()
-        var stepNum = 1
-        if (usesBarbell && includeBarOnlyFirst && target > barWeightLbs) {
-            result.add(
-                WarmupSetPlan(
-                    step = stepNum++,
-                    label = "Empty bar",
-                    weightLbs = barWeightLbs,
-                    reps = 10,
-                    percentOfWorking = ((barWeightLbs.toFloat() / target) * 100f).roundToInt(),
-                    restLabel = "0:45",
-                ),
-            )
-        }
-        scheme.forEachIndexed { idx, (pct, reps, rest) ->
-            val w = snap(target * pct)
-            if (result.lastOrNull()?.weightLbs != w || idx == scheme.lastIndex) {
-                result.add(
-                    WarmupSetPlan(
-                        step = stepNum++,
-                        label = if (idx == scheme.lastIndex) "Primer set" else "Ramp set ${idx + 1}",
-                        weightLbs = w,
-                        reps = reps,
-                        percentOfWorking = ((w.toFloat() / target) * 100f).roundToInt(),
-                        restLabel = rest,
-                    ),
-                )
-            }
-        }
-        return result
     }
 }

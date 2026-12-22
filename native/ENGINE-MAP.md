@@ -77,7 +77,7 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 
 | app/model file | Rewrite-engine owners (.mjs) | In :engine today | Action (port column superseded by the shared engine) |
 |---|---|---|---|
-| RewriteEngineRules.kt | load-inventory, strength-loading, warmup-policy, technique-policy, live-adjustment, progression-selection | Exact loads per slot (ScheduledIssuance.ExactStock); amplifier and technique replay | Port load-inventory and strength-loading first, then switch the logger to them |
+| RewriteEngineRules.kt | load-inventory, strength-loading, technique-policy, live-adjustment, progression-selection | Exact loads per slot (ScheduledIssuance.ExactStock); amplifier and technique replay | Port load-inventory and strength-loading first, then switch the logger to them |
 | ProgressionEngine.kt | progression-selection, plus the ordinary and strength progressions | OrdinaryDoubleProgression, StrengthProgression (tested) | Wire the logger's advice to these; port progression-selection |
 | StrengthSchemes.kt | percentage-prescription, strength-intensity-curve, training-max, gzclp/nsuns/ramp-volume/texas/wave-progression, strength-scheme | StrengthPrescription (curve), StrengthProgression | Port training-max and percentage-prescription, then one scheme at a time |
 | CoachGuardrails.kt | rep-flex, short-session, injury-adjustment, session-readiness, coach-assessment | Nothing | Port after progression; all stay advisory |

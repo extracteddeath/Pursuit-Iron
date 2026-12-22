@@ -45,9 +45,6 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
       primaryMuscles = emptyList(),
       secondaryMuscles = emptyList(),
       techniqueCues = emptyList(),
-      e1rmCurrent = 0,
-      e1rmDelta = 0,
-      e1rmSeries = emptyList(),
       sets = List(count) { n ->
         ExerciseSet(
           id = "${item.slotId ?: "engine_$i"}_$n", number = n + 1, targetLabel = item.dose,

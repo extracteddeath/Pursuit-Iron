@@ -54,10 +54,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.GymProfile
-import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
 import io.github.extracteddeath.pursuitiron.engine.levelOf
 import io.github.extracteddeath.pursuitiron.engine.missingText
 import iron.shared.StrengthView
+import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import androidx.compose.runtime.LaunchedEffect
+import iron.shared.WarmupPlan
 import io.github.extracteddeath.pursuitiron.model.LiftSessionLogEntry
 import io.github.extracteddeath.pursuitiron.model.RepBucketStat
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
@@ -127,33 +129,32 @@ fun LiftLevelCard(strength: StrengthView?, exercise: WorkoutExercise, prefs: Tra
     }
 }
 
+/** Asks the engine for warm-ups to a working weight (null: just the weights to pick from). */
+typealias WarmupLookup = suspend (WorkoutExercise, Double?, WarmupPreset) -> WarmupPlan?
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiftWarmupCalculatorCard(
     exercise: WorkoutExercise,
-    defaultWorkingWeightLbs: Int,
+    /** The lift's own weight to start from, or null when it has none yet. */
+    startingLoadLbs: Double?,
     activeGym: GymProfile?,
     prefs: TrainingPreferences,
+    warmups: WarmupLookup,
     modifier: Modifier = Modifier,
 ) {
-    val barWeight = activeGym?.barWeights?.barbellLbs ?: 45
-    val initialWeight = remember(exercise.id, defaultWorkingWeightLbs) {
-        defaultWorkingWeightLbs.coerceAtLeast(if (exercise.usesBarbell) barWeight + 20 else 25)
-    }
-    var workingWeightLbs by remember(exercise.id) { mutableIntStateOf(initialWeight) }
+    var load by remember(exercise.id) { mutableStateOf(startingLoadLbs) }
     var preset by remember(exercise.id, prefs.warmupPreset) { mutableStateOf(prefs.warmupPreset) }
-    val step = if (prefs.plateRoundingStepLbs >= 5f) 5 else 5
-
-    val warmups = remember(workingWeightLbs, barWeight, preset, prefs.includeBarOnlyWarmup, prefs.plateRoundingStepLbs, exercise.usesBarbell) {
-        LiftAnalyticsEngine.calculateWarmups(
-            workingWeightLbs = workingWeightLbs,
-            barWeightLbs = barWeight,
-            preset = preset,
-            includeBarOnlyFirst = prefs.includeBarOnlyWarmup,
-            roundingStepLbs = prefs.plateRoundingStepLbs,
-            usesBarbell = exercise.usesBarbell,
-        )
+    var plan by remember(exercise.id, activeGym) { mutableStateOf<WarmupPlan?>(null) }
+    var ready by remember(exercise.id, activeGym) { mutableStateOf(false) }
+    LaunchedEffect(exercise.id, activeGym, load, preset, prefs.includeBarOnlyWarmup) {
+        plan = warmups(exercise, load, preset)
+        ready = true
     }
+    val loads = plan?.loads.orEmpty()
+    val shown = load?.let { l -> loads.lastOrNull { it <= l } ?: loads.firstOrNull() }
+    val lighter = shown?.let { s -> loads.lastOrNull { it < s } }
+    val heavier = if (shown == null) loads.getOrNull(loads.size / 4) else loads.firstOrNull { it > shown }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -173,32 +174,30 @@ fun LiftWarmupCalculatorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Warmup calculator", style = MaterialTheme.typography.titleMedium)
+                    Text("Warm-up calculator", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (exercise.usesBarbell) {
-                            "${activeGym?.name ?: "Gym"} · ${barWeight} lb bar"
-                        } else {
-                            "Auto-scaled ramp sets"
-                        },
+                        text = plan?.bar?.let { "${activeGym?.name ?: "Gym"} · ${formatLoadDisplay(it, prefs.weightUnit)} bar" } ?: "Rounded to your gym's weights",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { workingWeightLbs = (workingWeightLbs - step).coerceAtLeast(if (exercise.usesBarbell) barWeight else 10) },
+                        onClick = { load = lighter },
+                        enabled = lighter != null,
                         modifier = Modifier.testTag("warmup_weight_minus"),
                     ) {
                         Icon(Icons.Filled.Remove, contentDescription = "Decrease working weight")
                     }
                     Text(
-                        text = formatWeightDisplay(workingWeightLbs, prefs.weightUnit),
+                        text = shown?.let { formatLoadDisplay(it, prefs.weightUnit) } ?: "—",
                         style = MonoStatMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.widthIn(min = 64.dp),
                     )
                     IconButton(
-                        onClick = { workingWeightLbs = (workingWeightLbs + step).coerceAtMost(995) },
+                        onClick = { load = heavier },
+                        enabled = heavier != null,
                         modifier = Modifier.testTag("warmup_weight_plus"),
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = "Increase working weight")
@@ -221,7 +220,17 @@ fun LiftWarmupCalculatorCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                warmups.forEach { set ->
+                val sets = plan?.sets.orEmpty()
+                if (ready && sets.isEmpty()) Text(
+                    text = when {
+                        plan == null -> "No weights are set up for this lift at this gym."
+                        shown == null -> "Tap + to pick your working weight."
+                        else -> "No lighter weight here, so no warm-up sets."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                sets.forEachIndexed { n, set ->
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surface,
@@ -247,7 +256,7 @@ fun LiftWarmupCalculatorCard(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "W${set.step}",
+                                            text = "W${n + 1}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
@@ -255,16 +264,16 @@ fun LiftWarmupCalculatorCard(
                                     }
                                 }
                                 Column {
-                                    Text(set.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(when (set.step) { "empty_bar" -> "Empty bar"; "primer" -> "Primer set"; else -> "Ramp set" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "${set.percentOfWorking}% · Rest ${set.restLabel}",
+                                        text = "${set.percent}% · Rest ${formatRestDuration(set.restSeconds)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
                             Text(
-                                text = "${formatWeightDisplay(set.weightLbs, prefs.weightUnit)} × ${set.reps}",
+                                text = "${formatLoadDisplay(set.load, prefs.weightUnit)} × ${set.reps}",
                                 style = MonoStatSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -274,7 +283,8 @@ fun LiftWarmupCalculatorCard(
                 }
             }
 
-            if (exercise.usesBarbell) {
+            val bar = plan?.bar
+            if (bar != null && shown != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "WORKING LOAD PLATE BREAKDOWN",
@@ -282,8 +292,8 @@ fun LiftWarmupCalculatorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     InlineBarbellPlates(
-                        totalWeightLbs = workingWeightLbs,
-                        barWeightLbs = barWeight,
+                        totalWeightLbs = shown.roundToInt(),
+                        barWeightLbs = bar.roundToInt(),
                         platePairsOwned = activeGym?.platePairsOwned,
                         centered = true,
                     )

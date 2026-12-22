@@ -921,6 +921,7 @@ fun PursuitIronRoot(
                             onSelectTab = viewModel::selectExerciseSheetTab,
                             onToggleFavorite = { viewModel.toggleExerciseFavorite(inspectedEx.id) },
                             strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                            warmups = viewModel::warmups,
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
@@ -1173,6 +1174,7 @@ private fun MainTabHost(
             AppTab.Exercises -> ExercisesScreen(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                warmups = viewModel::warmups,
                 onSearchChanged = viewModel::updateExerciseSearch,
                 onClearSearch = viewModel::clearExerciseSearch,
                 onSelectCategory = viewModel::selectExerciseCategory,

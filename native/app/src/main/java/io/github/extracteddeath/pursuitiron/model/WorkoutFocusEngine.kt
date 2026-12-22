@@ -166,11 +166,12 @@ object WorkoutFocusEngine {
         )
     }
 
+    /** [e1rms] is the lift's best estimated max per logged session, oldest first. */
     fun buildSparklineSeries(
-        exercise: WorkoutExercise,
+        e1rms: List<Int>,
         recordProfile: LiftRecordProfile?,
     ): SparklineSeriesInfo {
-        val raw = exercise.e1rmSeries.filter { it > 0 }.takeLast(8)
+        val raw = e1rms.filter { it > 0 }.takeLast(8)
         if (raw.size < 2) {
             val single = raw.lastOrNull() ?: recordProfile?.bestE1rmLbs ?: 0
             return SparklineSeriesInfo(

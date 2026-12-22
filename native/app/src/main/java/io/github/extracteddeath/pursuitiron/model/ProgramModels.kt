@@ -110,11 +110,12 @@ enum class ProgramSplit(val label: String, val shortLabel: String, val subtitle:
     UpperFocused("Upper-Focused", "Upper+", "3 upper sessions + 2 lower sessions weekly", listOf(5)),
 }
 
-enum class WarmupPreset(val label: String, val shortLabel: String, val subtitle: String) {
-    Minimal("Minimal", "1 set", "Quick 60% primer set before work"),
-    Express("Express", "2 sets", "50% × 8 and 75% × 4"),
-    Standard("Standard", "3 sets", "45% × 8, 65% × 5, 85% × 2"),
-    HeavyRamp("Heavy ramp", "4 sets", "40% → 58% → 74% → 88% neural ramp"),
+/** The engine's warm-up presets (warmup-policy.mjs), by its own names. */
+enum class WarmupPreset(val label: String, val engineId: String) {
+    Minimal("Minimal", "minimal"),
+    Express("Express", "express"),
+    Standard("Standard", "standard"),
+    HeavyRamp("Heavy ramp", "heavy_ramp"),
 }
 
 @Serializable
@@ -260,7 +261,6 @@ data class ProgramConstraints(
     val defaultRirLow: Int = 1,
     val defaultRirHigh: Int = 3,
     val defaultProgression: ProgressionMethod = ProgressionMethod.DoubleProgression,
-    val warmupPreset: WarmupPreset = WarmupPreset.Standard,
     val compoundRestSec: Int = 180,
     val isolationRestSec: Int = 75,
     val autoSetRepTargets: Boolean = true,

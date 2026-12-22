@@ -418,6 +418,8 @@ internal fun WorkoutCalculatorsSheet(
 @Composable
 internal fun ProgressionRulesSheet(
     exercise: WorkoutExercise,
+    /** From logged sets; 0 before any. */
+    bestE1rmLbs: Int,
     gym: GymProfile,
     activeMethod: ProgressionMethod,
     whyDetail: String,
@@ -442,7 +444,7 @@ internal fun ProgressionRulesSheet(
             if (existingScheme != null && existingScheme.scheme == draftScheme) {
                 existingScheme.basisLbs
             } else {
-                StrengthSchemes.suggestBasisLbs(draftScheme, exercise.e1rmCurrent, fallbackWorking, inventory)
+                StrengthSchemes.suggestBasisLbs(draftScheme, bestE1rmLbs, fallbackWorking, inventory)
             }
         )
     }
@@ -627,11 +629,11 @@ internal fun ProgressionRulesSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (exercise.e1rmCurrent > 0) {
+                            if (bestE1rmLbs > 0) {
                                 FilledTonalButton(
                                     onClick = {
                                         haptics.tick()
-                                        draftBasis = StrengthSchemes.suggestBasisLbs(draftScheme, exercise.e1rmCurrent, fallbackWorking, inventory)
+                                        draftBasis = StrengthSchemes.suggestBasisLbs(draftScheme, bestE1rmLbs, fallbackWorking, inventory)
                                     },
                                     modifier = Modifier.testTag("scheme_auto_basis_button"),
                                 ) {
@@ -840,7 +842,7 @@ internal fun ProgressionRulesSheet(
                             draftScheme = scheme
                             draftWeek = 1
                             draftIsT2 = false
-                            draftBasis = StrengthSchemes.suggestBasisLbs(scheme, exercise.e1rmCurrent, fallbackWorking, inventory)
+                            draftBasis = StrengthSchemes.suggestBasisLbs(scheme, bestE1rmLbs, fallbackWorking, inventory)
                         },
                         shape = MaterialTheme.shapes.large,
                         color = if (isDraft) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface,

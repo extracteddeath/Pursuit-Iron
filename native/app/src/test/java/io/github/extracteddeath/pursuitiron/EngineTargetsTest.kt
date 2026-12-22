@@ -5,6 +5,11 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import io.github.extracteddeath.pursuitiron.model.WarmupTarget
+import iron.shared.PlannedWarmup
+import iron.shared.PlannedLift
+import iron.shared.CatalogLift
 import io.github.extracteddeath.pursuitiron.engine.EngineTargets
 import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import iron.shared.PlannedSet
@@ -75,5 +80,17 @@ class EngineTargetsTest {
     val logged = EngineTargets.logged(listOf(plan.copy(sets = sets + added)))
     assertEquals(listOf(1 to 8, 3 to 10), logged.exercises.single().sets.map { it.position to it.reps })
     assertEquals(1, logged.extra)
+  }
+
+  @Test
+  fun aLiftBringsItsWarmupsMusclesAndBar() {
+    val exercise = PursuitUiState().workoutExercises.first().copy(id = "d1:barbell_bench", warmups = emptyList())
+    val planned = PlannedLift(listOf(PlannedSet(185.0, "lb", 5, 2, 180, false)), listOf(PlannedWarmup(90.0, "lb", 5, 60), PlannedWarmup(null, "lb", 3, 90)))
+    val lift = CatalogLift("barbell_bench", "Barbell Bench Press", listOf(setOf("barbell", "bench", "rack")), true, listOf("chest"), listOf("front_delts"))
+    val shown = EngineTargets.apply(exercise, planned, 5.0, lift, 35)
+    assertEquals(listOf(WarmupTarget(90.0, 5, 60), WarmupTarget(null, 3, 90)), shown.warmups)
+    assertEquals("warm-ups are not working sets", 1, shown.sets.size)
+    assertEquals(listOf("Chest") to listOf("Front delts"), shown.primaryMuscles to shown.secondaryMuscles)
+    assertEquals(true to 35, shown.usesBarbell to shown.barWeightLbs)
   }
 }

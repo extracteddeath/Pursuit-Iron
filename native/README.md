@@ -67,6 +67,8 @@ unsigned. Nothing here publishes.
   lift's first workout sets the mark; records count from the second.
 - Strength levels, score and the three-lift total are the engine's
   (`engine/EngineStrength.kt`). Sex, age and experience are sent only once given.
+- Warm-ups are the engine's: the plan's own in the logger, and presets on the gym's
+  weights in the lift sheet. No estimated max is shown for a lift with nothing logged.
 - The sample program, gym and workout still fill the screens until the engine is
   connected, and the numbers on them come from preview rules in `model/`. These
   have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.

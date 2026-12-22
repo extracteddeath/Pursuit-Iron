@@ -80,7 +80,9 @@ const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progre
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
     const am=metrics(a.sets),bm=metrics(b.sets);
-    const gains=standard.filter(k=>am[k]>bm[k]);
+    // An estimate exists only for a set of 10 reps or fewer. When either side
+    // has none, the estimate is unavailable: no gain and no decline (I35).
+    const gains=standard.filter(k=>am[k]>bm[k]&&!(k==='estimated1RM'&&(am[k]<=0||bm[k]<=0)));
     // At equal load and actual reps, higher RIR is an independent effort
     // marker. Only matched positions count; do not infer from averages.
     const positions=new Map(b.sets.map(t=>[t.position,t]));

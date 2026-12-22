@@ -75,7 +75,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                             h('button',{type:'button',className:'go emph',onClick:()=>onStart(null),disabled:m.state!=='start','data-today-primary':'start'},
                                 h(Icon,{name:'play',size:22}),m.primary),
                             h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'down',size:22}))),
-                        h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
+                        h('div',{className:'foot'},'Use the arrow for a shorter session.')),
                     m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
                         h(Icon,{name:'play',size:22}),m.primary)),
                     m.state==='rest'&&h(Fragment,null,

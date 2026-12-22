@@ -978,7 +978,7 @@ function startWorkout(workspace,request,shadow){
                 temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
                 p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||
                 !straightStrength&&(e.protected||week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role))||
-                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
+                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||context.phase==='recovery'||
                 (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
             const problem=checkKnownEvidence(identity,b.inventory.unit);
@@ -1395,8 +1395,10 @@ function startWorkout(workspace,request,shadow){
             !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
             !p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&!e.userOwned&&p.progressionSelection?.source!=='manual'&&
             ['primary_strength','secondary_strength'].includes(p.role)&&
-             (topDiscovery?week.phase==='strength_accumulation':['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(week.phase))&&
-            (!curve||curve.week===1&&curve.stage!=='taper')&&sharedStrengthMode==='off'&&
+             // A lift with no history finds its weight during the workout from
+             // the rep and RIR target, in any phase and week but recovery: the
+             // athlete is never asked for a weight before starting.
+             week.phase!=='recovery'&&sharedStrengthMode==='off'&&
             (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)&&
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))){
             const enabled=plan.preferences.includeWarmups!==false;
@@ -1454,7 +1456,7 @@ function startWorkout(workspace,request,shadow){
             unprotected:!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId),
             accessoryRole:['hypertrophy_compound','hypertrophy_isolation'].includes(p.role),
             ordinaryMethod:['double','dynamic','linear'].includes(progressionContext.method),
-            productivePhase:['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(progressionContext.phase),
+            productivePhase:progressionContext.phase!=='recovery',
             externalStock:(p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)
         };
         if(Object.values(firstExposureEligibility).every(Boolean)){
@@ -2791,9 +2793,13 @@ function correctFinishedWorkout(workspace,request,snapshot){
             const e=w.volumeExperiment;
             if(!e)return false;
             if(e.baselineWeekIds?.includes(weekId))return true;
-            const resolved=(experimentPlan.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===w.id)||
-                weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
-            return resolved&&weeks.slice(i,i+4).some(v=>v.id===weekId);
+            // A recorded keep/close decision stays in history; correcting a
+            // follow-up actual makes it stale, so the trial is shown for a
+            // fresh review rather than refusing the correction (register
+            // I19, A069). A reversal already changed the plan from that
+            // evidence, so its follow-up weeks stay locked.
+            const reversed=weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
+            return reversed&&weeks.slice(i,i+4).some(v=>v.id===weekId);
         });
         if(depends)return fail('HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
         // Phase decisions use ordinary working-set evidence. A warmup

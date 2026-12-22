@@ -74,9 +74,9 @@ import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
+import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
-import io.github.extracteddeath.pursuitiron.model.UserProfile
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.formatPrescription
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
@@ -97,6 +97,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun ExercisesScreen(
     uiState: PursuitUiState,
+    strength: StrengthView?,
     onSearchChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSelectCategory: (ExerciseCategory) -> Unit,
@@ -186,17 +187,14 @@ fun ExercisesScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item {
-                                val profile = uiState.recordProfiles[detailExercise.id]
-                                    ?: uiState.recordProfiles[detailExercise.catalogId]
-                                    ?: uiState.recordProfiles.values.find { it.exerciseName.equals(detailExercise.name, ignoreCase = true) }
+                                val profile = uiState.recordFor(detailExercise)
                                 ExerciseDetailContent(
                                     exercise = detailExercise,
                                     recordProfile = profile,
                                     selectedTab = uiState.exerciseSheetTab,
                                     onSelectTab = onSelectDetailTab,
                                     onToggleFavorite = { onToggleFavorite(detailExercise.id) },
-                                    userProfile = uiState.userProfile,
-                                    bodyweightLbs = uiState.bodyweightLbs,
+                                    strength = strength,
                                     trainingPrefs = uiState.trainingPrefs,
                                     activeGym = uiState.activeGym,
                                     history = uiState.workoutHistory,
@@ -547,8 +545,7 @@ fun ExerciseDetailContent(
     selectedTab: Int,
     onSelectTab: (Int) -> Unit,
     onToggleFavorite: () -> Unit = {},
-    userProfile: UserProfile = UserProfile(),
-    bodyweightLbs: Int = 180,
+    strength: StrengthView? = null,
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
     history: List<CompletedWorkout> = emptyList(),
@@ -558,13 +555,11 @@ fun ExerciseDetailContent(
     val haptics = rememberPursuitHaptics()
     var showAllReps by remember(exercise.id) { mutableStateOf(false) }
 
-    val analytics = remember(exercise.id, exercise.sets, recordProfile, userProfile, bodyweightLbs, history) {
+    val analytics = remember(exercise.id, exercise.sets, recordProfile, history) {
         LiftAnalyticsEngine.buildSnapshot(
             exercise = exercise,
             history = history,
             recordProfile = recordProfile,
-            userProfile = userProfile,
-            bodyweightLbs = bodyweightLbs,
         )
     }
 
@@ -628,7 +623,7 @@ fun ExerciseDetailContent(
                 val prescription = formatPrescription(setCount, repLowParsed, repHighParsed, rirLow, rirHigh)
                 val restLabel = formatRestDuration(exercise.defaultRestSeconds)
                 val defaultWorking = exercise.sets.firstOrNull()?.weightLbs?.takeIf { it > 0 }
-                    ?: ((analytics.percentile.e1rmLbs * 0.78f).toInt().coerceAtLeast(45))
+                    ?: (analytics.bestE1rmLbs * 0.78f).toInt().coerceAtLeast(45)
 
                 Surface(
                     shape = MaterialTheme.shapes.large,
@@ -652,11 +647,7 @@ fun ExerciseDetailContent(
                     }
                 }
 
-                // Strength Percentile & Bodyweight Ratio card
-                LiftPercentileCard(
-                    percentile = analytics.percentile,
-                    prefs = trainingPrefs,
-                )
+                LiftLevelCard(strength = strength, exercise = exercise, prefs = trainingPrefs)
 
                 // Quick Overview metrics
                 Row(

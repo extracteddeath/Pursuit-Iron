@@ -136,7 +136,8 @@ class StateStore(context: Context) {
                     val amp = ex.amplifier
                     if (amp == null) ex else ex.copy(amplifier = amp.copy(interStageSecondsRemaining = 0))
                 },
-            )
+                // Rebuilt, so records saved before they came from logged workouts are dropped.
+            ).withRecords()
         }
     }
 }

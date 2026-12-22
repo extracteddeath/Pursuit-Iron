@@ -566,15 +566,6 @@ data class LiftTrend(
     val points: List<Float>,
 )
 
-data class StrengthStandardLift(
-    val name: String,
-    val weightLbs: Int,
-    val bwMultiplier: String,
-    val tier: String,
-    val nextMilestone: String,
-    val progressFraction: Float,
-)
-
 @Serializable
 data class InjuryEntry(
     val id: String,
@@ -1064,14 +1055,6 @@ object PursuitSeedData {
         BodyweightEntry("bw4", "Dec 10", 180.6f),
         BodyweightEntry("bw5", "Dec 11", 180.2f),
         BodyweightEntry("bw6", "Dec 12", 180.0f, "Before Full Body B"),
-    )
-
-    val strengthStandards = listOf(
-        StrengthStandardLift("Back Squat", 304, "1.69× bw", "Intermediate", "+101 lb to Advanced", 0.65f),
-        StrengthStandardLift("Bench Press", 232, "1.29× bw", "Intermediate", "+38 lb to Advanced", 0.62f),
-        StrengthStandardLift("Deadlift", 474, "2.63× bw", "Advanced", "+66 lb to Elite", 0.84f),
-        StrengthStandardLift("Overhead Press", 140, "0.78× bw", "Novice", "+4 lb to Intermediate", 0.44f),
-        StrengthStandardLift("Barbell Row", 185, "1.03× bw", "Intermediate", "+58 lb to Advanced", 0.61f),
     )
 
     val initialInjuries = listOf(

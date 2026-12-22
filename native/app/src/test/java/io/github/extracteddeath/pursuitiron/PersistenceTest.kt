@@ -6,6 +6,8 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
+import io.github.extracteddeath.pursuitiron.engine.lifterDetails
 import io.github.extracteddeath.pursuitiron.data.SavedState
 import io.github.extracteddeath.pursuitiron.data.StateStore
 import io.github.extracteddeath.pursuitiron.data.stateJson
@@ -120,6 +122,32 @@ class PersistenceTest {
         assertEquals(listOf(null, base.targetRirLow), sets.map { it.shownRir })
         assertEquals(250, w.volumeLbs)
         assertEquals("45", CompletedSet(1, 45, 5, 2, 2, true).loadText)
+    }
+
+    @Test
+    fun recordsComeOnlyFromLoggedWorkouts() {
+        assertEquals(0, PursuitUiState().recordProfiles.size)
+        assertEquals(0, PursuitUiState().prEvents.size)
+        assertNull(PursuitUiState().lifterDetails().reference)
+        val ex = PursuitUiState().workoutExercises.first()
+        fun w(day: Long, slot: String, lbs: Int) = WorkoutHistory.capture(
+            "w$day", "Day", "p", 60, WorkoutEffort.Right,
+            listOf(ex.copy(id = slot, catalogId = null, name = "Zercher thing", sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
+            epochDay = day,
+        )
+        val idle = PursuitUiState().workoutExercises.map { e -> e.copy(sets = e.sets.map { it.copy(isLogged = false) }) }
+        // A save from before records came from history carries made-up ones; restoring drops them.
+        val old = PursuitUiState(
+            workoutExercises = idle, workoutHistory = listOf(w(12, "d3:zercher", 110), w(10, "d1:zercher", 100)),
+            recordProfiles = mapOf("bench_press" to LiftRecordProfile("bench_press", "Bench Press", 230, 240, 1, 1)),
+        )
+        val records = StateStore.restore(roundTrip(old), nowMillis = 0L).recordProfiles
+        assertEquals(setOf("zercher"), records.keys)
+        assertEquals(110, records.getValue("zercher").heaviestWeightLbs)
+        assertTrue(WorkoutHistory.hasLift(old.workoutHistory, "zercher"))
+        assertFalse(WorkoutHistory.hasLift(old.workoutHistory, "bench_press"))
+        val fewer = old.copy(workoutHistory = old.workoutHistory.filter { it.id == "w10" }).withRecords()
+        assertEquals("a deleted workout takes its record with it", 100, fewer.recordProfiles.getValue("zercher").heaviestWeightLbs)
     }
 
     @Test

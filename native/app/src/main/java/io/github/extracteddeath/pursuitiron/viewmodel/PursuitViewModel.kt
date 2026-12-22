@@ -28,6 +28,10 @@ import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
 import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
+import iron.shared.strength
+import iron.shared.syncProfile
+import io.github.extracteddeath.pursuitiron.engine.lifterDetails
+import kotlinx.coroutines.flow.first
 import iron.shared.today
 import kotlin.math.roundToInt
 import iron.shared.trainToday
@@ -103,7 +107,6 @@ import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SessionRecapSummary
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.StrengthSchemes
-import io.github.extracteddeath.pursuitiron.model.StrengthStandardLift
 import io.github.extracteddeath.pursuitiron.model.ToolsTab
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
@@ -280,12 +283,14 @@ data class PursuitUiState(
     val searchFilter: String = "All",
     val injuries: List<InjuryEntry> = PursuitSeedData.initialInjuries,
     val showAddInjurySheet: Boolean = false,
+    /** True once the lifter has given sex, age and experience; until then the profile holds only starting values. */
+    val profileKnown: Boolean = false,
     val bodyweightLbs: Int = 180,
     val bodyweightHistory: List<BodyweightEntry> = PursuitSeedData.initialBodyweightHistory,
     val showBodyweightSheet: Boolean = false,
     // PR Engine & Records
-    val recordProfiles: Map<String, LiftRecordProfile> = PrRecordEngine.initialProfiles(),
-    val prEvents: List<PrEvent> = PrRecordEngine.initialPrEvents(),
+    val recordProfiles: Map<String, LiftRecordProfile> = emptyMap(),
+    val prEvents: List<PrEvent> = emptyList(),
     val prFilterType: PrType? = null,
     // Contextual Swapper & Library Filters
     val swapperState: SwapperSheetState? = null,
@@ -307,20 +312,15 @@ data class PursuitUiState(
     val activeProgram: TrainingProgram
         get() = savedPrograms.find { it.id == activeProgramId } ?: savedPrograms.first()
 
-    val computedStrengthStandards: List<StrengthStandardLift>
-        get() = ProgramCatalog.calculateStrengthStandards(userProfile, bodyweightLbs)
+    /** The records of this lift, built from logged workouts, or null before any. */
+    fun recordFor(ex: WorkoutExercise): LiftRecordProfile? = recordProfiles[PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)]
 
-    val computedStrengthScore: Int
-        get() = (computedStrengthStandards.map { it.progressFraction }.average() * 100.0)
-            .toInt()
-            .coerceIn(1, 99)
-
-    val computedStrengthTier: String
-        get() = when {
-            computedStrengthScore >= 75 -> "Advanced"
-            computedStrengthScore >= 45 -> "Intermediate"
-            else -> "Novice"
-        }
+    /** Records rebuilt from the workouts on file and the sets logged in the workout under way. */
+    fun withRecords(): PursuitUiState = copy(
+        recordProfiles = PrRecordEngine.recordsFrom(
+            workoutHistory, if (activeSessionId != null && workoutHistory.any { it.id == activeSessionId }) emptyList() else workoutExercises,
+        ),
+    )
 
     val builderPreviewProgram: TrainingProgram
         get() = ProgramCatalog.generateProgram(builderDraft, id = "preview")
@@ -351,7 +351,7 @@ data class PursuitUiState(
             exercises = workoutExercises,
             activeExercise = activeExercise,
             activeSet = activeExercise.sets.getOrNull(activeSetIndex),
-            recordProfiles = recordProfiles,
+            record = recordFor(activeExercise),
         )
 
     val activeSupersetPartner: SupersetPartnerInfo?
@@ -362,17 +362,15 @@ data class PursuitUiState(
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
-            val catId = activeExercise.catalogId ?: ExerciseCatalog.findByIdOrName(null, activeExercise.name)?.id ?: activeExercise.id
-            return WorkoutFocusEngine.buildSparklineSeries(activeExercise, recordProfiles[catId])
+            return WorkoutFocusEngine.buildSparklineSeries(activeExercise, recordFor(activeExercise))
         }
 
     val activeEngineEvaluation: EngineEvaluation
         get() {
-            val catId = activeExercise.catalogId ?: ExerciseCatalog.findByIdOrName(null, activeExercise.name)?.id ?: activeExercise.id
             return ProgressionEngine.evaluate(
                 exercise = activeExercise,
                 weekNumber = selectedWeek,
-                recordProfile = recordProfiles[catId],
+                recordProfile = recordFor(activeExercise),
                 gym = activeGym,
                 activeInjuries = injuries,
             )
@@ -559,8 +557,22 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineSchedule = MutableStateFlow<iron.shared.ScheduleView?>(null)
     val engineSchedule: StateFlow<iron.shared.ScheduleView?> = _engineSchedule.asStateFlow()
 
+    // Strength levels from the engine; null until it answers.
+    private val _engineStrength = MutableStateFlow<iron.shared.StrengthView?>(null)
+    val engineStrength: StateFlow<iron.shared.StrengthView?> = _engineStrength.asStateFlow()
+
+    // The lifter's own details, saved in the engine a moment after they settle.
+    @OptIn(FlowPreview::class)
+    private suspend fun followLifterDetails() {
+        _uiState.map { it.lifterDetails() }.distinctUntilChanged().debounce(1_500).collect { details ->
+            _engineStatus.first { it is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready }
+            if (runCatching { engine().syncProfile(details) }.getOrDefault(false)) refreshEngineToday()
+        }
+    }
+
     private suspend fun followEngineToday() {
         _engineToday.collect { today ->
+            if (today != null) _engineStrength.value = runCatching { engine().strength() }.getOrNull()
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
             _engineSchedule.value = if (today?.program == null) null else runCatching { engine().schedule() }.getOrNull()
@@ -691,6 +703,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             refreshEngineToday()
         }
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
+        viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -848,16 +861,16 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         }
                     })
                 })
-            })
+            }).withRecords()
         }
-        postNotice("Set updated", "Undo") { _uiState.update { it.copy(workoutHistory = prev) } }
+        postNotice("Set updated", "Undo") { _uiState.update { it.copy(workoutHistory = prev).withRecords() } }
     }
 
     fun deleteHistoryWorkout(workoutId: String) {
         val prev = _uiState.value.workoutHistory
         val title = prev.firstOrNull { it.id == workoutId }?.title ?: return
-        _uiState.update { s -> s.copy(workoutHistory = s.workoutHistory.filterNot { it.id == workoutId }) }
-        postNotice("Deleted $title", "Undo") { _uiState.update { it.copy(workoutHistory = prev) } }
+        _uiState.update { s -> s.copy(workoutHistory = s.workoutHistory.filterNot { it.id == workoutId }).withRecords() }
+        postNotice("Deleted $title", "Undo") { _uiState.update { it.copy(workoutHistory = prev).withRecords() } }
     }
 
     // Backup and restore ------------------------------------------------------
@@ -968,6 +981,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(
                 userProfile = updated,
                 builderDraft = syncedDraft,
+                // Set up is filled in step by step; it counts once it is finished.
+                profileKnown = s.profileKnown || s.hasCompletedOnboarding,
             )
         }
     }
@@ -1023,6 +1038,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val nextDay = generated.planDays.find { it.isToday } ?: generated.planDays.firstOrNull()
             s.copy(
                 hasCompletedOnboarding = true,
+                profileKnown = true,
                 onboardingStep = 0,
                 activeTab = AppTab.Today,
                 activeOverlay = ActiveOverlay.None,
@@ -2421,8 +2437,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { s ->
             val exIdx = s.activeExerciseIndex
             val ex = s.activeExercise
-            val catId = ex.catalogId ?: ExerciseCatalog.findByIdOrName(null, ex.name)?.id ?: ex.id
+            val catId = PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)
+            // A record needs an earlier workout to beat: a lift's first workout only sets the mark.
+            val hasPast = WorkoutHistory.hasLift(s.workoutHistory, catId)
             var nextProfiles = s.recordProfiles
+            var reopened = false
             var nextEvents = s.prEvents
             var nextCelebration = s.prCelebrationEvent
             val updatedSets = ex.sets.map { set ->
@@ -2440,7 +2459,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         }
                         val sessionVol = ex.sets.filter { it.isLogged }.sumOf { it.weightLbs * (it.reps + it.restPauseClusters.sum()) } +
                             (set.weightLbs * (set.reps + set.restPauseClusters.sum()))
-                        val eval = PrRecordEngine.evaluateSet(
+                        val evaluated = PrRecordEngine.evaluateSet(
                             existing = s.recordProfiles[catId],
                             exerciseId = catId,
                             exerciseName = ex.name,
@@ -2448,6 +2467,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                             reps = set.reps + set.restPauseClusters.sum(),
                             sessionTotalVolumeLbs = sessionVol,
                         )
+                        val eval = if (hasPast) evaluated else evaluated.copy(achievedTypes = emptyList(), newEvents = emptyList())
                         nextProfiles = s.recordProfiles + (catId to eval.updatedProfile)
                         if (eval.newEvents.isNotEmpty()) {
                             nextEvents = eval.newEvents + s.prEvents
@@ -2478,6 +2498,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                             prTypes = (set.prTypes + eval.achievedTypes).distinct(),
                         )
                     } else {
+                        reopened = true
                         set.copy(isLogged = false)
                     }
                 }
@@ -2540,7 +2561,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeRestPauseSetId = if (clearingRp) null else s.activeRestPauseSetId,
                 isRestPauseTimerRunning = if (clearingRp) false else s.isRestPauseTimerRunning,
                 restPauseSecondsRemaining = if (clearingRp) 0 else s.restPauseSecondsRemaining,
-            )
+            ).let { if (reopened) it.withRecords() else it }
         }
 
         if (loggedNow) {
@@ -3241,8 +3262,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prev = _uiState.value.workoutExercises
         _uiState.update { s ->
             val exId = s.activeExercise.id
-            val catId = s.activeExercise.catalogId ?: ExerciseCatalog.findByIdOrName(null, s.activeExercise.name)?.id ?: s.activeExercise.id
-            val profile = s.recordProfiles[catId]
+            val profile = s.recordFor(s.activeExercise)
             s.copy(
                 showProgressionRulesSheet = false,
                 targetWhyExpanded = true,

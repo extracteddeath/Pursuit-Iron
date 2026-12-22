@@ -454,6 +454,8 @@ fun PursuitIronRoot(
                         onToggleSetting = viewModel::toggleSetting,
                         onSetWeightUnit = viewModel::setWeightUnit,
                         onUpdateTrainingPrefs = viewModel::updateTrainingPreferences,
+                        schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
+                        onOpenSchedule = { viewModel.openOverlay(ActiveOverlay.Schedule) },
                         onToggleWeekday = viewModel::toggleTrainingWeekday,
                         onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
                         onReplayOnboarding = viewModel::replayOnboarding,
@@ -482,7 +484,10 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.StrengthStandards -> StrengthStandardsScreen(
                         uiState = uiState,
+                        strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                         onBack = viewModel::closeOverlay,
+                        onUpdateProfile = viewModel::updateUserProfile,
+                        onLogBodyweight = { viewModel.openBodyweightSheet(true) },
                     )
 
                     ActiveOverlay.InjuryJournal -> InjuryJournalScreen(
@@ -911,14 +916,11 @@ fun PursuitIronRoot(
                     item {
                         ExerciseDetailContent(
                             exercise = inspectedEx,
-                            recordProfile = uiState.recordProfiles[inspectedEx.id]
-                                ?: uiState.recordProfiles[inspectedEx.catalogId]
-                                ?: uiState.recordProfiles.values.find { it.exerciseName.equals(inspectedEx.name, ignoreCase = true) },
+                            recordProfile = uiState.recordFor(inspectedEx),
                             selectedTab = uiState.exerciseSheetTab,
                             onSelectTab = viewModel::selectExerciseSheetTab,
                             onToggleFavorite = { viewModel.toggleExerciseFavorite(inspectedEx.id) },
-                            userProfile = uiState.userProfile,
-                            bodyweightLbs = uiState.bodyweightLbs,
+                            strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
@@ -1159,6 +1161,7 @@ private fun MainTabHost(
 
             AppTab.Progress -> ProgressScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                 onSelectSubTab = viewModel::selectProgressSubTab,
                 onSelectPrFilter = viewModel::selectPrFilterType,
@@ -1169,6 +1172,7 @@ private fun MainTabHost(
 
             AppTab.Exercises -> ExercisesScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 onSearchChanged = viewModel::updateExerciseSearch,
                 onClearSearch = viewModel::clearExerciseSearch,
                 onSelectCategory = viewModel::selectExerciseCategory,
@@ -1192,6 +1196,7 @@ private fun MainTabHost(
 
             AppTab.You -> YouScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },

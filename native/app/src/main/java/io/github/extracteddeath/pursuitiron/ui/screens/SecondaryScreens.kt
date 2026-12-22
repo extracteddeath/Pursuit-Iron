@@ -96,7 +96,9 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.ThemePalette
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
+import io.github.extracteddeath.pursuitiron.engine.ScheduleText
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.ScheduleView
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,6 +110,8 @@ fun SettingsScreen(
     onToggleSetting: (String) -> Unit,
     onSetWeightUnit: (WeightUnit) -> Unit,
     onUpdateTrainingPrefs: ((TrainingPreferences) -> TrainingPreferences) -> Unit,
+    schedule: ScheduleView?,
+    onOpenSchedule: () -> Unit,
     onToggleWeekday: (Int) -> Unit,
     onSetFlexibleSchedule: (Boolean) -> Unit,
     onReplayOnboarding: () -> Unit,
@@ -364,6 +368,13 @@ fun SettingsScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // A program in the engine has one schedule: its own.
+                            if (schedule != null) {
+                                Text("Training days", style = MaterialTheme.typography.titleSmall)
+                                Text(ScheduleText.summary(schedule), style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(onClick = onOpenSchedule, modifier = Modifier.testTag("settings_open_schedule")) { Text("Change schedule") }
+                                return@Column
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1062,103 +1073,6 @@ fun SearchScreen(
                                     }
                                     AnimatedVisibility(visible = open) {
                                         Text(a, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StrengthStandardsScreen(
-    uiState: PursuitUiState,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val extended = LocalPursuitColors.current
-    val standards = uiState.computedStrengthStandards
-    val weakest = standards.minByOrNull { it.progressFraction }
-    val score = uiState.computedStrengthScore
-    val profile = uiState.userProfile
-    val bwText = "${uiState.bodyweightLbs} ${profile.unit.label}"
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("standards_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                }
-                Column {
-                    Text("Strength standards", style = MaterialTheme.typography.headlineMedium)
-                    Text("Where each lift places for someone like you", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        modifier = modifier,
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().widthIn(max = 720.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                item {
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CircularScoreRing(fraction = score / 100f, centerText = "$score", size = 70.dp)
-                            Column {
-                                Text("STRENGTH SCORE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(uiState.computedStrengthTier, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text("${profile.gender.standardLabel}, age ${profile.age}, $bwText · best e1RM", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        }
-                    }
-                }
-
-                if (weakest != null) {
-                    item {
-                        Surface(shape = MaterialTheme.shapes.large, color = extended.amberContainer, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("NEXT MILESTONE · YOUR WEAKEST PATTERN", style = MaterialTheme.typography.labelSmall, color = extended.onAmberContainer)
-                                Text("${weakest.name} · ${weakest.nextMilestone}", style = MaterialTheme.typography.titleMedium, color = extended.onAmberContainer)
-                                Text("Now ${weakest.weightLbs} lb (${weakest.bwMultiplier}) · ${weakest.tier}", style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Text("By lift", style = MaterialTheme.typography.titleMedium)
-                }
-
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        standards.forEachIndexed { idx, lift ->
-                            Surface(
-                                shape = groupedCardShape(idx, standards.size, outer = 22.dp, inner = 6.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(lift.name, style = MaterialTheme.typography.titleSmall)
-                                        Text("${lift.weightLbs} lb · ${lift.bwMultiplier}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                    WavyExpressiveProgressBar(
-                                        progress = lift.progressFraction,
-                                        height = 10.dp,
-                                    )
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(lift.tier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        Text(lift.nextMilestone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }

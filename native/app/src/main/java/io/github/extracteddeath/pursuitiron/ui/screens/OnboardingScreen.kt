@@ -563,12 +563,12 @@ private fun BodyStandardsOnboardingStep(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "LIVE CALIBRATION PREVIEW",
+                    text = "USED FOR YOUR STRENGTH LEVELS",
                     style = MaterialTheme.typography.labelSmall,
                     color = extended.onAmberContainer,
                 )
                 Text(
-                    text = "${profile.gender.standardLabel}, age ${profile.age}, $displayBw · ${uiState.computedStrengthTier} (${uiState.computedStrengthScore})",
+                    text = "${profile.gender.standardLabel}, age ${profile.age}, $displayBw",
                     style = MaterialTheme.typography.titleSmall,
                     color = extended.onAmberContainer,
                 )

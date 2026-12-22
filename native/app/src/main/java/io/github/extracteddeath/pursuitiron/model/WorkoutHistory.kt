@@ -144,6 +144,10 @@ object WorkoutHistory {
             )
         }
 
+    /** Whether an earlier workout logged this lift, by its record key. */
+    fun hasLift(history: List<CompletedWorkout>, key: String): Boolean =
+        history.any { w -> w.exercises.any { ex -> PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.exerciseId) == key } }
+
     /** Average effort against the goal over the sets the lifter rated; null when none were. */
     internal fun rirDrift(differences: List<Int>): Float? = if (differences.isEmpty()) null else differences.average().toFloat()
 

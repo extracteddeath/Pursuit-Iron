@@ -52,11 +52,14 @@ import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgress
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
+import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.StrengthView
 
 @Composable
 fun YouScreen(
     uiState: PursuitUiState,
+    strength: StrengthView?,
     onOpenSettings: () -> Unit,
     onOpenGyms: () -> Unit,
     onOpenTools: () -> Unit,
@@ -188,15 +191,14 @@ fun YouScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        val standards = uiState.computedStrengthStandards
-                        val weakest = standards.minByOrNull { it.progressFraction }
-                        val score = uiState.computedStrengthScore
+                        val weakest = strength?.lifts?.find { it.weakest }
+                        val score = strength?.score
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            CircularScoreRing(fraction = score / 100f, centerText = "$score", size = 64.dp)
+                            CircularScoreRing(fraction = (score ?: 0) / 100f, centerText = score?.toString() ?: "—", size = 64.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "STRENGTH STANDARDS",
@@ -204,13 +206,13 @@ fun YouScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                 )
                                 Text(
-                                    text = uiState.computedStrengthTier,
+                                    text = strength?.level ?: "No level yet",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
-                                if (weakest != null) {
+                                run {
                                     Text(
-                                        text = "${weakest.name} ${weakest.nextMilestone}",
+                                        text = if (weakest == null) strength.missingText() else weakest.name + (weakest.toGo?.let { " +$it lb to ${weakest.nextLevel}" } ?: " at the top level"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                     )
@@ -227,11 +229,11 @@ fun YouScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            standards.take(3).forEach { lift ->
+                            strength?.lifts.orEmpty().take(3).forEach { lift ->
                                 RatioItem(
-                                    lift = lift.name.replace("Back ", ""),
-                                    ratio = lift.bwMultiplier.replace(" bw", ""),
-                                    tier = lift.tier,
+                                    lift = lift.name.replace("Back ", "").replace("Barbell ", "").replace("Conventional ", ""),
+                                    ratio = lift.ratio?.let { "%.2f×".format(it) } ?: "—",
+                                    tier = lift.level,
                                 )
                             }
                         }

@@ -63,6 +63,10 @@ unsigned. Nothing here publishes.
 - Schedule is the engine's (`engine/EngineSchedule.kt`, `ui/screens/ScheduleScreen.kt`).
   The builder's training days become fixed weekdays. Training on another day moves
   the workout to today first, because the engine records it only on its own day.
+- Records come only from logged workouts and are rebuilt when history changes. A
+  lift's first workout sets the mark; records count from the second.
+- Strength levels, score and the three-lift total are the engine's
+  (`engine/EngineStrength.kt`). Sex, age and experience are sent only once given.
 - The sample program, gym and workout still fill the screens until the engine is
   connected, and the numbers on them come from preview rules in `model/`. These
   have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.

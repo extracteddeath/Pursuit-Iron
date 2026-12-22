@@ -433,7 +433,7 @@ internal fun ActiveSetExpandedCard(
                     }
 
                     // RIR header with live e1RM and live PR badge when load/reps beats a record
-                    val bestE1rm = recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent
+                    val bestE1rm = recordProfile?.bestE1rmLbs ?: 0
                     val heaviest = recordProfile?.heaviestWeightLbs ?: 0
                     val bestAtReps = recordProfile?.bestByRepCount?.get(totalRepsForE1rm)?.weightLbs ?: 0
                     val livePrLabel = when {

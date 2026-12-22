@@ -101,18 +101,17 @@ def back():
 
 launch()
 shot('onboarding')
-print(adb('shell', 'wm', 'size').strip(), [n for n in nodes() if n.get('resource-id', '').endswith(('skip_button', 'next_button'))])
-tap('#onboarding_skip_button')
-if not find(TABS['plan'], wait=15):
-    # Is it this control, taps in general, or animations being off?
-    log()
-    print(adb('shell', 'dumpsys', 'window', 'windows')[:200], [x.strip() for x in adb('shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in x or 'mFocusedApp' in x])
-    tap('Continue'); shot('continue-tapped')
-    adb('shell', 'am', 'force-stop', APP); scale(1); launch(); shot('animations-on')
-    tap('#onboarding_skip_button'); time.sleep(5); shot('skip-with-animations')
-    if not find(TABS['plan'], wait=10):
-        log(); print('DEVICE_CHECK FAILED setup does not close'); sys.exit(1)
-    problems.append('setup does not close with animations off')
+# First launch, five times over: Skip must close setup on its first tap.
+for n in range(5):
+    if n:
+        adb('shell', 'pm', 'clear', APP); launch()
+    tap('#onboarding_skip_button')
+    if find(TABS['plan'], wait=15):
+        continue
+    problems.append(f'Skip did nothing on fresh start {n + 1}')
+    shot('skip-did-nothing'); log()
+    tap('#onboarding_skip_button')
+    print('second tap closed setup:', find(TABS['plan'], wait=15) is not None, flush=True)
 shot('today-empty')
 for tab in ['plan', 'progress', 'exercises', 'you']:
     tap(TABS[tab])
@@ -148,6 +147,32 @@ shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
+
+
+def expect(what, *texts):
+    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
+    for t in texts:
+        if not re.search(t, seen):
+            problems.append(f'{what}: no "{t}"')
+            print(f'!! {what}: no "{t}"', flush=True)
+
+
+# Log a set, finish, and see it kept.
+for _ in range(9):
+    tap('Increase Weight · lb', settle=1)
+tap('#active_set_log_button', settle=4)
+shot('set-logged')
+expect('one set logged', r'\b1/\d+ sets')
+tap('#workout_finish_early_button')
+shot('finish-sheet')
+tap('#finish_early_save_button', settle=8)
+shot('recap')
+tap('#recap_done_button', scroll=6, settle=6)
+shot('today-after')
+alive('finish')
+tap(TABS['you'])
+shot('you-after')
+expect('history kept', r'1\D+workouts? logged')
 
 # A cold start must come back to the same place.
 adb('shell', 'am', 'force-stop', APP)

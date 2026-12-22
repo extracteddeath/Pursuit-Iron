@@ -297,12 +297,12 @@ fun YouScreen(
                         testTag = "you_gyms_row",
                         shape = groupedCardShape(1, 6, outer = 24.dp, inner = 6.dp),
                     )
-                    val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
+                    val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs
                     ActionListRow(
                         badgeText = "BW",
                         icon = Icons.Filled.MonitorWeight,
                         title = "Bodyweight",
-                        subtitle = "%.1f lb · 7d avg %.1f lb".format(latestBw, uiState.rollingBodyweightAvg),
+                        subtitle = latestBw?.let { "%.1f lb · 7d avg %.1f lb".format(it, uiState.rollingBodyweightAvg) } ?: "Not logged yet",
                         trailingText = "Log",
                         onClick = onLogBodyweight,
                         testTag = "you_bodyweight_row",

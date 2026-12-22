@@ -1144,6 +1144,7 @@ private fun MainTabHost(
                     onSelectMood = viewModel::selectMood,
                     onToggleOutline = viewModel::toggleOutlineExpanded,
                     onToggleRestDayPreview = viewModel::toggleRestDayPreview,
+                    restDay = engineToday?.state == "rest" && uiState.enginePlans[uiState.activeProgramId] == engineToday?.program?.planId,
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },
                     onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },

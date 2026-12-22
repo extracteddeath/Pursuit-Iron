@@ -810,9 +810,6 @@ fun FinishEarlySheet(
     val mins = elapsedSeconds / 60
     val secs = elapsedSeconds % 60
 
-    var quadsRating by remember { mutableStateOf("Good") }
-    var backRating by remember { mutableStateOf("Good") }
-
     ModalBottomSheet(
         onDismissRequest = onKeepGoing,
         sheetState = sheetState,
@@ -861,10 +858,6 @@ fun FinishEarlySheet(
                 }
             }
 
-            Text("HOW DID EACH MUSCLE TAKE IT? Optional", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            MuscleFeedbackRow("Quads", quadsRating) { quadsRating = it }
-            MuscleFeedbackRow("Upper back", backRating) { backRating = it }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -903,44 +896,6 @@ private fun FinishStatTile(value: String, label: String, modifier: Modifier) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(value, style = MonoStatMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-        }
-    }
-}
-
-@Composable
-private fun MuscleFeedbackRow(muscle: String, selected: String, onSelect: (String) -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(muscle, style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Barely", "Good", "Too much").forEach { opt ->
-                    val isSel = selected == opt
-                    Surface(
-                        onClick = { onSelect(opt) },
-                        shape = RoundedCornerShape(50),
-                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Text(
-                            text = opt,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
         }
     }
 }

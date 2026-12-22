@@ -234,12 +234,12 @@ fun ProgressScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("Bodyweight trend", style = MaterialTheme.typography.titleLarge)
                                         Text(
-                                            text = "%.1f lb".format(latest?.weightLbs ?: uiState.bodyweightLbs.toFloat()),
+                                            text = latest?.let { "%.1f lb".format(it.weightLbs) } ?: "Not logged yet",
                                             style = MonoStatLarge,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
-                                    ExpressiveChipBadge(
+                                    if (latest != null) ExpressiveChipBadge(
                                         text = "7d avg %.1f lb".format(avg),
                                         containerColor = extended.successContainer,
                                         contentColor = extended.onSuccessContainer,

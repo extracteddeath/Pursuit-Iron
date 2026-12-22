@@ -29,7 +29,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: iron-native-app-${{ github.ref }}
+  group: iron-native-app-${{ github.ref }}-${{ inputs.device && 'device' || 'tests' }}
   cancel-in-progress: true
 jobs:
   build:

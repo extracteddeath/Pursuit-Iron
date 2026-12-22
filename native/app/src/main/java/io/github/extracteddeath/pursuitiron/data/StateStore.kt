@@ -126,6 +126,7 @@ class StateStore(context: Context) {
             return s.copy(
                 // Older saves kept a sample or stale week here.
                 weekStrip = emptyList(),
+                isRestDayPreview = false,
                 gyms = s.gyms.map(io.github.extracteddeath.pursuitiron.model.GymGear::complete),
                 activeOverlay = if (inWorkout) ActiveOverlay.WorkoutLogger else ActiveOverlay.None,
                 workoutClockSeconds = if (inWorkout && !s.isWorkoutPaused) s.workoutClockSeconds + away else s.workoutClockSeconds,

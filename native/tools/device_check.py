@@ -151,10 +151,20 @@ if tap('#workout_empty_add'):
 back(); back()
 alive('quick workout')
 
-# A program built by the engine.
-launch()
-tap(TABS['plan'])
-tap('#no_program_build')
+def expect(what, *texts):
+    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
+    for t in texts:
+        if not re.search(t, seen):
+            problems.append(f'{what}: no "{t}"')
+            print(f'!! {what}: no "{t}"', flush=True)
+
+
+# Setup, to its first program: the way most people get one.
+adb('shell', 'pm', 'clear', APP); launch()
+for i in range(3):
+    tap('#onboarding_continue_button')
+    shot(f'setup-{i + 2}')
+tap('#onboarding_open_builder_button')
 shot('builder')
 for i in range(12):
     if not tap('#program_builder_(next|save)_button', wait=4, settle=2):
@@ -164,28 +174,47 @@ for i in range(12):
     if find('#floating_start_fab', wait=1):
         break
     shot(f'builder-{i + 2}')
+shot('today-building')
 time.sleep(60)  # the engine builds the program
 tap(TABS['today'])
 shot('today-program')
+expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+tap('#today_preview_button', settle=15)
+shot('preview')
+expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
+tap('30 min')
+shot('preview-30')
+expect('shorter preview', r'Start 30-minute workout', 'Today only')
+back()
 tap(TABS['plan'])
 shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
 
+# A workout under way stays on Today, and can be dropped.
+def log_set():
+    for _ in range(9):
+        tap('Increase Weight · lb', settle=1)
+    tap('#active_set_log_button', settle=4)
 
-def expect(what, *texts):
-    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
-    for t in texts:
-        if not re.search(t, seen):
-            problems.append(f'{what}: no "{t}"')
-            print(f'!! {what}: no "{t}"', flush=True)
 
+log_set()
+back()
+tap(TABS['today'])
+shot('today-in-progress')
+expect('workout under way', r'\b1/\d+ done', r'[1-9]\d* exercises', 'Resume')
+tap('#today_workout_more_button')
+shot('today-menu')
+tap('Discard workout')
+shot('discard-confirm')
+tap('Discard', settle=4)
+shot('today-discarded')
+expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b', 'Workout discarded')
+tap('#today_start_workout_button', settle=12)
 
 # Log a set, finish, and see it kept.
-for _ in range(9):
-    tap('Increase Weight · lb', settle=1)
-tap('#active_set_log_button', settle=4)
+log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
 tap('#workout_finish_early_button')

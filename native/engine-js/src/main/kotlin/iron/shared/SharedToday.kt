@@ -204,8 +204,9 @@ data class RecordResult(val recorded: Boolean, val reason: String?, val complete
  * load of a lift is its starting load where it asks for one), skips the rest
  * and finishes. Saved before this returns.
  */
-suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordResult {
+suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>, maximumMinutes: Int? = null): RecordResult {
   val arg = buildJsonObject {
+    put("maximumMinutes", maximumMinutes)
     put("exercises", buildJsonArray {
       exercises.forEach { e ->
         add(buildJsonObject {
@@ -305,8 +306,8 @@ class PlannedLift(sets: List<PlannedSet>, val warmups: List<PlannedWarmup>) : Li
  * engine would issue them now. Nothing starts and nothing is saved. Null
  * when the engine can't preview (no program, no next session).
  */
-suspend fun SharedEngine.previewWorkout(): Map<String, PlannedLift>? {
-  val answer = call("previewWorkout")
+suspend fun SharedEngine.previewWorkout(maximumMinutes: Int? = null): Map<String, PlannedLift>? {
+  val answer = call("previewWorkout", buildJsonObject { put("maximumMinutes", maximumMinutes) })
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   val r = answer.result as? JsonObject ?: return null
   if ((r["status"] as? JsonPrimitive)?.contentOrNull != "preview_ready") return null

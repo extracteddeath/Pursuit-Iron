@@ -7,6 +7,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.FlowRow
@@ -97,7 +98,8 @@ fun CoachScreen(
             item { CoachNote("Create a program to use Coach", "Coach reads the workouts you log for a program and drafts its next block.") }
             return@CoachScaffold
         }
-        item { NextDecisionCard(coach, onReview, onSetAutoCoach) }
+        item { ModeCard(coach, onSetAutoCoach) }
+        item { NextDecisionCard(coach, onReview) }
         item { ObservedSection(coach) }
         if (engineWeeks.isNotEmpty()) {
             item { CoachVolumeTrendCard(points = engineWeeks.volumePoints(), current = engineWeeks.indexOf(engineWeeks.currentWeek())) }
@@ -229,7 +231,36 @@ private fun ChangeRow(label: String, value: String) {
 }
 
 @Composable
-private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit, onSetAutoCoach: (Boolean) -> Unit) = CoachCard {
+/** Guided or Auto Coach, with what each one does. */
+private fun ModeCard(coach: CoachView, onSetAutoCoach: (Boolean) -> Unit) = CoachCard {
+    Text("Coaching mode", style = MaterialTheme.typography.titleMedium)
+    ModeChoice("Guided", "Your program runs exactly as written. Coach shows how it's going and changes nothing.", !coach.auto, "coach_mode_guided") { if (coach.auto) onSetAutoCoach(false) }
+    ModeChoice("Auto Coach", "When a block ends, Coach drafts the next one from your results. You approve it before anything changes.", coach.auto, "coach_mode_auto") { if (!coach.auto) onSetAutoCoach(true) }
+    Text(
+        "In both modes, your next weights and reps come from what you log.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ModeChoice(name: String, what: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = MaterialTheme.shapes.large,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    ) {
+        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RadioButton(selected = selected, onClick = null)
+            Column {
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard {
     Text(
         "BLOCK ${coach.block} · ${coach.phase.uppercase()} · WEEK ${coach.week} OF ${coach.weeks}",
         style = MaterialTheme.typography.labelSmall,
@@ -239,9 +270,7 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit, onSetAutoCo
     val left = coach.remaining
     Text(
         when {
-            !coach.continuous -> "Auto Coach is off"
-            !coach.auto -> "Auto Coach is paused"
-            coach.blockDone -> "Next block is ready to draft"
+            coach.auto && coach.blockDone -> "Next block is ready to draft"
             left == null -> "Block in progress"
             else -> "$left workout${if (left == 1) "" else "s"} left in this block"
         },
@@ -249,22 +278,14 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit, onSetAutoCo
     )
     Text(
         when {
-            !coach.continuous -> "This program runs as written. Turn on Auto Coach to have each block drafted from your results. The weeks you have stay as they are."
-            !coach.auto -> "This program runs as written. Resume to have the next block drafted from your results."
+            !coach.auto -> "The rest of this program runs as written."
             coach.blockDone -> "Coach drafts it from the workouts you logged. Nothing changes until you approve it."
             else -> "Coach drafts the next block after the last workout."
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (coach.auto) {
-        if (coach.blockDone) Button(onClick = onReview, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_review_button")) { Text("Review next block") }
-        TextButton(onClick = { onSetAutoCoach(false) }, modifier = Modifier.testTag("coach_pause_button")) { Text("Pause Auto Coach") }
-    } else {
-        Button(onClick = { onSetAutoCoach(true) }, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_on_button")) {
-            Text(if (coach.continuous) "Resume Auto Coach" else "Turn on Auto Coach")
-        }
-    }
+    if (coach.auto && coach.blockDone) Button(onClick = onReview, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_review_button")) { Text("Review next block") }
 }
 
 @Composable

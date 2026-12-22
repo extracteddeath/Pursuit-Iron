@@ -4,6 +4,7 @@
 // reason codes; these are their words on the phone.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.CoachDecision
 import iron.shared.CoachDraft
@@ -11,6 +12,16 @@ import iron.shared.CoachView
 
 /** The Coach of the active program, or none when it isn't the engine's selected program. */
 fun PursuitUiState.engineCoach(from: CoachView?): CoachView? = from?.takeIf { enginePlans[activeProgramId] == it.planId }
+
+/** The program's own label follows the engine: Auto Coach only while Coach drafts its blocks. */
+fun PursuitUiState.withCoachMode(coach: CoachView?): PursuitUiState {
+  if (coach == null || !hasProgram || (activeProgram.mode == ProgramMode.AutoCoach) == coach.auto) return this
+  val mode = if (coach.auto) ProgramMode.AutoCoach else if (activeProgram.phases.size > 1) ProgramMode.TrainingCycle else ProgramMode.CustomProgram
+  return copy(savedPrograms = savedPrograms.map { if (it.id == activeProgramId) it.copy(mode = mode) else it })
+}
+
+/** Today's Coach button: who drives the program, or that a finished block waits for review. */
+val CoachView.status: String get() = if (!auto) "Guided" else if (blockDone) "Review" else "Auto"
 
 /** The review screen: the draft being made, then the draft (or why there is none). */
 data class DraftState(val loading: Boolean, val draft: CoachDraft? = null)

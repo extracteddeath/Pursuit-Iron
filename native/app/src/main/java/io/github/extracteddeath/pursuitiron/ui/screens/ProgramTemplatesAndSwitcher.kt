@@ -215,7 +215,7 @@ fun ProgramTemplatesScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
-                                    text = "Choose split, length pool, barbell cap, supersets & Auto Coach",
+                                    text = "Choose split, length pool, barbell cap, supersets & coaching",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                 )
@@ -244,7 +244,7 @@ private fun TemplateCard(
         add(c.barbellLimit.shortLabel)
         add(if (c.allowBodyweight) "BW ok" else "No BW")
         if (c.allowSupersets) add("Supersets")
-        if (c.autoCoachEnabled) add("Auto Coach")
+        if (template.mode == ProgramMode.AutoCoach) add("Auto Coach")
     }
 
     Surface(
@@ -450,7 +450,7 @@ fun ProgramSwitcherSheet(
                                             )
                                         }
                                     }
-                                } else if (prog.constraints.autoCoachEnabled) {
+                                } else if (prog.mode == ProgramMode.AutoCoach) {
                                     Icon(
                                         imageVector = Icons.Filled.AutoAwesome,
                                         contentDescription = "Auto Coach",

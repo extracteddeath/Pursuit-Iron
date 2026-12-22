@@ -392,7 +392,8 @@ private fun ActiveWorkoutHeroCard(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val volTag = if (uiState.activeProgram.constraints.volumeStyle == io.github.extracteddeath.pursuitiron.model.TrainingVolume.Minimalist) " · MINIMALIST" else ""
+                val volTag = uiState.activeProgram.constraints.volumeStyle
+                    .takeIf { it != io.github.extracteddeath.pursuitiron.model.TrainingVolume.Standard }?.let { " · ${it.shortLabel.uppercase()}" }.orEmpty()
                 Column(
                     modifier = Modifier.padding(end = 52.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),

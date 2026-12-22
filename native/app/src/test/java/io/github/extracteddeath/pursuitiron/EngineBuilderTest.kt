@@ -19,6 +19,8 @@ import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgramConstraints
 import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgramSplit
+import io.github.extracteddeath.pursuitiron.model.TrainingGoal
+import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.GraalRuntime
 import iron.shared.MemoryStore
@@ -98,6 +100,32 @@ class EngineBuilderTest {
       val answer = engine.call("normalizeBuilderChoices", choices.toJson()).result.toString()
       assertTrue(answer.take(300), answer.contains("builder_ready"))
       choices.musclePriorities.forEach { (muscle, level) -> assertTrue("$muscle in ${answer.take(2000)}", answer.contains("\"$muscle\":\"$level\"")) }
+    }
+  }
+
+  @Test
+  fun volumeAndGoalReachTheEngine() {
+    fun of(volume: TrainingVolume) = EngineBuilder.choices(BuilderDraft(constraints = ProgramConstraints(volumeStyle = volume)), ExperienceLevel.Intermediate)!!.volumeApproach
+    assertEquals(listOf("balanced", "minimalist", "high_volume"), TrainingVolume.entries.map(::of))
+    fun lifts(goal: TrainingGoal) = EngineBuilder.choices(BuilderDraft(goal = goal), ExperienceLevel.Intermediate)!!.mainLifts
+    assertEquals(listOf("strength", null, "powerbuilding", null), TrainingGoal.entries.map(::lifts))
+  }
+
+  @Test
+  fun autoCoachRunsThreeBlocksOnlyWhenPicked() = runBlocking {
+    val draft = BuilderDraft(mode = ProgramMode.AutoCoach, goal = TrainingGoal.Strength)
+    val one = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!
+    assertEquals("manual" to 1, one.goal to one.phases.size)
+    // A goal without blocks, and PHAT, ignore the choice.
+    for (other in listOf(draft.copy(goal = TrainingGoal.Hypertrophy), draft.copy(split = ProgramSplit.PHAT))) {
+      assertEquals(1, EngineBuilder.choices(other.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!.phases.size)
+    }
+    val three = EngineBuilder.choices(draft.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!
+    assertEquals("strength", three.goal)
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(three))
+      assertEquals(10, engine.today().program!!.weeks)
     }
   }
 

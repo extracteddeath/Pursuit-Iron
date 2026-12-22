@@ -12,6 +12,7 @@ import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/me
 
 const INTENT={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',chest:'Chest',back_day:'Back',shoulders:'Shoulders',arms:'Arms',
     chest_back:'Chest + Back',shoulders_arms:'Shoulders + Arms',torso:'Torso',limbs:'Limbs',glute:'Glutes',core_day:'Core'};
+import {draftExclusions} from './builder-equipment.js';
 const dayName=(d,i)=>'Day '+(i+1)+' · '+(INTENT[d.intent]??String(d.intent).replace(/_/g,' '));
 
 const liftLabel=a=>{const l=LIFTS.find(x=>x.main===a.exerciseId||x.extra.some(e=>e[0]===a.exerciseId));
@@ -27,7 +28,7 @@ export function StrengthScreen({onBack}){
     const A={...ADV_DEFAULTS,...builderDraft.adv},gear=new Set(builderDraft.equip?.list??EQUIPMENT_PRESETS[A.equipment].list);
     const warnings=days.flatMap((d,i)=>{
         const ex=plan.anchors.filter(a=>a.dayId===d.id).map(a=>EXERCISES.find(e=>e.id===a.exerciseId)).filter(Boolean);
-        const missing=ex.filter(e=>!catalogExerciseEligible(e,gear,A.allowBodyweight,new Set(A.excludedExerciseIds??[])));
+        const missing=ex.filter(e=>!catalogExerciseEligible(e,gear,A.allowBodyweight,new Set(draftExclusions(A.excludedExerciseIds))));
         return [ex.filter(e=>e.flags.barbell).length>A.barbellCap?'Day '+(i+1)+' exceeds the barbell limit of '+A.barbellCap+'. Change frequency or workout rules.':null,
             missing.length?missing.map(e=>e.name).join(', ')+' unavailable on day '+(i+1)+'. Check equipment and exclusions.':null].filter(Boolean);
     });

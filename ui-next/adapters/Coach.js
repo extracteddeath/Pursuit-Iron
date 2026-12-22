@@ -15,7 +15,7 @@ const PERMS=[['volume','Volume','Add or trim sets from repeated comparable expos
 // queue), in words. They never apply until the next block is reviewed.
 const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minute sessions',maxVisits:v=>'at most '+v+' exercises a session',barbellCap:v=>'at most '+v+' barbell lifts a session',allowSupersets:v=>v?'supersets allowed':'no supersets',
     allowBodyweight:v=>v?'bodyweight allowed':'no bodyweight',equipment:v=>v.length+' equipment types',split:v=>'split '+String(v).replace(/_/g,' '),
-    excludedExerciseIds:(v,s)=>'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
+    excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
 export class CoachAdapter extends Adapter{

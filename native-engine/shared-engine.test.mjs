@@ -1,0 +1,259 @@
+// The shared engine bundle runs the web engine, unchanged, in a bare
+// JavaScript context like the native app's (no structuredClone, TextEncoder,
+// crypto, timers or DOM), through JSON text only. A full user journey runs
+// through it: build a program, train a workout, read history, reopen from the
+// saved envelope. The envelope is the web store's, so both apps read it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {randomBytes} from 'node:crypto';
+import {readFileSync,mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {decodeWorkspace,hostGymDraft} from '../rewrite-engine/shared-host.mjs';
+
+const out=join(mkdtempSync(join(tmpdir(),'pursuit-engine-')),'pursuit-engine.js');
+execFileSync(process.execPath,[new URL('../scripts/build-shared-engine.mjs',import.meta.url).pathname,out],{stdio:'pipe'});
+const CODE=readFileSync(out,'utf8');
+const entropy=()=>randomBytes(32).toString('hex');
+
+function bareEngine(){
+    const ctx=vm.createContext({});
+    assert.equal(vm.runInContext("['structuredClone','TextEncoder','TextDecoder','crypto','setTimeout','atob'].filter(k=>typeof globalThis[k]!=='undefined').join()",ctx),'');
+    vm.runInContext(CODE,ctx,{filename:'pursuit-engine.js'});
+    const E=vm.runInContext('PursuitEngine',ctx);
+    let saved=null;
+    const call=async(method,arg)=>{const r=JSON.parse(await E.call(method,arg===undefined?null:JSON.stringify(arg),entropy()));if(r.saved)saved=r.saved;return r;};
+    return {E,call,saved:()=>saved,open:async(raw,today)=>JSON.parse(await E.open(raw,entropy(),today))};
+}
+const CHOICES={name:'Shared',operation:'create_cycle',experience:'intermediate',volumeApproach:'balanced',minutes:60,barbellCap:2,
+    equipment:['barbell','bench','rack','dumbbell','machine','cable'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,
+    includeWarmups:true,automaticPairing:'none',strengthStyle:'top_backoff',split:'upper_lower',count:4,
+    phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
+
+test('the bundle runs a whole journey in a bare JavaScript engine',{timeout:300000},async()=>{
+    const host=bareEngine();
+    const opened=await host.open(null,'2026-12-14');
+    assert.equal(typeof opened.saved,'string','a new workspace comes back to be saved');
+    assert.ok(opened.methods.includes('reviewCreatePlan')&&opened.methods.includes('event'),JSON.stringify(opened).slice(0,200));
+    assert.match((await host.call('nope')).error,/UNKNOWN_ENGINE_METHOD/);
+    let s=(await host.call('read')).result;
+    const n=(await host.call('normalizeBuilderChoices',CHOICES)).result;
+    assert.equal(n.status,'builder_ready');
+    const r=await host.call('reviewCreatePlan',{workspaceRevision:s.workspaceRevision,operation:CHOICES.operation,
+        preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+    assert.equal(r.result.status,'operation_review',JSON.stringify(r).slice(0,300));
+    const a=await host.call('acceptPlanSettings',{accepted:true,fingerprint:r.result.approvalFingerprint});
+    assert.equal(a.result.status,'transaction_committed');assert.ok(a.saved,'a committed call returns the envelope to save');
+    // One workout: start (loads for first exposures), complete every row, finish.
+    s=(await host.call('read')).result;
+    const cal=[];let start;
+    for(let k=0;k<30;k++){
+        start=(await host.call('reviewStart',{workspaceRevision:s.workspaceRevision,calibrations:cal})).result;
+        const slot=start.reason==='LOAD_REVIEW_REQUIRED'&&start.detail?.reviewed?.reason==='CALIBRATION_REQUIRED'?start.detail.slotId:null;
+        if(!slot)break;cal.push({slotId:slot,load:45});
+    }
+    assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,300));
+    const rd=start.request?.readiness;
+    const st=(await host.call('acceptStart',rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{})).result;
+    assert.ok(['training_ready','training_screen_ready'].includes(st.status),JSON.stringify(st).slice(0,300));
+    for(let guard=0;guard<200;guard++){
+        s=(await host.call('read')).result;const w=s.view.activeWorkout,row=w?.rows.find(x=>x.status==='pending');if(!row)break;
+        const t=row.target??row.issuedTarget,reps=Array.isArray(t.reps)?t.reps[0]:t.reps;
+        const stock=s.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.loads?.find(x=>x>0),load=t.load??(stock?stock/100:45);
+        const e=(await host.call('event',{workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'complete',rowId:row.id,
+            actual:{load,unit:t.unit,reps,...(row.kind==='warmup'?{rir:null}:{rir:t.rir??2,rirSource:'reported'})}})).result;
+        assert.equal(e.status,'training_ready',JSON.stringify(e).slice(0,300));
+    }
+    s=(await host.call('read')).result;
+    const fin=(await host.call('event',{workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'})).result;
+    assert.equal(fin.status,'training_ready');
+    const hist=(await host.call('readHistory',{workspaceRevision:(await host.call('read')).result.workspaceRevision,limit:5})).result;
+    assert.equal(hist.status,'training_history_ready');assert.equal(hist.workouts.length,1);
+    // The saved envelope is the web store's: the web code decodes it, and a
+    // fresh bare engine reopens it at the same revision.
+    const raw=host.saved(),web=await decodeWorkspace(raw);
+    const again=bareEngine();await again.open(raw,'2026-12-14');
+    const reopened=(await again.call('read')).result;
+    assert.equal(reopened.workspaceRevision,web.workspace.revision);
+    assert.equal(reopened.view.plan.id,s.view.plan.id);
+    assert.equal((await again.call('readHistory',{workspaceRevision:reopened.workspaceRevision,limit:5})).result.workouts.length,1);
+    // A tampered envelope is refused, like the web store refuses it.
+    const bad=JSON.parse(raw);bad.workspace.revision++;
+    assert.match((await bareEngine().open(JSON.stringify(bad),'2026-12-14')).error,/WORKSPACE_INTEGRITY_CONFLICT/);
+    console.log('SHARED_ENGINE_JOURNEY',JSON.stringify({methods:opened.methods.length,bundleBytes:CODE.length,revision:web.workspace.revision,workouts:1}));
+});
+
+test('the prelude hashes exactly like the platform',async()=>{
+    const ctx=vm.createContext({});vm.runInContext(CODE,ctx);
+    const {createHash}=await import('node:crypto');
+    for(const text of ['','abc','é😀 Pursuit Iron',  'x'.repeat(1000)]){
+        const got=vm.runInContext(`[...__pursuitSha256(new TextEncoder().encode(${JSON.stringify(text)}))].map(b=>b.toString(16).padStart(2,'0')).join('')`,ctx);
+        assert.equal(got,createHash('sha256').update(text,'utf8').digest('hex'));
+    }
+    assert.equal(vm.runInContext('new TextDecoder().decode(new TextEncoder().encode("é😀 ok"))',ctx),'é😀 ok');
+    assert.equal(vm.runInContext('atob(btoa("Pursuit\\u00ff"))',ctx),'Pursuit\u00ff');
+});
+
+test('Today for a native host: one call builds the program, one call reads Today',{timeout:300000},async()=>{
+    const host=bareEngine();
+    await host.open(null,'2026-12-14');
+    let t=(await host.call('today')).result;
+    assert.equal(t.program,null);assert.equal(t.days.length,0);
+    assert.ok(['unavailable','select'].includes(t.model.state),t.model.state);
+    const bad=await host.call('createPlanFromChoices',{...CHOICES,split:'nope'});
+    assert.equal(bad.saved,undefined,'a refused build saves nothing');
+    const c=await host.call('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:90,volumeApproach:'high_volume',
+        phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4}]});
+    assert.equal(c.result.status,'transaction_committed',JSON.stringify(c).slice(0,300));assert.ok(c.saved);
+    t=(await host.call('today')).result;
+    assert.equal(t.program.name.length>0,true);
+    assert.equal(t.program.split,'ulppl');assert.equal(t.program.week,1);assert.ok(t.program.weeks>=9,String(t.program.weeks));
+    assert.equal(t.days.length,5);assert.equal(t.days.filter(d=>d.next).length,1);
+    assert.ok(['start','rest','blocked'].includes(t.model.state),t.model.state);
+    assert.ok(t.model.outline.length>=4&&t.model.outline.every(x=>x.name&&/×/.test(x.dose)),JSON.stringify(t.model.outline));
+    assert.equal(t.model.week.length,7);
+    assert.equal(t.program.total,t.days.find(d=>d.next).sets);
+    assert.ok(t.days.every(d=>d.preview.length>0&&Number.isInteger(d.minutes)&&d.minutes<=90),JSON.stringify(t.days.map(d=>d.minutes)));
+    console.log('SHARED_TODAY',JSON.stringify({state:t.model.state,title:t.model.title,dose:t.model.dose,week:t.program.week+'/'+t.program.weeks,days:t.days.map(d=>d.title+' '+d.sets+'s '+d.minutes+'m')}));
+});
+
+test('createPlanFromChoices applies the split defaults the web builder applies',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    // PHAT seeds its two power days; a glute split keeps its glute priority in
+    // the saved preferences (the review refused the mismatch before).
+    for(const c of [{split:'phat',count:5,minutes:90,phases:[{phase:'mixed_accumulation',weeks:6}]},
+        {split:'glute_focus',count:4,minutes:60,phases:[{phase:'hypertrophy_accumulation',weeks:4}]},
+        {split:'full_body',count:3,minutes:40,operation:'create_continuous',preset:'auto_coach',goal:'manual',phases:[{phase:'hypertrophy_accumulation',weeks:4}]}]){
+        const r=await host.call('createPlanFromChoices',{...CHOICES,...c});
+        assert.equal(r.result.status,'transaction_committed',c.split+' '+JSON.stringify(r.result).slice(0,200));
+    }
+});
+
+test('recordWorkout records a workout a native logger kept itself',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const t=(await host.call('today')).result;
+    // The logger has each lift's sets as Today listed them; log all but the
+    // last set of the last lift, at 100 lb for 8 reps, 2 in reserve.
+    const s=(await host.call('read')).result,ex=s.view.nextSession.session.exercises;
+    const sets=ex.map((e,i)=>({slotId:e.slotId,sets:Array.from({length:e.sets-(i===ex.length-1?1:0)},()=>({load:100,reps:8,rir:2}))}));
+    const nothing=await host.call('recordWorkout',{exercises:[{slotId:ex[0].slotId,sets:[]}]});
+    assert.equal(nothing.result.reason,'NO_LOGGED_SETS');assert.equal(nothing.saved,undefined,'nothing logged starts nothing');
+    const r=await host.call('recordWorkout',{exercises:sets});
+    assert.equal(r.result.status,'workout_recorded',JSON.stringify(r.result));
+    assert.equal(r.result.completed,t.program.total-1);
+    const hist=(await host.call('readHistory',{workspaceRevision:(await host.call('read')).result.workspaceRevision,limit:5})).result;
+    assert.equal(hist.workouts.length,1);
+    const after=(await host.call('today')).result;
+    assert.ok(after.days.find(d=>d.dayId===t.days.find(x=>x.next).dayId).done,'the session shows done on Today');
+    console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
+});
+
+test('previewWorkout gives the next workout\'s targets without starting or saving anything',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const first=await host.call('previewWorkout');
+    assert.equal(first.result.status,'preview_ready',JSON.stringify(first.result));
+    assert.equal(first.saved,undefined,'a preview saves nothing');
+    assert.equal((await host.call('read')).result.view.activeWorkout,null,'a preview starts nothing');
+    const d1=first.result.exercises,today=(await host.call('today')).result;
+    assert.deepEqual(d1.map(e=>e.sets.length),today.model.outline.map(o=>Number(o.dose.split(' ')[0])),'same sets as Today lists');
+    assert.ok(d1.every(e=>e.sets.every(x=>Number.isInteger(x.reps)&&Number.isInteger(x.rir)&&Number.isInteger(x.restSeconds))));
+    // With no gym registered in the engine, loads are the lifter's to enter.
+    assert.ok(d1.every(e=>e.sets.every(x=>x.load===null)));
+    console.log('SHARED_PREVIEW',JSON.stringify(d1.map(e=>e.slotId.split(':')[1]+' '+e.sets.map(x=>x.reps+'@'+x.rir+' '+x.restSeconds+'s').join(','))));
+});
+
+const HOME_GYM={id:'home',label:'Home gym',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','pullup_bar'],
+    barbell:{barWeight:45,platePairs:[{weight:45,pairs:4},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
+    dumbbells:{minimum:5,maximum:75,increment:5},
+    stations:[{id:'cables',label:'Functional trainer',kind:'cable',minimum:5,maximum:200,increment:5,attachments:['rope','straight_bar','v_bar','lat_bar','d_handle']}]};
+test('a registered host gym gives barbell, dumbbell and cable lifts target loads; a load it can\'t make is skipped, never stranded',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const g=await host.call('registerHostGym',HOME_GYM);
+    assert.equal(g.result.status,'gym_registered',JSON.stringify(g.result));assert.ok(g.result.movements>50);
+    assert.equal((await host.call('registerHostGym',HOME_GYM)).result.unchanged,true,'the same gym twice changes nothing');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const log=async load=>{
+        const q=(await host.call('previewWorkout')).result.exercises;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:15,rir:2}))}))})).result;
+    };
+    // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
+    const d1=await log(i=>i===0?51:50);
+    assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
+    assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
+    assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
+    for(let k=0;k<4;k++)assert.equal((await log(()=>50)).status,'workout_recorded');
+    const next=(await host.call('previewWorkout')).result.exercises;
+    const loaded=next.filter(x=>x.sets.some(s=>s.load!==null));
+    assert.ok(loaded.length>0,JSON.stringify(next));
+    // Every load is one the gym can make (all its stocks step by 5 lb).
+    assert.ok(loaded.every(x=>x.sets.every(s=>s.load>0&&s.load%5===0&&s.unit==='lb')),JSON.stringify(loaded));
+    // Cable lifts carry the gym's attachments, each with its usual one first.
+    const s=(await host.call('read')).result;
+    const gym=(await host.call('readGymDashboard',{workspaceRevision:s.workspaceRevision})).result.registry.gyms.find(x=>x.id==='host:home');
+    const onCable=id=>gym.movements.some(m=>m.exerciseId===id.split(':')[1]&&m.variants[0].stockId==='stack:cables');
+    // Week 2 rotates lifts; by its third day cable lifts from week 1 come back.
+    assert.equal((await log(()=>50)).status,'workout_recorded');
+    const day3=(await host.call('previewWorkout')).result.exercises;
+    assert.ok(day3.some(x=>onCable(x.slotId)&&x.sets.every(q=>q.load>0&&q.load%5===0)),'a cable lift gets a load: '+JSON.stringify(day3));
+    const att=id=>gym.movements.find(m=>m.exerciseId===id).variants[0];
+    assert.deepEqual(att('rope-pushdown').attachments,['rope','straight_bar','v_bar','lat_bar','d_handle']);
+    assert.deepEqual(['rope-pushdown','lat-pulldown','seated-row','straight-bar-pushdown','cable_fly'].map(id=>att(id).defaultAttachmentId),
+        ['rope','lat_bar','v_bar','straight_bar','d_handle']);
+    console.log('SHARED_GYM',JSON.stringify(next.map(x=>x.slotId.split(':')[1]+' '+x.sets.map(s=>s.load).join('/'))));
+});
+
+test('host gym stations: a stack makes a stock, machines only for the lifts named, no attachments means none',()=>{
+    const g=hostGymDraft({unit:'lb',equipment:['cable','machine'],stations:[
+        {id:'cables',kind:'cable',minimum:5,maximum:200,increment:5},
+        {id:'leg_curl',kind:'machine',minimum:10,maximum:150,increment:10,exerciseIds:['seated_leg_curl']},
+        {id:'leg_ext',kind:'machine'}]});
+    assert.deepEqual(g.stocks.map(x=>x.id),['stack:cables','stack:leg_curl','bodyweight'],'a station with no stack stays manual');
+    const m=id=>g.movements.find(x=>x.exerciseId===id);
+    assert.deepEqual(m('rope-pushdown').variants[0].attachments,['none']);
+    assert.equal(m('seated_leg_curl').variants[0].stockId,'stack:leg_curl');
+    assert.equal(m('leg_extension'),undefined,'a machine lift no station names stays manual');
+});
+
+test('the host switches, restarts, refreshes, duplicates and undoes plans in one call each',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const id=async()=>(await host.call('read')).result.selectedPlanId,week=async()=>(await host.call('today')).result.program.week;
+    await host.call('createPlanFromChoices',CHOICES);const A=await id();
+    await host.call('createPlanFromChoices',{...CHOICES,name:'Other',split:'full_body',count:3});const B=await id();
+    assert.notEqual(A,B);
+    assert.equal((await host.call('selectPlan',{planId:A})).result.status,'plan_selected');assert.equal(await id(),A);
+    assert.equal((await host.call('selectPlan',{planId:'nope'})).result.reason,'PLAN_NOT_IN_LIBRARY');
+    for(let k=0;k<4;k++){const q=(await host.call('previewWorkout')).result.exercises;
+        await host.call('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(()=>({load:50,reps:12,rir:2}))}))});}
+    assert.equal(await week(),2);
+    assert.equal((await host.call('reconstructPlan',{planId:A,operation:'refresh'})).result.status,'plan_unchanged');
+    const r=(await host.call('reconstructPlan',{planId:A,operation:'restart'})).result;
+    assert.equal(r.status,'plan_changed',JSON.stringify(r));assert.notEqual(r.planId,A);assert.equal(await id(),r.planId);
+    assert.equal(await week(),1,'a restart starts at week 1');
+    const u=(await host.call('undoPlanChange',{operationId:r.operationId})).result;
+    assert.equal(u.status,'plan_change_undone',JSON.stringify(u));assert.equal(u.planId,A);assert.equal(await week(),2);
+    const d=(await host.call('reconstructPlan',{planId:B,operation:'duplicate'})).result;
+    assert.equal(d.status,'plan_changed',JSON.stringify(d));assert.equal(await id(),d.planId);
+    assert.equal((await host.call('read')).result.library.length,3);
+});
+
+test('builderOptions lists exactly the choice space the engine accepts',{timeout:300000},async()=>{
+    const e=bareEngine();await e.open(null,'2026-12-14');
+    const o=(await e.call('builderOptions')).result;
+    assert.ok(o.splits.length>=10&&o.splits.every(s=>typeof s.id==='string'&&s.counts.length>0),JSON.stringify(o.splits));
+    assert.ok(o.splits.some(s=>s.id==='ulppl'&&s.counts.includes(5)));
+    assert.deepEqual(o.minutes,{min:20,max:240});
+    // Every listed split at every listed count, and every listed phase, is accepted;
+    // one step outside each listed bound is refused.
+    for(const s of o.splits.filter(x=>x.id!=='custom'))for(const count of s.counts){
+        const r=(await e.call('normalizeBuilderChoices',{...CHOICES,split:s.id,count})).result;
+        assert.notEqual(r.reason,'INVALID_BUILDER_CHOICES',s.id+'/'+count+': '+JSON.stringify(r));
+    }
+    for(const phase of o.phases)
+        assert.notEqual((await e.call('normalizeBuilderChoices',{...CHOICES,phases:[{phase,weeks:4}]})).result.reason,'INVALID_BUILDER_CHOICES',phase);
+    for(const bad of [{minutes:o.minutes.min-1},{minutes:o.minutes.max+1},{barbellCap:o.barbellCap.max+1},{experience:'elite'},{equipment:['jetpack']}])
+        assert.equal((await e.call('normalizeBuilderChoices',{...CHOICES,...bad})).result.reason,'INVALID_BUILDER_CHOICES',JSON.stringify(bad));
+});

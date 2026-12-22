@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-2F53LQC7.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-77IKH5Y3.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-RXLNHAVI.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-BVEXSEIK.js"
   },
   "inputs": {
-    "files": 460,
-    "aggregate": "98ef7cecb46ab8db73d03e37360497877eb59b2d5f02148506bf0cd046dd9cbf"
+    "files": 466,
+    "aggregate": "714e161d12c71a20b327e893bae71f7e36ec8fef871f9867b2bf0b883334b587"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -226,6 +226,7 @@
     "rewrite-engine/session-readiness.mjs",
     "rewrite-engine/session-runtime.mjs",
     "rewrite-engine/shared-basis-recovery.mjs",
+    "rewrite-engine/shared-host.mjs",
     "rewrite-engine/shared-strength.mjs",
     "rewrite-engine/short-session.mjs",
     "rewrite-engine/staged-legacy-calibration.mjs",
@@ -242,6 +243,7 @@
     "rewrite-engine/temporary-load.mjs",
     "rewrite-engine/texas-progression.mjs",
     "rewrite-engine/today-outlook.mjs",
+    "rewrite-engine/today-view.mjs",
     "rewrite-engine/training-calendar.mjs",
     "rewrite-engine/training-max.mjs",
     "rewrite-engine/training-mode-view.mjs",
@@ -251,6 +253,7 @@
     "rewrite-engine/wave-renewal.mjs",
     "rewrite-engine/workout-clock.mjs",
     "rewrite-engine/workspace-backup.mjs",
+    "rewrite-engine/workspace-write-rules.mjs",
     "ui-next/adapters/BackupRestore.js",
     "ui-next/adapters/BlockCompare.js",
     "ui-next/adapters/Body.js",
@@ -431,6 +434,7 @@
     "ui-next/boards/runtime.js",
     "ui-next/kit.js",
     "ui-next/layouts/Exercises.js",
+    "ui-next/layouts/Gyms.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",
     "ui-next/layouts/parts.js",
@@ -438,6 +442,7 @@
     "ui-next/models/definitive-draft-store.mjs",
     "ui-next/models/discovery-trends.mjs",
     "ui-next/models/exercise-filters.mjs",
+    "ui-next/models/gear.mjs",
     "ui-next/models/history-edit.mjs",
     "ui-next/models/logger-clock.mjs",
     "ui-next/models/logger-strength.mjs",
@@ -458,6 +463,7 @@
     "ui-next/screens/builder-equipment.js",
     "ui-next/screens/cycle-editor.js",
     "ui-next/screens/cycle.js",
+    "ui-next/screens/gym-loads.js",
     "ui-next/screens/hold-timer.js",
     "ui-next/screens/library.js",
     "ui-next/screens/peak.js",

@@ -294,3 +294,20 @@ test('session best set uses canonical estimated 1RM, exact equipment, actuals an
     assert.equal(reviewWorkoutBestSets([row('single',100,1)]).single.value,10000);
     assert.deepEqual(reviewWorkoutBestSets([]),{});
 });
+
+test('an estimate unavailable on either side is neither a gain nor a decline (register I35, P113/P161/P017)',()=>{
+    // 60 kg-style loads in lb: 8s carry an estimate, 11s (over the 10-rep cutoff) carry none.
+    const eights=[[60,8],[60,8],[60,8]],elevens=[[60,11],[60,11],[60,11]];
+    const p113=plateau(review(receipt(1,eights),receipt(2,elevens)));
+    assert.ok(!p113.declines.includes('estimated1RM'),'P113: more reps is not an estimated-strength loss');
+    assert.ok(!p113.gains.includes('estimated1RM'));
+    assert.ok(p113.gains.includes('totalReps'));
+    const p161=plateau(review(receipt(1,elevens),receipt(2,eights)));
+    assert.ok(!p161.gains.includes('estimated1RM'),'P161: fewer reps is not an estimated-strength gain');
+    assert.ok(p161.declines.includes('totalReps'));
+    assert.equal(p161.trend,'single_regression');
+    // P017: a genuine mixed exposure keeps both directions, estimate included.
+    const p017=plateau(review(receipt(1,eights),receipt(2,[[60,10],[60,8],[60,6]])));
+    assert.equal(p017.trend,'mixed_performance');
+    assert.ok(p017.gains.includes('estimated1RM'));
+});

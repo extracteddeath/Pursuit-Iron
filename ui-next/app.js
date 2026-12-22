@@ -97,7 +97,7 @@ export function NextApp({session,initial,initialRoute}){
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
         void refresh();
     },[refresh]);
-    useEffect(()=>{globalThis.__nx={go,refresh,screen};},[go,refresh,screen]);
+    useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
     const {route,params}=nav;
     const ctx=useMemo(()=>({session,screen,go,refresh,wide,params,toast:setSnack}),[session,screen,go,refresh,wide,params]);
     let body,chrome=false;

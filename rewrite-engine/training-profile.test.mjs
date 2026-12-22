@@ -292,3 +292,14 @@ test('preferred unit journal is independently revisioned and never relabels hist
     const backup=await createEncryptedWorkspaceBackup(w,'test preferred unit backup');
     assert.equal(backup.status,'encrypted_backup_ready');assert.equal((await reviewWorkspaceRestore(initial,backup.backup,'test preferred unit backup')).status,'workspace_restore_review');
 });
+
+test('profile keeps training experience from onboarding and rejects unknown levels',async()=>{
+    const base={reference:'male',birthDate:'1990-12-02',birthEstimated:false,bodyWeightOverride:null};
+    const r=await applyProfileEvent(structuredClone(initial),{expectedWorkspaceRevision:0,event:event('p','profile','2026-11-01',null,{...base,experience:'advanced'})});
+    assert.equal(r.status,'profile_event_ready',JSON.stringify(r));
+    assert.equal(readTrainingProfile(r.workspace,date('2026-12-01')).settings.experience,'advanced');
+    const bad=await applyProfileEvent(structuredClone(initial),{expectedWorkspaceRevision:0,event:event('p','profile','2026-11-01',null,{...base,experience:'expert'})});
+    assert.notEqual(bad.status,'profile_event_ready');
+    const plain=await applyProfileEvent(structuredClone(initial),{expectedWorkspaceRevision:0,event:profile});
+    assert.equal(plain.status,'profile_event_ready','experience stays optional');
+});

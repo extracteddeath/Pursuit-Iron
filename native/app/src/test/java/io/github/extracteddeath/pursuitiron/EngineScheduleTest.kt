@@ -53,11 +53,14 @@ class EngineScheduleTest {
       val logged = engine.previewWorkout()!!.map { (slot, sets) -> LoggedExercise(slot, sets.map { LoggedSet(100.0, it.reps ?: 8, 2) }) }
       assertTrue(engine.recordWorkout(logged).recorded)
 
-      val skip = engine.changeSchedule(ScheduleChoice.Skip(engine.schedule()!!.upcoming.first().id))
-      assertNull(skip.refused)
-      assertEquals(1, engine.schedule()!!.skipped.size)
-      assertNotNull(engine.undoPlanChange(skip.operationId!!))
-      assertEquals(0, engine.schedule()!!.skipped.size)
+      val next = engine.schedule()!!.upcoming.first()
+      assertEquals("2026-12-25", next.date)
+      assertNotNull("not skipped before its day", engine.changeSchedule(ScheduleChoice.Skip(next.id)).refused)
+      val move = engine.changeSchedule(ScheduleChoice.Move(next.id, "2026-12-26", rest = false))
+      assertNull(move.refused)
+      assertEquals("2026-12-26", engine.schedule()!!.upcoming.first().date)
+      assertNotNull(engine.undoPlanChange(move.operationId!!))
+      assertEquals("2026-12-25", engine.schedule()!!.upcoming.first().date)
       assertNull(engine.changeSchedule(ScheduleChoice.AnyDay).refused)
       assertTrue(engine.schedule()!!.canStart)
     }

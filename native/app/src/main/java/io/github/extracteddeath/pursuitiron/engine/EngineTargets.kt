@@ -23,14 +23,15 @@ object EngineTargets {
    * Each logged set in its own place in the lift, read from the id [apply] or
    * Today gave it, so a skipped set doesn't move the later ones up. A set the
    * lifter added isn't in the engine's plan: it is counted in extra, never
-   * recorded in place of a planned one.
+   * recorded in place of a planned one. Effort goes only when the lifter rated
+   * it: the goal filled in beforehand says nothing about how the set went.
    */
   fun logged(exercises: List<WorkoutExercise>): Logged {
     var extra = 0
     val lifts = exercises.mapNotNull { ex ->
       val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }.mapNotNull { set ->
         val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
-        if (place == null) { extra++; null } else LoggedSet(set.load, set.reps, set.rir, place)
+        if (place == null) { extra++; null } else LoggedSet(set.load, set.reps, set.rir.takeIf { set.rirRated }, place)
       }
       if (sets.isEmpty()) null else LoggedExercise(ex.id, sets)
     }
@@ -56,6 +57,7 @@ object EngineTargets {
         lastWeightLbs = 0,
         lastReps = 0,
         isLogged = p.done,
+        restSeconds = p.restSeconds,
       ).withLoad(lbs ?: 0.0).let { set ->
         set.copy(targetLabel = listOfNotNull(lbs?.let { "${set.loadText} lb" }, "$reps reps", "$rir RIR").joinToString(" · "))
       }

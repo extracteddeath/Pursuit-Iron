@@ -451,7 +451,7 @@ internal fun ActiveSetExpandedCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "RIR",
+                                text = if (set.shownRir == null) "RIR · TAP TO RATE" else "RIR",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -497,7 +497,7 @@ internal fun ActiveSetExpandedCard(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             (0..4).forEach { rir ->
-                                val selected = set.rir == rir
+                                val selected = set.shownRir == rir
                                 val isGoal = set.targetRir == rir
                                 val startRadius by animateDpAsState(
                                     targetValue = if (selected || rir == 0) 22.dp else 8.dp,
@@ -998,7 +998,7 @@ internal fun CompactSetRow(
                 SetType.WarmUp -> "Wu"
                 SetType.TimedHold -> "T"
                 SetType.ToFailure -> "0"
-                else -> if (set.isLogged) drift.shortBadge else "g${set.targetRir}"
+                else -> if (!set.isLogged) "g${set.targetRir}" else if (set.shownRir == null) "–/${set.targetRir}" else drift.shortBadge
             }
             Surface(
                 modifier = Modifier.width(SetTableMetrics.rirWidth),

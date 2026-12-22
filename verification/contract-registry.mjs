@@ -335,7 +335,8 @@ export const browserShards = Object.freeze({
         'm3e-builder-intent-browser-test.mjs',
         'm3e-data-board-csv-browser-test.mjs',
         'm3e-recap-history-browser-test.mjs',
-        'b1124-way-back-and-update-browser-test.mjs'
+        'b1124-way-back-and-update-browser-test.mjs',
+        'b1125-core-workout-browser-test.mjs'
     ])
 });
 

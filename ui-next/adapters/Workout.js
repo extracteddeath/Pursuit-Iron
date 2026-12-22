@@ -266,8 +266,12 @@ export class WorkoutAdapter extends Adapter{
         // old planned target. Preserve the other fields and reported effort.
         if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
         const t=row.target??row.issuedTarget;
-        // A first exposure may be issued with the load unset: the athlete enters it.
-        return {w:t.load==null?'':num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+        // A first exposure may be issued with the load unset: the athlete enters
+        // the first set, and later sets of that lift start from the last load
+        // logged today. The engine still checks every load that is logged.
+        const prev=t.load==null&&row.kind==='working'?(this.active?.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&
+            r.identity?.slotId===row.identity?.slotId&&r.actual&&r.actual.unit===t.unit).sort((a,b)=>(a.completedAt??0)-(b.completedAt??0)).at(-1):null;
+        return {w:t.load==null?(prev?num(prev.actual.load):''):num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
     loadable(ex,w){

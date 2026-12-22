@@ -2656,7 +2656,10 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
         }
         if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
             stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>same(x,r))||
-                r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
+                // A skipped set is still the planned workout finished; pain,
+                // an interruption or a technique flag is not ordinary evidence.
+                !r.sets.some(t=>t.status==='performed')||
+                r.sets.some(t=>!['performed','skipped'].includes(t.status)||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
             return 'EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED';
     }
     return null;

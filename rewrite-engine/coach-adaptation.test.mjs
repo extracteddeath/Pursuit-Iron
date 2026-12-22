@@ -1858,17 +1858,11 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             expectedWorkspaceRevision:training.revision,expectedPlanRevision:final.revision,targetPolicyVersion:final.policyVersion,
             asOf:Date.parse('2027-01-02T12:00Z'),blockId:'semantic-explicit-clear',
             futureTopology:{split:final.preferences.split,days:final.preferences.days,musclePriorities:final.preferences.musclePriorities,exerciseIntents:[]}});
-        if(scenario==='exercise-phase'){
-            // This distinct anchored profile cannot clear the preference
-            // at its verified productive floor (55 < 56). Retain it and
-            // exercise the actual phase rotation rather than relaxing dose.
-            assert.equal(clear.reason,'FUTURE_TOPOLOGY_CONSTRUCTION_UNRESOLVED');
-            assert.equal(clear.detail.reason,'WEEK_WORKING_SET_BOUND');
-            assert.equal(clear.detail.detail.minimum,final.weeks.at(-1).audit.workingSets);
-            assert.ok(clear.detail.detail.sets<clear.detail.detail.minimum);
-            assert.deepEqual(training,finalSnapshot);
-            console.log('M3E_ANCHORED_INTENT_CLEAR_FLOOR_REFUSAL',JSON.stringify(clear.detail.detail));
-        }else{
+        // Both profiles clear the preference. The anchored exercise-phase
+        // profile once refused here at its productive floor (55 < 56); a
+        // focused muscle may now take a second variant on a long day, so the
+        // cleared week reaches the floor without relaxing dose.
+        {
         assert.equal(clear.status,'operation_review',JSON.stringify(clear).slice(0,4000));
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentBefore,choices);
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentAfter,[]);
@@ -2066,7 +2060,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     // milestone even if a later repeated phase fails.
                     if(phaseIndex===2&&i===0){
                         assert.equal(recovered.finishedWorkouts.length,42);
-                        assert.equal(postPeakApprovals.length,12);
+                        assert.equal(postPeakApprovals.length,13);
                         assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
                         console.log('M3E_DURABLE_EXERCISE_INTENT_PHASE_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
                             doses:[...doses],phases:phases.slice(0,3).map(p=>p[0]),deferredStrengthPeak:true,restoredHypertrophy:true,

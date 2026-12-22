@@ -20,6 +20,8 @@ function normalize(input){
     if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
     if(input.workingSetFloor!==undefined&&!integer(input.workingSetFloor,1,3600))return null;
     if(input.rosterFirst!==undefined&&input.rosterFirst!==true)return null;
+    if(input.holdRetainedPlacement!==undefined&&input.holdRetainedPlacement!==true)return null;
+    if(input.rosterFirstSoft!==undefined&&input.rosterFirstSoft!==true)return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
@@ -61,7 +63,7 @@ function normalize(input){
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
             requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,...(o.pairedGroup!==undefined?{pairedGroup:o.pairedGroup}:{}),...(o.fillOnly===true?{fillOnly:true}:{}),preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
-            balanceOnly:o.balanceOnly===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
+            balanceOnly:o.balanceOnly===true,awayFromHome:o.awayFromHome===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -77,7 +79,24 @@ function normalize(input){
 // search uses incremental quantities only. Neither reads stored summaries.
 function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds+o.extensionSeconds;}
 
+// A focus-raised preferred dose is soft. When a week cannot reach every
+// floor with it, build the same week at the ordinary focus dose instead of
+// refusing; floors, ceilings, options and time limits are unchanged.
 export function constructWeek(input){
+    const result=constructWeekOnce(input);
+    if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
+    const lowered=t=>Number.isInteger(t?.basePreferred)&&t.basePreferred<t.preferred;
+    const ordinaryDose=input.targets.some(lowered)?{...input,targets:input.targets.map(t=>lowered(t)?{...t,preferred:Math.max(t.min,t.basePreferred)}:t)}:null;
+    // A soft roster-first week also may choose freely, as a plan without focus would.
+    const free=c=>{const {rosterFirst,rosterFirstSoft,holdRetainedPlacement,...rest}=c;return rest;};
+    for(const attempt of [ordinaryDose,input.rosterFirstSoft===true?free(input):null,ordinaryDose&&input.rosterFirstSoft===true?free(ordinaryDose):null]){
+        if(!attempt)continue;
+        const r=constructWeekOnce(attempt);
+        if(r.status==='constructed_for_review')return r;
+    }
+    return result;
+}
+function constructWeekOnce(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
     // Separate allocation policy for an explicitly reviewed constrained
@@ -453,6 +472,12 @@ function balanceWorkload(input,model,result){
                 for(let k=1;k<=Math.min(a,to.maximumSets-b);k++){
                     if([...windowDelta].some(([id,delta])=>windowActual.get(id)+delta*k>windowCaps.get(id)||windowActual.get(id)+delta*k<0))continue;
                     const after=a-k,next=b+k;
+                    // Evening out days may not open a new two-set visit:
+                    // that adds an exercise to save a set's worth of time.
+                    if(spread&&!b&&next<3&&dest.maximumSeconds>3600)continue;
+                    // In a training block that holds placement, evening out may
+                    // trim last week's visit but never move it whole to another day.
+                    if(input.holdRetainedPlacement===true&&!after&&from.retained)continue;
                     if((after&&after<from.minimumVisitSets)||next<to.minimumVisitSets||
                         (!after&&source.active.size<=source.minVisits))continue;
                     const s=source.seconds+cost(from,after)-cost(from,a);
@@ -507,7 +532,8 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const group=o=>(filling||pairAll)&&o.pairedGroup?o.pairedGroup:family(o);
     const usedDays=new Map();
     function trial(o,n){
-        if(o.balanceOnly&&!o.requiredSets)return null;
+        // Last week's placement of a balance-only visit is the roster now.
+        if(o.balanceOnly&&!o.requiredSets&&!(input.rosterFirst===true&&o.retained))return null;
         if(o.fillOnly&&!filling&&!pairAll)return null;
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
@@ -587,7 +613,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         // is never a repeat: variety is chosen once, not rotated each week.
         const repeat=x=>input.varyExercises===true&&!(input.preferRosterContinuity===true&&x.o.retained)&&
             !counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
-        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1);
+        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1)*(x.o.awayFromHome?0.5:1);
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;

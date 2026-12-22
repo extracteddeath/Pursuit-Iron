@@ -4815,7 +4815,7 @@ try{
                     assert.equal(fn.ranges[0].count,0,'installed app executed '+fn.functionName);
         });
     }
-    const initial=await page.evaluate(async({percentage,verifyStartup})=>{
+    const initial=await page.evaluate(async({percentage,verifyStartup,SERVED})=>{
         const api=await import('/modules/engine-api.js');
         const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
@@ -6263,7 +6263,7 @@ try{
             return {percentage,recovery,authorityEvidence,portableMigrated,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
-    },{percentage,verifyStartup});
+    },{percentage,verifyStartup,SERVED});
     const portable=initial.portableMigrated;
     delete initial.portableMigrated;
     if(portable){

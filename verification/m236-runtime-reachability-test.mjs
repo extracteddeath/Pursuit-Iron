@@ -48,6 +48,24 @@ const graph = new Map(moduleFiles.map(file => [file, dependencies(file)]));
 const reachable = new Set();
 // Production loads modules/bundle/main.js (built from modules/main.js); both are roots.
 const stack = ['modules/main.js', ...(moduleSet.has('modules/bundle/main.js') ? ['modules/bundle/main.js'] : [])];
+// Since build 1125 the original app is gone from production. A module is
+// still live when the bundle compiles it, or when the shared engine, the new
+// design, the engine export, the release scripts or a gate imports it.
+// A module none of these reach is dead code and must be deleted.
+const bundleManifest = path.join(root, 'modules/bundle/manifest.json');
+if (fs.existsSync(bundleManifest))
+    stack.push(...JSON.parse(fs.readFileSync(bundleManifest, 'utf8')).inputList.filter(file => moduleSet.has(file)));
+for (const dir of ['rewrite-engine', 'ui-next', 'engine-lab', 'scripts', 'native-engine', 'verification'].filter(d => fs.existsSync(path.join(root, d))))
+    for (const full of walk(path.join(root, dir)).filter(f => /\.m?js$/.test(f) && !f.includes(`${path.sep}node_modules${path.sep}`))) {
+        const file = path.relative(root, full).split(path.sep).join('/'), source = fs.readFileSync(full, 'utf8');
+        for (const match of source.matchAll(/(?:from\s*|import\s*\(\s*|import\s*|new\s+URL\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+            let resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), match[1]));
+            if (!path.posix.extname(resolved)) resolved += '.js';
+            if (moduleSet.has(resolved)) stack.push(resolved);
+        }
+        for (const match of source.matchAll(/['"`](modules\/[\w\/.-]+\.js)['"`]/g))
+            if (moduleSet.has(match[1])) stack.push(match[1]);
+    }
 while (stack.length) {
     const file = stack.pop();
     if (reachable.has(file))
@@ -58,10 +76,10 @@ while (stack.length) {
 }
 
 const orphaned = moduleFiles.filter(file => !reachable.has(file));
-assert.deepEqual(orphaned, [], 'Production modules not reachable from modules/main.js: ' + orphaned.join(', '));
+assert.deepEqual(orphaned, [], 'Modules no production bundle, engine, tool or gate reaches (dead code, delete it): ' + orphaned.join(', '));
 
 for (const [file, deps] of graph)
     for (const dep of deps)
         assert.ok(moduleSet.has(dep), `${file} imports missing production module ${dep}`);
 
-console.log(`PASS M236 runtime reachability: ${reachable.size}/${moduleFiles.length} authored production modules reachable from modules/main.js.`);
+console.log(`PASS M236 runtime reachability: ${reachable.size}/${moduleFiles.length} modules reachable from production or repository tooling.`);

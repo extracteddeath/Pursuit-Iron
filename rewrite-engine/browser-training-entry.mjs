@@ -1,10 +1,6 @@
-import {createElement} from 'react';
 import {openFencedRewriteRoute} from './browser-training-bootstrap.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
-import {RewriteTrainingScreen} from './browser-training-view.mjs';
-import {openBuilderDraftStore} from './browser-builder-draft.mjs';
 import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
-import {uiNextEnabled} from './ui-choice.mjs';
 
 // One monotonic identity per document, never persisted as if it were
 // a boot-wide clock. A different document explicitly reviews recovery.
@@ -40,21 +36,11 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
         }
         // Apply the saved palette before the first replacement render.
         applyPresentationTheme(readPresentationTheme(storage),{storage});
-        const builderDraftStore=openBuilderDraftStore({scope:route.builderDraftScope,
-            committedPlanIds:initial.library.map(plan=>plan.id)});
-        // B1114: the new design (ui-next) is loaded on demand so startup never
-        // fetches its screens for someone who chose the classic ones. If it
-        // cannot load (an old cached worker, a network failure), the classic
-        // screens render: the same session, nothing is written.
-        let element=null;
-        if(uiNextEnabled(storage)){
-            try{
-                const {nextElement}=await import('../ui-next/mount.mjs');
-                element=nextElement({session,initial,builderDraftStore,builderDraftScope:route.builderDraftScope,storage});
-            }catch{element=null;}
-        }
+        // B1126: the new design is the only UI. If its screens cannot load,
+        // startup reports the problem and offers Try again; nothing is written.
+        const {nextElement}=await import('../ui-next/mount.mjs');
         return {...route,status:'rewrite_screen_ready',session,initial,
-            element:element??createElement(RewriteTrainingScreen,{session,builderDraftStore})};
+            element:nextElement({session,initial,builderDraftScope:route.builderDraftScope,storage})};
     }catch(error){
         await route?.close?.();
         return {status:'rewrite_screen_unresolved',reason:error?.code??error?.message??'REWRITE_SCREEN_ROUTE_FAILED',

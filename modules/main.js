@@ -38,7 +38,7 @@ function StartupProblem({reason,onRetry}) {
 // One fresh start per device. Original-app data (wpb:v1, wpb:live) and any
 // workspace from before the reset are removed; display choices are kept.
 export const FRESH_START_KEY='pi:fresh-start-v1';
-const KEEP=new Set(['wpb:boot-theme','pi:ui-next','pi:theme',FRESH_START_KEY]);
+const KEEP=new Set(['wpb:boot-theme','pi:theme',FRESH_START_KEY]);
 async function freshStartOnce(storage=globalThis.localStorage,indexedDB=globalThis.indexedDB){
     if(storage.getItem(FRESH_START_KEY)!==null)return false;
     const hadData=storage.getItem('wpb:v1')!==null||storage.getItem('wpb:live')!==null||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null;
@@ -60,6 +60,8 @@ async function boot(){
     let reason,replacement;
     try{
         if(await freshStartOnce()){globalThis.location.reload();return;}
+        // B1126: one design only, so the old classic-screens choice has no meaning.
+        try{globalThis.localStorage.removeItem('pi:ui-next');}catch{}
         if(globalThis.localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null){
             // A new device: create the shared engine's workspace, then open it.
             appStorageOwnership.require();

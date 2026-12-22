@@ -75,7 +75,7 @@ function useAppUpdate(){
     return {ready:!!worker,applying,apply};
 }
 
-export function NextApp({session,initial,renderClassic,initialRoute}){
+export function NextApp({session,initial,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const theme=usePalette(),wide=useWide(),update=useAppUpdate();
@@ -126,9 +126,8 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         body=h(BoardView,{key:route+':'+board+workoutKey+exerciseKey,name:board,Adapter:ADAPTERS[route],ctx});
     }
     else{chrome=!route.startsWith('Workout');
-        body=renderClassic?h('div',{className:'nx-classic','data-classic-route':route},renderClassic(route)):
-        h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
-            h(Scroll,null,h(Note,null,'Not ported to ui-next yet. In the app this route shows the classic rewrite screen.')));}
+        body=h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
+            h(Scroll,null,h(Note,null,'This screen isn\'t available yet.')));}
     if(NAV.some(n=>n.id===route)&&!(route==='Main'&&firstRun))chrome=true;
     const active=!!(screen?.freestyleView??screen?.view)?.activeWorkout;
     const navEl=chrome?h(NavBar,{items:NAV,current:NAV.some(n=>n.id===route)?route:null,onGo:go,

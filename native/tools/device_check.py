@@ -65,6 +65,7 @@ def tap(want, wait=20, scroll=0, settle=2):
         print(f'!! not found: {want}', flush=True)
         shot('missing')
         return False
+    print(f'-- tap {want} at {at}', flush=True)
     adb('shell', 'input', 'tap', str(at[0]), str(at[1]))
     time.sleep(settle)
     return True
@@ -75,6 +76,17 @@ def alive(step):
         problems.append(f'app not running after: {step}')
         print(f'!! app not running after: {step}', flush=True)
         launch()
+
+
+def log():
+    pid = adb('shell', 'pidof', APP).strip()
+    lines = [x for x in adb('logcat', '-d', '-v', 'brief').splitlines() if f'({pid:>5})' in x or 'ANR' in x or 'InputDispatcher' in x]
+    print('LOG\n' + '\n'.join(x[:260] for x in lines[-70:]), flush=True)
+
+
+def scale(n):
+    for k in ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']:
+        adb('shell', 'settings', 'put', 'global', k, str(n))
 
 
 def launch():
@@ -89,7 +101,18 @@ def back():
 
 launch()
 shot('onboarding')
+print(adb('shell', 'wm', 'size').strip(), [n for n in nodes() if n.get('resource-id', '').endswith(('skip_button', 'next_button'))])
 tap('#onboarding_skip_button')
+if not find(TABS['plan'], wait=15):
+    # Is it this control, taps in general, or animations being off?
+    log()
+    print(adb('shell', 'dumpsys', 'window', 'windows')[:200], [x.strip() for x in adb('shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in x or 'mFocusedApp' in x])
+    tap('Continue'); shot('continue-tapped')
+    adb('shell', 'am', 'force-stop', APP); scale(1); launch(); shot('animations-on')
+    tap('#onboarding_skip_button'); time.sleep(5); shot('skip-with-animations')
+    if not find(TABS['plan'], wait=10):
+        log(); print('DEVICE_CHECK FAILED setup does not close'); sys.exit(1)
+    problems.append('setup does not close with animations off')
 shot('today-empty')
 for tab in ['plan', 'progress', 'exercises', 'you']:
     tap(TABS[tab])

@@ -50,7 +50,7 @@ class EngineWeeksTest {
       // Every set but the last one of the workout.
       val plan = engine.previewWorkout()!!.entries.toList()
       val logged = plan.mapIndexed { i, (slot, sets) ->
-        LoggedExercise(slot, sets.dropLast(if (i == plan.lastIndex) 1 else 0).map { LoggedSet(100.0, it.reps, 2) })
+        LoggedExercise(slot, sets.dropLast(if (i == plan.lastIndex) 1 else 0).map { LoggedSet(100.0, it.reps ?: 8, 2) })
       }
       assertTrue(engine.recordWorkout(logged).recorded)
       val after = engine.planWeeks().weeks

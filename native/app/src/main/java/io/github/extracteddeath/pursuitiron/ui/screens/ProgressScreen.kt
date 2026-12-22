@@ -56,7 +56,7 @@ import io.github.extracteddeath.pursuitiron.model.LiftTrend
 import io.github.extracteddeath.pursuitiron.model.PrEvent
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 import androidx.compose.material.icons.rounded.MilitaryTech
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -158,7 +158,7 @@ fun ProgressScreen(
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     LiftTrendsSection(
-                                        trends = PursuitSeedData.liftTrends,
+                                        trends = WorkoutHistory.trends(uiState.workoutHistory),
                                         onInspectExercise = onInspectExercise,
                                     )
                                     WorkingSetsPerWeekCard(engineWeeks)
@@ -182,7 +182,7 @@ fun ProgressScreen(
                         }
                         item {
                             LiftTrendsSection(
-                                trends = PursuitSeedData.liftTrends,
+                                trends = WorkoutHistory.trends(uiState.workoutHistory),
                                 onInspectExercise = onInspectExercise,
                             )
                         }
@@ -647,7 +647,7 @@ private fun LiftTrendsSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Lift trends", style = MaterialTheme.typography.titleMedium)
 
-        Surface(
+        if (trends.isNotEmpty()) Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -655,21 +655,8 @@ private fun LiftTrendsSection(
         ) {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 trends.forEach { trend ->
-                    val statusColor = when (trend.status) {
-                        "Progressing" -> extended.successAccent
-                        "Plateau" -> extended.amberAccent
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val statusBg = when (trend.status) {
-                        "Progressing" -> extended.successContainer
-                        "Plateau" -> extended.amberContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    }
-                    val statusFg = when (trend.status) {
-                        "Progressing" -> extended.onSuccessContainer
-                        "Plateau" -> extended.onAmberContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    val up = trend.changeLbs > 0
+                    val lineColor = if (up) extended.successAccent else MaterialTheme.colorScheme.onSurfaceVariant
 
                     Surface(
                         onClick = { onInspectExercise(trend.exerciseId) },
@@ -696,15 +683,15 @@ private fun LiftTrendsSection(
                             }
                             SparklineCanvas(
                                 points = trend.points,
-                                lineColor = statusColor,
+                                lineColor = lineColor,
                                 modifier = Modifier
                                     .width(56.dp)
                                     .height(26.dp),
                             )
                             ExpressiveChipBadge(
-                                text = trend.status,
-                                containerColor = statusBg,
-                                contentColor = statusFg,
+                                text = if (trend.changeLbs == 0) "No change" else "%+d lb".format(trend.changeLbs),
+                                containerColor = if (up) extended.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (up) extended.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -719,7 +706,8 @@ private fun LiftTrendsSection(
         }
 
         Text(
-            text = "Tap any lift to view full e1RM history. Deload and shortened weeks are excluded.",
+            text = if (trends.isEmpty()) "Log a lift in two workouts to see its trend."
+                else "Estimated max from your logged sets, first workout to latest. Tap a lift for its history.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

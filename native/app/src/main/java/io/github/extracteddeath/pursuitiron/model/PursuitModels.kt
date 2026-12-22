@@ -556,8 +556,10 @@ data class SessionRecapSummary(
 data class LiftTrend(
     val exerciseId: String,
     val name: String,
+    /** Estimated max in the latest workout, in pounds. */
     val e1rm: Int,
-    val status: String,
+    /** Change since the first workout shown. */
+    val changeLbs: Int,
     val points: List<Float>,
 )
 
@@ -1050,13 +1052,6 @@ object PursuitSeedData {
         RecentPr("Back Squat", "Fri", listOf("e1RM 304", "240 × 8", "Workload 1,920"), 304, "+5 lb"),
         RecentPr("Bench Press", "Thu", listOf("Heaviest 215", "Session 7,740"), 232, "+5 lb"),
         RecentPr("Chest-Supported Row", "Tue", listOf("90 lb × 12"), 124, "+1 rep"),
-    )
-
-    val liftTrends = listOf(
-        LiftTrend("back_squat", "Back Squat", 304, "Progressing", listOf(262f, 270f, 278f, 286f, 294f, 304f)),
-        LiftTrend("bench_press", "Bench Press", 232, "Progressing", listOf(214f, 218f, 222f, 226f, 229f, 232f)),
-        LiftTrend("incline_db", "Incline DB Press", 93, "Plateau", listOf(93f, 93f, 89f, 93f, 93f, 93f)),
-        LiftTrend("rdl", "Romanian Deadlift", 279, "Mixed", listOf(255f, 263f, 260f, 269f, 272f, 279f)),
     )
 
     val initialBodyweightHistory = listOf(

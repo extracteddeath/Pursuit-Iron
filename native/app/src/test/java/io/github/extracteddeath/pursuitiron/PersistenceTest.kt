@@ -107,6 +107,22 @@ class PersistenceTest {
     }
 
     @Test
+    fun trendsNeedTwoWorkoutsAndJoinTheSameLiftAcrossDays() {
+        val ex = PursuitUiState().workoutExercises.first()
+        fun w(day: Long, slot: String, lbs: Int) = WorkoutHistory.capture(
+            "w$day", "Day", "p", 60, WorkoutEffort.Right,
+            listOf(ex.copy(id = slot, catalogId = null, sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
+            epochDay = day,
+        )
+        val history = listOf(w(12, "d3:bench", 110), w(10, "d1:bench", 100), w(11, "d2:squat", 200))
+        val trend = WorkoutHistory.trends(history).single()
+        assertEquals("d3:bench", trend.exerciseId)
+        assertEquals(listOf(116f, 128f), trend.points)
+        assertEquals(12, trend.changeLbs)
+        assertEquals(0, WorkoutHistory.trends(emptyList()).size)
+    }
+
+    @Test
     fun statsAreExact() {
         val monday = LocalDate.of(2026, 12, 21).toEpochDay() // a Monday
         fun w(day: Long, sets: Int) = WorkoutHistory.capture(

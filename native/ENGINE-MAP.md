@@ -68,7 +68,7 @@ Gap = nothing to show it yet.
 | F19 | Plan vs Program | Plan tab, switcher, editor | Shown | — |
 | F20 | Performance | Engine concern | n/a | — |
 | F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
-| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | The sample workout and Progress lift trends still show demo values |
+| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | The sample workout still shows demo values |
 
 Next display work, in order: F12 deload/restoration,
 F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.

@@ -13,15 +13,13 @@ const css = fs.readFileSync('app.css', 'utf8');
 const bundle = JSON.parse(fs.readFileSync('modules/bundle/manifest.json', 'utf8'));
 assert.ok(bundle.inputList.includes('modules/main.js') && bundle.inputList.includes('rewrite-engine/browser-training-entry.mjs'), 'bundle is built from main.js and the replacement route');
 const bootGraph = staticModuleGraph(index);
-assert.ok(!bootGraph.includes('modules/App.js'), 'Incumbent evaluation stays behind the authority gate');
+assert.ok(!bootGraph.includes('modules/App.js') && !bundle.inputList.includes('modules/App.js') && bundle.incumbent === undefined, 'The original app is not part of production (build 1125)');
 const graph = startupModuleGraph(index);
-assert.ok(!graph.includes('modules/App.js') && !graph.includes(bundle.incumbent), 'Incumbent stays out of replacement startup preload');
-assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">') && !index.includes(`<link rel="modulepreload" href="./${bundle.incumbent}">`), 'No eager incumbent fetch after handoff');
+assert.ok(!graph.includes('modules/App.js') , 'Incumbent stays out of replacement startup preload');
+assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">'), 'No eager incumbent fetch after handoff');
 for (const chunk of Object.values(bundle.routes))
     assert.ok(graph.includes(chunk), 'Replacement route chunk preloaded: ' + chunk);
 const runtime = new Set(releaseRuntimeFiles(index));
-for (const file of staticModuleGraph(index, bundle.incumbent))
-    assert.ok(runtime.has(file), 'Guarded incumbent chunk graph retained for offline recovery: ' + file);
 assert.ok(graph[0] === 'modules/bundle/main.js' && graph.length >= 3, 'graph starts at the bundle entry and covers the startup routes');
 assert.equal(withPreloads(index), index, 'modulepreload list matches the current import graph');
 for (const file of graph) assert.ok(index.includes(`<link rel="modulepreload" href="./${file}">`), 'preloaded: ' + file);

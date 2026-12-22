@@ -93,11 +93,9 @@ jobs:
         run: timeout 480s node rewrite-engine/paired-benchmark.mjs ${{ matrix.minutes }}
   migration-browser:
     runs-on: ubuntu-latest
-    # Repeated 8m cancellations occurred after the 50+1 workout queued
-    # lifecycle and advanced cold authority. Allow the existing complete
-    # journey to finish; no checks removed or shortened.
-    # B1113: same full journey as iron-functional-completion, which allows 60m.
-    timeout-minutes: 60
+    # B1125: the original app and its upgrade journey are gone, so only the
+    # dependency audit remains here.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -112,18 +110,3 @@ jobs:
           node -e 'const a=require(process.argv[1]); if(a.error) throw Error(JSON.stringify(a.error)); console.log("PURSUIT_DEPENDENCY_AUDIT",JSON.stringify({metadata:a.metadata,vulnerabilities:a.vulnerabilities}));' "$RUNNER_TEMP/pursuit-audit.json"
           npm audit --omit=dev --audit-level=high
           npm audit --audit-level=high
-      - name: Isolated mobile Chromium persistence acceptance
-        run: |
-          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
-          test -n "$CHROME_BIN"
-          node scripts/finalize-release.mjs
-          PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/original-app-ui" PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
-          node rewrite-engine/automatic-upgrade-browser-pilot.mjs
-      - name: Retain actual incumbent and activated mobile screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: original-app-mobile-comparison
-          path: ${{ runner.temp }}/original-app-ui/
-          if-no-files-found: warn
-          retention-days: 7

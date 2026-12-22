@@ -7,6 +7,7 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
 import androidx.compose.ui.platform.LocalContext
@@ -152,6 +153,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.engine.engineCoach
+import io.github.extracteddeath.pursuitiron.engine.engineSchedule
 import io.github.extracteddeath.pursuitiron.engine.engineWeeks
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
@@ -417,6 +419,12 @@ fun PursuitIronRoot(
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onSelectEffort = viewModel::selectWorkoutEffort,
                         onDone = viewModel::finishRecap,
+                    )
+
+                    ActiveOverlay.Schedule -> ScheduleScreen(
+                        schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
+                        onBack = viewModel::closeOverlay,
+                        onChange = viewModel::changeSchedule,
                     )
 
                     ActiveOverlay.Coach -> CoachScreen(
@@ -1137,6 +1145,8 @@ private fun MainTabHost(
             AppTab.Plan -> PlanScreen(
                 uiState = uiState,
                 engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
+                onOpenSchedule = { viewModel.openOverlay(ActiveOverlay.Schedule) },
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
                 onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },

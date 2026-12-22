@@ -73,7 +73,7 @@ data class HistorySetRef(val workoutId: String, val exerciseId: String, val setN
 fun WorkoutHistoryScreen(
     uiState: PursuitUiState,
     onBack: () -> Unit,
-    onEditSet: (HistorySetRef, weightLbs: Int, reps: Int, rir: Int) -> Unit,
+    onEditSet: (HistorySetRef, loadLbs: Double, reps: Int, rir: Int?) -> Unit,
     onDeleteWorkout: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -230,13 +230,14 @@ private fun WorkoutHistoryCard(
                                             modifier = Modifier.width(28.dp),
                                         )
                                         Text(
-                                            text = "${set.weightLbs} lb × ${set.reps}",
+                                            text = "${set.loadText} lb × ${set.reps}",
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        if (set.isWorking) {
-                                            Text("${set.rir} RIR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val rir = set.shownRir
+                                        if (set.isWorking && rir != null) {
+                                            Text("$rir RIR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         if (set.prTypes.isNotEmpty()) {
                                             ExpressiveChipBadge(
@@ -275,14 +276,17 @@ private fun WorkoutHistoryCard(
 private fun EditLoggedSetDialog(
     set: CompletedSet,
     onDismiss: () -> Unit,
-    onSave: (weightLbs: Int, reps: Int, rir: Int) -> Unit,
+    onSave: (loadLbs: Double, reps: Int, rir: Int?) -> Unit,
 ) {
-    var weight by remember(set) { mutableStateOf(set.weightLbs.toString()) }
+    var weight by remember(set) { mutableStateOf(set.loadText) }
     var reps by remember(set) { mutableStateOf(set.reps.toString()) }
-    var rir by remember(set) { mutableStateOf(set.rir.toString()) }
-    val w = weight.toIntOrNull()?.takeIf { it in 0..2000 }
+    var rir by remember(set) { mutableStateOf(set.shownRir?.toString().orEmpty()) }
+    // The text shows one decimal; a load left alone keeps its exact value.
+    val w = if (weight == set.loadText) set.load else weight.toDoubleOrNull()?.takeIf { it in 0.0..2000.0 }
     val r = reps.toIntOrNull()?.takeIf { it in 0..100 }
-    val e = if (set.isWorking) rir.toIntOrNull()?.takeIf { it in 0..10 } else set.rir
+    // Blank means the set wasn't rated.
+    val e = rir.toIntOrNull()?.takeIf { it in 0..10 }
+    val rirOk = !set.isWorking || rir.isBlank() || e != null
     val numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
 
     AlertDialog(
@@ -291,8 +295,8 @@ private fun EditLoggedSetDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = weight, onValueChange = { weight = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Weight (lb)") }, singleLine = true, keyboardOptions = numbers, isError = w == null,
+                    value = weight, onValueChange = { weight = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' }.take(6) },
+                    label = { Text("Weight (lb)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = w == null,
                     modifier = Modifier.fillMaxWidth().testTag("history_edit_weight"),
                 )
                 OutlinedTextField(
@@ -303,7 +307,7 @@ private fun EditLoggedSetDialog(
                 if (set.isWorking) {
                     OutlinedTextField(
                         value = rir, onValueChange = { rir = it.filter(Char::isDigit).take(2) },
-                        label = { Text("RIR") }, singleLine = true, keyboardOptions = numbers, isError = e == null,
+                        label = { Text("RIR") }, singleLine = true, keyboardOptions = numbers, isError = !rirOk,
                         modifier = Modifier.fillMaxWidth().testTag("history_edit_rir"),
                     )
                 }
@@ -318,8 +322,8 @@ private fun EditLoggedSetDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (w != null && r != null && e != null) onSave(w, r, e) },
-                enabled = w != null && r != null && e != null,
+                onClick = { if (w != null && r != null && rirOk) onSave(w, r, if (set.isWorking) e else set.shownRir) },
+                enabled = w != null && r != null && rirOk,
                 modifier = Modifier.testTag("history_edit_save"),
             ) { Text("Save") }
         },

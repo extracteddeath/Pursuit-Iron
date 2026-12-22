@@ -35,10 +35,17 @@ fun PlanWeek.muscleVolumes(): List<WeeklyMuscleVolume> {
   }
 }
 
-fun TodayDay.planDay(index: Int): PlanDayItem {
+/** [today] (yyyy-mm-dd) is given when the engine dates sessions, so the badge can say which is really today's. */
+fun TodayDay.planDay(index: Int, today: String? = null): PlanDayItem {
   val on = date?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
   return PlanDayItem(
     id = dayId, dayName = on?.let { WEEKDAY[it.dayOfWeek.value - 1] } ?: "Day ${index + 1}", dateNum = on?.dayOfMonth?.toString() ?: "${index + 1}",
     title = title, liftsCount = lifts, setsCount = sets, durationMin = minutes ?: 0, isDone = done, isToday = next, previewLifts = preview,
+    badge = if (today == null) null else when {
+      done -> "Done"
+      next && date == today -> "Today"
+      next -> "Next"
+      else -> "Planned"
+    },
   )
 }

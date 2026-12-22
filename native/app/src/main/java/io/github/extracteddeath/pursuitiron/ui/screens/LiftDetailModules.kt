@@ -61,6 +61,7 @@ import io.github.extracteddeath.pursuitiron.model.RepBucketStat
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WarmupPreset
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import io.github.extracteddeath.pursuitiron.model.formatWeightDisplay
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
@@ -632,14 +633,17 @@ fun LiftSessionHistoryList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         sessions.forEach { session ->
+            val drift = session.avgRirDrift ?: 0f
             val driftText = when {
-                abs(session.avgRirDrift) < 0.2f -> "On target"
-                session.avgRirDrift > 0f -> "+${"%.1f".format(session.avgRirDrift)} RIR easier"
-                else -> "${"%.1f".format(session.avgRirDrift)} RIR harder"
+                session.avgRirDrift == null -> "Not rated"
+                abs(drift) < 0.2f -> "On target"
+                drift > 0f -> "+${"%.1f".format(drift)} RIR easier"
+                else -> "${"%.1f".format(drift)} RIR harder"
             }
             val (driftBg, driftFg) = when {
-                abs(session.avgRirDrift) < 0.2f -> extended.successContainer to extended.onSuccessContainer
-                session.avgRirDrift > 0f -> extended.amberContainer to extended.onAmberContainer
+                session.avgRirDrift == null -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                abs(drift) < 0.2f -> extended.successContainer to extended.onSuccessContainer
+                drift > 0f -> extended.amberContainer to extended.onAmberContainer
                 else -> extended.dangerContainer to extended.onDangerContainer
             }
 
@@ -716,7 +720,7 @@ fun LiftSessionHistoryList(
                                     modifier = Modifier.width(24.dp),
                                 )
                                 Text(
-                                    text = "${formatWeightDisplay(set.weightLbs, prefs.weightUnit)} × ${set.reps} @ ${set.rir} RIR",
+                                    text = "${formatLoadDisplay(set.loadLbs, prefs.weightUnit)} × ${set.reps}" + (set.rir?.let { " @ $it RIR" } ?: ""),
                                     style = MonoStatSmall,
                                     fontWeight = FontWeight.Medium,
                                 )

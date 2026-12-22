@@ -73,7 +73,7 @@ fun YouScreen(
     // Heaviest estimated 1RM from logged working sets, with the lift's name.
     val bestLift = remember(uiState.workoutHistory) {
         uiState.workoutHistory.flatMap { w -> w.exercises }
-            .flatMap { ex -> ex.sets.filter { it.isWorking }.map { ex.name to PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) } }
+            .flatMap { ex -> ex.sets.filter { it.isWorking }.map { ex.name to PrRecordEngine.estimateE1rm(it.load, it.reps) } }
             .maxByOrNull { it.second }
     }
 

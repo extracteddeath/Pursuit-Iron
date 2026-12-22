@@ -9,6 +9,7 @@ package io.github.extracteddeath.pursuitiron
 import io.github.extracteddeath.pursuitiron.data.SavedState
 import io.github.extracteddeath.pursuitiron.data.StateStore
 import io.github.extracteddeath.pursuitiron.data.stateJson
+import io.github.extracteddeath.pursuitiron.model.CompletedSet
 import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
@@ -104,6 +105,21 @@ class PersistenceTest {
         assertEquals(first.name, record.exercises.single().name)
         assertEquals(1, record.exercises.single().sets.size)
         assertEquals(first.sets.first().type != SetType.WarmUp, record.exercises.single().sets.single().isWorking)
+    }
+
+    @Test
+    fun historyKeepsExactLoadsAndUnratedEffort() {
+        val ex = PursuitUiState().workoutExercises.first()
+        val base = ex.sets.first().copy(type = SetType.Working, reps = 10, isLogged = true, rirRated = false)
+        val goal = base.copy(rir = base.targetRirLow)
+        val w = WorkoutHistory.capture("w", "Day", "p", 60, WorkoutEffort.Right, listOf(ex.copy(sets = listOf(
+            goal.copy(number = 1).withLoad(12.5), goal.copy(number = 2, rirRated = true).withLoad(12.5),
+        ))), epochDay = 1)
+        val sets = w.exercises.single().sets
+        assertEquals(listOf("12.5", "12.5"), sets.map { it.loadText })
+        assertEquals(listOf(null, base.targetRirLow), sets.map { it.shownRir })
+        assertEquals(250, w.volumeLbs)
+        assertEquals("45", CompletedSet(1, 45, 5, 2, 2, true).loadText)
     }
 
     @Test

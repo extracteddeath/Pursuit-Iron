@@ -60,6 +60,9 @@ unsigned. Nothing here publishes.
   the engine didn't build shows no volume there, not sample numbers.
 - Coach is the engine's (`engine/EngineCoach.kt`, `ui/screens/CoachScreen.kt`): block
   evidence, permissions, decisions, and the next block to approve or decline.
+- Schedule is the engine's (`engine/EngineSchedule.kt`, `ui/screens/ScheduleScreen.kt`).
+  The builder's training days become fixed weekdays. Training on another day moves
+  the workout to today first, because the engine records it only on its own day.
 - The sample program, gym and workout still fill the screens until the engine is
   connected, and the numbers on them come from preview rules in `model/`. These
   have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.

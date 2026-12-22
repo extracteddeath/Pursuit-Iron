@@ -33,6 +33,7 @@ enum class ActiveOverlay {
     ProgramTemplates,
     GymsAndEquipment,
     WorkoutHistory,
+    Schedule,
 }
 
 enum class ReadinessMood(val label: String, val subtitle: String) {
@@ -494,6 +495,8 @@ data class PlanDayItem(
     val isDone: Boolean,
     val isToday: Boolean = false,
     val previewLifts: List<Pair<String, String>> = emptyList(),
+    /** The day's status in words when the engine dates it; null uses the screen's own. */
+    val badge: String? = null,
 )
 
 data class WeeklyMuscleVolume(

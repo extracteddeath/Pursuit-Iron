@@ -1350,6 +1350,27 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
+        // A set left out last time (dynamic progression) holds that set's own
+        // issued weight from that workout, so the next visit can start. A
+        // position that has no issued weight (new, or never loaded) still
+        // asks for calibration. No other position's weight is borrowed.
+        if(reviewed.reason==='POSITION_CALIBRATION_REQUIRED'&&progressionContext.method==='dynamic'&&
+            b.positionBaselines===undefined&&b.calibrationLoad===undefined&&b.restoration===undefined&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!owned(p)&&p.progressionSelection?.source!=='manual'&&
+            (p.loadingMode??'external_load')==='external_load'&&returnHistory.status==='ordinary_history'){
+            const receipt=history.find(h=>h.receiptId===reviewed.detail?.receiptId);
+            const snapshot=receipt&&(workspace.finishedWorkouts??[]).find(w=>w.workoutId===receipt.workoutId);
+            const issuedRows=snapshot?.rows?.filter(r=>r.kind==='working'&&Object.keys(identity).every(k=>r.identity?.[k]===identity[k]))??[];
+            const omitted=(receipt?.sets??[]).filter(x=>x.status==='skipped');
+            const baselines=omitted.map(x=>{const row=issuedRows.find(r=>r.position===x.position&&r.status==='skipped');
+                const load=row?.issuedTarget?.load;return Number.isFinite(load)&&load>0&&inventory.loads.includes(loadHundredths(load))?
+                    {position:x.position,load,unit:inventory.unit}:null;});
+            if(receipt?.unit===inventory.unit&&omitted.length&&baselines.every(Boolean)){
+                const held=reviewProgression({identity,prescription:{...progressionContext},progressionContext,loadingMode:'external_load',
+                    asOf:request.issuedAt,inventory:b.inventory,positionBaselines:baselines,history});
+                if(held.status==='progression_review')reviewed={...held,evidence:[...(held.evidence??[]),{heldOmittedPositions:baselines.map(x=>x.position)}]};
+            }
+        }
         let injuryReturn=null,injuryReturnAvailability=null;
         const injuryReturnScopeExcluded=reviewed.reason!=='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
                 bindings.status!=='gym_bindings_ready'||shadow||returning||temporaryRequest!==undefined||request.shortSession||request.sessionSubstitution||
@@ -1445,7 +1466,11 @@ function startWorkout(workspace,request,shadow){
             return ex?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'&&
                 rows.length===h.plannedWorkingSets&&rows.every(r=>r.status==='skipped'&&r.actual===null&&r.issuedTarget.load===null&&!r.omissionReason);
         };
-        const onlyUnperformedFirstVisits=(reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'||unperformedBoundary)&&
+        // Every earlier visit was a first visit with no set done: there is no
+        // evidence to review, whatever changed since (fewer sets, a boundary).
+        // Find the weight during the workout instead of blocking it.
+        const onlyUnperformedFirstVisits=(reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'||unperformedBoundary||
+            reviewed.reason==='FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED')&&
             exactFirstHistory.length>0&&exactFirstHistory.every(exactSkippedFirstVisit);
         const firstExposureEligibility={
             startingEvidence:reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits,

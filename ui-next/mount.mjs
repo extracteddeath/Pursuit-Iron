@@ -12,7 +12,7 @@ export {uiNextEnabled,setUiNextEnabled} from '../rewrite-engine/ui-choice.mjs';
 export function ensureKitStyles(doc=globalThis.document){
     if(!doc||doc.querySelector('link[data-ui-next-kit]'))return;
     for(const f of ['./fonts/roboto-flex.css','./fonts/android-fonts.css','./kit.css','./palettes.css']){
-        const l=doc.createElement('link');l.rel='stylesheet';l.href=new URL(f,import.meta.url).href;l.dataset.uiNextKit=f;doc.head.append(l);
+        const l=doc.createElement('link');l.rel='stylesheet';l.href=new URL(f,globalThis.__pursuitRoot?new URL('ui-next/',globalThis.__pursuitRoot):import.meta.url).href;l.dataset.uiNextKit=f;doc.head.append(l);
     }
 }
 export function nextElement({session,initial,builderDraftStore,builderDraftScope,storage=globalThis.localStorage}){

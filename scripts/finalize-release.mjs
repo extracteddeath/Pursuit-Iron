@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { withPreloads, releaseRuntimeFiles, releaseAssetFiles } from './module-graph.mjs';
+import { buildBundle, bundleFreshness } from './build-bundle.mjs';
 
 // Finalize the CURRENT manifest only. Historical milestone scripts and workflows cannot rewrite
 // this release, and this command never commits or pushes generated changes.
@@ -17,6 +18,13 @@ if (process.argv.includes('--next-build')) {
 }
 manifest.uiMilestone = manifest.uiMilestone.replace(/^Build \d+\b/, `Build ${manifest.build}`);
 profile.uiMilestone = manifest.uiMilestone;
+write('modules/App.js', read('modules/App.js').replace(/const __BUILD__='\d+'/g, `const __BUILD__='${manifest.build}'`));
+// The bundle includes App.js, so its build stamp is written first.
+// Rebuilt only when a source changed, so unchanged finalization stays byte-identical.
+if (bundleFreshness()) {
+    const bundle = await buildBundle();
+    console.log(`Bundle: ${bundle.chunks} chunks from ${bundle.manifest.inputs.files} source files.`);
+}
 const runtimeFiles = releaseRuntimeFiles(read('index.html'));
 
 write('modules/App.js', read('modules/App.js').replace(/const __BUILD__='\d+'/g, `const __BUILD__='${manifest.build}'`));
@@ -35,7 +43,7 @@ const staticShell = ['./index.html', './privacy.html', './gallery.json', ...page
     .filter(file => file !== './sw.js' && fs.existsSync(file.slice(2)));
 const shell = [...new Set([
     ...staticShell,
-    './modules/App.js',
+    ...(fs.existsSync('modules/bundle/manifest.json') ? [] : ['./modules/App.js']),
     ...runtimeFiles.map(file => `./${file}`),
     ...releaseAssetFiles(runtimeFiles).map(file => `./${file}`)
 ])].sort();

@@ -63,6 +63,9 @@ localStorage.setItem('wpb:v1',JSON.stringify(store));localStorage.setItem('wpb:l
 createRoot(document.getElementById('root')).render(React.createElement('div',{className:'wpb',style:{height:'100%'}},React.createElement(StyleTag),React.createElement(WorkoutSession,{program,day:program.days[0],weekIndex:1,unit:'lb',perf:{},history,restAutoStart:false,warmupCard:false,onExit:()=>{},onFinish:entry=>window.__m372Finished=entry})));
 </script></body></html>`;
 const mime={'.html':'text/html','.webmanifest':'application/manifest+json','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'};
+// Production loads modules/bundle/main.js. This test imports source modules into the
+// page and reads state they share with the running app, so it gives the page the
+// source entry: one copy of each module, the same app code as the bundle.
 const server=http.createServer((req,res)=>{
  const uri=new URL(req.url,'http://localhost');
  if(uri.pathname==='/__m372_logger'){
@@ -79,6 +82,7 @@ const server=http.createServer((req,res)=>{
  }
  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');
  let contents=fs.readFileSync(file);
+ if(file.endsWith(path.sep+'index.html'))contents=Buffer.from(contents.toString().replace('<script type="module" src="./modules/bundle/main.js">','<script type="module" src="./modules/main.js">'));
  if(uri.pathname==='/modules/training-domain/prescriptions.js'){
   const marker=/function sessionSuggestion\([^)]*\) \{/;
   assert.ok(marker.test(contents.toString()),'Suggestion boundary must be observable by the logging guard');

@@ -13,7 +13,7 @@ export function generationSettings() {
 
 /** One active job per client. Cancellation kills its computation; a later job starts cleanly. */
 export function createGenerationClient({
-    createWorker = () => new Worker(new URL('./generation-worker.js', import.meta.url), { type: 'module', name: 'pursuit-plan-builder' }),
+    createWorker = () => new Worker(new URL('./generation-worker.js', globalThis.__pursuitRoot ? new URL('modules/', globalThis.__pursuitRoot) : import.meta.url), { type: 'module', name: 'pursuit-plan-builder' }),
     timeoutMs = 120000
 } = {}) {
     let worker = null, active = null, sequence = 0;

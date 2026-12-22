@@ -48,13 +48,17 @@ jobs:
           const index=fs.readFileSync('index.html','utf8');
           const manifest=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
           const inventory=releaseRuntimeFiles(index);
-          const rewrite=inventory.filter(f=>f.startsWith('rewrite-engine/'));
+          // Production runs the startup bundle: rewrite modules ship either as
+          // release files or compiled into the bundle, whose chunks are cached.
+          const bundle=JSON.parse(fs.readFileSync('modules/bundle/manifest.json','utf8'));
+          const rewrite=[...new Set([...inventory,...bundle.inputList])].filter(f=>f.startsWith('rewrite-engine/'));
           for(const file of ['browser-training-entry.mjs','browser-training-view.mjs','browser-training-screen.mjs','browser-builder-choices.mjs','browser-renewal-inputs.mjs','staged-legacy-calibration.mjs','browser-training-controller.mjs','browser-workspace-store.mjs','construct-cycle.mjs','scheduled-workout.mjs'])
               assert.ok(rewrite.includes('rewrite-engine/'+file),file);
           assert.ok(rewrite.every(f=>!f.includes('.test.')&&!f.includes('-pilot.')));
           assert.deepEqual(Object.keys(manifest.runtimeFiles).sort(),inventory);
           const shell=JSON.parse(fs.readFileSync('sw.js','utf8').match(/const SHELL=(\[[\s\S]*?\]);/)[1]);
-          for(const file of rewrite)assert.ok(shell.includes('./'+file),file);
+          for(const file of inventory)assert.ok(shell.includes('./'+file),file);
+          assert.ok(shell.includes('./'+bundle.entry),'the startup bundle is cached');
           console.log('REWRITE_OFFLINE_PACKAGE',JSON.stringify({runtimeFiles:inventory.length,rewriteFiles:rewrite.length,allCached:true,allHashed:true,actualGuardedEntry:true}));
           NODE
             node scripts/verify-release.mjs

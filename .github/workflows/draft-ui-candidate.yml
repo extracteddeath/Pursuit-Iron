@@ -48,6 +48,8 @@ jobs:
           NODE
           node scripts/finalize-release.mjs --next-build
           node scripts/verify-release.mjs
+      # Release contracts rebuild the startup bundle (esbuild, pinned in package-lock).
+      - run: npm ci --ignore-scripts
       - name: Verify all UI integration source contracts
         run: node scripts/verify-engine-contracts.mjs integration --partition=${{ matrix.partition }}
       - name: Verify refresh candidate measured history and automatic coaching rollover

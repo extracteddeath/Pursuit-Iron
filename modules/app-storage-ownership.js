@@ -135,7 +135,10 @@ export function createAppStorageOwnership(locks = globalThis.navigator?.locks,{a
     };
 }
 
-export const appStorageOwnership = createAppStorageOwnership(undefined,{
+// One owner per document. Production loads this module from the startup bundle,
+// and a second copy (a source import, a diagnostic, a future split) must see the
+// same lock state rather than a fresh, unlocked owner.
+export const appStorageOwnership = globalThis.__pursuitAppStorageOwnership ??= createAppStorageOwnership(undefined,{
     authorityAvailable:()=>incumbentAuthorityAvailable(globalThis.localStorage)
 });
 // A cached document must hydrate again after returning; its in-memory training

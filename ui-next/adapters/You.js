@@ -120,7 +120,7 @@ export class SettingsAdapter extends Adapter{
             themeName:th.name,themeMode:th.prefLabel,themeSwatch:th.swatch,
             look:[tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort})),
                 // B1114: device-only display choice; the app reloads into the classic screens.
-                tg(false,'Classic screens','Use the earlier screens on this device · switch back in their Settings',()=>setUiNextEnabled(false))],
+                tg(false,'Classic screens','Older screens, some features missing · Use the new design is on every screen',()=>setUiNextEnabled(false))],
             work:[tg(p.wake!==false,'Keep screen on','While a workout is open',()=>save({wake:p.wake===false})),
                 tg(!!p.adapt,'Adaptive rest','Suggest rest from your actual sets',()=>save({adapt:!p.adapt})),
                 tg(!!p.pm,'+/− weight entry','Steppers instead of the keyboard',()=>save({pm:!p.pm})),
@@ -132,7 +132,7 @@ export class SettingsAdapter extends Adapter{
                 ['Schedule','Training days and order','Schedule'],['Reminders','Training days and backups','Reminders'],
                 ['Health data','Health Connect · sleep, heart rate, weight','HealthData'],['Rest timer and alerts','Sound and vibration','Reminders'],
                 ['Coaching','Auto Coach permissions and preferences','CoachModes'],['Data, backup and engine','Encrypted backup · CSV · self-check','Data'],
-                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about','Changelog · version · offline help','Search']]
+                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about',(globalThis.__pursuitRelease?.build?'Build '+globalThis.__pursuitRelease.build+' · ':'')+'Changelog · offline help','Search']]
                 .map(([t,d,b])=>({t,d,href:b+'.dc.html',line:'0'}))
         };
     }

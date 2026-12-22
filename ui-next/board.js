@@ -7,12 +7,13 @@
 // every change, and returns the board's values from renderVals(). Boards
 // never see the engine; adapters never write markup.
 import {createElement as h,Fragment,useEffect,useReducer,useRef,useState} from 'react';
+import {BOARD_MODULES,LAYOUT_MODULES} from './board-registry.js';
 
 const loaded=new Set();
 export function ensureBoardCss(name){
     if(loaded.has(name)||typeof document==='undefined'||layoutOf(name))return;
     loaded.add(name);
-    const l=document.createElement('link');l.rel='stylesheet';l.href=new URL('./boards/'+name+'.css',import.meta.url).href;l.dataset.board=name;document.head.append(l);
+    const l=document.createElement('link');l.rel='stylesheet';l.href=new URL('./boards/'+name+'.css',globalThis.__pursuitRoot?new URL('ui-next/',globalThis.__pursuitRoot):import.meta.url).href;l.dataset.board=name;document.head.append(l);
 }
 const modules=new Map();
 // Screens rebuilt by hand to the Android app's layouts (ui-next/layouts/).
@@ -22,7 +23,7 @@ export const LAYOUTS=new Set(['You','Progress','Exercises']);
 const layoutOf=name=>{const base=String(name).replace(/Tablet$/,'');return LAYOUTS.has(base)?base:null;};
 export function loadBoard(name){
     const layout=layoutOf(name);
-    if(!modules.has(name))modules.set(name,layout?import('./layouts/'+layout+'.js'):import('./boards/'+name+'.js'));
+    if(!modules.has(name))modules.set(name,(layout?LAYOUT_MODULES[layout]:BOARD_MODULES[name])?.()??Promise.reject(new Error('Unknown board '+name)));
     return modules.get(name);
 }
 

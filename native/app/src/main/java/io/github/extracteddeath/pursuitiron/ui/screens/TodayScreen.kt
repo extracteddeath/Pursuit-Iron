@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -82,7 +81,6 @@ import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.formatRirRange
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
-import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
@@ -96,6 +94,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun TodayScreen(
     uiState: PursuitUiState,
+    blockDone: Boolean,
     onStartWorkout: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCoach: () -> Unit,
@@ -129,8 +128,6 @@ fun TodayScreen(
             item {
                 TodayTopHeader(
                     isRestDay = uiState.isRestDayPreview,
-                    block4Ready = !uiState.block4Approved,
-                    readinessScore = uiState.coachTelemetry.readinessScore,
                     collapseFraction = headerCollapse,
                     onOpenSearch = onOpenSearch,
                     onOpenCoach = onOpenCoach,
@@ -167,13 +164,9 @@ fun TodayScreen(
                             }
                             FeelingReadinessCard(
                                 selectedMood = uiState.selectedMood,
-                                readinessScore = uiState.coachTelemetry.readinessScore,
                                 onSelectMood = onSelectMood,
                             )
-                            BlockEndsBannerCard(
-                                blockApproved = uiState.block4Approved,
-                                onClick = onOpenCoachReview,
-                            )
+                            if (blockDone) BlockEndsBannerCard(onClick = onOpenCoachReview)
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -219,7 +212,6 @@ fun TodayScreen(
                     } else {
                         FeelingReadinessCard(
                             selectedMood = uiState.selectedMood,
-                            readinessScore = uiState.coachTelemetry.readinessScore,
                             onSelectMood = onSelectMood,
                         )
                     }
@@ -246,12 +238,7 @@ fun TodayScreen(
                     QuickWorkoutCard(onClick = onStartWorkout)
                 }
 
-                item {
-                    BlockEndsBannerCard(
-                        blockApproved = uiState.block4Approved,
-                        onClick = onOpenCoachReview,
-                    )
-                }
+                if (blockDone) item { BlockEndsBannerCard(onClick = onOpenCoachReview) }
             }
         }
     }
@@ -260,8 +247,6 @@ fun TodayScreen(
 @Composable
 private fun TodayTopHeader(
     isRestDay: Boolean,
-    block4Ready: Boolean,
-    readinessScore: Int,
     collapseFraction: Float,
     onOpenSearch: () -> Unit,
     onOpenCoach: () -> Unit,
@@ -339,7 +324,7 @@ private fun TodayTopHeader(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = if (block4Ready) "Coach · $readinessScore" else "Active · $readinessScore",
+                        text = "Coach",
                         style = MaterialTheme.typography.labelMedium,
                         color = extended.onAmberContainer,
                     )
@@ -700,7 +685,6 @@ private fun RecoveryTile(label: String, value: String, sub: String, modifier: Mo
 @Composable
 private fun FeelingReadinessCard(
     selectedMood: ReadinessMood,
-    readinessScore: Int,
     onSelectMood: (ReadinessMood) -> Unit,
 ) {
     val extended = LocalPursuitColors.current
@@ -715,16 +699,6 @@ private fun FeelingReadinessCard(
         ReadinessMood.Normal -> MaterialTheme.colorScheme.onSurfaceVariant
         ReadinessMood.BeatUp -> extended.amberAccent
     }
-    val ringColor = when (selectedMood) {
-        ReadinessMood.Fresh -> extended.successAccent
-        ReadinessMood.Normal -> MaterialTheme.colorScheme.primary
-        ReadinessMood.BeatUp -> extended.amberAccent
-    }
-    val scoreAdjusted = (readinessScore + when (selectedMood) {
-        ReadinessMood.Fresh -> 4
-        ReadinessMood.Normal -> 0
-        ReadinessMood.BeatUp -> -11
-    }).coerceIn(45, 99)
     val badgeShape = when (selectedMood) {
         ReadinessMood.Fresh -> ExpressiveBadgeShape.Clover4
         ReadinessMood.Normal -> ExpressiveBadgeShape.Cookie9
@@ -750,13 +724,6 @@ private fun FeelingReadinessCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    CircularScoreRing(
-                        fraction = scoreAdjusted / 100f,
-                        centerText = "$scoreAdjusted",
-                        size = 54.dp,
-                        ringColor = ringColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "How do you feel?",
@@ -1192,17 +1159,16 @@ private fun QuickWorkoutCard(onClick: () -> Unit) {
 
 @Composable
 private fun BlockEndsBannerCard(
-    blockApproved: Boolean,
     onClick: () -> Unit,
 ) {
     val extended = LocalPursuitColors.current
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
-        color = if (blockApproved) MaterialTheme.colorScheme.surfaceContainerLow else extended.amberContainer.copy(alpha = 0.6f),
+        color = extended.amberContainer.copy(alpha = 0.6f),
         border = BorderStroke(
             1.dp,
-            if (blockApproved) MaterialTheme.colorScheme.outlineVariant else extended.amberAccent.copy(alpha = 0.4f),
+            extended.amberAccent.copy(alpha = 0.4f),
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1217,29 +1183,25 @@ private fun BlockEndsBannerCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (blockApproved) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else extended.amberContainer,
+                color = extended.amberContainer,
                 modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (blockApproved) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+                        imageVector = Icons.Filled.Schedule,
                         contentDescription = null,
-                        tint = if (blockApproved) MaterialTheme.colorScheme.primary else extended.onAmberContainer,
+                        tint = extended.onAmberContainer,
                     )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (blockApproved) "Block 4 approved · Starts Mon" else "Block ends after today",
+                    text = "This block is finished",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = if (blockApproved) {
-                        "Deload week 6 followed by 4-week Strength phase is queued."
-                    } else {
-                        "Auto Coach reviews weeks 1–5 and drafts the next block. Nothing changes until you approve."
-                    },
+                    text = "Coach can draft the next one from your workouts. Nothing changes until you approve it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

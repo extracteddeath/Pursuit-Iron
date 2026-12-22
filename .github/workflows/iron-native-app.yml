@@ -30,7 +30,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: native
@@ -60,7 +60,7 @@ jobs:
       - name: Shared engine bridge (runs the real engine bundle in GraalJS)
         run: ./gradlew --no-daemon :engine-js:test
       - name: Saving, history, program-operation and session-length tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCoachTest'
       - name: Debug APK
         if: ${{ inputs.apk }}
         run: ./gradlew --no-daemon :app:assembleDebug

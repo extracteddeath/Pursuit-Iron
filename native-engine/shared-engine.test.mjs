@@ -20,6 +20,8 @@ const entropy=()=>randomBytes(32).toString('hex');
 
 function bareEngine(){
     const ctx=vm.createContext({});
+    // An ES2022 engine, like the JVM tests' and older phones': the bundle brings what it needs from later years.
+    vm.runInContext("for(const k of ['findLast','findLastIndex','toSorted','toReversed','toSpliced','with'])delete Array.prototype[k];",ctx);
     assert.equal(vm.runInContext("['structuredClone','TextEncoder','TextDecoder','crypto','setTimeout','atob'].filter(k=>typeof globalThis[k]!=='undefined').join()",ctx),'');
     vm.runInContext(CODE,ctx,{filename:'pursuit-engine.js'});
     const E=vm.runInContext('PursuitEngine',ctx);
@@ -164,6 +166,47 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.deepEqual(trained.filter(k=>!w.weeks[0].muscles.some(m=>m.id===k)),[]);
     console.log('PLAN_WEEKS',JSON.stringify(cur.muscles.map(m=>m.name+' '+m.direct+'+'+m.credited+'/'+m.minimum)));
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
+});
+
+test('Coach for a native host: observe a block, draft the next, decline, approve, undo',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('coach')).status,'coach_unavailable');
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:40,operation:'create_continuous',preset:'auto_coach',goal:'manual',
+        phases:[{phase:'hypertrophy_accumulation',weeks:2}]})).status,'transaction_committed');
+    let c=await ask('coach');
+    assert.deepEqual([c.status,c.auto,c.block,c.week,c.weeks,c.blockDone,c.remaining],['coach_ready',true,1,1,2,false,4]);
+    assert.equal(c.observed.performed,0);assert.equal(c.observed.rirDifference,null,'no effort logged is unknown, not zero');
+    assert.deepEqual(await ask('draftNextBlock'),{status:'draft_unavailable',reason:'TRAINING_BOUNDARY_NOT_COMPLETED'});
+    assert.equal((await ask('setCoachPermission',{id:'split',on:true})).status,'permission_changed');
+    assert.equal((await ask('coach')).permissions.find(p=>p.id==='split').on,true);
+    assert.equal((await ask('setCoachPermission',{id:'nope',on:true})).status,'permission_not_changed');
+    let logged=0;
+    for(let i=0;i<4;i++){
+        const q=(await ask('previewWorkout')).exercises;
+        const r=await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??100,reps:y.reps,rir:2}))}))});
+        assert.equal(r.status,'workout_recorded',JSON.stringify(r));logged+=r.completed;
+    }
+    c=await ask('coach');
+    assert.deepEqual([c.blockDone,c.remaining,c.observed.performed],[true,0,logged]);assert.equal(c.observed.rirSets,logged);
+    const d=await ask('draftNextBlock');
+    assert.equal(d.status,'draft_ready',JSON.stringify(d));assert.equal(d.block,2);assert.ok(d.weeks>0&&d.days===2&&d.setsAfter>0);
+    assert.ok(d.muscles.length>5);
+    assert.equal((await ask('answerDraft',{fingerprint:d.fingerprint})).status,'draft_not_answered','an answer must be explicit');
+    assert.equal((await ask('answerDraft',{fingerprint:d.fingerprint,accepted:false})).status,'draft_declined');
+    const weeks=async()=>(await ask('planWeeks')).weeks.length;
+    assert.equal(await weeks(),2,'a decline changes no plan');
+    assert.equal((await ask('answerDraft',{fingerprint:d.fingerprint,accepted:true})).status,'draft_not_answered','a used draft is not approved');
+    const again=await ask('draftNextBlock');
+    assert.equal((await ask('answerDraft',{fingerprint:again.fingerprint,accepted:true})).status,'draft_approved');
+    assert.equal(await weeks(),2+again.weeks);
+    c=await ask('coach');
+    assert.deepEqual([c.block,c.blockDone],[2,false]);
+    const approved=c.history.find(h=>h.outcome==='approved'&&h.canUndo);assert.ok(approved,JSON.stringify(c.history));
+    assert.ok(c.history.some(h=>h.outcome==='declined'));
+    assert.equal((await ask('undoCoachDecision',{operationId:approved.id})).status,'decision_undone');
+    assert.equal(await weeks(),2);
+    console.log('SHARED_COACH',JSON.stringify({observed:c.observed,draft:{...again,muscles:again.muscles.length},history:c.history.map(h=>h.operation+' '+h.outcome+' '+h.reason)}));
 });
 
 test('a strength goal gets main lifts; without the goal nothing is added',{timeout:600000},async()=>{

@@ -42,6 +42,8 @@ tasks.withType<Test>().configureEach {
   dependsOn(buildSharedEngine)
   systemProperty("pursuit.engine.bundle", layout.buildDirectory.file("generated/sharedEngine/pursuit-engine.js").get().asFile.absolutePath)
   maxHeapSize = "2g"
+  // Each test class runs its own copy of the engine, so classes can share the cores.
+  maxParallelForks = 3
   testLogging {
     events("passed", "failed")
     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

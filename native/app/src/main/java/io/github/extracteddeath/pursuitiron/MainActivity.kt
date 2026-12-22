@@ -151,6 +151,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.YouScreen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
+import io.github.extracteddeath.pursuitiron.engine.engineCoach
 import io.github.extracteddeath.pursuitiron.engine.engineWeeks
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
@@ -419,27 +420,20 @@ fun PursuitIronRoot(
                     )
 
                     ActiveOverlay.Coach -> CoachScreen(
-                        uiState = uiState,
+                        coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onBack = viewModel::closeOverlay,
-                        onSetCoachMode = viewModel::setCoachMode,
-                        onSetAggressiveness = viewModel::setCoachAggressiveness,
-                        onUpdateCoachSettings = viewModel::updateCoachSettings,
-                        onReviewChanges = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
-                        onToggleRule = viewModel::toggleCoachRule,
-                        onRevertDecision = viewModel::revertDecision,
-                        onToggleProposal = viewModel::toggleCoachProposal,
-                        onApproveAll = viewModel::approveAllCoachProposals,
-                        onAdjustSessionMax = viewModel::adjustSessionMax,
+                        onReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                        onSetPermission = viewModel::setCoachPermission,
+                        onUndoDecision = viewModel::undoCoachDecision,
                     )
 
                     ActiveOverlay.CoachReview -> CoachReviewScreen(
-                        uiState = uiState,
-                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
+                        state = viewModel.engineDraft.collectAsStateWithLifecycle().value,
+                        onOpen = viewModel::draftNextBlock,
                         onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
-                        onToggleKeptExercise = viewModel::toggleKeptCoachExercise,
-                        onToggleProposal = viewModel::toggleCoachProposal,
-                        onApprove = viewModel::approveBlock4,
+                        onAnswer = viewModel::answerDraft,
                     )
 
                     ActiveOverlay.Settings -> SettingsScreen(
@@ -1123,6 +1117,7 @@ private fun MainTabHost(
                 val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
                 TodayScreen(
                     uiState = uiState.withEngineToday(engineToday),
+                    blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.continuous && it.blockDone } == true,
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },

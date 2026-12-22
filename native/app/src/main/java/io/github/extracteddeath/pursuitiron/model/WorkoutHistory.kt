@@ -131,6 +131,25 @@ object WorkoutHistory {
         }
 
     /**
+     * Estimated max per workout, oldest first, for lifts logged in at least two
+     * workouts; the most recently trained come first. An engine slot id is
+     * "day:lift", so the same lift on two days is one trend.
+     */
+    fun trends(history: List<CompletedWorkout>, limit: Int = 8): List<LiftTrend> =
+        history.sortedBy { it.epochDay }
+            .flatMap { w -> w.exercises.map { w to it } }
+            .groupBy { (_, ex) -> ex.catalogId ?: ex.exerciseId.substringAfter(':') }
+            .mapNotNull { (_, done) ->
+                val best = done.groupBy { (w, _) -> w.id }.mapNotNull { (_, day) ->
+                    day.flatMap { (_, ex) -> ex.sets.filter { it.isWorking } }.maxOfOrNull { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) }?.takeIf { it > 0 }
+                }
+                val (lastWorkout, last) = done.last()
+                if (best.size < 2) null
+                else lastWorkout.epochDay to LiftTrend(last.exerciseId, last.name, best.last(), best.last() - best.first(), best.map { it.toFloat() })
+            }
+            .sortedByDescending { it.first }.take(limit).map { it.second }
+
+    /**
      * Same lift only by stable identity: the catalog id when both records have
      * one, otherwise the exercise id. Names are never used, because two
      * different variants or machines can share one, and combining their records

@@ -68,7 +68,7 @@ Gap = nothing to show it yet.
 | F19 | Plan vs Program | Plan tab, switcher, editor | Shown | — |
 | F20 | Performance | Engine concern | n/a | — |
 | F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
-| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | Sample workout, records and coach review still show demo values |
+| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | The sample workout still shows demo values |
 
 Next display work, in order: F12 deload/restoration,
 F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
@@ -81,7 +81,6 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 | ProgressionEngine.kt | progression-selection, plus the ordinary and strength progressions | OrdinaryDoubleProgression, StrengthProgression (tested) | Wire the logger's advice to these; port progression-selection |
 | StrengthSchemes.kt | percentage-prescription, strength-intensity-curve, training-max, gzclp/nsuns/ramp-volume/texas/wave-progression, strength-scheme | StrengthPrescription (curve), StrengthProgression | Port training-max and percentage-prescription, then one scheme at a time |
 | CoachGuardrails.kt | rep-flex, short-session, injury-adjustment, session-readiness, coach-assessment | Nothing | Port after progression; all stay advisory |
-| CoachIntelligence.kt | coach-assessment, session-readiness | Nothing | Readiness, lift signals and muscle balance still read sample data; switch to coach-assessment |
 | ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Plan, Progress, Coach and Recap set cards use the engine's `planWeeks`; the builder preview and program details still use this file |
 | GoalPrescriptionEngine.kt | construct-week, construct-cycle | GuidedBuilder, BuilderReview (builder steps and eligibility only) | Port construct-week; the builder must call it |
 | PrRecordEngine.kt | performance-records | Nothing | Port performance-records |

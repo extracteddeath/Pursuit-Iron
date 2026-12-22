@@ -1,0 +1,56 @@
+// Pursuit Iron — engine/EngineCoach.kt
+//
+// The engine's Coach (iron.shared.CoachView) in words. The engine answers with
+// reason codes; these are their words on the phone.
+package io.github.extracteddeath.pursuitiron.engine
+
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.CoachDecision
+import iron.shared.CoachDraft
+import iron.shared.CoachView
+
+/** The Coach of the active program, or none when it isn't the engine's selected program. */
+fun PursuitUiState.engineCoach(from: CoachView?): CoachView? = from?.takeIf { enginePlans[activeProgramId] == it.planId }
+
+/** The review screen: the draft being made, then the draft (or why there is none). */
+data class DraftState(val loading: Boolean, val draft: CoachDraft? = null)
+
+object CoachText {
+  val permissions = mapOf(
+    "volume" to ("Volume" to "Add or trim sets from repeated comparable workouts"),
+    "deload" to ("Deload and recovery" to "Only after broad repeated hard misses"),
+    "exercises" to ("Exercises" to "Swap lifts that stall or bother you"),
+    "phase" to ("Phase" to "Advance or repeat a phase from your training"),
+    "split" to ("Split" to "Change how days are organised"),
+    "frequency" to ("Frequency" to "Change training days per week"),
+  )
+
+  private val reasons = mapOf(
+    "TWO_PRODUCTIVE_WEEKS_REQUIRED" to "Coach needs two finished training weeks before it can assess repeated hard misses.",
+    "FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED" to "Coach needs recent training weeks it can compare.",
+    "TIME_LIMITED_TRAINING_NOT_RECOVERY_EVIDENCE" to "Shortened workouts count as training but don't show a recovery problem.",
+    "COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED" to "Coach needs complete training weeks.",
+    "INTERRUPTED_OR_INCOMPLETE_EVIDENCE" to "Some sets or effort ratings are missing.",
+    "NO_BROAD_RECOVERY_SIGNAL" to "The reviewed weeks don't show a repeated recovery problem.",
+    "REPEATED_BROAD_HARD_MISSES" to "Repeated hard misses support a review, not an automatic change.",
+    "COMPLETED_RECOVERY_WITHOUT_HARD_MISSES" to "The recovery week went well, so Coach can review a return to normal training.",
+    "PAIN_REPORTED" to "You reported discomfort, so this needs your review.",
+    "TRAINING_BOUNDARY_NOT_COMPLETED" to "This block isn't finished yet. Coach drafts the next one after its last workout.",
+    "CONTINUOUS_PLAN_REQUIRED" to "This program has a fixed end, so there is no next block to draft.",
+    "ENGINE_UNAVAILABLE" to "The engine isn't running. Restart the app and try again.",
+    "ACTIVE_WORKOUT_LOCK" to "Finish the workout in progress first.",
+    "PHASE_TRANSITION_EVIDENCE_REQUIRED" to "Coach can't move to the next phase: the last two weeks need every set done as planned.",
+    "PHASE_TRANSITION_ROSTER_NOT_COMPARABLE" to "Coach can't move to the next phase: the exercises in the last two weeks differ too much to compare.",
+  )
+
+  fun reason(code: String?): String? = code?.let { reasons[it] ?: "Coach can't decide yet (${it.lowercase().replace('_', ' ')})." }
+
+  fun decision(d: CoachDecision): String {
+    val what = when {
+      d.operation == "advance_continuous" -> "Next block"
+      d.operation.startsWith("configure") || d.operation == "migrate_continuous" -> "Coach settings"
+      else -> d.operation.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+    return "$what ${d.outcome}"
+  }
+}

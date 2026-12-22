@@ -141,12 +141,14 @@ data class BuilderChoices(
   /** Auto Coach (create_continuous): the coach preset and goal, as the web builder sends them. */
   val preset: String? = null,
   val goal: String? = null,
+  /** Engine muscle id → maintenance, high, specialization or primary. A muscle left out is normal. */
+  val musclePriorities: Map<String, String> = emptyMap(),
 ) {
   fun toJson(): JsonObject = buildJsonObject {
     put("name", name); put("operation", operation); put("experience", experience)
     put("volumeApproach", volumeApproach); put("minutes", minutes); put("barbellCap", barbellCap)
     putJsonArray("equipment") { equipment.forEach { add(JsonPrimitive(it)) } }
-    putJsonObject("musclePriorities") {}
+    putJsonObject("musclePriorities") { musclePriorities.forEach { (muscle, level) -> put(muscle, level) } }
     put("allowBodyweight", allowBodyweight); put("allowTricepsOnLower", true); put("allowSupersets", allowSupersets)
     put("includeWarmups", true); put("automaticPairing", "none"); put("strengthStyle", strengthStyle)
     put("split", split); put("count", count)

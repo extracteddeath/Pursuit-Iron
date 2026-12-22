@@ -578,18 +578,29 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // Builds the same program in the shared engine from the builder's choices
     // and links it to the native program, so Today shows the engine's program.
-    // A split or day count the engine doesn't have leaves the program unlinked.
-    private fun linkEngineProgram(programId: String, draft: BuilderDraft) {
-        val choices = io.github.extracteddeath.pursuitiron.engine.EngineBuilder.choices(draft, _uiState.value.userProfile.experience) ?: return
+    // A program the engine can't build stays unlinked, and the notice says so.
+    // [created] is the notice for the new program, [undo] its Undo.
+    private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String, undo: () -> Unit) {
+        val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
+        val choices = builder.choices(draft, _uiState.value.userProfile.experience)
+        val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
+        postNotice(if (note == null) created else "$created. $note", "Undo", undo)
+        if (choices == null) return
+        // The engine answers later: say so only while this is still the active program.
+        fun previewOnly() {
+            if (_uiState.value.activeProgramId == programId) {
+                postNotice("$created. Preview only: the engine didn't build it with these choices", "Undo", undo)
+            }
+        }
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
                 val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
                 if (engine.createPlan(choices) == "transaction_committed") engine.today() else null
             }.onSuccess { today ->
-                val planId = today?.program?.planId ?: return@onSuccess
+                val planId = today?.program?.planId ?: return@onSuccess previewOnly()
                 _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }
                 _engineToday.value = today
-            }
+            }.onFailure { previewOnly() }
         }
     }
 
@@ -1129,8 +1140,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeTab = AppTab.Plan,
             )
         }
-        linkEngineProgram(generated.id, draft)
-        postNotice("Created & activated ${generated.name}", "Undo") {
+        linkEngineProgram(generated.id, draft, "Created & activated ${generated.name}") {
             _uiState.update { it.copy(savedPrograms = prevPrograms) }
             switchProgram(prevActiveId)
         }
@@ -1171,8 +1181,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeTab = AppTab.Plan,
             )
         }
-        linkEngineProgram(generated.id, draft)
-        postNotice("Activated ${tpl.name}", "Undo") {
+        linkEngineProgram(generated.id, draft, "Activated ${tpl.name}") {
             _uiState.update { it.copy(savedPrograms = prevPrograms) }
             switchProgram(prevActiveId)
         }

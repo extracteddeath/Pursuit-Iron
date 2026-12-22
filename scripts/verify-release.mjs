@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { withPreloads, releaseRuntimeFiles } from './module-graph.mjs';
+import { bundleFreshness } from './build-bundle.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -43,7 +44,10 @@ if (!sw.includes(`const CACHE="${profile.cache}"`)) fail('BUILD_PROFILE cache do
 if (profile.milestone !== manifest.milestone) fail('BUILD_PROFILE milestone does not match manifest');
 if (profile.uiMilestone !== manifest.uiMilestone) fail('BUILD_PROFILE UI milestone does not match manifest');
 if (profile.cache !== manifest.cache) fail('BUILD_PROFILE cache does not match manifest');
-if (!index.includes('<script type="module" src="./modules/main.js"></script>')) fail('index.html does not load canonical modules/main.js');
+if (!index.includes('<script type="module" src="./modules/bundle/main.js"></script>')) fail('index.html does not load the production bundle modules/bundle/main.js');
+{ const stale = bundleFreshness(); if (stale) fail(stale); }
+{ const bundle = JSON.parse(read('modules/bundle/manifest.json'));
+  if (!bundle.inputList.includes('modules/main.js')) fail('production bundle is not built from modules/main.js'); }
 if (withPreloads(index) !== index) fail('index.html modulepreload list is stale: run node scripts/finalize-release.mjs');
 if (!index.includes('rel="manifest" href="./manifest.webmanifest"')) fail('index.html manifest link missing');
 if (!index.includes('serviceWorker.register("./sw.js"')) fail('index.html service-worker registration missing');

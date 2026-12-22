@@ -8,21 +8,25 @@ const css = fs.readFileSync('app.css', 'utf8');
 
 // 1. Every statically imported module is preloaded, so the 14-level import chain is fetched in
 //    parallel rather than one level per round trip. The list is generated, never hand-edited.
+// Production loads the bundle built from modules/main.js (scripts/build-bundle.mjs);
+// the same guarantees hold for its entry and chunks.
+const bundle = JSON.parse(fs.readFileSync('modules/bundle/manifest.json', 'utf8'));
+assert.ok(bundle.inputList.includes('modules/main.js') && bundle.inputList.includes('rewrite-engine/browser-training-entry.mjs'), 'bundle is built from main.js and the replacement route');
 const bootGraph = staticModuleGraph(index);
 assert.ok(!bootGraph.includes('modules/App.js'), 'Incumbent evaluation stays behind the authority gate');
 const graph = startupModuleGraph(index);
-assert.ok(!graph.includes('modules/App.js'), 'Incumbent stays out of replacement startup preload');
-assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">'), 'No eager incumbent fetch after handoff');
-for (const file of staticModuleGraph(index, 'rewrite-engine/browser-training-entry.mjs'))
-    assert.ok(graph.includes(file), 'Replacement dependency preloaded: ' + file);
+assert.ok(!graph.includes('modules/App.js') && !graph.includes(bundle.incumbent), 'Incumbent stays out of replacement startup preload');
+assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">') && !index.includes(`<link rel="modulepreload" href="./${bundle.incumbent}">`), 'No eager incumbent fetch after handoff');
+for (const chunk of Object.values(bundle.routes))
+    assert.ok(graph.includes(chunk), 'Replacement route chunk preloaded: ' + chunk);
 const runtime = new Set(releaseRuntimeFiles(index));
 for (const file of staticModuleGraph(index, 'modules/App.js').filter(f=>f!=='modules/App.js'))
     assert.ok(runtime.has(file), 'Guarded incumbent dependency retained for offline recovery: ' + file);
-assert.ok(graph.length > 100 && graph[0] === 'modules/main.js', 'graph starts at main.js and covers the app');
+assert.ok(graph[0] === 'modules/bundle/main.js' && graph.length >= 3, 'graph starts at the bundle entry and covers the startup routes');
 assert.equal(withPreloads(index), index, 'modulepreload list matches the current import graph');
 for (const file of graph) assert.ok(index.includes(`<link rel="modulepreload" href="./${file}">`), 'preloaded: ' + file);
 assert.ok(index.indexOf(PRELOAD_START) > index.indexOf('<script type="importmap">'), 'preloads follow the import map');
-assert.ok(index.indexOf(PRELOAD_START) < index.indexOf('<script type="module" src="./modules/main.js">'), 'preloads precede the entry');
+assert.ok(index.indexOf(PRELOAD_START) < index.indexOf('<script type="module" src="./modules/bundle/main.js">'), 'preloads precede the entry');
 
 // 2. Theme palettes derive on first read, not for all themes at module load.
 const themes=fs.readFileSync('modules/presentation-theme.js','utf8');

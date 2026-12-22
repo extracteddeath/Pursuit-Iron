@@ -1,0 +1,2 @@
+globalThis.__pursuitRoot??=new URL('../../',import.meta.url).href;
+var n=new Map;function a(e){if(!e)return;if(typeof e=="object")return e;let t=n.get(e);if(t)return t;t={};for(let r of e.split(";")){let c=r.indexOf(":");if(c<0)continue;let i=r.slice(0,c).trim(),o=r.slice(c+1).trim();!i||o===""||(t[i.startsWith("--")?i:i.replace(/-([a-z])/g,(s,f)=>f.toUpperCase())]=o)}return n.size>4e3&&n.clear(),n.set(e,t),t}export{a};

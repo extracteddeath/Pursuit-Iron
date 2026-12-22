@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { withPreloads, releaseRuntimeFiles, releaseAssetFiles } from './module-graph.mjs';
+import { buildBundle } from './build-bundle.mjs';
 
 // Finalize the CURRENT manifest only. Historical milestone scripts and workflows cannot rewrite
 // this release, and this command never commits or pushes generated changes.
@@ -17,6 +18,10 @@ if (process.argv.includes('--next-build')) {
 }
 manifest.uiMilestone = manifest.uiMilestone.replace(/^Build \d+\b/, `Build ${manifest.build}`);
 profile.uiMilestone = manifest.uiMilestone;
+write('modules/App.js', read('modules/App.js').replace(/const __BUILD__='\d+'/g, `const __BUILD__='${manifest.build}'`));
+// The bundle includes App.js, so its build stamp is written first.
+const bundle = await buildBundle();
+console.log(`Bundle: ${bundle.chunks} chunks from ${bundle.manifest.inputs.files} source files.`);
 const runtimeFiles = releaseRuntimeFiles(read('index.html'));
 
 write('modules/App.js', read('modules/App.js').replace(/const __BUILD__='\d+'/g, `const __BUILD__='${manifest.build}'`));

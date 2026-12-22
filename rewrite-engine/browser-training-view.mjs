@@ -5428,7 +5428,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
         const abort=new AbortController();
         (async()=>{
             try{
-                const response=await fetch(new URL('../gallery.json',import.meta.url),{signal:abort.signal});
+                const response=await fetch(new URL('../gallery.json',globalThis.__pursuitRoot?new URL('rewrite-engine/',globalThis.__pursuitRoot):import.meta.url),{signal:abort.signal});
                 if(!response.ok)throw Error('gallery unavailable');
                 const data=await response.json();
                 if(data.version!==1||!Array.isArray(data.programs)||data.programs.length>300||

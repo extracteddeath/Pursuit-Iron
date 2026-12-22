@@ -371,6 +371,21 @@ fun CircularScoreRing(
     }
 }
 
+/** In place of a volume card when the active program isn't one the engine built. */
+@Composable
+fun VolumeUnavailableCard(modifier: Modifier = Modifier) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Weekly sets", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                "Create a program to see its sets for each week and muscle here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 fun WeeklySetsVolumeCard(
     title: String,

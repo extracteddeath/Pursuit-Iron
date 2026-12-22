@@ -151,6 +151,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.YouScreen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
+import io.github.extracteddeath.pursuitiron.engine.engineWeeks
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
@@ -412,12 +413,14 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.WorkoutRecap -> WorkoutRecapScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onSelectEffort = viewModel::selectWorkoutEffort,
                         onDone = viewModel::finishRecap,
                     )
 
                     ActiveOverlay.Coach -> CoachScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onBack = viewModel::closeOverlay,
                         onSetCoachMode = viewModel::setCoachMode,
                         onSetAggressiveness = viewModel::setCoachAggressiveness,
@@ -432,6 +435,7 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.CoachReview -> CoachReviewScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
                         onToggleKeptExercise = viewModel::toggleKeptCoachExercise,
                         onToggleProposal = viewModel::toggleCoachProposal,
@@ -1135,9 +1139,10 @@ private fun MainTabHost(
 
             AppTab.Plan -> PlanScreen(
                 uiState = uiState,
+                engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
-                onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },
                 onOpenProgramEditor = { viewModel.openOverlay(ActiveOverlay.ProgramEditor) },
                 onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                 onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
@@ -1147,8 +1152,8 @@ private fun MainTabHost(
 
             AppTab.Progress -> ProgressScreen(
                 uiState = uiState,
+                engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                 onSelectSubTab = viewModel::selectProgressSubTab,
-                onSelectVolumeWeek = viewModel::selectVolumeWeek,
                 onSelectPrFilter = viewModel::selectPrFilterType,
                 onOpenBodyweightSheet = { viewModel.openBodyweightSheet(true) },
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },

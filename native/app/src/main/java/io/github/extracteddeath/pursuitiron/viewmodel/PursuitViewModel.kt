@@ -18,6 +18,7 @@ import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.catalog
 import iron.shared.createPlan
 import iron.shared.fitGymGear
+import iron.shared.planWeeks
 import iron.shared.today
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
@@ -221,7 +222,6 @@ data class PursuitUiState(
     val activeGymId: String = "home",
     // Progress tab
     val progressSubTab: ProgressSubTab = ProgressSubTab.Overview,
-    val selectedVolumeWeekIndex: Int = 4,
     // Exercises tab
     val exerciseSearchQuery: String = "",
     val exerciseCategory: ExerciseCategory = ExerciseCategory.All,
@@ -570,6 +570,17 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineToday = MutableStateFlow<iron.shared.TodayView?>(null)
     val engineToday: StateFlow<iron.shared.TodayView?> = _engineToday.asStateFlow()
 
+    // Every week of the engine's program, for Plan, Progress and Coach. Read
+    // again whenever Today changes: a new program, a recorded workout.
+    private val _engineWeeks = MutableStateFlow<iron.shared.PlanWeeks?>(null)
+    val engineWeeks: StateFlow<iron.shared.PlanWeeks?> = _engineWeeks.asStateFlow()
+
+    private suspend fun followEngineWeeks() = _engineToday.collect { today ->
+        _engineWeeks.value = if (today?.program == null) null else runCatching {
+            io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).planWeeks()
+        }.getOrNull()
+    }
+
     fun refreshEngineToday() {
         viewModelScope.launch(Dispatchers.Default) {
             if (_engineStatus.value !is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) return@launch
@@ -677,6 +688,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
             refreshEngineToday()
         }
+        viewModelScope.launch(Dispatchers.Default) { followEngineWeeks() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -1990,7 +2002,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // Progress & Exercises
     fun selectProgressSubTab(tab: ProgressSubTab) = _uiState.update { it.copy(progressSubTab = tab) }
-    fun selectVolumeWeek(index: Int) = _uiState.update { it.copy(selectedVolumeWeekIndex = index.coerceIn(0, PursuitSeedData.weeklyVolumePoints.lastIndex)) }
     fun updateExerciseSearch(query: String) = _uiState.update { it.copy(exerciseSearchQuery = query) }
     fun selectExerciseCategory(cat: ExerciseCategory) = _uiState.update { it.copy(exerciseCategory = cat) }
 

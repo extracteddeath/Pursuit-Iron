@@ -11,13 +11,10 @@ package io.github.extracteddeath.pursuitiron.engine
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
-import io.github.extracteddeath.pursuitiron.model.PlanDayItem
 import io.github.extracteddeath.pursuitiron.model.WeekDayCell
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.TodayView
-
-private val WEEKDAY = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
 
 /** The state Today draws: the engine's when it holds a program, otherwise this one. */
 fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
@@ -61,21 +58,7 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
       category = ExerciseCategory.Today,
     )
   }
-  val days = today.days.mapIndexed { i, d ->
-    val date = d.date?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-    PlanDayItem(
-      id = d.dayId,
-      dayName = date?.let { WEEKDAY[it.dayOfWeek.value] } ?: "Day ${i + 1}",
-      dateNum = date?.dayOfMonth?.toString() ?: "${i + 1}",
-      title = d.title,
-      liftsCount = d.lifts,
-      setsCount = d.sets,
-      durationMin = d.minutes ?: 0,
-      isDone = d.done,
-      isToday = d.next,
-      previewLifts = d.preview,
-    )
-  }
+  val days = today.days.mapIndexed { i, d -> d.planDay(i) }
   return copy(
     savedPrograms = listOf(shown) + savedPrograms.filterNot { it.id == shown.id },
     activeProgramId = shown.id,

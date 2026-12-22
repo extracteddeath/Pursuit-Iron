@@ -55,6 +55,9 @@ unsigned. Nothing here publishes.
   process kill mid-workout.
 - Finished workouts feed lift history, the You stats and the Today recovery tiles.
   With nothing logged those show empty, not sample numbers.
+- Plan and the weekly set cards on Progress, Coach, Coach review and the workout
+  recap read the engine's weeks (`planWeeks`, `engine/EngineWeeks.kt`). A program
+  the engine didn't build shows no volume there, not sample numbers.
 - The sample program, gym and workout still fill the screens until the engine is
   connected, and the numbers on them come from preview rules in `model/`. These
   have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.

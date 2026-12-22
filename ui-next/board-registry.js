@@ -138,6 +138,7 @@ export const BOARD_MODULES={
 export const LAYOUT_MODULES={
     Exercises:()=>import('./layouts/Exercises.js'),
     Gyms:()=>import('./layouts/Gyms.js'),
+    LiftInfo:()=>import('./layouts/LiftInfo.js'),
     Progress:()=>import('./layouts/Progress.js'),
     You:()=>import('./layouts/You.js')
 };

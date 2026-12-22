@@ -9,12 +9,15 @@
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
+import {LiftInfo} from '../layouts/LiftInfo.js';
+import {liftInfoModel,warmupStock} from '../models/lift-info.mjs';
+import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
 import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
-import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
+import {exactLoadScope,loggerWorkingScope,loggerScopedHistory,readCompleteScopedHistory,completeLiftStrengthEvidence} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
 import {loggerClockValues} from '../models/logger-clock.mjs';
 import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models/logger-strength.mjs';
@@ -923,6 +926,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
+        this.exVals=null;
         const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='amp'?[st.swap.review?.status==='manual_amplifier_hold_review'?'Keep straight sets?':'Start '+(AMP_NAME[st.swap.ampType]??'extra work').toLowerCase()+'?',ex.n]:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
@@ -961,7 +965,7 @@ export class WorkoutAdapter extends Adapter{
                 trendDots:v.map((x,i)=>{const r=i===v.length-1?5.5:3;return 'M'+(Number(X(i))-r)+' '+y(x)+' a'+r+' '+r+' 0 1 0 '+2*r+' 0 a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';}).join(' '),
                 goalLine:'',trendDelta:(v.at(-1)-v[0]>=0?'+':'')+(v.at(-1)-v[0])+' '+unit+' over '+v.length+' sessions',trendAria:'Estimated 1RM '+v[0]+' to '+v.at(-1),trendSub:v.length+' sessions · e1RM'};})();
         const nextW=pend.find(r=>r.kind==='working');
-        return {
+        return this.exVals={exSlot:ex.slotId,
             sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
             closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.wv.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
@@ -975,7 +979,7 @@ export class WorkoutAdapter extends Adapter{
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
             ...this.swapVals(ex),
             shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:sh==='hurt',shSwap:sh==='swap',shInfo:false,shHist:false,
-            openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
+            openEx:()=>this.openInfo(ex,'overview'),openHistQ:()=>this.openInfo(ex,'history'),
             openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave',{discardConfirm:false}),openAdd:()=>sk('add'),
             openSwap:()=>void this.openSwap(ex),openProg:()=>this.setState({sheet:null,prog:{slotId:ex.slotId}}),
             exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
@@ -1071,8 +1075,110 @@ export class WorkoutAdapter extends Adapter{
     }
     // Android "Progression engine" sheet for the current lift. Plan edits are
     // locked during a workout, so a choice waits until it ends (Today).
+    // Exercise info sheet (AI Studio layout): Overview, Charts, History, About.
+    openInfo(ex,tab){
+        this.setState({sheet:null,prog:null,info:{slotId:ex.slotId,tab,chart:'e1rm',preset:'standard',w:null,why:false}});
+        void this.loadInfo(ex);
+    }
+    async loadInfo(ex){
+        const scope=loggerWorkingScope(ex.rows),id=this.active?.workoutId,gen=this.mountGeneration;
+        const key=JSON.stringify([id,ex.slotId,scope,this.screen?.workspaceRevision]);
+        if(this.infoData?.key===key&&this.infoData.status!=='failed')return;
+        this.infoData={key,status:'loading'};this.forceUpdate();
+        const current=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===id&&this.infoData?.key===key;
+        const empty={status:'info_ready',dash:null,hist:null,points:[],sd:null};
+        let r=scope?null:empty;
+        if(!r)r=await this.fetch(async rev=>{
+            if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+            const dash=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope});
+            if(dash?.reason==='PERFORMANCE_SCOPE_UNAVAILABLE')return empty;
+            if(dash?.status!=='performance_dashboard_ready')return dash;
+            const filter={exerciseId:ex.exerciseId,equipmentScope:scope};
+            const hist=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter}),
+                {isCurrent:current,workspaceRevision:rev,filter});
+            if(hist.status!=='training_history_ready')return hist;
+            const ev=completeLiftStrengthEvidence(hist,dash,scope);
+            const sd=await this.session.readStrengthDashboard({workspaceRevision:rev,displayUnit:ex.unit});
+            return {status:'info_ready',dash,hist,points:ev.status==='lift_strength_evidence_ready'?ev.points:dash.strengthEvidence??[],
+                sd:sd?.status==='strength_dashboard_ready'?sd:null};
+        });
+        if(this.infoData?.key!==key)return;
+        this.infoData=r?.status==='info_ready'?{key,status:'ready',scope,model:liftInfoModel({workouts:r.hist?.workouts??[],scope,records:r.dash?.records??{},
+            strengthPoints:r.points,standards:r.sd?.standards??null,bodyWeight:r.sd?.profile?.bodyWeight??null}),hasRecords:!!r.dash,labels:r.dash?.selected?.equipmentLabels??null}:
+            {key,status:'failed',reason:r?.reason??'HISTORY_UNAVAILABLE'};
+        this.forceUpdate();
+    }
+    infoProps(ex){
+        const st=this.state,I=st.info,set=o=>this.setState({info:{...this.state.info,...o}}),V=this.exVals?.exSlot===ex.slotId?this.exVals:null;
+        const d=this.infoData,M=d?.status==='ready'?d.model:null,unit=ex.unit;
+        const close=()=>this.setState({info:null});
+        const leave=fn=>()=>{this.setState({info:null});fn?.();};
+        const n0=x=>x==null?'—':Math.round(x).toLocaleString('en-US');
+        const big=x=>x==null?'—':x>=100000?Math.round(x/1000)+'k':Math.round(x).toLocaleString('en-US');
+        const DT=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+        const w=ex.rows.filter(r=>r.kind==='working'),rirs=w.map(r=>(r.target??r.issuedTarget)?.rir).filter(Number.isInteger);
+        const lo=Math.min(...rirs),hi=Math.max(...rirs),t0=(w[0]?.target??w[0]?.issuedTarget);
+        const reps=ex.range?ex.range.join('–'):String(Array.isArray(t0?.reps)?t0.reps.join('–'):t0?.reps??'—');
+        const load=t0?.load!=null?' × '+num(t0.load)+' '+unit:'';
+        const rx=w.length+' × '+reps+load+(rirs.length?' @ '+(lo===hi?lo:lo+'–'+hi)+' RIR':'');
+        // Warm-up calculator: engine presets on this exercise's own stock.
+        const stock=warmupStock(ex);
+        let warm=null;
+        if(stock&&w.length){
+            const loads=stock.inventory.loads;
+            const first=w.find(r=>r.status==='pending')??w[0];
+            const lastTop=M?.history?.[0]?Math.max(...M.history[0].sets.map(r=>r.load)):null;
+            const guess=[first?.target?.load??first?.issuedTarget?.load,Number(this.draft(w[0]).w),lastTop].find(x=>Number.isFinite(x)&&x>0&&loads.includes(x));
+            const cur=I.w??guess??null;
+            const idx=cur==null?-1:loads.indexOf(cur);
+            const rv=cur==null?null:reviewWarmupPreset({preset:I.preset,target:cur,...stock});
+            const NAME={empty_bar:'Empty bar',ramp:'Ramp set',primer:'Primer set'};
+            warm={w:cur==null?'—':num(cur)+' '+unit,
+                gear:ex.bar&&stock.emptyBar!=null?'Barbell · '+num(stock.emptyBar)+' '+unit+' bar':ex.db?'Dumbbells · per hand':'Your loads at this gym',
+                down:cur==null?null:idx>0?()=>set({w:loads[idx-1]}):null,
+                up:cur==null?()=>set({w:loads[Math.min(loads.length-1,Math.floor(loads.length/4))]}):idx<loads.length-1?()=>set({w:loads[idx+1]}):null,
+                presets:[['minimal','Minimal'],['express','Express'],['standard','Standard'],['heavy_ramp','Heavy ramp']].map(([k,t])=>({t,on:I.preset===k,go:()=>set({preset:k})})),
+                rows:rv?.status==='warmup_preset_ready'?rv.targets.map(x=>({t:NAME[x.step],s:x.percent+'% · Rest '+fmt(x.restSeconds),v:num(x.load)+' '+unit+' × '+x.reps})):[],
+                none:cur==null?'Enter your first working weight, or tap + to pick one.':rv?.reason==='NO_LIGHTER_STOCK'?'No lighter weight here, so no warm-up sets.':'No warm-up for this weight.'};
+        }
+        const L=M?.level??{ready:false,reason:'LOADING'};
+        const levelWhy=d?.status==='loading'?'Loading…':!d?.hasRecords?'Your level shows once a workout with this lift is saved.':
+            L.reason==='NO_STANDARD_FOR_LIFT'?'Strength levels cover the main barbell lifts and their dumbbell versions. This lift has none.':
+            'Add your bodyweight and age in Strength standards to see your level for this lift.';
+        const ser=M?.series??{e1rm:[],volume:[],ranges:[]};
+        const chart=I.chart==='ranges'?{kind:'bars',bars:ser.ranges,aria:'Working sets by rep range'}:
+            {kind:'line',pts:I.chart==='volume'?ser.volume:ser.e1rm,aria:I.chart==='volume'?'Volume per session':'Estimated 1RM per session'};
+        chart.tabs=[['e1rm','e1RM'],['volume','Volume'],['ranges','Rep ranges']].map(([k,t])=>({t,on:I.chart===k,go:()=>set({chart:k})}));
+        chart.sub=I.chart==='e1rm'?(M?.trend?'Estimated 1RM '+(M.trend.delta>=0?'+':'')+num(M.trend.delta)+' '+unit+(M.trend.pct!=null?' · '+(M.trend.pct>=0?'+':'')+M.trend.pct+'%':''):'Estimated 1RM trend'):
+            I.chart==='volume'?unit+' × reps per session':'Working sets by reps';
+        if(chart.pts){chart.from=chart.pts.length?DT(chart.pts[0].t):'';chart.to=chart.pts.length?DT(chart.pts.at(-1).t):'';
+            chart.empty=chart.pts.length===1?'One session so far. The line starts with your second.':'No sessions on this equipment yet.';}
+        const T=M?.tiles??{};
+        const tl=(x,l,u)=>({v:x?num(Math.round(x.v*10)/10)+(u?' '+u:''):'—',l,s:x?DT(x.at):''});
+        const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
+        const custom=this.screen.personalExerciseLibrary?.find?.(x=>x.entry?.id===ex.exerciseId)?.entry;
+        return {title:ex.n,sub:[d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
+            tab:I.tab,tabs:[['overview','Overview'],['charts','Charts'],['history','History'],['about','About']].map(([k,t])=>({t,on:I.tab===k,go:()=>set({tab:k})})),
+            loading:d?.status==='loading'&&I.tab!=='overview'&&I.tab!=='about',err:d?.status==='failed'?'History unavailable right now. Close and open this sheet to try again.':'',
+            unit,n0,big,rx,rest:fmt(ex.rest),
+            progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',progDesc:PROGD[ex.method]??'',openProg:()=>this.setState({info:null,sheet:null,prog:{slotId:ex.slotId}}),
+            whyRows:V?.whyRows??[],whyText:V?.whyText??'',whyOpen:!!I.why,toggleWhy:()=>set({why:!I.why}),
+            level:L,levelWhy,refName:words(L.reference??''),
+            stats:M?.stats??{sets:null,tonnage:null,avgReps:null},warm,
+            acts:(V?.exActs??[]).map(a=>({...a,go:leave(a.go)})),
+            chart,tiles:[tl(T.heaviest,'Heaviest',unit),tl(T.bestE1rm,'Best e1RM',unit),tl(T.bestSet,'Best set volume',unit+' × reps'),tl(T.bestSession,'Best session',unit+' × reps')],
+            repMax:(M?.repMax??[]).map(r=>({label:r.label,v:num(r.load)+' '+unit,at:DT(r.at)})),
+            hist:(M?.history??[]).map(x=>({k:x.workoutId,d:DAY(x.t),e:x.e1rm!=null?'e1RM '+num(Math.round(x.e1rm*10)/10)+' '+unit:'',
+                sets:x.sets.map(r=>num(r.load)+' × '+r.reps).join(' · '),vol:Math.round(x.tonnage).toLocaleString('en-US')+' '+unit+' × reps · '+x.sets.length+(x.sets.length===1?' set':' sets')})),
+            mus:V?.infoMus??[],equip:V?.equipTxt||(custom?'Custom exercise':''),pin:pins[0]?.text??'',
+            openPin:leave(()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''})),openNotes:leave(()=>this.setState({sheet:'notes',ret:null}))};
+    }
     overlay(){
         const a=this.active,p=this.state.prog;if(!a)return null;
+        if(this.state.info&&!p){
+            const ex=this.model().find(e=>e.slotId===this.state.info.slotId);
+            if(ex)return h(LiftInfo,this.infoProps(ex));
+        }
         if(!p){
             // Timed hold: the current lift is a hold, so its reps are seconds.
             const list=this.model(),ex=list[Math.min(list.length-1,Math.max(0,this.state.pos??0))];

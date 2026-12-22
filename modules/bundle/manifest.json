@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-UCQUGKQL.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-A2ONH2ZG.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-HLWW7N77.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-PIISCOD2.js"
   },
   "inputs": {
-    "files": 467,
-    "aggregate": "50e998aea1779e448d7a1470320914482150ee929ac6782a648fd680ddd9b688"
+    "files": 469,
+    "aggregate": "bd668d5429013ee6f37231ab0468735c75d003aa94486c99bbaaf1746b1df331"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -435,6 +435,7 @@
     "ui-next/kit.js",
     "ui-next/layouts/Exercises.js",
     "ui-next/layouts/Gyms.js",
+    "ui-next/layouts/LiftInfo.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",
     "ui-next/layouts/parts.js",
@@ -444,6 +445,7 @@
     "ui-next/models/exercise-filters.mjs",
     "ui-next/models/gear.mjs",
     "ui-next/models/history-edit.mjs",
+    "ui-next/models/lift-info.mjs",
     "ui-next/models/logger-clock.mjs",
     "ui-next/models/logger-strength.mjs",
     "ui-next/models/muscle-rows.mjs",

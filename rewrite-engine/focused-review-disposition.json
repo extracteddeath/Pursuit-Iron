@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "91f8631a526c2226bff612fd7069a989f3c1818b",
+  "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
   "description": "Exact expected constrained review or actionable refusal, not acceptance of a generated plan. Any changed output or disclosure requires re-review.",
   "exceptions": {
     "full_body:3:40": {
@@ -9,13 +9,13 @@
     },
     "full_body:3:60": {
       "status": "constrained_review",
-      "prescriptionHash": "3d035ef445be702a8adf0e8126e5533f508bbd9625c861935f189b5262567716",
-      "disclosedWeeksHash": "e01a7425007d8dd514c89d62be9c3f659ea36a655f60a77d9e7a5534da1cae85"
+      "prescriptionHash": "86d94ca6aaa21efb8eff5d3770b751aa966ca0508b0ff0964bc3a196ad2e68a6",
+      "disclosedWeeksHash": "662a608d7b9688b6784eed41c60b726f3da3630ed4adef8687367327f14132e4"
     },
     "full_body:3:90": {
       "status": "constrained_review",
-      "prescriptionHash": "286553a24281378fd39748d1e492376c07f147e85606e44eed5a7bb2fed7ca30",
-      "disclosedWeeksHash": "326d086cf35e87fdb0abe92e0be00e5a04a2dcbb1c74590ec2e2a6db821edbae"
+      "prescriptionHash": "268e75f00b12f4f5e74c4562c08dc6652f17aa3e7a6b51020780834470da0c1a",
+      "disclosedWeeksHash": "0b15f8da53350543725cad0e549cac171ee458ad2db19d1af6cced3522f62627"
     },
     "full_body:4:40": {
       "status": "constrained_review",
@@ -24,18 +24,18 @@
     },
     "full_body:4:60": {
       "status": "constrained_review",
-      "prescriptionHash": "545c3ac9bde4259db180344b84ff5972a964388c96a95af356699debd01d594b",
-      "disclosedWeeksHash": "ebf52c268f58abc502d3e1f00093366f524ce4f839bd6274f07e100ed2ac14ad"
+      "prescriptionHash": "2f1baf47b6ae906d4b4759b5b5799d8691a53e82900c13998d6bbae14ba3e8ea",
+      "disclosedWeeksHash": "783b5d28c5f16a5e58811d0c581cd75c5798c6d46fcce24cea1f1fa0775ea126"
     },
     "full_body:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "81d3e81ee157d543501f1fbbd3e66a091a85c00bc70ead6fb16709cf6e9e4702",
-      "disclosedWeeksHash": "c242b9011c228e0256c860a2eb3f5efc1d0ca04a1c4a0d9e08693646517c5b68"
+      "prescriptionHash": "c5f40518076c41f0d97cb857a75a3425ee02948701ec5483e22072451e402c84",
+      "disclosedWeeksHash": "a7fbde1b12a95c110bcc6e5cf566ebceef2ec4b97b33dcf1cf54cee21d296c01"
     },
     "full_body:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "1b3a7a11274e976af0ef8b388e5dec0c9902559085eb000c98c4e59bf9cd0db2",
-      "disclosedWeeksHash": "94e354717eb740993aeb710ddd7a261c337a460ae756b4106cb307e21eece4f6"
+      "prescriptionHash": "12cadff78e3a9e4e7dbcf70d53f485089df09eb8019e5439a32a2c29547c4966",
+      "disclosedWeeksHash": "bd1e99049e9f5138e52beaef4e0f60e5ba503201877f9841c5cbc4b2bec2de91"
     },
     "ppl:3:40": {
       "status": "constrained_review",
@@ -44,13 +44,13 @@
     },
     "ppl:3:60": {
       "status": "constrained_review",
-      "prescriptionHash": "b82031e9cf93084e073e14402c938b9ea91839e1885ba99c75214d7d1a57a417",
-      "disclosedWeeksHash": "5f80878c2113b21b6527ea6ba70b05e240e571e75c25af70e8f8dea4331b2ae2"
+      "prescriptionHash": "2de47b9d077fd1b9b85e470b653f7ebc0789662ac58ea49151e59daf3cc94a85",
+      "disclosedWeeksHash": "4496913c4fd99d61206f493c4de57d93863063f6ca12f447222bb87e0f36100c"
     },
     "ppl:3:90": {
       "status": "constrained_review",
-      "prescriptionHash": "b517c55789b93d26aea9baf2b025de68f9d4137705d86653e5c9a27871026e46",
-      "disclosedWeeksHash": "36a3b6e796e5c3e628dbf3860744b3ad5ff381426e8462a96b4ddd7fbe2fb5ec"
+      "prescriptionHash": "f6dd6d284550bf098e7bfe964701786b8c75067d0f58823508277261f7c090bc",
+      "disclosedWeeksHash": "2db8b639630a809c32ef80e3214c8b8a2dbab0bbce4009e017b51055dbe03177"
     },
     "ppl:4:40": {
       "status": "constrained_review",
@@ -59,18 +59,13 @@
     },
     "ppl:4:60": {
       "status": "constrained_review",
-      "prescriptionHash": "48fddf5db9d6a1756846d61978dddffa6d4e7ecf698cda44d419830879ea8e82",
-      "disclosedWeeksHash": "a65b09f37b68735e0bf9147e32b04b0de49e9b451e88a85efb84deda4836dd1e"
-    },
-    "ppl:4:90": {
-      "status": "constrained_review",
-      "prescriptionHash": "d49e5ee29b37c9125b488873ffdd9f59eb1962107f09af8c6c17a9fd569555fe",
-      "disclosedWeeksHash": "f2d44f0f9d9d2258e0b0fe157d753036d2a1e12fe88c1310e5561ec1b62fc0da"
+      "prescriptionHash": "85563c3af6b499bdd9ef05a4fc1210c3bee9bd3182bdd1343928b263548b0922",
+      "disclosedWeeksHash": "a68746e4ec551c7f31a20641f13c876ab4ba6221c99361f36941b3e20c93f900"
     },
     "ppl:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "b9e6e5763eb5723cc60c3f6518f9f2e5b69ae9d2e020c0d0041f66545a44ab9c",
-      "disclosedWeeksHash": "2363a0bb2bd415e133f1cce5e3095f5c9652351f387333ff80a5b942b656e35e"
+      "prescriptionHash": "8a7b701b73e3806949db9529e53f0ddf8f74e266998cb700ba98718a9ae4e597",
+      "disclosedWeeksHash": "94aa447f152a10564ab47fffb32740af9560ace6015ac7fdabf7780da0479563"
     },
     "ppl:5:60": {
       "status": "constrained_review",
@@ -79,8 +74,8 @@
     },
     "ppl:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "487eadade5b1a49f16a0985bd085bf7553cc0998f375fe7e2fc856f69658246b",
-      "disclosedWeeksHash": "4c183597073b9bc1d2b4fe8e34b8fab7f771c01cd1d3e462489e69fd03a6bfb8"
+      "prescriptionHash": "bbf8504421151b806b58c54aefd6f16584af0644032aa297f2eb7a64a7d43b22",
+      "disclosedWeeksHash": "76ef9fbc0f3ddac24c99d25496eabc936b3f2a75de4b12e1444003b9d2c11196"
     },
     "pplul:5:40": {
       "status": "constrained_review",
@@ -89,13 +84,13 @@
     },
     "pplul:5:60": {
       "status": "constrained_review",
-      "prescriptionHash": "4a6d0f75eb8c10087cbe63a1c97b5e98a1b8936389df83cd25267cbb294e4c83",
-      "disclosedWeeksHash": "952e6eaa38c4b01e1b97a6ae0e5d6005d8449f9960c10b7700f070f167135391"
+      "prescriptionHash": "12734551aa35a5c8ee7c66040e96b64d5e124276d6373acc10667b393a923ef7",
+      "disclosedWeeksHash": "ec471cc2cea79bc15d12b86b146431509865951571f928c218ce7bf95f232b8c"
     },
     "ulppl:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "c7b8b0e5d47b490b21bb8fc1fa500d1c9cc1582e05150d9264cbc65978fa6b49",
-      "disclosedWeeksHash": "456ea53007e5e61022271f886ff077d82095b3376a69f17b38e81b71860cda17"
+      "prescriptionHash": "79866a49b1fe5487203e71a365c6b177ac332988cfaf8c84d542bdfa9c572187",
+      "disclosedWeeksHash": "d93326cc79e981c81fb534b3c65da8e2b9f3393dde8d1cb3f231afbf3795f223"
     },
     "ulppl:5:60": {
       "status": "constrained_review",
@@ -114,8 +109,8 @@
     },
     "upper_lower:3:90": {
       "status": "constrained_review",
-      "prescriptionHash": "04a433919eb8ce4a46a92ded34d243cb10db5a5061edbd5411794d7bd5e3a550",
-      "disclosedWeeksHash": "5390ab1e1fecc6e0cbca528cac472263a37626649edd82edb347c9d4017e9512"
+      "prescriptionHash": "2c0b96e05039ca93ea2f560f2fdfabf74a840f75c8c8f24b43554d40449813d9",
+      "disclosedWeeksHash": "f4d145c006ca0957dcad5322ead4f5c70af2752a7f60cbd5bedded8e2fe2e144"
     },
     "upper_lower:4:40": {
       "status": "constrained_review",
@@ -124,19 +119,19 @@
     },
     "upper_lower:4:60": {
       "status": "constrained_review",
-      "prescriptionHash": "9333b5ba676c0d85e1e65902ab4d779de2adc94cec0c2be0983cd2823b71a4a0",
-      "disclosedWeeksHash": "3753e5f8f2fb484609103ab6ac6636b040bfd8bda28199ea945cf6dd508b580a"
+      "prescriptionHash": "a2e5a1814d782f7931978d5537e4e41c16ee569144a322f901817fb066c6e842",
+      "disclosedWeeksHash": "34d6e825a47036f7869e2f46b3ce6b764073fd30ebfea1ced1eab83d430c13f9"
     },
     "upper_lower:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "87722b85695e6c57201ea47c6cb2030a14ad4e5cf81340c58758aa160421b18c",
-      "disclosedWeeksHash": "538cd518ddc1dab5547f649621897ba4b69af2d157af3820ede5bb3e9eb770c9"
+      "prescriptionHash": "175edbea6770ff0dc6b2868a22157a43c60e6eeaa2f62e402f8a2bc2f0b10e58",
+      "disclosedWeeksHash": "42d792f75f30c3e8cece1130b39055a8c8dd59de7a93a21a0a12f7fc22258da8"
     },
     "upper_lower:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "c0a118916c6846024f0638fa73efa598c739ca6fbd6bdd1e3250bb67a3a7ad3c",
-      "disclosedWeeksHash": "2769b467927e359a5d007f4a681b91cd6810b3a286eb59983881a8e1571ad548"
+      "prescriptionHash": "ce28279ac76cc1646ca4a7dc773e110cfe3acaf583dadb97d3c893918a7a62a9",
+      "disclosedWeeksHash": "f59eecb7ef1ad155d926eee9fad85f2d9112dfd81b7b05c212204b4df9bf74db"
     }
   },
-  "sourceWorkflow": "local re-freeze for build 1115: auto progression matches the original engine (owner-requested)"
+  "sourceWorkflow": "local re-freeze for build 1129: focus volume on long days (owner-requested)"
 }

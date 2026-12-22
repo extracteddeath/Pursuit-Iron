@@ -5853,6 +5853,58 @@ test('session-only substitution audits and executes one replacement while retain
 });
 
 
+// Haiden, Dec 22: "Cable Curl can't replace Machine Curl today: session
+// substitution plan review required." An Auto Coach (continuous) plan may
+// swap one exercise for one session. The swapped sets are performed work
+// in the slot, never comparable evidence for the planned exercise.
+test('continuous plan allows a one-session swap and counts it as non-comparable work',async()=>{
+    const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+    const preferences={split:'full_body'},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
+        requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,
+        restSeconds:90,role:'hypertrophy_isolation'});
+    const phase=id=>({id,phase:'hypertrophy_accumulation',weeks:1,doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:3,maxBarbellVisits:0}],
+        visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
+        minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000});
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
+        catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
+        phases:[phase('h1'),phase('h2'),phase('h3')]}};
+    const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
+        operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
+        preferences,construction,calendar:{},recordConstructionRecipe:true});
+    let w=(await applyPlanOperation(initial,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    w.plans[0].continuous=continuousPreset('auto_coach').configuration;
+    const req=startReq(w,'2026-12-01','continuous-swap'),choice={slotId:'upper:curl',exerciseId:'cable_curl'};
+    const reviewed=reviewSessionOnlySubstitution(w,{...req,choice});
+    assert.equal(reviewed.status,'session_substitution_review',JSON.stringify(reviewed).slice(0,2000));
+    req.sessionSubstitution={choice,accepted:true,review:reviewed};
+    delete req.equipment.find(b=>b.slotId===choice.slotId).calibrationLoad;
+    const swapped=startScheduledWorkout(w,req);
+    assert.equal(swapped.status,'training_ready',JSON.stringify(swapped).slice(0,2000));w=swapped.workspace;
+    for(const row of w.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:row.identity.slotId===choice.slotId?30:row.target.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));w=logged.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));w=done.workspace;
+    const second=startScheduledWorkout(w,startReq(w,'2026-12-08','continuous-return'));
+    assert.equal(second.status,'training_ready',JSON.stringify(second).slice(0,2000));
+    assert.ok(second.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===choice.slotId).every(r=>r.identity.exerciseId==='db_curl'),'the planned curl returns');
+    w=complete(second.workspace).result.workspace;
+    const plan=w.plans[0],weekId=plan.weeks[0].id,asOf=Date.parse('2026-12-09T12:00:00Z');
+    const a=assessContinuousCoaching({plan,receipts:w.coachingReceipts,asOf,finishedWorkouts:w.finishedWorkouts});
+    const evidence=(a.evidence??[]).find(e=>e.weekId===weekId);
+    assert.ok(evidence,JSON.stringify(a).slice(0,1500));
+    assert.equal(evidence.performed,6,'both slots count as performed work');
+    assert.equal(evidence.comparable,3,'only the planned extension is comparable');
+    // A receipt that claims a swap from another exercise is still refused as evidence.
+    const forged=structuredClone(w.coachingReceipts);
+    forged.find(r=>r.identity.slotId===choice.slotId).sessionSubstitution.sourceExerciseId='hammer';
+    const b=assessContinuousCoaching({plan,receipts:forged,asOf,finishedWorkouts:w.finishedWorkouts});
+    assert.ok(!(b.evidence??[]).some(e=>e.weekId===weekId));
+});
+
 for(const topBackoff of [false,true])test('first strength discovery '+(topBackoff?'top backoff':'straight')+' preserves warmup actuals and cold replay',async()=>{
     const {compileTopBackoff}=await import('./strength-scheme.mjs');
     let w=setup(),p=w.plans[0];p.preferences.includeWarmups=true;

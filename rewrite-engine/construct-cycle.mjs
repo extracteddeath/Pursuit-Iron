@@ -27,7 +27,9 @@ function acceptablePeakSpread(before,after){
     const spread=a=>Math.max(...a.days.map(d=>d.seconds))-Math.min(...a.days.map(d=>d.seconds));
     const longest=Math.max(...after.days.map(d=>d.seconds));
     const beforeLongest=Math.max(...before.days.map(d=>d.seconds));
-    return spread(after)<=spread(before)+300&&longest<=beforeLongest+300;
+    // Keeping familiar exercises in a taper may widen the gap between the
+    // shortest and longest day by ten minutes; the longest day by five.
+    return spread(after)<=spread(before)+600&&longest<=beforeLongest+300;
 }
 // The unconstrained familiar search can meet every dose target with a
 // different number of working sets. Before rejecting it for changing the
@@ -96,9 +98,16 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     if(a.ledgers.some(t=>t.id.startsWith('fatigue.')&&actual.get(t.id)>t.actual))return record(baseline,'FATIGUE_INCREASED');
     const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*(contract.targets.find(x=>x.id===t.id)?.weight??1),0);
     if(a.workingSets!==b.workingSets)return record(baseline,'WORKING_SET_COUNT_CHANGED');
-    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return record(baseline,'FOCUS_DOSE_REDUCED');
-    if(deficit(b)>deficit(a))return record(baseline,'PREFERRED_DOSE_REDUCED');
-    if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return record(baseline,'TOTAL_TIME_INCREASED');
+    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual&&(!boundedClockTradeoff||actual.get(t.id)<Math.min(t.preferred,t.actual-1000))))return record(baseline,'FOCUS_DOSE_REDUCED');
+    // In a taper, a familiar week may give up a little dose to avoid a new
+    // exercise: a focus target may lose one set, or more while it stays at
+    // its preferred dose; about one focused set of preferred dose in all
+    // (deficits are weighted); never a minimum (the audit holds every floor).
+    if(deficit(b)>deficit(a)+(boundedClockTradeoff?4000:0))return record(baseline,'PREFERRED_DOSE_REDUCED');
+    // A taper may spend up to four more minutes in the week to keep
+    // exercises the lifter already knows instead of introducing new ones.
+    const extra=b.days.reduce((n,d)=>n+d.seconds,0)-a.days.reduce((n,d)=>n+d.seconds,0);
+    if(extra>(boundedClockTradeoff?240:0))return record(baseline,'TOTAL_TIME_INCREASED');
     // Preserve the verified daily clock balance as well as total duration.
     const spread=audit=>Math.max(...audit.days.map(d=>d.seconds))-Math.min(...audit.days.map(d=>d.seconds));
     if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return record(baseline,'DAY_BALANCE_REGRESSED');
@@ -283,14 +292,21 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 const previous=previousLedger.get(requirement.id);
                 if(previous===undefined)
                     return fail('MISSING_PREDECESSOR_DOSE', {...where,targetId:requirement.id},completed);
-                const referenceMinimum=Math.ceil(previous*requirement.permille/1000);
-                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 const target=targets.find(t=>t.id===requirement.id);
+                // Continuity protects a focused muscle's dose. Between training
+                // blocks it keeps its share of the raised dose; in a peak or
+                // deload it never asks for more than the ordinary preferred
+                // dose, so the taper is not held at the raised level.
+                const productive=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
+                const referenceMinimum=Math.min(Math.ceil(previous*requirement.permille/1000),
+                    Number.isInteger(target.basePreferred)&&!productive?Math.max(target.min,target.basePreferred):Infinity);
+                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 if(minimum>target.max)
                     return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
                         previous,minimum,maximum:target.max},completed);
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
+                if(Number.isInteger(target.basePreferred))target.basePreferred=Math.max(target.basePreferred,target.min);
                 continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille,
                     ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
                         reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});
@@ -319,7 +335,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
-                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:{}),
+                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
+                ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
                 ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,

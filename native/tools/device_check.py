@@ -190,7 +190,7 @@ shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
-tap('#finish_early_save_button', settle=8)
+tap('Save workout', settle=8)  # sheets are their own window, without tags
 shot('recap')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')

@@ -49,9 +49,9 @@ function validFirstStrengthDiscovery(ex,input){
         ex.targets.length!==warmups.length+work.length)return false;
     const top=scheme!==undefined;
     if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
-        scheme.phase!=='strength_accumulation'||scheme.curve&&scheme.curve.week!==1||scheme.sets!==work.length:
-        !validProgressionContext(context)||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
-        !['double','linear','dynamic'].includes(context.method)||context.straightCurve&&context.straightCurve.week!==1||
+        scheme.sets!==work.length:
+        !validProgressionContext(context)||context.phase==='recovery'||
+        !['double','linear','dynamic'].includes(context.method)||
         context.sets!==work.length)return false;
     return work.every((t,i)=>{
         const expected=top?scheme.rows[i]:context;
@@ -72,7 +72,7 @@ function validUnsetLoadExercise(ex,input){
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         (['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||manual&&['primary_strength','secondary_strength'].includes(ex.role))&&
         validProgressionContext(context)&&(bodyweight?context.method==='ladder':['double','dynamic','linear'].includes(context.method))&&
-        ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)&&
+        context.phase!=='recovery'&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
         !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&

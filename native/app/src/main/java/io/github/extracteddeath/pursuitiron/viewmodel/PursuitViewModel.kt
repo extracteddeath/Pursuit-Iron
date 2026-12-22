@@ -22,7 +22,9 @@ import iron.shared.answerDraft
 import iron.shared.coach
 import iron.shared.draftNextBlock
 import iron.shared.planWeeks
+import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
+import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import iron.shared.today
 
@@ -3799,28 +3801,39 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // Coach: the engine drafts, the lifter answers. Each change re-reads Today,
     // and Plan and Coach follow it.
-    fun draftNextBlock() {
+    fun draftNextBlock(reopen: String? = null) {
         _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = true)
         viewModelScope.launch(Dispatchers.Default) {
-            val draft = runCatching { engine().draftNextBlock() }.getOrElse { iron.shared.CoachDraft.Unavailable("ENGINE_UNAVAILABLE") }
+            val draft = runCatching { engine().draftNextBlock(reopen) }.getOrElse { iron.shared.CoachDraft.Unavailable("ENGINE_UNAVAILABLE") }
             _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = false, draft = draft)
         }
     }
 
     fun answerDraft(draft: iron.shared.CoachDraft.Ready, accepted: Boolean) = coachChange(
-        done = if (accepted) "Block ${draft.block} approved" else "Draft declined. Your program is unchanged",
+        done = { if (accepted) "Block ${draft.block} approved" else "Draft declined. Your program is unchanged" },
         undoable = accepted,
         after = { openOverlay(ActiveOverlay.Coach) },
-    ) { this.answerDraft(draft.fingerprint, accepted) }
+    ) { this.answerDraft(draft, accepted) }
 
-    fun setCoachPermission(id: String, on: Boolean) = coachChange(done = null) { this.setCoachPermission(id, on) }
+    fun setCoachPermission(id: String, on: Boolean) = coachChange { this.setCoachPermission(id, on) }
 
-    fun undoCoachDecision(id: String) = coachChange(done = "Decision undone") { this.undoCoachDecision(id) }
+    fun setCoachProposalSize(size: String?) = coachChange { this.setCoachProposalSize(size) }
+
+    fun setAutoCoach(on: Boolean) {
+        var done = if (on) "Auto Coach is on" else "Auto Coach is paused. This block runs as written"
+        coachChange(done = { done }, undoable = true) {
+            val r = this.setAutoCoach(on)
+            if (r.converted) done = "Auto Coach takes over after ${r.afterWeek?.let { "week $it" } ?: "this block"}. Your current weeks stay as they are"
+            r.refused
+        }
+    }
+
+    fun undoCoachDecision(id: String) = coachChange(done = { "Decision undone" }) { this.undoCoachDecision(id) }
 
     private suspend fun engine() = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
 
     // Runs one Coach change. The engine's reason is shown when it refuses.
-    private fun coachChange(done: String?, undoable: Boolean = false, after: () -> Unit = {}, change: suspend iron.shared.SharedEngine.() -> String?) {
+    private fun coachChange(done: () -> String? = { null }, undoable: Boolean = false, after: () -> Unit = {}, change: suspend iron.shared.SharedEngine.() -> String?) {
         viewModelScope.launch(Dispatchers.Default) {
             val refused = runCatching { engine().change() }.getOrElse { "ENGINE_UNAVAILABLE" }
             refreshEngineToday()
@@ -3830,7 +3843,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }
             after()
             val undo = if (undoable) runCatching { engine().coach()?.history?.firstOrNull { it.canUndo }?.id }.getOrNull() else null
-            if (done != null && undo != null) postNotice(done, "Undo") { undoCoachDecision(undo) } else if (done != null) postNotice(done)
+            val said = done()
+            if (said != null && undo != null) postNotice(said, "Undo") { undoCoachDecision(undo) } else if (said != null) postNotice(said)
         }
     }
 

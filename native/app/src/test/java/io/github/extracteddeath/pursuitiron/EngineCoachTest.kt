@@ -22,7 +22,9 @@ import iron.shared.draftNextBlock
 import iron.shared.planWeeks
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
+import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
+import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -35,6 +37,21 @@ import java.io.File
 
 class EngineCoachTest {
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
+
+  @Test
+  fun aFixedProgramCanTurnOnAutoCoach() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices(
+        name = "Fixed", split = "full_body", count = 2, minutes = 40, phases = listOf("hypertrophy_accumulation" to 4), operation = "create_program",
+      )))
+      assertFalse(engine.coach()!!.continuous)
+      val change = engine.setAutoCoach(true)
+      assertEquals(4, change.afterWeek)
+      assertTrue(change.converted && engine.coach()!!.auto)
+      assertEquals(4, engine.planWeeks().weeks.size)
+    }
+  }
 
   @Test
   fun theNextBlockNeedsTheLiftersApproval() = runBlocking {
@@ -53,6 +70,13 @@ class EngineCoachTest {
       assertTrue(CoachText.reason(early.reason)!!.startsWith("This block isn't finished"))
       assertNull(engine.setCoachPermission("split", true))
       assertNotNull(engine.setCoachPermission("nope", true))
+      assertEquals(listOf("small", "medium", "large"), start.sizes.map { it.id })
+      assertNull(engine.setCoachProposalSize("large"))
+      assertEquals("large", engine.coach()!!.size)
+      assertNull(engine.setCoachProposalSize(null))
+      assertNull(engine.setAutoCoach(false).refused)
+      assertFalse(engine.coach()!!.auto)
+      assertNull(engine.setAutoCoach(true).refused)
 
       repeat(4) {
         val logged = engine.previewWorkout()!!.map { (slot, sets) -> LoggedExercise(slot, sets.map { LoggedSet(it.load ?: 100.0, it.reps ?: 8, 2) }) }
@@ -60,10 +84,11 @@ class EngineCoachTest {
       }
       assertTrue(engine.coach()!!.blockDone)
       val declined = engine.draftNextBlock() as CoachDraft.Ready
-      assertNull(engine.answerDraft(declined.fingerprint, false))
+      assertNull(engine.answerDraft(declined, false))
       assertEquals(2, engine.planWeeks().weeks.size)
-      val draft = engine.draftNextBlock() as CoachDraft.Ready
-      assertNull(engine.answerDraft(draft.fingerprint, true))
+      val draft = engine.draftNextBlock(reopen = engine.coach()!!.declinedId!!) as CoachDraft.Ready
+      assertEquals(declined.setsAfter, draft.setsAfter)
+      assertNull(engine.answerDraft(draft, true))
       assertEquals(2 + draft.weeks, engine.planWeeks().weeks.size)
 
       val after = engine.coach()!!

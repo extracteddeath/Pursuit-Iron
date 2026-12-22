@@ -5068,10 +5068,22 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         const personalStrength=customPhaseAction&&source.preferences.goal==='powerbuilding'&&phaseSelection&&
             phaseSelection.fromPhase!==phaseSelection.nextPhase?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
-        const result=request.construction.kind==='automatic'?
+        let result=request.construction.kind==='automatic'?
             constructionInput.reviewedTopologyEdits!==undefined?rebuildReviewedAutomaticTopology(constructionInput):
             planAutomaticCycle(constructionInput,{allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
                 ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
+        // Register I11: a plan approved through the constrained (shortfall)
+        // review must still rebuild. Retry with that review, and keep the
+        // result only when it reproduces every approved week exactly: the
+        // athlete already accepted those shortfalls, and nothing new is
+        // reduced or inferred. Any difference keeps the refusal.
+        if(result.status!=='cycle_constructed_for_review'&&source&&!coverage&&request.construction.kind==='automatic'&&
+            constructionInput.reviewedTopologyEdits===undefined&&!personalStrength){
+            const retry=planAutomaticCycle(constructionInput,{allowConstrainedReview:true});
+            const weeks=retry.proposal?.weeks;
+            if(retry.status==='cycle_constructed_for_review'&&weeks?.length===source.weeks.length&&
+                source.weeks.every((w,i)=>same(executable(w),executable(weeks[i]))))result=retry;
+        }
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),
             ...result.proposal.weeks.map(w=>({...w,absoluteWeek:w.absoluteWeek+coverage.offset}))]:result.proposal.weeks;

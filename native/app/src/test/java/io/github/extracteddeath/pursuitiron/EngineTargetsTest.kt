@@ -44,7 +44,7 @@ class EngineTargetsTest {
     val sets = plan.sets.mapIndexed { n, s -> s.copy(isLogged = n != 1, reps = 8 + n) }
     val added = sets.last().copy(id = "extra", number = 4, isUserAdded = true)
     val logged = EngineTargets.logged(listOf(plan.copy(sets = sets + added)))
-    assertEquals(listOf(0 to 8, 2 to 10), logged.exercises.single().sets.map { it.index to it.reps })
+    assertEquals(listOf(1 to 8, 3 to 10), logged.exercises.single().sets.map { it.position to it.reps })
     assertEquals(1, logged.extra)
   }
 }

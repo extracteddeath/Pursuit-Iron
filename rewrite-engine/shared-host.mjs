@@ -121,6 +121,15 @@ const USUAL=[[/tri-kickback|single|one-arm|cross-body/,'single_handle'],[/ez/,'e
     [/pushdown|cable_curl|cable-curl$|shrug|upright-row|wrist-curl|behind-back-curl/,'straight_bar'],
     [/kickback|abduction|adduction/,'ankle_strap'],[/bayesian|lateral|lat-raise|y-raise|front-raise|rear/,'single_handle']];
 function usualAttachment(id){for(const [re,a] of USUAL)if(re.test(id))return a;return 'd_handle';}
+// Attachments that do the same job for a lift. A station without the usual
+// attachment or one of these is not offered for that lift (register I23):
+// a rope-only station never becomes a kickback station.
+const SAME_JOB={single_handle:['d_handle'],d_handle:['single_handle'],v_bar:['neutral_grip'],neutral_grip:['v_bar'],
+    straight_bar:['ez_bar'],ez_bar:['straight_bar']};
+function stationAttachment(attachments,want){
+    if(attachments.length===1&&attachments[0]==='none')return 'none';
+    return [want,...(SAME_JOB[want]??[])].find(a=>attachments.includes(a))??null;
+}
 export function hostGymDraft(g){
     const unit=g?.unit==='kg'?'kg':'lb',equipment=[...new Set((g?.equipment??[]).filter(k=>typeof k==='string'))];
     const pairs=p=>(Array.isArray(p)?p:[]).filter(x=>Number.isFinite(x?.weight)&&x.weight>0&&Number.isSafeInteger(x?.pairs)&&x.pairs>0)
@@ -150,12 +159,11 @@ export function hostGymDraft(g){
         // A cable lift on each cable station, with that station's attachments;
         // the lift's usual attachment is the default.
         if(mode==='cable_stack'){
-            if(!cables.length)continue;
-            movements.push({exerciseId:e.id,defaultId:cables[0].id,variants:cables.map(t=>{
-                const attachments=hostAttachments(t.attachments),want=usualAttachment(e.id);
-                return {id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,
-                    defaultAttachmentId:attachments.includes(want)?want:attachments[0]};
-            })});
+            const want=usualAttachment(e.id);
+            const variants=cables.map(t=>{const attachments=hostAttachments(t.attachments),fit=stationAttachment(attachments,want);
+                return fit===null?null:{id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,defaultAttachmentId:fit};
+            }).filter(Boolean);
+            if(variants.length)movements.push({exerciseId:e.id,defaultId:variants[0].id,variants});
             continue;
         }
         // A machine lift only on the stations the host says it is done on.
@@ -217,18 +225,16 @@ const LB_PER_KG=2.20462262185;
 // drop: "slotId#n" keys of logged sets to leave out. With skipRefused a set
 // the engine refuses (for example a first load the registered gym can't
 // make) is skipped and listed in refused, so the rest still records.
+// Each set keeps its issued position: a set's place in the host's list (1-based),
+// or its own position. A skipped or unlogged set leaves its position empty, so
+// the next logged set never slides into it (A1 done, A2 skipped, A3 done).
+// Effort the host didn't record stays unknown, never a reported target.
+// A load in the host's unit is recorded as entered when the unit matches.
 async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false}={}){
     const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
-        .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
-        .map((x,n)=>({...x,key:e?.slotId+'#'+n})).filter(x=>!drop.has(x.key))]));
-    // A set that names its place (index, from 0, among the lift's working sets)
-    // is recorded on that set only, so a skipped set never moves the later ones
-    // up. Sets without one fill the lift's sets in order.
-    const take=(slotId,index)=>{
-        const q=logged.get(slotId);if(!q)return undefined;
-        const at=q.findIndex(x=>Number.isSafeInteger(x.index)?x.index===index:true);
-        return at<0?undefined:q.splice(at,1)[0];
-    };
+        .map((x,n)=>({...x,position:Number.isSafeInteger(x?.position)&&x.position>0?x.position:n+1,key:e?.slotId+'#'+n}))
+        .filter(x=>x.skipped!==true&&Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
+        .filter(x=>!drop.has(x.key))]));
     const refused=[];
     // Nothing logged is not a workout: start nothing.
     if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
@@ -257,12 +263,13 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         s=await session.read();
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
-        const slotId=row.identity?.slotId;
-        const set=row.kind==='working'?take(slotId,w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).findIndex(r=>r.id===row.id)):undefined;
-        const t=row.target??row.issuedTarget??{};
-        const event=set?{type:'complete',rowId:row.id,actual:{load:t.unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:set.load,unit:t.unit??'lb',reps:set.reps,
-            // Effort the lifter didn't give stays unknown; the target isn't evidence.
-            ...(Number.isSafeInteger(set.rir)?{rir:set.rir,rirSource:'reported'}:{rir:null})}}:{type:'skip',rowId:row.id};
+        const slotId=row.identity?.slotId,queue=row.kind==='working'?logged.get(slotId):null;
+        const position=row.kind==='working'?w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).indexOf(row)+1:0;
+        const at=queue?queue.findIndex(x=>x.position===position):-1,set=at>=0?queue.splice(at,1)[0]:null;
+        const t=row.target??row.issuedTarget??{},unit=t.unit??'lb',from=['lb','kg'].includes(set?.unit)?set.unit:'lb';
+        const load=!set?null:from===unit?set.load:unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:Math.round(set.load*LB_PER_KG*4)/4;
+        const effort=set&&Number.isSafeInteger(set.rir)&&set.rir>=0&&set.rir<=10?{rir:set.rir,rirSource:'reported'}:{rir:null};
+        const event=set?{type:'complete',rowId:row.id,actual:{load,unit,reps:set.reps,...effort}}:{type:'skip',rowId:row.id};
         let r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
         if(set&&r?.status!=='training_ready'&&skipRefused){
             refused.push({key:set.key,slotId:row.identity?.slotId,load:set.load,reps:set.reps,reason:r?.reason??'EVENT_REFUSED'});

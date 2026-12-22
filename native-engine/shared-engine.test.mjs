@@ -240,6 +240,27 @@ test('strength for a native host: nothing invented, then levels from logged lift
     console.log('SHARED_STRENGTH',JSON.stringify({score:v.score,level:v.level,lifts:v.lifts.map(l=>l.name+' '+l.load+' '+l.level),related:v.levels.filter(l=>l.related).map(l=>l.name+' as '+l.related),club:v.club.estimated}));
 });
 
+test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('warmups',{exerciseId:'barbell_bench',load:185})).status,'warmups_unavailable','no gym yet');
+    await ask('registerHostGym',HOME_GYM);
+    const none=await ask('warmups',{exerciseId:'barbell_bench'});
+    assert.deepEqual([none.status,none.bar,none.working,none.sets.length,none.loads[0]],['warmups_ready',45,null,0,45]);
+    const w=await ask('warmups',{exerciseId:'barbell_bench',load:187});
+    assert.equal(w.working,none.loads.filter(n=>n<=187).at(-1),'a weight the bar can make');
+    assert.deepEqual([w.sets[0].step,w.sets[0].load,w.sets[0].reps,w.sets.at(-1).step],['empty_bar',45,10,'primer']);
+    assert.ok(w.sets.every((x,i)=>none.loads.includes(x.load)&&x.load<w.working&&(!i||x.load>w.sets[i-1].load)),JSON.stringify(w.sets));
+    assert.equal((await ask('warmups',{exerciseId:'barbell_bench',load:187,openWithBar:false})).sets[0].step,'ramp');
+    assert.equal((await ask('warmups',{exerciseId:'barbell_bench',load:20})).working,45);
+    assert.equal((await ask('warmups',{exerciseId:'barbell_bench',load:185,preset:'nope'})).reason,'UNKNOWN_WARMUP_PRESET');
+    await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]});
+    const q=(await ask('previewWorkout')).exercises,main=q.filter(x=>x.warmups.length);
+    assert.ok(main.length>0&&main.length<q.length,'main lifts only: '+JSON.stringify(q.map(x=>[x.slotId,x.warmups.length])));
+    assert.ok(main.every(x=>x.warmups.every(y=>y.load===null&&y.reps>0)),'no weight is guessed before the first workout');
+    console.log('SHARED_WARMUPS',JSON.stringify({bench:w.sets.map(x=>x.load+'x'+x.reps),planned:main.map(x=>x.slotId+' '+x.warmups.map(y=>y.reps).join('/'))}));
+});
+
 test('schedule for a native host: fixed weekdays, training early and late, moving, skipping and undoing',{timeout:900000},async()=>{
     let saved=null,host;
     const day=async d=>{host=bareEngine();await host.open(saved,d);};

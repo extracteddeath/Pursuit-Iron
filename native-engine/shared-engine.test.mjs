@@ -151,6 +151,14 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
 
+test('a strength goal gets main lifts; without the goal nothing is added',{timeout:600000},async()=>{
+    const roles=async extra=>{const host=bareEngine();await host.open(null,'2026-12-14');
+        assert.equal((await host.call('createPlanFromChoices',{...CHOICES,phases:[{phase:'strength_accumulation',weeks:4}],...extra})).result.status,'transaction_committed');
+        return (await host.call('read')).result.view.plan.weeks[0].sessions.flatMap(s=>s.exercises).filter(e=>e.prescription.role==='primary_strength').map(e=>e.exerciseId).sort();};
+    assert.deepEqual(await roles({mainLifts:'strength'}),['back_squat','barbell_bench','conventional_deadlift']);
+    assert.deepEqual(await roles({}),[]);
+});
+
 test('a gym picked item by item: the list, and a program that fits it',{timeout:600000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const g=(await host.call('gymGear')).result,ids=g.groups.flatMap(x=>x.items.map(i=>i.id));

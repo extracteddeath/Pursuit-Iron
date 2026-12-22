@@ -21,13 +21,13 @@ import {builderCycleDefaults} from './adapters/Builder.js';
 import {StrengthScreen} from './screens/strength.js';
 import {LibraryScreen} from './screens/library.js';
 import {BoardView} from './board.js';
+import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
 import {ThemesScreen} from './screens/themes.js';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
-const ALIAS={BuilderPath:'BuilderEquipment',Program:'ProgramEditor',DayEditor:'ProgramEditor',today:'Main',plan:'Plan',progress:'Progress',library:'Exercises',you:'You',prep:'WorkoutPrep'};
 // Which routes ui-next owns. Everything else falls back to classic.
 export const PORTED=new Set(['Main','WorkoutPrep','Themes',...Object.keys(ADAPTERS)]);
 
@@ -87,9 +87,9 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         for(let i=0;i<40;i++){s=await session.read();if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
         screenRef.current=s;setScreen(s);return s;},[session]);
     const go=useCallback((name,params={})=>{
-        // Tablet boards link to "<Name>Tablet"; routes are phone names.
-        name=String(name).replace(/Tablet$/,'');
-        name=ALIAS[name]??name;
+        const to=resolveRoute(name,params);
+        if(to.notice){setSnack(to.notice);return;}
+        name=to.name;params=to.params;
         // Boards link "Start workout" straight to Workout; without a workout in
         // progress that means the start review first.
         if(name==='Workout'&&!(screenRef.current?.freestyleView??screenRef.current?.view)?.activeWorkout)name='WorkoutPrep';

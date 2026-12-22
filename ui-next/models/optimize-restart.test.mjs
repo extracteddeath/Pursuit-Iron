@@ -34,3 +34,23 @@ test('a plan made on the current engine keeps the ordinary restart',async()=>{
     await a.review('restart');
     assert.equal(calls[0].operation,'restart');
 });
+test('Plan › Optimize opens on the optimize review and changes nothing by itself',async()=>{
+    const calls=[],a=new OptimizeRefreshAdapter({session:sessionFor(calls),screen:{...screen,hasArchivedLoadReference:false},params:{optimize:'1'},refresh:async()=>screen});
+    a.mount();await settle();
+    assert.deepEqual(calls.map(c=>c.operation),['optimize']);
+    assert.equal(a.renderVals().st.s1,true,'waits on the review for approval');
+});
+test('an unchanged review never offers Undo, which would reverse an earlier change',async()=>{
+    const session={reviewReconstruction:async()=>({status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE'})};
+    const a=new OptimizeRefreshAdapter({session,screen:{...screen,hasArchivedLoadReference:false},params:{optimize:'1'},refresh:async()=>screen});
+    a.mount();await settle();
+    const v=a.renderVals();
+    assert.equal(v.st.s3,false,'the done screen with Undo stays closed');assert.equal(v.st.s0,true);
+    assert.match(v.toast,/No changes needed/);
+});
+test('a program from the old app says what to do when it cannot be optimized',async()=>{
+    const session={reviewReconstruction:async()=>({status:'operation_unresolved',reason:'SAVED_CONSTRUCTION_REVIEW_REQUIRED'})};
+    const a=new OptimizeRefreshAdapter({session,screen:{...screen,hasArchivedLoadReference:false},params:{optimize:'1'},refresh:async()=>screen});
+    a.mount();await settle();
+    assert.match(a.renderVals().toast,/came from the old app.*A new program can/);
+});

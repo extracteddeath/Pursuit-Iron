@@ -3817,7 +3817,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun undoCoachDecision(id: String) = coachChange(done = "Decision undone") { this.undoCoachDecision(id) }
 
-    private fun engine() = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+    private suspend fun engine() = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
 
     // Runs one Coach change. The engine's reason is shown when it refuses.
     private fun coachChange(done: String?, undoable: Boolean = false, after: () -> Unit = {}, change: suspend iron.shared.SharedEngine.() -> String?) {

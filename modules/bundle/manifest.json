@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-GMPHG3V2.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-GWMLYIXS.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-JNLPDKCI.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-LKNT53BA.js"
   },
   "inputs": {
-    "files": 469,
-    "aggregate": "8c1320d1e031de5e6b4b1f71ddbb74b9be18ef3cd3725bed6b925b0edba32c25"
+    "files": 471,
+    "aggregate": "5cbc00e30bb9738fb6d106d070cd5523012842a69de7ff1c0c1151e7c21809ba"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -444,6 +444,7 @@
     "ui-next/models/discovery-trends.mjs",
     "ui-next/models/exercise-filters.mjs",
     "ui-next/models/gear.mjs",
+    "ui-next/models/gym-fit.mjs",
     "ui-next/models/history-edit.mjs",
     "ui-next/models/lift-info.mjs",
     "ui-next/models/logger-clock.mjs",
@@ -466,6 +467,7 @@
     "ui-next/screens/builder-equipment.js",
     "ui-next/screens/cycle-editor.js",
     "ui-next/screens/cycle.js",
+    "ui-next/screens/gym-fit.js",
     "ui-next/screens/gym-loads.js",
     "ui-next/screens/hold-timer.js",
     "ui-next/screens/library.js",

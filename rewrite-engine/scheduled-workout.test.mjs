@@ -6096,7 +6096,7 @@ test('partial default gym starts with mixed exact stock and scoped manual actual
 });
 
 
-for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,false],[true,true],[true,true,true,false],[true,true,true,true]])test('actual live substitution preserves completed sets and original progression with atomic reviewed replacement '+(multi?(multiBlocked?'cumulative visit cap':'multiple partial substitutions'):firstExposure?'registered first exposure':partial?'partial':'full'),async()=>{
+for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,false],[true,true],[true,true,true,false],[true,true,true,true]])test('actual live substitution preserves completed sets and original progression with atomic reviewed replacement '+(multi?(multiBlocked?'split lifts stay one visit at the cap':'multiple partial substitutions'):firstExposure?'registered first exposure':partial?'partial':'full'),async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {reviewScheduledLiveSubstitution}=await import('./scheduled-workout.mjs');
@@ -6205,9 +6205,13 @@ for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,fal
         const secondChoice={sourceSlotId:secondSlot,exerciseId:opt.exerciseId,gymId:opt.gymId,equipmentInstanceId:opt.equipmentInstanceId,attachmentId:opt.attachmentId,unit:opt.unit,load:35};
         const second=await screen.reviewLiveSubstitution({...query(),choice:secondChoice});
         if(multiBlocked){
-            assert.equal(second.reason,'LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',JSON.stringify(second).slice(0,3000));
+            // B1133 (register I26): a lift split after logged sets is still one
+            // visit of the day, so a day already at its visit cap (2 lifts,
+            // cap 3) takes a second split. Session time is still audited.
+            assert.equal(second.status,'live_substitution_review',JSON.stringify(second).slice(0,3000));
+            assert.ok(second.audit.afterSeconds<=1800);
             assert.deepEqual(w,priorState);
-            console.log('M3E_CUMULATIVE_SUBSTITUTION_CAP_REFUSED',JSON.stringify({actualScreen:true,firstAccepted:true,secondRefused:true,unchanged:true}));
+            console.log('M3E_CUMULATIVE_SUBSTITUTION_SPLITS_ONE_VISIT',JSON.stringify({actualScreen:true,firstAccepted:true,secondReviewed:true,unchanged:true}));
         }else{
             assert.equal(second.status,'live_substitution_review',JSON.stringify(second).slice(0,3000));
             assert.equal(second.audit.beforeSets,reapplied.audit.afterSets);

@@ -331,6 +331,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!planId)return planWeeks(s);
             for(let offset=0,more=true;more;offset+=50){
                 const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                // A program with no finished workout yet has no history: nothing done.
+                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
                 if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }

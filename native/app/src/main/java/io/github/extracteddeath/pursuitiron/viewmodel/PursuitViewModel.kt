@@ -378,7 +378,17 @@ data class PursuitUiState(
                 recordProfile = recordFor(activeExercise),
                 gym = activeGym,
                 activeInjuries = injuries,
-            )
+            ).let { local ->
+                // The engine that built this workout sets the next weight and reps, so the
+                // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
+                if (engineWorkoutPlanId == null || ':' !in activeExercise.id || activeExercise.percentageScheme != null) local
+                else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
+                    local.copy(
+                        shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
+                        whyDetail = "Your next weight and reps for this lift come from the sets you log here.", perSetAdvice = emptyMap(),
+                    )
+                }
+            }
         }
 
     val sessionReadiness: CoachGuardrails.ReadinessAssessment

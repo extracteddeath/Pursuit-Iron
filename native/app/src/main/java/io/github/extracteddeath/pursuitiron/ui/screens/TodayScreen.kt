@@ -79,7 +79,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
-import io.github.extracteddeath.pursuitiron.model.formatRirRange
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
@@ -102,6 +101,8 @@ fun TodayScreen(
     onSelectMood: (ReadinessMood) -> Unit,
     onToggleOutline: () -> Unit,
     onToggleRestDayPreview: () -> Unit,
+    /** The engine says today is a rest day, not the lifter's own preview of one. */
+    restDay: Boolean,
     onQuickWorkout: () -> Unit,
     onBuildProgram: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -217,7 +218,7 @@ fun TodayScreen(
 
                 item {
                     if (uiState.isRestDayPreview) {
-                        RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory), onSwitchBack = onToggleRestDayPreview)
+                        RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory), onSwitchBack = onToggleRestDayPreview.takeUnless { restDay })
                     } else {
                         FeelingReadinessCard(
                             selectedMood = uiState.selectedMood,
@@ -616,7 +617,7 @@ private fun RestDayHeroCard(
                         .height(48.dp)
                         .testTag("rest_see_tomorrow_button"),
                 ) {
-                    Text("See tomorrow", style = MaterialTheme.typography.labelLarge)
+                    Text("See plan", style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onTrainAnyway,
@@ -635,7 +636,7 @@ private fun RestDayHeroCard(
 }
 
 @Composable
-private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: () -> Unit) {
+private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: (() -> Unit)?) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -643,7 +644,7 @@ private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Recovery", style = MaterialTheme.typography.titleMedium)
-            Surface(
+            if (onSwitchBack != null) Surface(
                 onClick = onSwitchBack,
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -941,17 +942,8 @@ private fun SessionOutlineCard(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    val rirRange = if (ex.sets.isNotEmpty()) {
-                                        formatRirRange(
-                                            ex.sets.minOf { it.targetRirLow },
-                                            ex.sets.maxOf { it.targetRirHigh },
-                                        )
-                                    } else null
-                                    val summaryText = if (rirRange != null && !ex.setSummary.contains("RIR")) {
-                                        "${ex.setSummary} @ $rirRange"
-                                    } else ex.setSummary
                                     Text(
-                                        text = summaryText,
+                                        text = ex.setSummary,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,

@@ -56,6 +56,8 @@ object EngineTargets {
 
   private fun withSets(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double): WorkoutExercise {
     if (planned.isNullOrEmpty()) return exercise
+    // Today's dose ("3 × 4–6"): the range to aim in while the lift has no weight yet.
+    val range = Regex("×\\s*(\\d+)–(\\d+)").find(exercise.setSummary)?.destructured?.let { (lo, hi) -> lo.toInt()..hi.toInt() }
     val sets = planned.mapIndexed { n, p ->
       val lbs = p.load?.let { if (p.unit == "kg") it * LB_PER_KG else it }
       val reps = p.reps ?: exercise.sets.getOrNull(n)?.reps ?: 0
@@ -74,7 +76,7 @@ object EngineTargets {
         isLogged = p.done,
         restSeconds = p.restSeconds,
       ).withLoad(lbs ?: 0.0).let { set ->
-        set.copy(targetLabel = listOfNotNull(lbs?.let { "${set.loadText} lb" }, "$reps reps", "$rir RIR").joinToString(" · "))
+        set.copy(targetLabel = listOfNotNull(lbs?.let { "${set.loadText} lb" }, if (lbs == null && range != null && reps in range) "${range.first}–${range.last} reps" else "$reps reps", "$rir RIR").joinToString(" · "))
       }
     }
     return exercise.copy(

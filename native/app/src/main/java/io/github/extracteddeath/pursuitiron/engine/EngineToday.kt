@@ -60,7 +60,9 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
     savedPrograms = listOf(shown) + savedPrograms.filterNot { it.id == shown.id },
     activeProgramId = shown.id,
     selectedWeek = program.week,
-    workoutTitle = today.title ?: workoutTitle,
+    // On a rest day the title is about the day ("Recover"); the workout keeps its own name.
+    workoutTitle = (if (today.state == "rest") today.days.firstOrNull { it.next }?.title else today.title) ?: workoutTitle,
+    isRestDayPreview = isRestDayPreview || today.state == "rest",
     workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises,
     planDays = days,
     weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,

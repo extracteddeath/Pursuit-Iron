@@ -415,7 +415,7 @@ internal fun ActiveSetExpandedCard(
                                 )
                             }
                             Text(
-                                text = "e1RM $liveE1rm",
+                                text = if (liveE1rm > 0) "e1RM $liveE1rm" else "e1RM —",
                                 style = MonoStatSmall,
                                 color = extended.onAmplifierContainer,
                                 fontWeight = FontWeight.Bold,
@@ -487,7 +487,7 @@ internal fun ActiveSetExpandedCard(
                                     }
                                 }
                                 Text(
-                                    text = "e1RM $liveE1rm lb",
+                                    text = if (liveE1rm > 0) "e1RM $liveE1rm lb" else "e1RM —",
                                     style = MonoStatSmall,
                                     color = if (livePrLabel != null) extended.amberAccent else MaterialTheme.colorScheme.primary,
                                     fontWeight = if (livePrLabel != null) FontWeight.Bold else FontWeight.Medium,

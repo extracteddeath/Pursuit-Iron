@@ -37,7 +37,7 @@ class EngineTargetsTest {
     assertEquals(listOf(0, 220), shown.sets.map { it.weightLbs })
     assertEquals(listOf(false, true), shown.sets.map { it.isLogged })
     assertEquals(150, shown.defaultRestSeconds)
-    assertEquals("8 reps · 2 RIR", shown.sets[0].targetLabel)
+    assertEquals("no weight yet: the lift's own range", "6–8 reps · 2 RIR", shown.sets[0].targetLabel)
     assertEquals("220.5 lb · 6 reps · 1 RIR", shown.sets[1].targetLabel)
   }
 
@@ -91,5 +91,23 @@ class EngineTargetsTest {
     assertEquals("warm-ups are not working sets", 1, shown.sets.size)
     assertEquals(listOf("Chest") to listOf("Front delts"), shown.primaryMuscles to shown.secondaryMuscles)
     assertEquals(true to 35, shown.usesBarbell to shown.barWeightLbs)
+  }
+
+  @Test
+  fun aLiftWithoutAWeightShowsItsRepRange() {
+    val exercise = PursuitUiState().activeExercise.copy(id = "d1:barbell_bench", setSummary = "3 × 4–6")
+    val shown = EngineTargets.apply(exercise, listOf(PlannedSet(null, "lb", 4, 3, 180, false), PlannedSet(185.0, "lb", 5, 3, 180, false)))
+    assertEquals(listOf("4–6 reps · 3 RIR", "185 lb · 5 reps · 3 RIR"), shown.sets.map { it.targetLabel })
+  }
+
+  @Test
+  fun theEngineNotThePreviewRulesAdvisesOnItsLifts() {
+    val lift = PursuitUiState().activeExercise.copy(id = "d1:barbell_bench", setSummary = "3 × 4–6", progressionMethod = "Double progression · weight set in workout")
+    val state = PursuitUiState(workoutExercises = listOf(EngineTargets.apply(lift, listOf(PlannedSet(null, "lb", 4, 3, 180, false)))))
+    val local = state.activeEngineEvaluation
+    assertEquals("nothing is a cap before it is logged", emptyList<String>(), local.perSetAdvice.values.map { it.badge }.filter { it == "CAP HIT" })
+    val engine = state.copy(engineWorkoutPlanId = "plan").activeEngineEvaluation
+    assertEquals(0, engine.perSetAdvice.size)
+    assertEquals("Double" to "Double progression", engine.shortBadge to engine.whyHeadline)
   }
 }

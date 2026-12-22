@@ -202,7 +202,7 @@ object ProgressionEngine {
                     val recR = if (allHitCeiling) floor else (set.lastReps + 1).coerceAtMost(ceil)
                     val badge = when {
                         allHitCeiling -> "+$step READY"
-                        set.reps >= ceil && set.rir <= set.targetRirHigh -> "CAP HIT"
+                        set.isLogged && set.reps >= ceil && set.rir <= set.targetRirHigh -> "CAP HIT"
                         else -> "GOAL $ceil"
                     }
                     advice[set.id] = ProgressionSetAdvice(
@@ -210,7 +210,7 @@ object ProgressionEngine {
                         badge = badge,
                         recommendedWeightLbs = recW,
                         recommendedReps = recR,
-                        tone = if (allHitCeiling || (set.reps >= ceil && set.rir <= set.targetRirHigh)) AdviceTone.Positive else AdviceTone.Neutral,
+                        tone = if (allHitCeiling || (set.isLogged && set.reps >= ceil && set.rir <= set.targetRirHigh)) AdviceTone.Positive else AdviceTone.Neutral,
                     )
                 }
             }

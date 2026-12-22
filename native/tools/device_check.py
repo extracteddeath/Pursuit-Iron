@@ -39,7 +39,18 @@ def shot(name):
     count += 1
     with open(f'{out}/{count:02d}-{name}.png', 'wb') as f:
         f.write(adb('exec-out', 'screencap', '-p', raw=True))
-    texts = [t for n in nodes() if (t := n.get('text') or n.get('content-desc'))]
+    seen = nodes()
+    texts = [t for n in seen if (t := n.get('text') or n.get('content-desc'))]
+    # Android's status bar takes taps in its strip: nothing to press may sit there.
+    bar = re.search(r'statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]', adb('shell', 'dumpsys', 'window'))
+    height = int(bar.group(1)) if bar else 0
+    for n in seen:
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
+        if n.get('package') == APP and n.get('clickable') == 'true' and y2 > y1 and (y1 + y2) // 2 < height:
+            problems.append(f'{name}: {n.get("resource-id") or n.get("content-desc")} is under the {height}px status bar')
+            print(f'!! {problems[-1]}', flush=True)
+    if not height:
+        print('no status bar height found', flush=True)
     print(f'== {count:02d} {name}: ' + ' | '.join(texts)[:1500], flush=True)
 
 
@@ -99,20 +110,33 @@ def back():
     time.sleep(2)
 
 
+
+def state(when):
+    keep = r'mWakefulness=|mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen|mStayOn=|screen_off_timeout|mTopResumedActivity|ResumedActivity:'
+    text = adb('shell', 'dumpsys', 'power') + adb('shell', 'dumpsys', 'window') + adb('shell', 'dumpsys', 'activity', 'activities')
+    print(f'STATE {when}: ' + ' / '.join(dict.fromkeys(x.strip()[:130] for x in text.splitlines() if re.search(keep, x))), flush=True)
+
+
+state('as booted')
+adb('shell', 'svc', 'power', 'stayon', 'true')
+adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+adb('shell', 'wm', 'dismiss-keyguard')
+time.sleep(3)
+state('woken')
+
 launch()
 shot('onboarding')
-print(adb('shell', 'wm', 'size').strip(), [n for n in nodes() if n.get('resource-id', '').endswith(('skip_button', 'next_button'))])
-tap('#onboarding_skip_button')
-if not find(TABS['plan'], wait=15):
-    # Is it this control, taps in general, or animations being off?
-    log()
-    print(adb('shell', 'dumpsys', 'window', 'windows')[:200], [x.strip() for x in adb('shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in x or 'mFocusedApp' in x])
-    tap('Continue'); shot('continue-tapped')
-    adb('shell', 'am', 'force-stop', APP); scale(1); launch(); shot('animations-on')
-    tap('#onboarding_skip_button'); time.sleep(5); shot('skip-with-animations')
-    if not find(TABS['plan'], wait=10):
-        log(); print('DEVICE_CHECK FAILED setup does not close'); sys.exit(1)
-    problems.append('setup does not close with animations off')
+# First launch, five times over: Skip must close setup on its first tap.
+for n in range(5):
+    if n:
+        adb('shell', 'pm', 'clear', APP); launch()
+    tap('#onboarding_skip_button')
+    if find(TABS['plan'], wait=15):
+        continue
+    problems.append(f'Skip did nothing on fresh start {n + 1}')
+    shot('skip-did-nothing'); log(); state('after a dead tap')
+    print('DEVICE_CHECK FAILED', problems)
+    sys.exit(1)
 shot('today-empty')
 for tab in ['plan', 'progress', 'exercises', 'you']:
     tap(TABS[tab])
@@ -148,6 +172,32 @@ shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
+
+
+def expect(what, *texts):
+    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
+    for t in texts:
+        if not re.search(t, seen):
+            problems.append(f'{what}: no "{t}"')
+            print(f'!! {what}: no "{t}"', flush=True)
+
+
+# Log a set, finish, and see it kept.
+for _ in range(9):
+    tap('Increase Weight · lb', settle=1)
+tap('#active_set_log_button', settle=4)
+shot('set-logged')
+expect('one set logged', r'\b1/\d+ sets')
+tap('#workout_finish_early_button')
+shot('finish-sheet')
+tap('Save workout', settle=8)  # sheets are their own window, without tags
+shot('recap')
+tap('#recap_done_button', scroll=6, settle=6)
+shot('today-after')
+alive('finish')
+tap(TABS['you'])
+shot('you-after')
+expect('history kept', r'1\D+workouts? logged')
 
 # A cold start must come back to the same place.
 adb('shell', 'am', 'force-stop', APP)

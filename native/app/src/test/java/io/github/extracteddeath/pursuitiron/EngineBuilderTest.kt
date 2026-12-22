@@ -174,6 +174,9 @@ class EngineBuilderTest {
       assertEquals(today.days.map { it.title }, shown.planDays.map { it.title })
       assertEquals(today.program!!.week, shown.selectedWeek)
       assertEquals("Linked ULPPL", shown.activeProgram.name)
+      // A rest day is about the day: the workout keeps its own name.
+      val rest = linked.withEngineToday(today.copy(state = "rest", title = "Recover"))
+      assertEquals(today.days.first { it.next }.title to true, rest.workoutTitle to rest.isRestDayPreview)
       // The real state keeps its own program; only Today's copy changes.
       assertEquals(unlinked.activeProgramId, linked.activeProgramId)
     }

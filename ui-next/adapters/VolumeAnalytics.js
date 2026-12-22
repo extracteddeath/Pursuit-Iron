@@ -29,10 +29,13 @@ export class VolumeAnalyticsAdapter extends Adapter{
         const wi=S.wk??weeks.length-1,w=weeks[wi],mode=S.mode;
         const led=Object.fromEntries((plan?.weeks?.find(x=>x.id===w.weekId)?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
         const df=w.directAndFractional??{};
-        const muscles=Object.keys(LABEL).filter(m=>(df['direct.'+m]??0)>0||(led[m]?.actual??0)>0||(df['fractional.'+m]??0)>0);
-        const top=Math.max(12,...muscles.map(m=>Math.max(k(df['fractional.'+m]),k(led[m]?.max),k(led[m]?.actual))));
+        // Back is shown as lats, upper back and lower back (as on the plan);
+        // regional credited work comes from the region ledgers.
+        const fr=m=>df[(m==='lats'||m==='upper_back')&&df['region.'+m]!==undefined?'region.'+m:'fractional.'+m];
+        const muscles=Object.keys(LABEL).filter(m=>m!=='back'&&((df['direct.'+m]??0)>0||(led[m]?.actual??0)>0||(fr(m)??0)>0));
+        const top=Math.max(12,...muscles.map(m=>Math.max(k(fr(m)),k(led[m]?.max),k(led[m]?.actual))));
         const pc=v=>(Math.min(v,top)/top*100).toFixed(1)+'%';
-        const rows=muscles.map(m=>{const d=k(df['direct.'+m]),f=k(df['fractional.'+m]),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
+        const rows=muscles.map(m=>{const d=k(df['direct.'+m]),f=k(fr(m)),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
             const lo=k(l?.min),hi=k(l?.max);
             return {m:LABEL[m],d:mode===1?(l?'plan '+n(p):'not planned'):mode===0?n(d)+' direct + '+n(c)+' credited':n(d)+' direct + '+n(c)+' credited'+(l?' · plan '+n(p):''),
                 bandL:pc(lo),bandW:(Math.max(0,parseFloat(pc(hi))-parseFloat(pc(lo)))).toFixed(1)+'%',dirW:mode===1?'0%':pc(d),credW:mode===1?'0%':pc(c),

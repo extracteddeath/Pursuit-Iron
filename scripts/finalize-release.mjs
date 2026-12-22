@@ -43,7 +43,7 @@ const staticShell = ['./index.html', './privacy.html', './gallery.json', ...page
     .filter(file => file !== './sw.js' && fs.existsSync(file.slice(2)));
 const shell = [...new Set([
     ...staticShell,
-    './modules/App.js',
+    ...(fs.existsSync('modules/bundle/manifest.json') ? [] : ['./modules/App.js']),
     ...runtimeFiles.map(file => `./${file}`),
     ...releaseAssetFiles(runtimeFiles).map(file => `./${file}`)
 ])].sort();

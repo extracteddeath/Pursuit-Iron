@@ -20,8 +20,8 @@ assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">') 
 for (const chunk of Object.values(bundle.routes))
     assert.ok(graph.includes(chunk), 'Replacement route chunk preloaded: ' + chunk);
 const runtime = new Set(releaseRuntimeFiles(index));
-for (const file of staticModuleGraph(index, 'modules/App.js').filter(f=>f!=='modules/App.js'))
-    assert.ok(runtime.has(file), 'Guarded incumbent dependency retained for offline recovery: ' + file);
+for (const file of staticModuleGraph(index, bundle.incumbent))
+    assert.ok(runtime.has(file), 'Guarded incumbent chunk graph retained for offline recovery: ' + file);
 assert.ok(graph[0] === 'modules/bundle/main.js' && graph.length >= 3, 'graph starts at the bundle entry and covers the startup routes');
 assert.equal(withPreloads(index), index, 'modulepreload list matches the current import graph');
 for (const file of graph) assert.ok(index.includes(`<link rel="modulepreload" href="./${file}">`), 'preloaded: ' + file);

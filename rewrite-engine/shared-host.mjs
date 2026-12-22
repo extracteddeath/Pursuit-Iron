@@ -23,6 +23,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
 import {coachView,draftView} from './coach-view.mjs';
+import {strengthView,strengthSelections} from './strength-view.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -359,6 +360,40 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
             return planWeeks(s,workouts);
+        },
+        // Strength levels, score and the three-lift total, from logged workouts.
+        strength:async({unit='lb'}={})=>{
+            const {workspaceRevision}=await session.read(),read=extra=>session.readStrengthDashboard({workspaceRevision,displayUnit:unit,...extra});
+            const d=await read({}),standardSelections=strengthSelections(d);
+            const profile=(await session.readProfileDashboard({workspaceRevision}))?.profile;
+            return strengthView(Object.keys(standardSelections).length?await read({standardSelections}):d,profile);
+        },
+        // The lifter's own details as the host holds them: sex for the
+        // benchmark, age (saved as an estimated birth date), experience and
+        // bodyweight in pounds. Only what differs is saved; null leaves a value alone.
+        syncProfile:async({reference=null,age=null,experience=null,bodyWeightLbs=null}={})=>{
+            const change=async(type,value,previousEventId)=>{
+                const s=await session.read(),r=await session.reviewProfileChange({workspaceRevision:s.workspaceRevision,type,value,previousEventId});
+                if(!r?.approvalFingerprint)return r?.reason??r?.status??'REFUSED';
+                const a=await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true});
+                return ['profile_event_ready','profile_already_applied'].includes(a?.status)?null:a?.reason??a?.status??'REFUSED';
+            };
+            const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision,displayUnit:'lb'}),p=d?.profile;
+            if(d?.status!=='profile_dashboard_ready')return {status:'profile_not_synced',reason:d?.reason??'PROFILE_UNAVAILABLE'};
+            const was=p.settings,next={...was};
+            if(reference!==null)next.reference=reference;
+            if(experience!==null)next.experience=experience;
+            if(age!==null&&age!==p.age){next.birthDate=(Number(civil().slice(0,4))-age)+'-01-01';next.birthEstimated=true;}
+            let saved=0;
+            if(JSON.stringify(next)!==JSON.stringify(was)){
+                const refused=await change('profile',next,p.profileEventId??null);if(refused)return {status:'profile_not_synced',reason:refused};saved++;
+            }
+            const mass=p.bodyWeight,lbs=mass?(mass.unit==='kg'?mass.value*LB_PER_KG:mass.value):null;
+            if(bodyWeightLbs!==null&&(lbs===null||Math.abs(lbs-bodyWeightLbs)>=0.05)){
+                const refused=await change('weigh_in',{measurementId:'host-'+newId(),observedAt:now()-1000,mass:{value:bodyWeightLbs,unit:'lb'}},null);
+                if(refused)return {status:'profile_not_synced',reason:refused};saved++;
+            }
+            return {status:'profile_synced',saved};
         },
         schedule:async()=>scheduleView(await session.read()),
         changeSchedule:async(choice={})=>changeSchedule(choice),

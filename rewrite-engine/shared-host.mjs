@@ -22,6 +22,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
+import {coachView,draftView} from './coach-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -337,6 +338,42 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
             return planWeeks(s,workouts);
+        },
+        // Coach: the current block's evidence, permissions and decisions.
+        coach:async()=>{
+            const s=await session.read(),plan=s?.view?.plan;
+            if(s?.status!=='training_screen_ready'||!plan)return coachView(s);
+            const week=plan.weeks.find(w=>w.id===s.view.nextSession?.weekId)??plan.weeks.at(-1),workspaceRevision=s.workspaceRevision;
+            const evidence=await session.readCoachBlockEvidence({workspaceRevision,planId:plan.id,planRevision:plan.revision,blockId:week?.blockId});
+            const history=await session.readCoachingDecisionHistory({workspaceRevision,offset:0,limit:20});
+            return coachView(s,evidence,history);
+        },
+        // The next block as a draft to approve (answerDraft) or decline.
+        // Drafting changes nothing.
+        draftNextBlock:async()=>{
+            const s=await session.read();
+            return draftView(s,await session.reviewNextBlock({workspaceRevision:s.workspaceRevision}));
+        },
+        // The lifter's own answer to the draft fingerprint names. A changed plan refuses it.
+        answerDraft:async({fingerprint,accepted}={})=>{
+            if(typeof accepted!=='boolean')return {status:'draft_not_answered',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            const r=accepted?await session.acceptPlanSettings({accepted:true,fingerprint}):await session.declineCoachingReview({fingerprint,declined:true});
+            const ok=accepted?['transaction_committed','transaction_already_applied']:['coaching_decline_recorded','coaching_decline_already_recorded'];
+            return ok.includes(r?.status)?{status:accepted?'draft_approved':'draft_declined'}:{status:'draft_not_answered',reason:r?.reason??r?.status??'REFUSED'};
+        },
+        undoCoachDecision:async({operationId}={})=>{
+            const s=await session.read(),r=await session.undoCoachingDecision({workspaceRevision:s.workspaceRevision,operationId,accepted:true});
+            return {status:['transaction_undone','transaction_already_applied'].includes(r?.status)?'decision_undone':'decision_not_undone',reason:r?.reason??null};
+        },
+        // One permission on or off, reviewed and accepted in one call: the
+        // host's switch is the lifter's acceptance.
+        setCoachPermission:async({id,on}={})=>{
+            const s=await session.read(),c=s?.view?.plan?.continuous;
+            if(!c||!Object.hasOwn(c.permissions??{},id)||typeof on!=='boolean')return {status:'permission_not_changed',reason:'COACH_PERMISSION_REQUIRED'};
+            const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'coaching',preset:c.preset,permissions:{...c.permissions,[id]:on}});
+            if(r?.status!=='operation_review')return {status:'permission_not_changed',reason:r?.reason??r?.status??'REFUSED'};
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            return a?.status==='transaction_committed'?{status:'permission_changed'}:{status:'permission_not_changed',reason:a?.reason??a?.status??'REFUSED'};
         },
         // A host's gym, registered as the engine's default gym so it can set
         // loads: exact barbell and smith plates and a dumbbell range. Machines

@@ -652,12 +652,14 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
 // Reconstruct every option from the catalog, not from the previous audit's
 // actual totals. Boundaries, time, stock, fatigue, groups and ledger limits
 // are the same; only the selected compatible exercise may change.
-export function auditFixedSwapWeek(week,catalog){
+// splitVisits: {dayId: n} counts lifts split mid-workout (logged sets kept,
+// the rest moved to a replacement). Each is still one visit of that day.
+export function auditFixedSwapWeek(week,catalog,{splitVisits={}}={}){
     const limits=week.constructionLimits,policy=limits?.swapPolicy;
     if(limits?.schemaVersion!==1||!policy||week.audit?.status!=='pass'||
         !Array.isArray(limits.days)||!Array.isArray(policy.dayEquipment)||!Array.isArray(week.audit.ledgers))return null;
     const days=limits.days.map(d=>({id:d.dayId,maximumSeconds:d.maximumSeconds,
-        overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
+        overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits+(Number.isSafeInteger(splitVisits[d.dayId])&&splitVisits[d.dayId]>0?splitVisits[d.dayId]:0),maxBarbellVisits:d.maxBarbellVisits,
         equipmentOverride:policy.dayEquipment.find(x=>x.dayId===d.dayId)?.equipment}));
     if(days.some(d=>!Array.isArray(d.equipmentOverride))||!same(days.map(d=>d.id),week.sessions.map(s=>s.dayId)))return null;
     const visits=week.sessions.flatMap(s=>s.exercises.map(e=>({

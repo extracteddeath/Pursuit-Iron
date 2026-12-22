@@ -63,8 +63,10 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComp
         const group=storedByWeek.get(r.weekId)??[];group.push(r);storedByWeek.set(r.weekId,group);
     }
     const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
+    // Back is shown as lats, upper back and lower back: keep the regional
+    // credited ledgers beside the direct ones, as the plan's audit does.
     const targets=[...new Set([...muscles,'lats','upper_back'].map(m=>'direct.'+m)),
-        ...muscles.map(m=>'fractional.'+m)];
+        ...muscles.map(m=>'fractional.'+m),'region.lats','region.upper_back'];
     const weeks=[],all=[],seen=new Set();let priorEnd=0;
     for(const w of selected){
         const receipts=[],rows=[],workoutIds=[],techniques=new Map();let firstCompletion=null;

@@ -52,6 +52,21 @@ class EngineTargetsTest {
   }
 
   @Test
+  fun onlyRatedEffortIsSent() {
+    val plan = EngineTargets.apply(exercise, List(3) { PlannedSet(100.0, "lb", 8, 2, 150, false) })
+    // Left alone; rated the same as the goal; rated harder.
+    val sets = plan.sets.mapIndexed { n, s -> s.copy(isLogged = true).let { if (n == 0) it else it.copy(rir = if (n == 1) 2 else 0, rirRated = true) } }
+    assertEquals(listOf(null, 2, 0), EngineTargets.logged(listOf(plan.copy(sets = sets))).exercises.single().sets.map { it.rir })
+    assertEquals(listOf(null, 2, 0), sets.map { it.shownRir })
+  }
+
+  @Test
+  fun eachSetKeepsItsOwnRest() {
+    val shown = EngineTargets.apply(exercise, listOf(PlannedSet(100.0, "lb", 5, 2, 180, false), PlannedSet(90.0, "lb", 8, 2, 120, false)))
+    assertEquals(listOf(180, 120), shown.sets.map { it.restSeconds })
+  }
+
+  @Test
   fun loggedSetsKeepTheirPlace() {
     val plan = EngineTargets.apply(exercise, List(3) { PlannedSet(100.0, "lb", 8, 2, 150, done = false) })
     // Set 1 done, set 2 skipped, set 3 done, then one the lifter added.

@@ -233,7 +233,17 @@ data class ExerciseSet(
     val exactLbs: Double? = null,
     /** What one tap of − or + changes the load by, in pounds. */
     val loadStepLbs: Double = 5.0,
+    /** True once the lifter picks an RIR. Until then [rir] is only the goal, filled in. */
+    val rirRated: Boolean = false,
+    /** Rest after this set when it has its own; null uses the exercise's. */
+    val restSeconds: Int? = null,
 ) {
+    /**
+     * The effort to show: what the lifter rated, or null when the set still holds
+     * the goal. Sets saved before ratings were tracked count when they differ from it.
+     */
+    val shownRir: Int? get() = rir.takeIf { rirRated || it !in targetRirLow..targetRirHigh }
+
     /** The set's load in pounds. */
     val load: Double get() = exactLbs?.takeIf { it.roundToInt() == weightLbs } ?: weightLbs.toDouble()
 

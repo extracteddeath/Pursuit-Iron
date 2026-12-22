@@ -2333,7 +2333,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     if (ex.id != exId) ex
                     else ex.copy(
                         sets = ex.sets.map { set ->
-                            if (set.id == setId) set.copy(rir = rir.coerceIn(0, 4)) else set
+                            if (set.id == setId) set.copy(rir = rir.coerceIn(0, 4), rirRated = true) else set
                         },
                     )
                 },
@@ -2517,7 +2517,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             } else null
 
             val bonusRest = s.activeExerciseRestBonusSec[ex.id] ?: 0
-            val baseRest = if (ex.defaultRestSeconds > 0) ex.defaultRestSeconds else 165
+            // The set's own rest first: a heavy first set can rest longer than the back-offs.
+            val baseRest = ex.sets.find { it.id == setId }?.restSeconds?.takeIf { it > 0 }
+                ?: if (ex.defaultRestSeconds > 0) ex.defaultRestSeconds else 165
             val nextExIdx: Int
             val nextActiveSet: Int
             val transitionNote: String?
@@ -3136,7 +3138,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 restSecondsRemaining = if (s.isRestRunning) (s.restSecondsRemaining + safe).coerceAtMost(600) else s.restSecondsRemaining,
                 restTotalSeconds = if (s.isRestRunning) maxOf(s.restTotalSeconds, s.restSecondsRemaining + safe) else s.restTotalSeconds,
                 workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id == exId) ex.copy(defaultRestSeconds = nextDefault) else ex
+                    if (ex.id == exId) {
+                        ex.copy(
+                            defaultRestSeconds = nextDefault,
+                            sets = ex.sets.map { st -> if (st.isLogged) st else st.copy(restSeconds = st.restSeconds?.let { (it + safe).coerceAtMost(600) }) },
+                        )
+                    } else ex
                 },
             )
         }
@@ -3623,7 +3630,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                             if (set.id != setId) set
                             else {
                                 when (type) {
-                                    SetType.ToFailure -> set.copy(type = type, rir = 0, targetRir = 0, targetRirLow = 0, targetRirHigh = 0, isAmrap = true)
+                                    SetType.ToFailure -> set.copy(type = type, rir = 0, rirRated = true, targetRir = 0, targetRirLow = 0, targetRirHigh = 0, isAmrap = true)
                                     SetType.DropSet -> {
                                         val seeded = if (set.dropStages.isNotEmpty()) set.dropStages else {
                                             val inventory = RewriteEngineRules.buildLoadInventory(ex, s.activeGym)

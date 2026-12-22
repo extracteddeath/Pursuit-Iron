@@ -293,7 +293,7 @@ internal fun ActiveSetExpandedCard(
             if (set.type == SetType.TimedHold) {
                 StepperBox(
                     label = if (set.weightLbs == 0) "Load · Bodyweight (lb)" else "Load · lb",
-                    value = "${set.weightLbs}",
+                    value = set.loadText,
                     onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                     onPlus = { haptics.tick(); onAdjustWeight(5) },
                     testTagPrefix = "active_weight",
@@ -303,7 +303,7 @@ internal fun ActiveSetExpandedCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StepperBox(
                         label = "Weight · lb",
-                        value = "${set.weightLbs}",
+                        value = set.loadText,
                         onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                         onPlus = { haptics.tick(); onAdjustWeight(5) },
                         testTagPrefix = "active_weight",
@@ -986,7 +986,7 @@ internal fun CompactSetRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            SmallSetBadge("${set.weightLbs}", Modifier.width(SetTableMetrics.weightWidth))
+            SmallSetBadge(set.loadText, Modifier.width(SetTableMetrics.weightWidth))
             Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
             SmallSetBadge(
                 text = if (set.type == SetType.TimedHold) "${set.actualHoldSeconds}s" else "${set.reps}",

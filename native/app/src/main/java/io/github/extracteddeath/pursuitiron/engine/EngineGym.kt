@@ -6,6 +6,7 @@
 // attachments). Anything without a stack stays the lifter's to load.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymStations
 import io.github.extracteddeath.pursuitiron.model.GymType
@@ -18,7 +19,7 @@ object EngineGym {
   fun from(g: GymProfile): HostGym {
     val on = g.machines.filter { it.enabled }.map { it.id }.toSet()
     // The logger keeps whole pounds, so only plates that add whole pounds per
-    // pair, and dumbbells in whole-pound steps (the 2.5 lb step becomes 5).
+    // pair. Dumbbells keep their own step.
     val plates = g.platePairsOwned.filter { (w, n) -> w > 0 && n > 0 && (w * 2) % 1.0 == 0.0 }
     val d = g.dumbbells
     val hasDumbbells = d.maxLbs > 0 && d.minLbs > 0 && d.minLbs <= d.maxLbs
@@ -41,10 +42,21 @@ object EngineGym {
       smithLbs = if ("smith" in on && plates.isNotEmpty()) g.barWeights.smithBarLbs.toDouble() else null,
       dumbbellMinLbs = if (hasDumbbells) d.minLbs.toDouble() else null,
       dumbbellMaxLbs = if (hasDumbbells) d.maxLbs.toDouble() else null,
-      dumbbellStepLbs = if (hasDumbbells) (if (d.stepLbs <= 2) 5 else d.stepLbs).toDouble() else null,
+      dumbbellStepLbs = if (hasDumbbells) dumbbellStep(d) else null,
       stations = stations(g),
     )
   }
+
+  /** The profile keeps a 2.5 lb step as 2 (DumbbellInventory). */
+  private fun dumbbellStep(d: DumbbellInventory): Double = when {
+    d.stepLbs == 2 -> 2.5
+    d.stepLbs <= 0 -> 5.0
+    else -> d.stepLbs.toDouble()
+  }
+
+  /** The − / + step for a lift in the logger: the dumbbells' own when it uses them, otherwise 5 lb. */
+  fun loadStep(g: GymProfile, lift: CatalogLift?): Double =
+    if (lift != null && "dumbbell" in lift.setups.first()) dumbbellStep(g.dumbbells) else 5.0
 
   /**
    * The same choices, for this gym: its equipment, without the machine lifts it

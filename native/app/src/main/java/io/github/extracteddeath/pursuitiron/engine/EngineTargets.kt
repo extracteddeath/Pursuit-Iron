@@ -12,7 +12,6 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import iron.shared.LoggedExercise
 import iron.shared.LoggedSet
 import iron.shared.PlannedSet
-import kotlin.math.roundToInt
 
 object EngineTargets {
   private const val LB_PER_KG = 2.20462262185
@@ -31,31 +30,35 @@ object EngineTargets {
     val lifts = exercises.mapNotNull { ex ->
       val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }.mapNotNull { set ->
         val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
-        if (place == null) { extra++; null } else LoggedSet(set.weightLbs.toDouble(), set.reps, set.rir, place)
+        if (place == null) { extra++; null } else LoggedSet(set.load, set.reps, set.rir, place)
       }
       if (sets.isEmpty()) null else LoggedExercise(ex.id, sets)
     }
     return Logged(lifts, extra)
   }
 
-  fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?): WorkoutExercise {
+  /** [loadStep] is the gym's smallest step for this lift (EngineGym.loadStep). */
+  fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double = 5.0): WorkoutExercise {
     if (planned.isNullOrEmpty()) return exercise
     val sets = planned.mapIndexed { n, p ->
-      val lbs = p.load?.let { if (p.unit == "kg") (it * LB_PER_KG).roundToInt() else it.roundToInt() }
+      val lbs = p.load?.let { if (p.unit == "kg") it * LB_PER_KG else it }
       val reps = p.reps ?: exercise.sets.getOrNull(n)?.reps ?: 0
       val rir = p.rir ?: 2
       ExerciseSet(
         id = "${exercise.id}_$n",
         number = n + 1,
-        targetLabel = listOfNotNull(lbs?.let { "$it lb" }, "$reps reps", "$rir RIR").joinToString(" · "),
-        weightLbs = lbs ?: 0,
+        targetLabel = "",
+        weightLbs = 0,
+        loadStepLbs = loadStep,
         reps = reps,
         rir = rir,
         targetRir = rir,
         lastWeightLbs = 0,
         lastReps = 0,
         isLogged = p.done,
-      )
+      ).withLoad(lbs ?: 0.0).let { set ->
+        set.copy(targetLabel = listOfNotNull(lbs?.let { "${set.loadText} lb" }, "$reps reps", "$rir RIR").joinToString(" · "))
+      }
     }
     return exercise.copy(
       sets = sets,

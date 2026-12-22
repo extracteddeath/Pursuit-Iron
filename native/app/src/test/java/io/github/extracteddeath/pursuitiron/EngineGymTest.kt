@@ -37,10 +37,10 @@ class EngineGymTest {
   }
 
   @Test
-  fun loadsStayWholePounds() {
+  fun platesStayWholePoundsAndDumbbellsKeepTheirStep() {
     val g = EngineGym.from(home.copy(platePairsOwned = mapOf(45.0 to 2, 1.25 to 2), dumbbells = DumbbellInventory(5, 50, 2)))
     assertEquals("a 1.25 lb pair adds 2.5 lb, which the logger can't show", listOf(45.0), g.platePairs.keys.toList())
-    assertEquals(5.0, g.dumbbellStepLbs)
+    assertEquals("a 2.5 lb step is kept as 2 in the profile", 2.5, g.dumbbellStepLbs)
   }
 
   @Test

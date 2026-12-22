@@ -1967,9 +1967,14 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false}={
             r.identity.gymId===source.identity.gymId:defaultGym&&r.identity.gymId===defaultGym.id))
             return {status:'live_addition_context_ready',state,plan,week,day,logical:true,logicalGym:defaultGym??null,options:[],registryRevision:saved.registry.revision};
     }
-    if(gyms.size!==1)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
-    const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
-    if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    // Lifts whose weights aren't set up (machines with no registered stack)
+    // are logged under their gym's unconfigured scope. They belong to the same
+    // gym, so they don't block a swap or addition of a registered lift there.
+    const registeredGyms=new Set(state.rows.filter(r=>!isUnconfiguredWorkoutIdentity(r.identity)).map(r=>r.identity.gymId));
+    if(registeredGyms.size!==1)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    const gym=saved.registry.gyms.find(g=>g.active&&registeredGyms.has(g.id));
+    if(!gym||state.rows.some(r=>isUnconfiguredWorkoutIdentity(r.identity)&&unconfiguredDefaultGymId(r.identity)!==gym.id))
+        return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const custom=liveCustomExerciseSnapshots(workspace),baseCatalog=planCustomCatalog(plan),auditCatalog=baseCatalog&&mergeHistoricalCustomCatalog(baseCatalog,[state]);
     if(!custom||!auditCatalog)return fail('LIVE_ADDITION_CUSTOM_CATALOG_REVIEW_REQUIRED');
     const byId=new Map([...auditCatalog,...custom.map(x=>x.entry)].map(e=>[e.id,e])),existing=workoutExercises(state);
@@ -2171,6 +2176,8 @@ export function reviewScheduledLiveSubstitution(workspace,request){
     // Replay every still-active substitution onto the original audited week.
     // Never audit the next replacement in isolation against the original roster.
     const maximumSeconds=c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds;
+    // A lift split after logged sets stays one visit of the day (time still counts).
+    let splits=0;
     for(const prior of c.prior){
         const source=day.exercises.find(e=>e.slotId===prior.choice.sourceSlotId),
             preserved=prior.preservedRowIds?.length??0,replaced=prior.sourceRowIds.length;
@@ -2181,7 +2188,8 @@ export function reviewScheduledLiveSubstitution(workspace,request){
         day.exercises=day.exercises.flatMap(e=>e.slotId!==source.slotId?[e]:preserved?
             [{...e,sets:preserved},{...e,slotId:prior.choice.slotId,sets:replaced,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]:
             [{...e,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]);
-        const projected=auditFixedSwapWeek(candidate,EXERCISES);
+        if(preserved)splits++;
+        const projected=auditFixedSwapWeek(candidate,EXERCISES,{splitVisits:{[day.dayId]:splits}});
         if(projected?.status!=='pass'||projected.workingSets!==prior.audit.afterSets||
             projected.days.find(d=>d.dayId===day.dayId).seconds!==prior.audit.afterSeconds)
             return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
@@ -2193,7 +2201,7 @@ export function reviewScheduledLiveSubstitution(workspace,request){
     day.exercises=day.exercises.flatMap(e=>e.slotId!==c.row.slotId?[e]:partial?
         [{...e,sets:c.omit.preservedRowIds.length},{...e,slotId:q.slotId,sets:c.omit.workingSets,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]:
         [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
-    const after=auditFixedSwapWeek(candidate,EXERCISES);
+    const after=auditFixedSwapWeek(candidate,EXERCISES,{splitVisits:{[day.dayId]:splits+(partial?1:0)}});
     if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_substitution_review',policyVersion:c.logical?(partial||c.logicalGym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
         revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,

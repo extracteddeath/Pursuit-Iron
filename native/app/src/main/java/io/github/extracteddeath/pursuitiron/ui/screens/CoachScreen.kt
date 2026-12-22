@@ -114,6 +114,7 @@ fun CoachScreen(
                 footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
             )
         }
+        item { RulesCard() }
         if (coach.permissions.isNotEmpty()) item { PermissionsSection(coach, onSetPermission) }
         if (coach.sizes.isNotEmpty()) item { ChangeSizeSection(coach, onSetSize) }
         if (coach.history.isNotEmpty()) item { DecisionsSection(coach, onUndoDecision) }
@@ -230,8 +231,8 @@ private fun ChangeRow(label: String, value: String) {
     }
 }
 
-@Composable
 /** Guided or Auto Coach, with what each one does. */
+@Composable
 private fun ModeCard(coach: CoachView, onSetAutoCoach: (Boolean) -> Unit) = CoachCard {
     Text("Coaching mode", style = MaterialTheme.typography.titleMedium)
     ModeChoice("Guided", "Your program runs exactly as written. Coach shows how it's going and changes nothing.", !coach.auto, "coach_mode_guided") { if (coach.auto) onSetAutoCoach(false) }
@@ -286,6 +287,15 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (coach.auto && coach.blockDone) Button(onClick = onReview, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("coach_review_button")) { Text("Review next block") }
+}
+
+/** What the engine goes by (coach-assessment, performance-records, coach-proposal-limits). None of it can be tuned yet. */
+@Composable
+private fun RulesCard() = CoachCard {
+    Text("How Coach decides", style = MaterialTheme.typography.titleMedium)
+    ChangeRow("Lighter week", "Suggested when at least 25% of comparable sets miss their reps, two training weeks in a row, on two or more lifts.")
+    ChangeRow("Stalled lift", "Four comparable workouts of a lift with no gain.")
+    ChangeRow("Never swapped", "Lifts you edited yourself, and your favorites.")
 }
 
 @Composable

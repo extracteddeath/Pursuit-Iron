@@ -59,7 +59,7 @@ internal fun doneAround(seconds: Int, now: LocalTime = LocalTime.now()): String 
 internal fun minutes(seconds: Int) = (seconds + 59) / 60
 
 /** Words for a time choice: its sets, or why it can't be used. */
-private fun SessionLength.note(): String = when (status) {
+internal fun SessionLength.note(): String = when (status) {
     "fits" -> "all of it"
     "shorter" -> "$sets sets"
     "too_short" -> "too short"
@@ -95,7 +95,7 @@ fun SessionPreviewSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("SESSION PREVIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(title, style = MaterialTheme.typography.headlineMedium)
-                    Text("${exercises.size} exercises", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${exercises.count { length?.keep?.get(it.id) != 0 }} exercises", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close)) }
             }

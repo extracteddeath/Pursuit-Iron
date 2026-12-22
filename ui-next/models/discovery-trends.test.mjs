@@ -107,8 +107,8 @@ test('Today delegates load history to issuance review instead of guessing first 
     const planned={id:'w2',blockId:'b',weekInBlock:2,sessions:[ses]};
     const view={plan:{weeks:[{id:'w1',blockId:'b',status:'completed',sessions:[ses]},planned]},nextSession:{weekId:'w2',absoluteWeek:2,phase:'hypertrophy_accumulation',session:ses},canStart:true};
     const m=todayModel({status:'training_screen_ready',view});
-    assert.equal(m.state,'start');assert.equal(m.insight.t,'Loads reviewed before training.');
-    assert.equal(m.outline[0].tag,'load review');assert.equal(m.outline[1].tag,'');
+    assert.equal(m.state,'start');assert.equal(m.insight.t,'1 lift without a weight yet.');
+    assert.equal(m.outline[0].tag,'weight set in workout');assert.equal(m.outline[1].tag,'');
     assert.doesNotMatch(JSON.stringify(m),/first time|First session/);
     assert.equal(todayModel({status:'training_screen_ready',view:{...view,canStart:false}}).state,'blocked');
 });

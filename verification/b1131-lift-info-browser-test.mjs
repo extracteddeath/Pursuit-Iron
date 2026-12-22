@@ -85,6 +85,8 @@ try{
             const next=await page.$('[aria-label="Next exercise"]');if(!next)break;await next.click();await wait(300);
         }
         if(found){
+            // B1132: the lift starts from what was logged last time, not an empty weight.
+            assert.equal(await page.$eval('[aria-label="Set 1 weight"]',e=>e.value),'95','set 1 starts from last time');
             await info();t=await sheet();console.log('REPEAT OVERVIEW\n'+t.slice(0,1400));await shot('overview');
             await page.evaluate(()=>document.querySelector('[data-lift-info] .warm')?.scrollIntoView());await shot('warmup');
             assert.match(t,/1\s*\nSets logged/);assert.match(t,/95 lb/,'the calculator starts from the last top set');assert.match(t,/W1/);

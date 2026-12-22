@@ -151,6 +151,17 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
 
+test('a gym picked item by item: the list, and a program that fits it',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const g=(await host.call('gymGear')).result,ids=g.groups.flatMap(x=>x.items.map(i=>i.id));
+    assert.ok(ids.includes('pecdeck')&&ids.includes('attachment:rope')&&g.presets.home.every(k=>ids.includes(k)));
+    const gear=[...g.presets.home,'legcurl','not-a-thing'],fit=(await host.call('fitGymGear',{gear})).result;
+    assert.ok(fit.equipment.includes('machine')&&fit.excludedExerciseIds.includes('pec-deck')&&!fit.excludedExerciseIds.includes('seated_leg_curl'));
+    assert.equal((await host.call('createPlanFromChoices',{...CHOICES,...fit})).result.status,'transaction_committed');
+    const used=new Set((await host.call('read')).result.view.plan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
+    assert.deepEqual(fit.excludedExerciseIds.filter(id=>used.has(id)),[]);
+});
+
 test('previewWorkout gives the next workout\'s targets without starting or saving anything',{timeout:600000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');

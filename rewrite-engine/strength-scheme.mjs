@@ -49,7 +49,7 @@ export function reviewTopBackoff({scheme,inventory,identity,basis,history=[],asO
     const latest=matches[0];
     if(latest?.percentageProtocol!==undefined)return fail('PERCENTAGE_TRANSITION_REVIEW_REQUIRED',latest.receiptId);
     if(latest?.temporaryLoad!==undefined)return fail('TEMPORARY_RETURN_REVIEW_REQUIRED',latest.receiptId);
-    if(basis===undefined&&latest?.strengthScheme)return autoTopBackoff(scheme,stock,latest);
+    if(basis===undefined&&latest?.strengthScheme)return autoTopBackoff(scheme,stock,latest,matches);
     const top=loadHundredths(basis?.load);
     // Calibration and later changes must be reviewed; never infer a new
     // top-set load from a mixed-load exposure's heaviest set.
@@ -77,21 +77,61 @@ export function reviewTopBackoff({scheme,inventory,identity,basis,history=[],asO
         referenceId:latest?.receiptId??null,mayAutoApply:false};
 }
 
-function autoTopBackoff(scheme,stock,latest){
+// The verified top set of an exposure, when it was performed as planned at
+// a registered load and nothing about it was flagged.
+function verifiedTop(record,stock){
+    const prior=record?.strengthScheme;
+    if(record?.verified!==true||!validStrengthScheme(prior)||!Array.isArray(record.sets))return null;
+    const top=record.sets.find(r=>r?.position===1);
+    const load=loadHundredths(top?.load);
+    if(!top||top.status!=='performed'||nonComparable(top)||top.strengthSetKind!=='top'||
+        load===null||!stock.loads.includes(load)||estimateStrengthNumerator(top)===null)return null;
+    return {top,load,prior};
+}
+// A back-off set skipped, cut short or logged at another weight is not a
+// reason to stop the lift. Repeat the last verified top set with planned
+// back-offs and earn nothing; anything flagged (pain, interruption,
+// technique) or a changed block still goes to review.
+function incompleteTopBackoffHold(scheme,stock,latest,matches){
+    if(latest.verified!==true||!Array.isArray(latest.sets)||latest.sets.some(r=>r?.pain===true||r?.interrupted===true||r?.techniqueBreakdown===true))
+        return fail('COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const prior=latest.strengthScheme;
+    if(!validStrengthScheme(prior)||prior.sets!==scheme.sets||prior.phase!==scheme.phase)
+        return fail('CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
+    if(prior.curve&&!scheme.curve||scheme.curve&&(!prior.curve||scheme.curve.blockId!==prior.curve.blockId||scheme.curve.stage==='taper'))
+        return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
+    // This exposure's top set, or else the most recent verified one.
+    const found=[latest,...matches.filter(r=>r!==latest)].map(r=>verifiedTop(r,stock)).find(Boolean);
+    if(!found)return fail('COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const top=found.load;
+    if(top*(30+scheme.rows[0].reps[0]+scheme.rows[0].rir)>estimateStrengthNumerator(found.top))
+        return fail('TOP_SET_CAPACITY_REVIEW_REQUIRED');
+    const targets=[];
+    for(const row of scheme.rows){
+        const load=row.kind==='top'?top:loadAtOrBelow(stock.loads,Math.floor(top*row.loadPermille/1000));
+        if(!load||(row.kind==='backoff'&&load>=top))return fail('BACKOFF_LOAD_UNAVAILABLE',row.position);
+        targets.push({position:row.position,load:load/100,unit:stock.unit,reps:row.reps[0],
+            rir:row.rir,repRange:[...row.reps],strengthSetKind:row.kind});
+    }
+    const missed=prior.rows.filter(r=>!latest.sets.some(x=>x?.position===r.position&&x.status==='performed')).length;
+    return {status:'progression_review',reason:'TOP_BACKOFF_INCOMPLETE_HOLD',targets,referenceId:latest.receiptId,
+        evidence:{priorTop:top/100,selectedTop:top/100,allReady:false,topEarned:false,hardMisses:0,missedSets:missed},mayAutoApply:false};
+}
+function autoTopBackoff(scheme,stock,latest,matches=[latest]){
     const prior=latest.strengthScheme;
     if(latest.verified!==true||latest.completed!==true||!validStrengthScheme(prior)||
         latest.plannedWorkingSets!==prior.sets||!Array.isArray(latest.sets)||latest.sets.length!==prior.sets||
         new Set(latest.sets.map(r=>r.position)).size!==prior.sets||
         latest.sets.some(r=>!int(r.position,1,prior.sets)||r.status!=='performed'||nonComparable(r)||
             r.strengthSetKind!==prior.rows[r.position-1].kind||estimateStrengthNumerator(r)===null))
-        return fail('COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+        return incompleteTopBackoffHold(scheme,stock,latest,matches);
     const observed=[...latest.sets].sort((a,b)=>a.position-b.position);
     if(prior.sets!==scheme.sets||prior.phase!==scheme.phase)
         return fail('CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
     const loads=observed.map(r=>loadHundredths(r.load)),baseline=loads[0];
     if(loads.some(n=>!stock.loads.includes(n))||
         loads.slice(1).some(n=>n>=baseline||n>Math.floor(baseline*900/1000)))
-        return fail('STRENGTH_EXPOSURE_LOAD_REVIEW_REQUIRED');
+        return incompleteTopBackoffHold(scheme,stock,latest,matches);
     const proposed=(top)=>scheme.rows.map((r,i)=>i===0?top:loadAtOrBelow(stock.loads,Math.floor(top*r.loadPermille/1000)));
     const supported=(ns)=>ns.every((n,i)=>n>0&&n*100<=loads[i]*110&&
         n*(30+scheme.rows[i].reps[0]+scheme.rows[i].rir)<=estimateStrengthNumerator(observed[i]));

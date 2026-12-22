@@ -114,7 +114,10 @@ export function compileCyclePolicy(input){
                 const preferred=Math.max(observed?rawMin:min,Math.round(t.preferred*scale/1000));
                 if(preferred>t.max)return invalid('PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM',
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});
-                targets.push({...t,min,preferred});
+                // A focus-raised target also carries its ordinary dose, scaled
+                // the same way, for construct-week's floor-first fallback.
+                const basePreferred=Number.isInteger(t.basePreferred)?Math.min(preferred,Math.max(min,Math.round(t.basePreferred*scale/1000))):undefined;
+                targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{})});
             }
             weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:structuredClone(alternate&&index%2?alternate.visits:phase.visits),
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
@@ -130,6 +133,7 @@ export function compileCyclePolicy(input){
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.varyExercises===true?{varyExercises:true}:{}),
                 ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
+                ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
                 ...(phase.semanticPeakSlotRetry===true?{semanticPeakSlotRetry:true}:{}),
                 minimumWorkingSets:phase.minimumWorkingSets,

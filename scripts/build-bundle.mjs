@@ -77,10 +77,9 @@ export async function buildBundle({ write = true } = {}) {
         for (const route of PRELOADED_ROUTES)
             if (info.entryPoint === route || Object.keys(info.inputs ?? {}).includes(route) && !routes[route]) routes[route] = out;
     for (const route of PRELOADED_ROUTES) if (!routes[route]) throw new Error('Bundle has no chunk for ' + route);
-    // The chunk holding the classic app, which must never be preloaded.
-    const incumbent = Object.entries(outputs).find(([, info]) => Object.keys(info.inputs ?? {}).includes('modules/App.js'))?.[0];
-    if (!incumbent) throw new Error('Bundle has no chunk for modules/App.js');
-    const manifest = { generatedBy: 'scripts/build-bundle.mjs', entry: BUNDLE_ENTRY, routes, incumbent, inputs: inputsDigest(inputs), inputList: inputs.sort() };
+    // The original app is no longer part of the bundle (Haiden, Dec 21).
+    if (inputs.includes('modules/App.js')) throw new Error('modules/App.js must not be reachable from modules/main.js');
+    const manifest = { generatedBy: 'scripts/build-bundle.mjs', entry: BUNDLE_ENTRY, routes, inputs: inputsDigest(inputs), inputList: inputs.sort() };
     if (write) fs.writeFileSync(BUNDLE_MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
     const bytes = Object.entries(outputs).filter(([f]) => f.endsWith('.js')).reduce((t, [, o]) => t + o.bytes, 0);
     return { manifest, chunks: Object.keys(outputs).filter(f => f.endsWith('.js')).length, bytes };

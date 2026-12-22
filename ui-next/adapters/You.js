@@ -8,7 +8,6 @@ import {readTheme} from '../theme.js';
 import {readProfile,readUnit,savePreferredUnit} from './Onboarding.js';
 import {exerciseName} from '../models/today.mjs';
 import {readStrengthSelected} from './StrengthStandards.js';
-import {setUiNextEnabled} from '../../rewrite-engine/ui-choice.mjs';
 
 const num=n=>Number(n).toLocaleString('en-US');
 const MILESTONES=[1,10,25,50,100,150,200,300,500,750,1000];
@@ -118,9 +117,7 @@ export class SettingsAdapter extends Adapter{
         return {
             engineUpdate:false,
             themeName:th.name,themeMode:th.prefLabel,themeSwatch:th.swatch,
-            look:[tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort})),
-                // B1114: device-only display choice; the app reloads into the classic screens.
-                tg(false,'Classic screens','Older screens, some features missing · Use the new design is on every screen',()=>setUiNextEnabled(false))],
+            look:[tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort}))],
             work:[tg(p.wake!==false,'Keep screen on','While a workout is open',()=>save({wake:p.wake===false})),
                 tg(!!p.adapt,'Adaptive rest','Suggest rest from your actual sets',()=>save({adapt:!p.adapt})),
                 tg(!!p.pm,'+/− weight entry','Steppers instead of the keyboard',()=>save({pm:!p.pm})),

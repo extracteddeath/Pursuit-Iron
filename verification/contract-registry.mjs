@@ -240,71 +240,26 @@ export const contractGroups = Object.freeze({
 
 export const browserShards = Object.freeze({
     lifecycle: Object.freeze([
-        'b1080-feature-map-navigation-browser-test.mjs',
-        'm178-pwa-update-browser-test.mjs',
-        'm217-android-lifecycle-browser-test.mjs',
-        'm218-phone-polish-browser-test.mjs'
     ]),
     workout: Object.freeze([
-        'shorter-session-browser-test.mjs',
-        'b896-expressive-workout-browser-test.mjs',
-        'b993-workout-info-browser-test.mjs',
-        'b1013-workout-machine-quick-switch-browser-test.mjs',
-        'b994-workout-finish-browser-test.mjs',
-        'b889-injury-journal-browser-test.mjs',
-        'b886-set-number-options-browser-test.mjs',
-        'b825-logging-layout-browser-test.mjs',
-        'r72-workout-browser-test.mjs',
         'm201-workout-prescription-browser-test.mjs',
-        'm214-executable-prescription-sync-browser-test.mjs',
         'm232-live-autoregulation-browser-test.mjs',
         'b944-readiness-browser-test.mjs',
-        'b980-pr-notification-browser-test.mjs',
-        'b880-wake-lock-browser-test.mjs',
-        'b882-workout-reason-browser-test.mjs'
+        'b980-pr-notification-browser-test.mjs'
     ]),
     program: Object.freeze([
         'b1010-round-touch-browser-test.mjs',
         'b995-program-schedule-browser-test.mjs',
-        'b894-cycle-conversion-browser-test.mjs',
         'b893-custom-cycle-browser-test.mjs',
-        'b890-cycle-browsing-browser-test.mjs',
-        'r19-auto-coach-consent-browser-test.mjs',
-        'remaining-refresh-persistence-browser-test.mjs',
-        'b1078-finished-block-optimize-browser-test.mjs',
-        'm324-session-summary-browser-test.mjs',
-        'm199-volume-repair-browser-test.mjs',
-        'm215-cycle-duration-browser-test.mjs',
         'm220-day-progression-browser-test.mjs'
     ]),
     'integration': Object.freeze([
-        'b1012-exercise-variant-browse-browser-test.mjs',
-        'home-entry-hierarchy-browser-test.mjs',
-        'prototype-features-browser-test.mjs',
-        'b911-chart-favorites-polish-browser-test.mjs',
-        'b907-profile-polish-browser-test.mjs',
-        'b905-prototype-transfer-browser-test.mjs',
-        'b904-session-review-browser-test.mjs',
-        'b899-stable-screen-browser-test.mjs',
-        'b888-session-choices-browser-test.mjs',
-        'm328-workout-swap-undo-browser-test.mjs',
-        'b887-home-masthead-motion-browser-test.mjs',
-        'b881-history-import-browser-test.mjs',
-        'b875-contextual-dock-browser-test.mjs',
-        'b860-selective-improvements-browser-test.mjs'
+        'b1012-exercise-variant-browse-browser-test.mjs'
     ]),
     'integration-motion': Object.freeze([
-        'b831-expressive-motion-browser-test.mjs',
-        'r53-semantic-plan-browser-test.mjs',
-        'r54-cross-screen-browser-test.mjs',
-        'r65-adaptive-shell-browser-test.mjs'
     ]),
     'integration-accessibility': Object.freeze([
-        'b1036-spacing-browser-test.mjs',
-        'shared-control-routed-visual-browser-test.mjs',
         'm3e-shared-components-browser-test.mjs',
-        'ui-dom-ownership-browser-test.mjs',
-        'r74-accessibility-browser-test.mjs',
         'b959-session-dialog-browser-test.mjs',
         'b992-program-sheet-focus-browser-test.mjs',
         'b996-program-ux-consolidation-browser-test.mjs',
@@ -319,15 +274,6 @@ export const browserShards = Object.freeze({
         'b966-context-menu-keyboard-browser-test.mjs'
     ]),
     'integration-data': Object.freeze([
-        'r76-cross-screen-form-zoom-browser-test.mjs',
-        'b846-gym-bar-weights-browser-test.mjs',
-        'm395-starting-load-browser-test.mjs',
-        'm396-loading-tools-browser-test.mjs',
-        'm265-worker-generation-browser-test.mjs',
-        'm318-throttled-cycle-performance-browser-test.mjs',
-        'm219-ui-integration-browser-test.mjs',
-        'm222-custom-program-parity-browser-test.mjs',
-        'm225-percentage-workout-browser-test.mjs'
     ]),
     // Definitive UI (ui-next) boards on the real session. ui-next is not in
     // the release graph yet; iron-functional-completion runs these.
@@ -335,7 +281,8 @@ export const browserShards = Object.freeze({
         'm3e-builder-intent-browser-test.mjs',
         'm3e-data-board-csv-browser-test.mjs',
         'm3e-recap-history-browser-test.mjs',
-        'b1124-way-back-and-update-browser-test.mjs'
+        'b1124-way-back-and-update-browser-test.mjs',
+        'b1125-core-workout-browser-test.mjs'
     ])
 });
 

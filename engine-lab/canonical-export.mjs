@@ -88,7 +88,10 @@ while (supportStack.length) {
     if (file === 'modules/App.js' || /from\s*['"](?:react|react\/|lucide-react)/.test(bytes.toString()))
         throw new Error('UI source cannot be included in the headless audit: ' + file);
     const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-    if (digest !== manifest.runtimeFiles[file] && !bundleCertified(file))
+    // A module production no longer ships (the original app's helpers since
+    // build 1125) has no runtime to diverge from: the export carries its source.
+    const shipped = file in manifest.runtimeFiles || !!bundleManifest?.inputList?.includes(file);
+    if (shipped && digest !== manifest.runtimeFiles[file] && !bundleCertified(file))
         throw new Error('Optimization audit dependency does not match certified runtime: ' + file);
     verificationSupport.add(file);
     write(file, bytes);

@@ -417,7 +417,7 @@ object ProgressionEngine {
         }
 
         // Single authoritative PR-in-reach check across UNLOGGED working sets only
-        val bestE1rm = recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent
+        val bestE1rm = recordProfile?.bestE1rmLbs ?: 0
         val bestWeight = recordProfile?.heaviestWeightLbs ?: 0
         val prInReach = if (bestE1rm <= 0) null else {
             workingSets

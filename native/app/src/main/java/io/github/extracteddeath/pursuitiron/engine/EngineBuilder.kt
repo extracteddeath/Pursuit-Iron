@@ -172,11 +172,7 @@ object EngineBuilder {
         // the engine takes as a cycle.
         ProgramMode.CustomProgram -> if (phases.size > 1) "create_cycle" else "create_program"
       },
-      experience = when (experience) {
-        ExperienceLevel.Beginner -> "novice"
-        ExperienceLevel.Intermediate -> "intermediate"
-        ExperienceLevel.Advanced -> "advanced"
-      },
+      experience = experience.engineId,
       volumeApproach = when (c.volumeStyle) {
         TrainingVolume.Minimalist -> "minimalist"
         TrainingVolume.Standard -> "balanced"

@@ -1472,8 +1472,7 @@ private fun WorkoutLoggerBody(
             val setAdvice = engineEval.perSetAdvice[set.id]
             if (isActive) {
                 val resolvedBarWeight = ProgressionEngine.resolveBarWeightLbs(activeExercise, uiState.activeGym.barWeights)
-                val catId = activeExercise.catalogId ?: activeExercise.id
-                val recordProfile = uiState.recordProfiles[catId]
+                val recordProfile = uiState.recordFor(activeExercise)
                 ActiveSetExpandedCard(
                     set = set,
                     exercise = activeExercise,

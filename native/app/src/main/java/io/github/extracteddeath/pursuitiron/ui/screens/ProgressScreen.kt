@@ -70,6 +70,8 @@ import io.github.extracteddeath.pursuitiron.engine.volumePoints
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import iron.shared.PlanWeek
+import iron.shared.StrengthView
+import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -81,6 +83,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 fun ProgressScreen(
     uiState: PursuitUiState,
     engineWeeks: List<PlanWeek>,
+    strength: StrengthView?,
     onSelectSubTab: (ProgressSubTab) -> Unit,
     onSelectPrFilter: (PrType?) -> Unit,
     onOpenBodyweightSheet: () -> Unit,
@@ -143,7 +146,7 @@ fun ProgressScreen(
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     ClubAndStrengthCard(
-                                        uiState = uiState,
+                                        strength = strength,
                                         onOpenStrengthStandards = onOpenStrengthStandards,
                                     )
                                     PrVaultSection(
@@ -168,7 +171,7 @@ fun ProgressScreen(
                     } else {
                         item {
                             ClubAndStrengthCard(
-                                uiState = uiState,
+                                strength = strength,
                                 onOpenStrengthStandards = onOpenStrengthStandards,
                             )
                         }
@@ -354,23 +357,12 @@ fun ProgressScreen(
 
 @Composable
 private fun ClubAndStrengthCard(
-    uiState: PursuitUiState,
+    strength: StrengthView?,
     onOpenStrengthStandards: () -> Unit,
 ) {
-    val bigThreeProfiles = remember(uiState.recordProfiles) {
-        val sq = uiState.recordProfiles.values.find { it.exerciseName.contains("Squat", ignoreCase = true) }
-        val bp = uiState.recordProfiles.values.find { it.exerciseName.contains("Bench", ignoreCase = true) && !it.exerciseName.contains("Incline", ignoreCase = true) }
-        val dl = uiState.recordProfiles.values.find { it.exerciseName.contains("Deadlift", ignoreCase = true) && !it.exerciseName.contains("Romanian", ignoreCase = true) }
-        Triple(sq, bp, dl)
-    }
-    val heaviestTotal = (bigThreeProfiles.first?.heaviestWeightLbs ?: 265) +
-        (bigThreeProfiles.second?.heaviestWeightLbs ?: 205) +
-        (bigThreeProfiles.third?.heaviestWeightLbs ?: 335)
-    val estimatedTotal = (bigThreeProfiles.first?.bestE1rmLbs ?: 320) +
-        (bigThreeProfiles.second?.bestE1rmLbs ?: 245) +
-        (bigThreeProfiles.third?.bestE1rmLbs ?: 410)
-    val pct = (estimatedTotal / 1000f).coerceIn(0f, 1f)
-    val weakest = uiState.computedStrengthStandards.minByOrNull { it.progressFraction }
+    val total = strength?.clubEstimated ?: 0
+    val pct = (total / 1000f).coerceIn(0f, 1f)
+    val weakest = strength?.lifts?.find { it.weakest }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -397,12 +389,16 @@ private fun ClubAndStrengthCard(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                     )
                     Text(
-                        text = "%,d lb".format(estimatedTotal),
+                        text = if (total > 0) "%,d lb".format(total) else "No total yet",
                         style = MonoStatLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "Estimated from Squat + Bench + Deadlift e1RM\nHeaviest logged singles/reps: %,d lb".format(heaviestTotal),
+                        text = when {
+                            total == 0 -> "Log a squat, bench press and deadlift to start your total."
+                            strength?.clubComplete != true -> "Estimated from ${strength?.club.orEmpty().filter { it.estimated != null }.joinToString(" + ") { it.label }} so far. Log all three lifts to complete it."
+                            else -> "Estimated squat, bench press and deadlift.\nHeaviest lifted: %,d lb".format(strength.clubLifted)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
@@ -425,18 +421,18 @@ private fun ClubAndStrengthCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "${uiState.computedStrengthScore}",
+                        text = strength?.score?.toString() ?: "—",
                         style = MonoStatMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Strength Score · ${uiState.computedStrengthTier}",
+                            text = "Strength score" + (strength?.level?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = weakest?.let { "${it.name} is the weakest pattern" } ?: "Tap to view all ratios",
+                            text = weakest?.let { "${it.name} has the most room to grow" } ?: strength.missingText(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

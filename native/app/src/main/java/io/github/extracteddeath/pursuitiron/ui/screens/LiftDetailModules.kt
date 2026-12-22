@@ -1,6 +1,6 @@
 // Pursuit Iron — ui/screens/LiftDetailModules.kt
 //
-// Lift detail modules: percentile card, rep bests, session log and warm-up plan.
+// Lift detail modules: strength level, rep bests, session log and warm-up plan.
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
@@ -55,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
-import io.github.extracteddeath.pursuitiron.model.LiftPercentileSummary
+import io.github.extracteddeath.pursuitiron.engine.levelOf
+import io.github.extracteddeath.pursuitiron.engine.missingText
+import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.model.LiftSessionLogEntry
 import io.github.extracteddeath.pursuitiron.model.RepBucketStat
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
@@ -73,83 +75,54 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** This lift's level from the engine, or what is still needed to show one. */
 @Composable
-fun LiftPercentileCard(
-    percentile: LiftPercentileSummary,
-    prefs: TrainingPreferences,
-    modifier: Modifier = Modifier,
-) {
+fun LiftLevelCard(strength: StrengthView?, exercise: WorkoutExercise, prefs: TrainingPreferences, modifier: Modifier = Modifier) {
+    val level = strength?.levelOf(exercise)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("lift_percentile_card"),
+        modifier = modifier.fillMaxWidth().testTag("lift_level_card"),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (level == null) {
+                Text(
+                    if (strength != null && !strength.needsBodyWeight && !strength.needsSex) "No strength level for this lift yet. Levels cover the main barbell lifts and close dumbbell versions, once logged."
+                    else strength.missingText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                return@Column
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularScoreRing(
-                    fraction = percentile.percentile / 100f,
-                    centerText = "${percentile.percentile}th",
-                    size = 76.dp,
+                    fraction = level.score / 100f, centerText = "${level.score}", size = 76.dp,
                     ringColor = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("STRENGTH LEVEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(level.level + (level.ratio?.let { " · ${"%.2f".format(it)}× bodyweight" } ?: ""), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "STRENGTH PERCENTILE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "${percentile.tier} · ${"%.2f".format(percentile.bwRatio)}× BW",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = "Est. 1RM ${formatWeightDisplay(percentile.e1rmLbs, prefs.weightUnit)} · Top ${100 - percentile.percentile + 1}% for your bodyweight",
+                        "Est. 1RM ${formatWeightDisplay(level.load, prefs.weightUnit)}" + (level.related?.let { " · read as $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Progress to ${percentile.nextTier}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = "+${formatWeightDisplay(percentile.lbsToNextTier, prefs.weightUnit)} to go",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            val toGo = level.toGo
+            if (level.nextLevel != null && toGo != null) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Progress to ${level.nextLevel}", style = MaterialTheme.typography.labelSmall)
+                    Text("+${formatWeightDisplay(toGo, prefs.weightUnit)} to go", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
                 LinearProgressIndicator(
-                    progress = { percentile.progressToNext.coerceIn(0.05f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(50)),
+                    progress = { level.within },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                 )
-            }
+            } else Text("Top level reached.", style = MaterialTheme.typography.bodySmall)
+            Text("A benchmark by bodyweight, sex and age, not a ranking against other people.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

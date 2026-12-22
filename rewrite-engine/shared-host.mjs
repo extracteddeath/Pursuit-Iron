@@ -24,6 +24,8 @@ import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
 import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,strengthSelections} from './strength-view.mjs';
+import {reviewWarmupPreset} from './warmup-policy.mjs';
+import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -208,17 +210,21 @@ async function registerHostGym(session,g){
     if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))return {status:'gym_not_registered',reason:a?.reason??'GYM_ACCEPT_REFUSED'};
     return {status:'gym_registered',gymId:gym.id,movements:gym.movements.length};
 }
+// Working sets per slot, and the warm-ups the engine issues before them (main
+// strength lifts; load is null until the lift has a weight).
 function plannedSets(rows){
     const by=new Map();
     for(const row of rows??[]){
-        if(row.kind!=='working')continue;
+        if(!['working','warmup'].includes(row.kind))continue;
         const t=row.target??row.issuedTarget??{},id=row.identity?.slotId;
-        if(!by.has(id))by.set(id,[]);
-        by.get(id).push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
+        if(!by.has(id))by.set(id,{sets:[],warmups:[]});
+        if(row.kind==='warmup'){by.get(id).warmups.push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
+            reps:t.reps??null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null});continue;}
+        by.get(id).sets.push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
             reps:Array.isArray(t.reps)?t.reps[0]:t.reps??null,repsHigh:Array.isArray(t.reps)?t.reps[1]:t.reps??null,
             rir:Number.isFinite(t.rir)?t.rir:null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null,done:row.status==='performed'});
     }
-    return [...by].map(([slotId,sets])=>({slotId,sets}));
+    return [...by].filter(([,x])=>x.sets.length).map(([slotId,x])=>({slotId,...x}));
 }
 async function selectPlan(session,planId){
     const s=await session.read();
@@ -301,7 +307,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const created=saved;
     const civil=()=>{const d=new Date(now());return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
     const timebaseId='shared-'+newId();
-    const sessionOn=st=>createTrainingScreenSession(createBrowserTrainingController(st),{
+    const controllerOn=createBrowserTrainingController;
+    const sessionOn=st=>createTrainingScreenSession(controllerOn(st),{
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
     const session=sessionOn(store);
@@ -347,6 +354,24 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         fitGymGear:({gear=[]}={})=>{const known=ALL_GEAR.filter(k=>gear.includes(k));
             return {equipment:coarseEquipment(known),excludedExerciseIds:gearExclusions(known)};},
         version:()=>({host:SHARED_HOST_VERSION}),
+        // Warm-up calculator for one lift at the default gym: a preset ramp to
+        // load, rounded down to weights the gym can make. A load it can't make
+        // becomes the next one below (the lightest, when none is). loads is
+        // every weight to step through. Read-only.
+        warmups:async({exerciseId,load=null,preset='standard',openWithBar=true}={})=>{
+            const b=await controllerOn(store).reviewGymBinding({slotId:'warmup-calculator',exerciseId});
+            if(b?.status!=='gym_binding_ready')return {status:'warmups_unavailable',reason:b?.reason??'WEIGHTS_NOT_SET_UP'};
+            const inventory=b.binding.inventory,stock=resolveLoadInventory(inventory);
+            const loads=stock.status==='inventory_ready'?stock.loads.filter(n=>n>0).map(n=>n/100):[];
+            if(!loads.length)return {status:'warmups_unavailable',reason:stock.reason??'NO_ADDED_WEIGHT'};
+            const bar=loads.includes(inventory.barWeight)?inventory.barWeight:null;
+            const base={status:'warmups_ready',unit:stock.unit,bar,loads,working:null,sets:[]};
+            if(!(load>0))return base;
+            const working=loads.findLast(n=>n<=load)??loads[0];
+            const r=reviewWarmupPreset({preset,target:working,inventory,emptyBar:openWithBar?bar:null});
+            return r.status==='warmup_preset_ready'?{...base,working,sets:r.targets.map(({load,reps,restSeconds,percent,step})=>({load,reps,restSeconds,percent,step}))}:
+                {status:'warmups_unavailable',reason:r.reason};
+        },
         today:async()=>todayView(await session.read()),
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{

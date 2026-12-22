@@ -1802,9 +1802,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const active=workoutView(screen)?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','edit_live_sequence','edit_live_roster','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration','discard_empty_freestyle'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','edit_live_sequence','edit_live_roster','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration','discard_empty_freestyle','discard_workout'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
-            if(type==='discard_empty_freestyle'?(approved!==true||rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined||sequenceChange!==undefined||rosterChange!==undefined):approved!==undefined)
+            if(['discard_empty_freestyle','discard_workout'].includes(type)?(approved!==true||rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined||sequenceChange!==undefined||rosterChange!==undefined):approved!==undefined)
                 return refuse('EXPLICIT_EMPTY_DISCARD_APPROVAL_REQUIRED');
             let reviewedTarget,reviewedWarmup,reviewedOrder,reviewedSequence,reviewedRoster;
             if(type==='edit_live_roster'){
@@ -1842,7 +1842,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
-                type,at:projection.logicalNow,...(type==='discard_empty_freestyle'?{approved:true}:{}),...(rowId!==undefined?{rowId}:{}),
+                type,at:projection.logicalNow,...(['discard_empty_freestyle','discard_workout'].includes(type)?{approved:true}:{}),...(rowId!==undefined?{rowId}:{}),
                 ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{}),...(reviewedOrder?{exerciseOrder:reviewedOrder,approved:true}:{}),...(reviewedSequence?{sequenceChange:reviewedSequence,approved:true}:{}),...(reviewedRoster?{rosterChange:reviewedRoster,approved:true}:{})}};
             const result=await controller.event(request);
             if(result.status==='training_ready')await read();

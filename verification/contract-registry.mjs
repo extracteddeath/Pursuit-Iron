@@ -284,7 +284,8 @@ export const browserShards = Object.freeze({
         'b1124-way-back-and-update-browser-test.mjs',
         'b1125-core-workout-browser-test.mjs',
         'b1127-discard-workout-browser-test.mjs',
-        'b1128-onboarding-gym-browser-test.mjs'
+        'b1128-onboarding-gym-browser-test.mjs',
+        'b1131-lift-info-browser-test.mjs'
     ])
 });
 

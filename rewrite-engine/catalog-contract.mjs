@@ -50,7 +50,13 @@ export function catalogDirectCredit(ex,muscle){
     if(!ex?.muscles||typeof muscle!=='string')return 0;
     return contribution(ex,'direct.'+muscle)??0;
 }
+// Lifts the catalog lists as bodyweight or generic machine work that need one
+// specific piece of gear (planner review I24). Kept outside the catalog data
+// so saved plans keep their catalog fingerprint; a gym lists the gear to get them.
+export const GEAR_ONLY_EXERCISES=Object.freeze({'ab-wheel':['abwheel'],'wrist-roller':['wristroller'],gripper:['gripper'],'neck-harness':['neckharness'],
+    'single-leg-press':['leg_press','legpress'],'leg-press-calf':['leg_press','legpress']});
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
+    if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
         typeof ex.flags.bodyweight!=='boolean'||!array(ex.equipment))return false;
     if((ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;

@@ -18,6 +18,7 @@ export const GEAR_GROUPS=Object.freeze([
     ['Benches and racks',[['rack','Squat rack'],['bench','Flat bench'],['inclinebench','Adjustable / incline bench'],['declinebench','Decline bench'],
         ['preacher','Preacher bench'],['pullup_bar','Pull-up bar'],['reversehyper','Reverse hyper']]],
     ['Free weights',[['dumbbell','Dumbbells'],['kettlebell','Kettlebells'],['bands','Resistance bands']]],
+    ['Small equipment',[['abwheel','Ab wheel'],['wristroller','Wrist roller'],['gripper','Hand gripper'],['neckharness','Neck harness']]],
     ['Leg machines',[['leg_press','Leg press'],['hacksquat','Hack squat'],['vsquat','V-squat'],['pendulum','Pendulum squat'],['beltsquat','Belt squat'],
         ['legext','Leg extension'],['legcurl','Seated leg curl'],['lyinglegcurl','Lying leg curl'],['standinglegcurl','Standing leg curl'],
         ['hipthrustmachine','Hip thrust machine'],['kickback','Glute kickback machine'],['abduction','Hip abduction'],['adduction','Hip adduction'],
@@ -50,6 +51,8 @@ const SETUPS={
     hip_thrust:[['barbell','bench'],['smith','bench'],['hipthrustmachine']],
     'kb-swing':[['kettlebell'],['dumbbell']],'kb-gorilla-row':[['kettlebell'],['dumbbell']],
     skullcrusher:[['ezbar','bench'],['barbell','bench']],'pjr-pullover':[['ezbar','bench'],['barbell','bench']],'california-press':[['ezbar','bench'],['barbell','bench']],
+    'ab-wheel':[['abwheel']],'wrist-roller':[['wristroller']],gripper:[['gripper']],'neck-harness':[['neckharness']],
+    'single-leg-press':[['leg_press']],'leg-press-calf':[['leg_press']],
     chest_supported_row:[['dumbbell','inclinebench']],incline_db_press:[['dumbbell','inclinebench']],incline_smith:[['smith','inclinebench']]
 };
 // Every cable lift: station, the attachments that suit it (any one), and

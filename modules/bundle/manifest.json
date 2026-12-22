@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-YSWLYYT4.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-PBWNHNOJ.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-RXLNHAVI.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-BVEXSEIK.js"
   },
   "inputs": {
-    "files": 464,
-    "aggregate": "370eb01087af38efdfad8ccbe921cec1157511aadcca0a2ec2e6de4af2cd0eb1"
+    "files": 466,
+    "aggregate": "714e161d12c71a20b327e893bae71f7e36ec8fef871f9867b2bf0b883334b587"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -434,6 +434,7 @@
     "ui-next/boards/runtime.js",
     "ui-next/kit.js",
     "ui-next/layouts/Exercises.js",
+    "ui-next/layouts/Gyms.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",
     "ui-next/layouts/parts.js",
@@ -441,6 +442,7 @@
     "ui-next/models/definitive-draft-store.mjs",
     "ui-next/models/discovery-trends.mjs",
     "ui-next/models/exercise-filters.mjs",
+    "ui-next/models/gear.mjs",
     "ui-next/models/history-edit.mjs",
     "ui-next/models/logger-clock.mjs",
     "ui-next/models/logger-strength.mjs",

@@ -7098,6 +7098,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 }:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
+        // Classic screens are a device choice made in the new design's Settings.
+        // The way back stays on every classic screen, never only in a sub-page.
+        !uiNextEnabled()&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-ui-next-return':true},
+            h('p',null,'You’re on the classic screens. Some features are only in the new design.'),
+            action('Use the new design',()=>setUiNextEnabled(true),false,'primary')),
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
             h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),

@@ -128,7 +128,11 @@ object EngineBuilder {
       // hypertrophy days): the engine has no other form of it.
       draft.split == ProgramSplit.PHAT ->
         listOf("mixed_accumulation" to (if (draft.mode == ProgramMode.TrainingCycle) draft.activePhases.sumOf { it.weeks } else c.blockWeeks).coerceIn(1, 104))
-      // Auto Coach, as the web builder sends it: a hypertrophy goal, or one
+      // The coach's three blocks for the goal, with the web builder's lengths.
+      draft.usesCoachBlocks ->
+        if (draft.goal == TrainingGoal.Strength) listOf("strength_accumulation" to 4, "intensification" to 4, "peak" to 2)
+        else listOf("hypertrophy_accumulation" to 4, "strength_accumulation" to 4, "peak" to 2)
+      // Otherwise Auto Coach, as the web builder sends it: a hypertrophy goal, or one
       // block of the goal's phase that the coach manages. The coach plans its own recovery, so none is added.
       draft.mode == ProgramMode.AutoCoach ->
         listOf((if (draft.goal == TrainingGoal.GeneralFitness) "hypertrophy_accumulation" else goalPhase(draft.goal)) to c.blockWeeks.coerceIn(1, 104))
@@ -140,6 +144,13 @@ object EngineBuilder {
       )
       else -> withDeloads(single, c.deloadAtEndOfBlock)
     }
+  }
+
+  private fun coachGoal(draft: BuilderDraft): String = when {
+    draft.goal == TrainingGoal.Hypertrophy -> "hypertrophy"
+    !draft.usesCoachBlocks -> "manual"
+    draft.goal == TrainingGoal.Strength -> "strength"
+    else -> "powerbuilding"
   }
 
   /** The draft as the engine takes it, or null when [refusal] says why not. */
@@ -166,12 +177,21 @@ object EngineBuilder {
         ExperienceLevel.Intermediate -> "intermediate"
         ExperienceLevel.Advanced -> "advanced"
       },
-      volumeApproach = if (c.volumeStyle == TrainingVolume.Minimalist) "minimalist" else "balanced",
+      volumeApproach = when (c.volumeStyle) {
+        TrainingVolume.Minimalist -> "minimalist"
+        TrainingVolume.Standard -> "balanced"
+        TrainingVolume.High -> "high_volume"
+      },
       barbellCap = c.barbellLimit.maxPerDay ?: 12,
       allowBodyweight = c.allowBodyweight,
       allowSupersets = c.allowSupersets,
       preset = if (draft.mode == ProgramMode.AutoCoach) "auto_coach" else null,
-      goal = if (draft.mode == ProgramMode.AutoCoach) (if (draft.goal == TrainingGoal.Hypertrophy) "hypertrophy" else "manual") else null,
+      goal = if (draft.mode == ProgramMode.AutoCoach) coachGoal(draft) else null,
+      mainLifts = when (draft.goal) {
+        TrainingGoal.Strength -> "strength"
+        TrainingGoal.Powerbuilding -> "powerbuilding"
+        else -> null
+      },
       musclePriorities = priorities(c.muscleFocus),
     )
   }

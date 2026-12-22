@@ -196,6 +196,13 @@ enum class TrainingVolume(
         setsDelta = -1,
         rirOffset = -1,
     ),
+    High(
+        label = "High volume",
+        shortLabel = "High volume",
+        subtitle = "More weekly sets for lifters who recover well. Works best with longer sessions",
+        setsDelta = 1,
+        rirOffset = 0,
+    ),
 }
 
 enum class MuscleFocusState(val label: String, val shortLabel: String, val setsDelta: Int) {
@@ -319,7 +326,7 @@ data class TrainingProgram(
             if (constraints.flexibleSchedule) add("Flexible")
             add(constraints.sessionLength.shortLabel)
             add(constraints.barbellLimit.shortLabel)
-            if (constraints.volumeStyle == TrainingVolume.Minimalist) add("Minimalist")
+            if (constraints.volumeStyle != TrainingVolume.Standard) add(constraints.volumeStyle.shortLabel)
             if (constraints.deloadAtEndOfBlock) add("Deload")
             if (constraints.allowSupersets) add("Supersets")
             if (!constraints.allowBodyweight) add("No BW")
@@ -353,7 +360,14 @@ data class BuilderDraft(
     val customPhases: List<CyclePhase> = ProgramCatalog.defaultCustomPhases,
     val constraints: ProgramConstraints = ProgramConstraints(),
     val sourceTemplateId: String? = null,
+    /** Auto Coach with a strength or powerbuilding goal: three blocks in a set order instead of one. */
+    val coachThreeBlocks: Boolean = false,
 ) {
+    /** Auto Coach with a goal that has three blocks. PHAT keeps its own single form. */
+    val offersCoachBlocks: Boolean
+        get() = mode == ProgramMode.AutoCoach && split != ProgramSplit.PHAT && (goal == TrainingGoal.Strength || goal == TrainingGoal.Powerbuilding)
+    val usesCoachBlocks: Boolean get() = coachThreeBlocks && offersCoachBlocks
+
     val activePhases: List<CyclePhase>
         get() {
             val preset = ProgramCatalog.cyclePresets.find { it.id == cyclePresetId }
@@ -1271,7 +1285,7 @@ object ProgramCatalog {
             c.autoCoachEnabled -> "Auto Coach"
             else -> "Single"
         }
-        val volLabel = if (c.volumeStyle == TrainingVolume.Minimalist) " · Minimalist" else ""
+        val volLabel = if (c.volumeStyle != TrainingVolume.Standard) " · ${c.volumeStyle.shortLabel}" else ""
 
         return TrainingProgram(
             id = id,

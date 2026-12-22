@@ -21,3 +21,15 @@ test('G10: a constrained-review plan rebuilds unchanged',{timeout:600000},async(
         assert.equal(r.status,'operation_unchanged',operation+': '+JSON.stringify(r).slice(0,300));
     }
 });
+
+// Register I37 (planner Phase 4.20, cases B076 and B077): Refresh of a plan
+// with generated pairing kept the same weeks instead of adding sets each time.
+for(const [id,automaticPairing] of [['B076','ordered_sequence'],['B077','superset']])
+test(id+': Refresh with '+automaticPairing+' pairing leaves the approved plan unchanged',{timeout:600000},async()=>{
+    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID});
+    const call=async(m,a)=>JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a))).result;
+    assert.equal((await call('createPlanFromChoices',{...CHOICES,count:4,barbellCap:2,allowSupersets:true,automaticPairing})).status,'transaction_committed');
+    const s=await call('read');
+    const r=await call('reviewReconstruction',{workspaceRevision:s.workspaceRevision,operation:'refresh'});
+    assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,300));
+});

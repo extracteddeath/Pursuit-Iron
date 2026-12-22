@@ -504,6 +504,19 @@ fun ProgramBuilderScreen(
                                                 }
                                             }
                                         }
+                                        if (draft.offersCoachBlocks) {
+                                            ConstraintToggleRow(
+                                                title = "Use three blocks",
+                                                subtitle = if (draft.goal == TrainingGoal.Strength) "Strength 4 weeks, intensification 4, peak 2. Off repeats one block with a review."
+                                                    else "Muscle 4 weeks, strength 4, peak 2. Off repeats one block with a review.",
+                                                checked = draft.coachThreeBlocks,
+                                                onToggle = {
+                                                    haptics.tick()
+                                                    onUpdateDraft { it.copy(coachThreeBlocks = !it.coachThreeBlocks) }
+                                                },
+                                                tag = "builder_coach_blocks_switch",
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -619,7 +632,7 @@ fun ProgramBuilderScreen(
                                 )
                                 ProgramConstraintsEditor(
                                     constraints = draft.constraints,
-                                    showBlockWeeks = draft.mode != ProgramMode.TrainingCycle,
+                                    showBlockWeeks = draft.mode != ProgramMode.TrainingCycle && !draft.usesCoachBlocks,
                                     onUpdate = { next -> onUpdateDraft { it.copy(constraints = next) } },
                                 )
                                 BuilderPrescriptionDefaultsCard(
@@ -647,7 +660,8 @@ fun ProgramBuilderScreen(
                                 val presetLabel = ProgramCatalog.cyclePresets.find { it.id == draft.cyclePresetId }?.name ?: "Custom cycle"
                                 "$presetLabel · $totalWeeks wks total"
                             } else {
-                                "${draft.goal.label} · ${draft.constraints.blockWeeks}-wk block" + if (draft.constraints.deloadAtEndOfBlock) " + deload" else ""
+                                if (draft.usesCoachBlocks) "${draft.goal.label} · three blocks, 10 weeks"
+                                else "${draft.goal.label} · ${draft.constraints.blockWeeks}-wk block" + if (draft.constraints.deloadAtEndOfBlock) " + deload" else ""
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1130,7 +1144,11 @@ fun VolumeStyleSelector(
                         ) {
                             Text(style.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             ExpressiveChipBadge(
-                                text = if (style == TrainingVolume.Minimalist) "0–1 RIR · −1 set" else "1–3 RIR buffer",
+                                text = when (style) {
+                                    TrainingVolume.Minimalist -> "0–1 RIR · −1 set"
+                                    TrainingVolume.Standard -> "1–3 RIR buffer"
+                                    TrainingVolume.High -> "More sets"
+                                },
                                 containerColor = if (style == TrainingVolume.Minimalist) extended.amberContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = if (style == TrainingVolume.Minimalist) extended.onAmberContainer else MaterialTheme.colorScheme.onSurface,
                             )

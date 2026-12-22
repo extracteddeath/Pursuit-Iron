@@ -12,6 +12,14 @@ import {OutlineButton} from '../kit.js';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
+// The engine takes one read at a time, and the gym notice, readiness and outlook all
+// ask when Today opens. A read that meets another is refused as pending, or as
+// "stale or active"; it waits and asks again, for up to 3 seconds.
+async function whenFree(read,live){
+    let r;for(let i=0;i<20&&live();i++){r=await read();if(!/PENDING|STALE_OR_ACTIVE/.test(String(r?.reason??'')))break;await new Promise(x=>setTimeout(x,150));}
+    return r;
+}
+
 export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast,notice}){
     // A progression change chosen during a workout waits here until it ends.
     const [pending,setPending]=useState(readPendingProgression),[prog,setProg]=useState(false);
@@ -25,7 +33,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         let live=true;
         setReadiness(null);
         if(!locked&&pid&&sid&&['advisory','review'].includes(mode)&&session?.readTodayReadiness){
-            session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+            whenFree(()=>session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
                 .then(result=>{if(live)setReadiness(result);}).catch(()=>{});
         }
         return ()=>{live=false;};
@@ -36,7 +44,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         !screen?.view?.activeWorkout&&!screen?.freestyleView?.activeWorkout;
     useEffect(()=>{
         let live=true;
-        if(outlookEnabled)session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+        if(outlookEnabled)whenFree(()=>session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
             .then(result=>{if(live)setOutlook({key:outlookKey,result});})
             .catch(()=>{if(live)setOutlook({key:outlookKey,result:{status:'unavailable'}});});
         return ()=>{live=false;};

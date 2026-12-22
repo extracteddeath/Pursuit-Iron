@@ -55,6 +55,10 @@ jobs:
             echo 'NATIVE_GENERATOR_LEFTOVERS_FOUND'; exit 1
           fi
           echo NATIVE_NO_GENERATOR_LEFTOVERS
+      # Plugin downloads fail now and then; settle them before the tests.
+      - name: Gradle plugins
+        working-directory: native
+        run: for i in 1 2 3; do ./gradlew --no-daemon help -q && exit 0; sleep 20; done; exit 1
       - name: Engine module
         run: ./gradlew --no-daemon :engine:build
       - name: Shared engine bridge (runs the real engine bundle in GraalJS)

@@ -7,6 +7,8 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -167,6 +169,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         io.github.extracteddeath.pursuitiron.ui.theme.AndroidFonts.install()
         enableEdgeToEdge()
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         setContent {
             val viewModel = pursuitViewModel
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -176,10 +179,13 @@ class MainActivity : ComponentActivity() {
                 darkTheme = uiState.isDarkTheme,
                 comfortMotion = uiState.comfortMotion,
             ) {
-                PursuitIronRoot(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                )
+                // Test tags double as resource ids, so native/tools/device_check.py can find controls.
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                    PursuitIronRoot(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
     }

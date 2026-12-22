@@ -1,0 +1,140 @@
+"""Pursuit Iron: walks the debug app on an emulator and saves a screenshot per step.
+
+Finds elements by test tag (exposed as resource ids) or visible text, the way a
+lifter would tap them. Exits 1 if the app crashes or a step can't be done.
+Usage: device_check.py OUT_DIR
+"""
+import re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+APP = 'io.github.extracteddeath.pursuitiron'
+TABS = {'today': '#nav_today', 'plan': '#nav_plan', 'progress': '#nav_progress', 'exercises': '#nav_exercises', 'you': '#nav_you'}
+out = sys.argv[1]
+problems, count = [], 0
+
+
+def adb(*args, raw=False):
+    r = subprocess.run(['adb', *args], capture_output=True, timeout=90)
+    return r.stdout if raw else r.stdout.decode(errors='replace')
+
+
+def nodes():
+    for _ in range(6):
+        adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+        text = adb('exec-out', 'cat', '/sdcard/ui.xml')
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml')
+        if '<hierarchy' in text:
+            return [n.attrib for n in ET.fromstring(text[text.index('<?xml'):] if '<?xml' in text else text).iter('node')]
+        time.sleep(2)
+    return []
+
+
+def matches(n, want):
+    tag, text = n.get('resource-id', ''), (n.get('text') or n.get('content-desc') or '')
+    return re.fullmatch(want[1:], tag.split('/')[-1]) if want.startswith('#') else text.strip() == want
+
+
+def shot(name):
+    global count
+    count += 1
+    with open(f'{out}/{count:02d}-{name}.png', 'wb') as f:
+        f.write(adb('exec-out', 'screencap', '-p', raw=True))
+    texts = [t for n in nodes() if (t := n.get('text') or n.get('content-desc'))]
+    print(f'== {count:02d} {name}: ' + ' | '.join(texts)[:1500], flush=True)
+
+
+def find(want, wait=20, scroll=0):
+    end = time.time() + wait
+    while True:
+        for n in nodes():
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
+            if matches(n, want) and x2 > x1 and y2 > y1:
+                return (x1 + x2) // 2, (y1 + y2) // 2
+        if scroll:
+            adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
+            scroll -= 1
+            time.sleep(1)
+        elif time.time() > end:
+            return None
+
+
+def tap(want, wait=20, scroll=0, settle=2):
+    at = find(want, wait, scroll)
+    if at is None:
+        problems.append(f'not found: {want}')
+        print(f'!! not found: {want}', flush=True)
+        shot('missing')
+        return False
+    adb('shell', 'input', 'tap', str(at[0]), str(at[1]))
+    time.sleep(settle)
+    return True
+
+
+def alive(step):
+    if not adb('shell', 'pidof', APP).strip():
+        problems.append(f'app not running after: {step}')
+        print(f'!! app not running after: {step}', flush=True)
+        launch()
+
+
+def launch():
+    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.MainActivity')
+    time.sleep(8)
+
+
+def back():
+    adb('shell', 'input', 'keyevent', 'BACK')
+    time.sleep(2)
+
+
+launch()
+shot('onboarding')
+tap('#onboarding_skip_button')
+shot('today-empty')
+for tab in ['plan', 'progress', 'exercises', 'you']:
+    tap(TABS[tab])
+    shot(f'{tab}-empty')
+    alive(tab)
+
+# Quick workout, from an empty app.
+tap('#floating_start_fab')
+shot('quick-workout-empty')
+if tap('#workout_empty_add'):
+    shot('add-exercise')
+back(); back()
+alive('quick workout')
+
+# A program built by the engine.
+launch()
+tap(TABS['plan'])
+tap('#no_program_build')
+shot('builder')
+for i in range(12):
+    if not tap('#program_builder_(next|save)_button', wait=4, settle=2):
+        problems.pop()
+        break
+    alive(f'builder step {i + 1}')
+    if find('#floating_start_fab', wait=1):
+        break
+    shot(f'builder-{i + 2}')
+time.sleep(60)  # the engine builds the program
+tap(TABS['today'])
+shot('today-program')
+tap(TABS['plan'])
+shot('plan-program')
+tap('#floating_start_fab', settle=12)
+shot('logger')
+alive('start')
+
+# A cold start must come back to the same place.
+adb('shell', 'am', 'force-stop', APP)
+launch()
+shot('after-restart')
+alive('restart')
+
+crash = adb('logcat', '-d', '-b', 'crash')
+if APP in crash:
+    problems.append('crash in the log')
+    print(crash[:6000])
+print('DEVICE_CHECK', 'FAILED' if problems else 'PASSED', problems)
+sys.exit(1 if problems else 0)

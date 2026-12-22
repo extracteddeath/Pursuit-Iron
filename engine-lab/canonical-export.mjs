@@ -60,6 +60,24 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'RELEASE_MANIFEST.js
 // production modules as audit support, not a second public engine entry point.
 // Keep the canonical engine API closure unchanged and check every additional
 // dependency against the certified release identity.
+// Build 1124 ships the bundle, so the release lists bundle chunks, not source
+// modules. A source module is then certified through the bundle's own record
+// (modules/bundle/manifest.json): it must be a bundle input, and the inputs'
+// aggregate must match the sources as they are now (the bundle is not stale,
+// which verify-release also enforces).
+const bundleManifestPath = path.join(root, 'modules/bundle/manifest.json');
+const bundleManifest = fs.existsSync(bundleManifestPath) ? JSON.parse(fs.readFileSync(bundleManifestPath)) : null;
+let bundleInputsCurrent = null;
+function bundleCertified(file) {
+    if (!bundleManifest?.inputList?.includes(file)) return false;
+    if (bundleInputsCurrent === null) {
+        const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+        const listed = [...bundleManifest.inputList].sort();
+        bundleInputsCurrent = listed.every(f => fs.existsSync(path.join(root, f))) &&
+            sha(listed.map(f => `${f}:${sha(fs.readFileSync(path.join(root, f)))}\n`).join('')) === bundleManifest.inputs?.aggregate;
+    }
+    return bundleInputsCurrent;
+}
 const verificationSupport = new Set();
 const supportStack = ['modules/program-review.js', 'modules/session-tools.js'];
 while (supportStack.length) {
@@ -70,7 +88,7 @@ while (supportStack.length) {
     if (file === 'modules/App.js' || /from\s*['"](?:react|react\/|lucide-react)/.test(bytes.toString()))
         throw new Error('UI source cannot be included in the headless audit: ' + file);
     const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-    if (digest !== manifest.runtimeFiles[file])
+    if (digest !== manifest.runtimeFiles[file] && !bundleCertified(file))
         throw new Error('Optimization audit dependency does not match certified runtime: ' + file);
     verificationSupport.add(file);
     write(file, bytes);

@@ -994,15 +994,20 @@ try{
         });
         await page.waitForFunction(()=>globalThis.__sparseLogger?.getLast()?.status==='logger_history_ready',{timeout:30000});
         await page.waitForSelector('#sparse-logger-mount button',{timeout:30000});
+        // The logger itself reads only the batched logger history. B1131: the
+        // History shortcut opens the exercise info sheet, which reads this
+        // lift's full scoped history and records on demand.
+        const mountCalls=await page.evaluate(()=>({...globalThis.__sparseLogger.counts}));
         await page.evaluate(()=>[...document.querySelectorAll('#sparse-logger-mount button')].find(x=>x.textContent.trim()==='History').click());
-        await page.waitForFunction(()=>document.querySelector('#sparse-logger-mount')?.innerText.includes('10 @ 15'),{timeout:30000});
+        await page.waitForFunction(()=>document.querySelector('#sparse-logger-mount')?.innerText.includes('15 × 10'),{timeout:30000});
         const sparse=await page.evaluate(()=>{
             const s=globalThis.__sparseLogger,r=s.getLast(),record=r.byScope[s.scope];
             return {calls:{...s.counts},sessions:record.sessions.map(x=>x.workoutId),best:record.best,
-                historyText:s.host.innerText.includes('10 @ 15'),performanceReplays:r.performanceReplays,
+                historyText:s.host.innerText.includes('15 × 10'),performanceReplays:r.performanceReplays,
                 elapsedMs:Math.round(s.durations[0]*100)/100,...s.proof()};
         });
-        assert.deepEqual(sparse.calls,{logger:1,history:0,performance:0});
+        assert.deepEqual(mountCalls,{logger:1,history:0,performance:0});
+        assert.ok(sparse.calls.history>=1&&sparse.calls.performance>=1,'the info sheet reads on demand');
         assert.deepEqual(sparse.sessions,['sparse-history-3','sparse-history-2','sparse-history-1','sparse-history-0']);
         assert.equal(sparse.best,20);assert.equal(sparse.performanceReplays,1);assert.equal(sparse.historyText,true);
         assert.equal(sparse.writes,0);assert.equal(sparse.readOnly,true);

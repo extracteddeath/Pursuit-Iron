@@ -240,6 +240,28 @@ test('strength for a native host: nothing invented, then levels from logged lift
     console.log('SHARED_STRENGTH',JSON.stringify({score:v.score,level:v.level,lifts:v.lifts.map(l=>l.name+' '+l.load+' '+l.level),related:v.levels.filter(l=>l.related).map(l=>l.name+' as '+l.related),club:v.club.estimated}));
 });
 
+test('session preview for a native host: time per lift, what fits in less, and a shorter workout recorded as one',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('sessionPreview')).status,'preview_unavailable');
+    await ask('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:90,phases:[{phase:'hypertrophy_accumulation',weeks:4}],musclePriorities:{forearms:'high',traps:'high'}});
+    const p=await ask('sessionPreview',{minutes:[150,60,45,30,10]});
+    console.log('SHARED_PREVIEW',JSON.stringify({t:p.title,min:Math.round(p.seconds/60),lifts:p.lifts.map(l=>l.name+' '+l.dose+' '+Math.round(l.seconds/60)+'m'),lengths:p.lengths.map(l=>l.minutes+':'+l.status+':'+(l.sets??l.reason))}));
+    assert.equal(p.status,'preview_ready');assert.ok(p.lifts.every(l=>l.seconds>0&&l.restSeconds>0));
+    assert.equal(p.lengths[0].status,'fits');
+    const short=p.lengths.find(l=>l.status==='shorter');
+    assert.ok(short.seconds<=short.minutes*60&&short.sets<p.sets&&Object.values(short.keep).some(n=>n===0||n<p.lifts[0].sets));
+    assert.equal(p.lengths.at(-1).status,'too_short',p.lengths.at(-1).reason);
+    // The shorter preview is what the shorter workout has, and it is recorded.
+    const w=await ask('previewWorkout',{maximumMinutes:short.minutes});
+    assert.equal(w.exercises.reduce((n,x)=>n+x.sets.length,0),short.sets);
+    const exercises=w.exercises.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??40,reps:y.reps,rir:2}))}));
+    const r=await ask('recordWorkout',{exercises,maximumMinutes:short.minutes});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r).slice(0,300));
+    assert.deepEqual([r.completed,r.refused.length],[short.sets,0]);
+    assert.equal((await ask('sessionPreview',{minutes:[45]})).status,'preview_ready','and the plan moves on');
+});
+
 test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;

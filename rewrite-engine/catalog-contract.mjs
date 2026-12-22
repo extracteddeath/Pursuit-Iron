@@ -149,7 +149,7 @@ export function catalogWeekContract(input){
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            ...(v.balanceOnly?{balanceOnly:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
+            ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
                 [...new Set(day.equipmentOverride??input.equipment)].sort()]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,
@@ -163,7 +163,7 @@ export function catalogWeekContract(input){
     return {status:'ready_for_construction',omitted,contract:{
         days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload,minCompoundVisits,coverMuscles,minimumSeconds})=>
             ({id,maximumSeconds,overheadSeconds,...(minimumSeconds?{minimumSeconds}:{}),...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(minCompoundVisits?{minCompoundVisits}:{}),...(Array.isArray(coverMuscles)&&coverMuscles.length?{coverMuscles:[...coverMuscles]}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
-        targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...derivedTargets],
+        targets:[...input.targets.map(({id,min,preferred,max,weight,basePreferred})=>({id,min,preferred,max,weight,...(Number.isInteger(basePreferred)?{basePreferred}:{})})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};
 }

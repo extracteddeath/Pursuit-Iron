@@ -20,6 +20,8 @@ const entropy=()=>randomBytes(32).toString('hex');
 
 function bareEngine(){
     const ctx=vm.createContext({});
+    // An ES2022 engine, like the JVM tests' and older phones': the bundle brings what it needs from later years.
+    vm.runInContext("for(const k of ['findLast','findLastIndex','toSorted','toReversed','toSpliced','with'])delete Array.prototype[k];",ctx);
     assert.equal(vm.runInContext("['structuredClone','TextEncoder','TextDecoder','crypto','setTimeout','atob'].filter(k=>typeof globalThis[k]!=='undefined').join()",ctx),'');
     vm.runInContext(CODE,ctx,{filename:'pursuit-engine.js'});
     const E=vm.runInContext('PursuitEngine',ctx);

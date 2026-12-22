@@ -99,6 +99,20 @@ def back():
     time.sleep(2)
 
 
+
+def state(when):
+    keep = r'mWakefulness=|mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen|mStayOn=|screen_off_timeout|mTopResumedActivity|ResumedActivity:'
+    text = adb('shell', 'dumpsys', 'power') + adb('shell', 'dumpsys', 'window') + adb('shell', 'dumpsys', 'activity', 'activities')
+    print(f'STATE {when}: ' + ' / '.join(dict.fromkeys(x.strip()[:130] for x in text.splitlines() if re.search(keep, x))), flush=True)
+
+
+state('as booted')
+adb('shell', 'svc', 'power', 'stayon', 'true')
+adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+adb('shell', 'wm', 'dismiss-keyguard')
+time.sleep(3)
+state('woken')
+
 launch()
 shot('onboarding')
 # First launch, five times over: Skip must close setup on its first tap.
@@ -109,9 +123,10 @@ for n in range(5):
     if find(TABS['plan'], wait=15):
         continue
     problems.append(f'Skip did nothing on fresh start {n + 1}')
-    shot('skip-did-nothing'); log()
-    tap('#onboarding_skip_button')
-    print('second tap closed setup:', find(TABS['plan'], wait=15) is not None, flush=True)
+    shot('skip-did-nothing'); log(); state('after a dead tap')
+    print([x.strip()[:200] for x in adb('shell', 'dumpsys', 'input').splitlines() if 'touchableRegion' in x][:14])
+    print('DEVICE_CHECK FAILED', problems)
+    sys.exit(1)
 shot('today-empty')
 for tab in ['plan', 'progress', 'exercises', 'you']:
     tap(TABS[tab])

@@ -278,3 +278,22 @@ test('protected strength work completed in a shortened workout cannot earn a pha
     assert.deepEqual(state,before);assert.deepEqual(held.workspace.coachingReceipts,before.coachingReceipts);
     console.log('M3E_SHORT_PHASE_INTENSITY_HOLD',JSON.stringify({actual:true,protectedSets:3,omittedAccessorySets:3,priorLoad:225,nextLoad:225,exactReason:true,immutable:true}));
 });
+test('a finished workout with some sets of the lift skipped transfers the logged load, never more',()=>{
+    const part=structuredClone(prior);part.sets[1].status='skipped';part.sets[2].status='skipped';
+    const next=context('hypertrophy_accumulation',3,[6,10],2,'dynamic');
+    const r=reviewBoundaryLoads(req(next,[part]));
+    assert.equal(r.reason,'INCOMPLETE_EXPOSURE_HOLD');
+    assert.equal(r.evidence.intensificationEligible,false);
+    assert.ok(r.targets.every(t=>t.load>0&&t.load<=225),JSON.stringify(r.targets));
+    // The same prescription goes to the progression review, not here.
+    assert.equal(reviewBoundaryLoads(req(hyper,[part])).reason,'UNCHANGED_PRESCRIPTION_USE_PROGRESSION');
+    // Pain, a technique flag, nothing logged, recovery or a scheme: still no transfer.
+    const pain=structuredClone(part);pain.sets[1].pain=true;
+    assert.equal(reviewBoundaryLoads(req(next,[pain])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    const flagged=structuredClone(part);flagged.sets[0].techniqueBreakdown=true;
+    assert.equal(reviewBoundaryLoads(req(next,[flagged])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    const none=structuredClone(part);none.sets[0].status='skipped';
+    assert.equal(reviewBoundaryLoads(req(next,[none])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    assert.equal(reviewBoundaryLoads(req(recovery,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    assert.equal(reviewBoundaryLoads(req(strength,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+});

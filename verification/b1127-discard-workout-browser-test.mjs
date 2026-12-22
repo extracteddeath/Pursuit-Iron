@@ -43,7 +43,7 @@ try{
         await tap(new RegExp('^'+kind));await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);
         await until(/Review before you create/);await tap(/^Create program$/);await until(/Edit program/,60000);};
     await open();
-    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Continue$/);
+    await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Save gym and continue$/);
     await page.waitForSelector('select[name=sex]');await page.select('select[name=sex]','male');await fill('input[name=age]','30');await fill('input[name=weight]','180');
     await tap(/^Save and continue$/);
     await tap(/^Build my program$/);await build('Fixed program');

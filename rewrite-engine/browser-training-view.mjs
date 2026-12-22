@@ -4794,10 +4794,10 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
     const [availableTime,setAvailableTime]=useState(false),[muscle,setMuscle]=useState('biceps');
     const [consent,setConsent]=useState(false);
     const outcome=report?.outcome;
-    const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'].includes(outcome?.outcome);
     const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'].includes(outcome?.outcome);
     const resolved=!!report?.decision||report?.reversalPendingOrRecorded===true;
-    const reverse=canExperiment&&!resolved&&['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const reverse=canExperiment&&!resolved&&['no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'].includes(outcome?.outcome);
     const start=canExperiment&&(!hasExperiment||resolved);
     const currentCandidate=candidateReport?.selection;
     const currentIncrease=currentCandidate?.disposition==='increase'&&start&&currentCandidate.target==='direct.'+muscle&&

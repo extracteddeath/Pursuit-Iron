@@ -58,6 +58,8 @@ unsigned. Nothing here publishes.
 - Plan and the weekly set cards on Progress, Coach, Coach review and the workout
   recap read the engine's weeks (`planWeeks`, `engine/EngineWeeks.kt`). A program
   the engine didn't build shows no volume there, not sample numbers.
+- Coach is the engine's (`engine/EngineCoach.kt`, `ui/screens/CoachScreen.kt`): block
+  evidence, permissions, decisions, and the next block to approve or decline.
 - The sample program, gym and workout still fill the screens until the engine is
   connected, and the numbers on them come from preview rules in `model/`. These
   have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.

@@ -117,12 +117,6 @@ enum class WarmupPreset(val label: String, val shortLabel: String, val subtitle:
     HeavyRamp("Heavy ramp", "4 sets", "40% → 58% → 74% → 88% neural ramp"),
 }
 
-enum class DeloadStyle(val label: String, val subtitle: String) {
-    VolumeCut("Volume cut (−40%)", "Keep weight crisp, cut working sets"),
-    IntensityCut("Intensity cut (−15%)", "Drop load 15%, keep movement groove"),
-    Combined("Full reset", "Cut both sets (−35%) and load (−10%)"),
-}
-
 @Serializable
 data class TrainingPreferences(
     val weightUnit: WeightUnit = WeightUnit.Lb,
@@ -141,18 +135,6 @@ data class TrainingPreferences(
     val restAlertHaptics: Boolean = true,
     val flexibleSchedule: Boolean = false,
     val trainingWeekdays: Set<Int> = setOf(1, 2, 4, 5, 6), // 1=Mon .. 7=Sun
-)
-
-@Serializable
-data class CoachSettings(
-    val deloadFatigueThresholdPct: Int = 92,
-    val stallExposureTrigger: Int = 3,
-    val deloadStyle: DeloadStyle = DeloadStyle.VolumeCut,
-    val autoSwapOnStall: Boolean = true,
-    val autoMevSetBumps: Boolean = true,
-    val preserveManualEdits: Boolean = true,
-    // Session time lives in the program (ProgramConstraints.sessionBounds), not
-    // here, so Coach, the builder and the plan all read one setting.
 )
 
 fun formatWeightDisplay(weightLbs: Number, unit: WeightUnit, includeUnit: Boolean = true): String {

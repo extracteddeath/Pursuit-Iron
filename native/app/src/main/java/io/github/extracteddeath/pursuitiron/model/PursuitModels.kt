@@ -475,16 +475,6 @@ data class ProgramDayDraft(
 )
 
 @Serializable
-data class DecisionLogItem(
-    val id: String,
-    val badge: String,
-    val title: String,
-    val subtitle: String,
-    val canRevert: Boolean,
-    val reverted: Boolean = false,
-)
-
-@Serializable
 data class WeekDayCell(
     val shortDay: String,
     val status: String,
@@ -589,20 +579,6 @@ data class InjuryEntry(
     val summary: String,
     val tags: List<String>,
     val isActive: Boolean,
-)
-
-@Serializable
-data class AutoCoachRule(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val enabled: Boolean,
-)
-
-data class CoachChangeItem(
-    val badge: String,
-    val title: String,
-    val detail: String,
 )
 
 fun calculateBarbellPlatesPerSide(
@@ -1035,13 +1011,6 @@ object PursuitSeedData {
         ),
     )
 
-    val initialDecisionHistory = listOf(
-        DecisionLogItem("d1", "A", "Approved Block 4 draft", "Dec 12 · deload week 6, then strength", canRevert = true),
-        DecisionLogItem("d2", "+", "Back +2 sets", "Nov 21 · lats under MEV 3 of 5 weeks", canRevert = true),
-        DecisionLogItem("d3", "×", "Declined: swap incline press", "Nov 21 · kept original lift", canRevert = false),
-        DecisionLogItem("d4", "r", "Rest +15 s on squat back-offs", "Nov 14 · applied automatically", canRevert = true),
-    )
-
     val weekStrip = listOf(
         WeekDayCell("M", "Done", isDone = true),
         WeekDayCell("T", "Done", isDone = true),
@@ -1077,15 +1046,6 @@ object PursuitSeedData {
         ),
     )
 
-    val weeklyMuscleVolumes = listOf(
-        WeeklyMuscleVolume("Chest", 13, 4, 3, mevTarget = 10),
-        WeeklyMuscleVolume("Back", 15, 3, 3, mevTarget = 12),
-        WeeklyMuscleVolume("Quads", 13, 2, 4, mevTarget = 10),
-        WeeklyMuscleVolume("Hamstrings", 10, 2, 3, mevTarget = 8),
-        WeeklyMuscleVolume("Side delts", 13, 0, 3, mevTarget = 10),
-        WeeklyMuscleVolume("Forearms", 6, 0, 3, mevTarget = 6),
-    )
-
     val recentPrs = listOf(
         RecentPr("Back Squat", "Fri", listOf("e1RM 304", "240 × 8", "Workload 1,920"), 304, "+5 lb"),
         RecentPr("Bench Press", "Thu", listOf("Heaviest 215", "Session 7,740"), 232, "+5 lb"),
@@ -1106,14 +1066,6 @@ object PursuitSeedData {
         BodyweightEntry("bw4", "Dec 10", 180.6f),
         BodyweightEntry("bw5", "Dec 11", 180.2f),
         BodyweightEntry("bw6", "Dec 12", 180.0f, "Before Full Body B"),
-    )
-
-    val weeklyVolumePoints = listOf(
-        WeeklyVolumePoint("W1", "Accumulation", plannedSets = 86, actualSets = 88),
-        WeeklyVolumePoint("W2", "Accumulation", plannedSets = 90, actualSets = 92),
-        WeeklyVolumePoint("W3", "Accumulation", plannedSets = 94, actualSets = 95),
-        WeeklyVolumePoint("W4", "Overreach", plannedSets = 98, actualSets = 101),
-        WeeklyVolumePoint("W5", "Overreach", plannedSets = 96, actualSets = 78),
     )
 
     val strengthStandards = listOf(
@@ -1154,19 +1106,4 @@ object PursuitSeedData {
         ),
     )
 
-    val autoCoachRules = listOf(
-        AutoCoachRule("volume", "Volume", "Add or trim sets from comparable exposures", true),
-        AutoCoachRule("deload", "Deload and recovery", "Only after repeated broad hard misses", true),
-        AutoCoachRule("exercises", "Exercises", "Swap lifts that stall or bother you", true),
-        AutoCoachRule("phase", "Phase", "Advance or repeat a phase from evidence", true),
-        AutoCoachRule("split", "Split", "Change how days are organised", false),
-        AutoCoachRule("frequency", "Frequency", "Change training days per week", false),
-    )
-
-    val coachChanges = listOf(
-        CoachChangeItem("D", "Deload week 6.", "Sets -40%, loads held, RIR 4."),
-        CoachChangeItem("P", "Strength phase.", "Squat & bench move to 3–5 top sets."),
-        CoachChangeItem("V", "Back +2 sets.", "Lats under MEV 3 of 5 weeks."),
-        CoachChangeItem("X", "Swap incline press.", "Stalled 3 exposures; ranked alt."),
-    )
 }

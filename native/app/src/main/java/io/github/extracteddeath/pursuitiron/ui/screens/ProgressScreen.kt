@@ -39,7 +39,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +64,12 @@ import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
+import io.github.extracteddeath.pursuitiron.engine.currentWeek
+import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
+import io.github.extracteddeath.pursuitiron.engine.volumePoints
+import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import iron.shared.PlanWeek
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -72,8 +80,8 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun ProgressScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
     onSelectSubTab: (ProgressSubTab) -> Unit,
-    onSelectVolumeWeek: (Int) -> Unit,
     onSelectPrFilter: (PrType?) -> Unit,
     onOpenBodyweightSheet: () -> Unit,
     onOpenStrengthStandards: () -> Unit,
@@ -153,10 +161,7 @@ fun ProgressScreen(
                                         trends = PursuitSeedData.liftTrends,
                                         onInspectExercise = onInspectExercise,
                                     )
-                                    WorkingSetsPerWeekCard(
-                                        selectedIndex = uiState.selectedVolumeWeekIndex,
-                                        onSelectWeek = onSelectVolumeWeek,
-                                    )
+                                    WorkingSetsPerWeekCard(engineWeeks)
                                 }
                             }
                         }
@@ -182,28 +187,23 @@ fun ProgressScreen(
                             )
                         }
                         item {
-                            WorkingSetsPerWeekCard(
-                                selectedIndex = uiState.selectedVolumeWeekIndex,
-                                onSelectWeek = onSelectVolumeWeek,
-                            )
+                            WorkingSetsPerWeekCard(engineWeeks)
                         }
                     }
                 }
 
                 ProgressSubTab.Volume -> {
                     item {
-                        WorkingSetsPerWeekCard(
-                            selectedIndex = uiState.selectedVolumeWeekIndex,
-                            onSelectWeek = onSelectVolumeWeek,
-                        )
+                        WorkingSetsPerWeekCard(engineWeeks)
                     }
                     item {
-                        WeeklySetsVolumeCard(
+                        val week = engineWeeks.currentWeek()
+                        if (week != null) WeeklySetsVolumeCard(
                             title = "Weekly sets by muscle",
                             subtitle = "Direct · Credited",
-                            volumes = PursuitSeedData.weeklyMuscleVolumes,
+                            volumes = week.muscleVolumes(),
                             showTodaySplit = false,
-                            footerText = "Tick = MEV. Credited sets come from secondary movers.",
+                            footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
                         )
                     }
                 }
@@ -728,22 +728,26 @@ private fun LiftTrendsSection(
 
 @Composable
 private fun WorkingSetsPerWeekCard(
-    selectedIndex: Int,
-    onSelectWeek: (Int) -> Unit,
+    engineWeeks: List<PlanWeek>,
 ) {
+    if (engineWeeks.isEmpty()) return VolumeUnavailableCard()
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
-    val weeks = PursuitSeedData.weeklyVolumePoints
-    val safeIndex = selectedIndex.coerceIn(0, weeks.lastIndex)
+    val weeks = engineWeeks.volumePoints()
+    val currentIndex = engineWeeks.indexOf(engineWeeks.currentWeek())
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    val safeIndex = (picked ?: currentIndex).coerceIn(0, weeks.lastIndex)
     val selected = weeks[safeIndex]
     val delta = selected.actualSets - selected.plannedSets
+    val ahead = safeIndex > currentIndex
     val deltaStr = when {
+        ahead -> "planned"
         delta == 0 -> "on plan"
         delta > 0 -> "+$delta vs plan"
         else -> "$delta vs plan"
     }
-    val deltaBg = if (delta >= 0) extended.successContainer else extended.amberContainer
-    val deltaFg = if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
+    val deltaBg = if (ahead) MaterialTheme.colorScheme.surfaceContainerHigh else if (delta >= 0) extended.successContainer else extended.amberContainer
+    val deltaFg = if (ahead) MaterialTheme.colorScheme.onSurfaceVariant else if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -798,7 +802,7 @@ private fun WorkingSetsPerWeekCard(
                 }
             }
 
-            val maxSets = (weeks.maxOfOrNull { maxOf(it.actualSets, it.plannedSets) } ?: 105).coerceAtLeast(100)
+            val maxSets = weeks.maxOf { maxOf(it.actualSets, it.plannedSets) }.coerceAtLeast(1)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -808,12 +812,12 @@ private fun WorkingSetsPerWeekCard(
             ) {
                 weeks.forEachIndexed { idx, pt ->
                     val isSelected = idx == safeIndex
-                    val actualFraction = (pt.actualSets.toFloat() / maxSets).coerceIn(0.22f, 1f)
-                    val plannedOffsetDp = (64f * (pt.plannedSets.toFloat() / maxSets).coerceIn(0.2f, 1f)).dp
+                    val actualFraction = (pt.actualSets.toFloat() / maxSets).coerceIn(0f, 1f)
+                    val plannedOffsetDp = (64f * (pt.plannedSets.toFloat() / maxSets).coerceIn(0f, 1f)).dp
                     Surface(
                         onClick = {
                             haptics.tick()
-                            onSelectWeek(idx)
+                            picked = idx
                         },
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
                         shape = RoundedCornerShape(12.dp),

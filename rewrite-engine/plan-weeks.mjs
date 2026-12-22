@@ -1,0 +1,33 @@
+// Every week of the selected program as plain values: its block, its days,
+// sets planned and done, and the sets each muscle gets. Read-only. A native
+// Plan or Progress screen draws these instead of working them out itself.
+// Planned sets and muscles come from the plan and its audit; done sets are
+// the performed working sets in completed workouts of that plan week.
+import {phaseTitle,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {muscleRows} from './muscle-rows.mjs';
+
+const MUSCLES=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
+    ['front_delts','Front delts'],['side_delts','Side delts'],['rear_delts','Rear delts'],['biceps','Biceps'],['triceps','Triceps'],
+    ['forearms','Forearms'],['traps','Traps'],['calves','Calves'],['abs','Abs'],['core','Core'],['adductors','Adductors'],['abductors','Abductors']];
+const setsOf=s=>s.exercises.reduce((n,x)=>n+x.sets,0);
+
+export function planWeeks(screen,workouts=[]){
+    const v=screen?.view,plan=v?.plan;
+    if(screen?.status!=='training_screen_ready'||!plan)return {status:'plan_weeks_unavailable',planId:null,weeks:[]};
+    const entries=plan.calendar?.entries??[],next=v.nextSession,done=new Map();
+    for(const w of workouts){
+        if(w.freestyle||w.planId!==plan.id)continue;
+        done.set(w.weekId,(done.get(w.weekId)??0)+w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual).length);
+    }
+    const current=next?.weekId??v.activeWorkout?.issuance?.weekId??null;
+    return {status:'plan_weeks_ready',planId:plan.id,weeks:plan.weeks.map((w,i)=>({
+        week:i+1,id:w.id,phase:phaseTitle(w.phase),blockId:w.blockId??null,current:w.id===current,
+        planned:w.sessions.reduce((n,s)=>n+setsOf(s),0),done:done.get(w.id)??0,
+        muscles:muscleRows(w.audit?.ledgers,MUSCLES).map(r=>({id:r.k,name:r.m,direct:r.dv,credited:r.fv,minimum:r.mev})),
+        days:w.sessions.map(s=>{
+            const e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),secs=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
+            return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,
+                done:e?.status==='completed',next:w.id===next?.weekId&&s.dayId===next?.session?.dayId,date:e?.completedOn??e?.date??null,
+                preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};
+        })}))};
+}

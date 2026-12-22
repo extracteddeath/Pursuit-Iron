@@ -64,7 +64,6 @@ import io.github.extracteddeath.pursuitiron.model.CoachEngine
 import io.github.extracteddeath.pursuitiron.model.CoachSettings
 import io.github.extracteddeath.pursuitiron.model.DeloadStyle
 import io.github.extracteddeath.pursuitiron.model.PrType
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -73,7 +72,12 @@ import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.PrBurstBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.engine.currentWeek
+import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
+import io.github.extracteddeath.pursuitiron.engine.volumePoints
+import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import iron.shared.PlanWeek
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -83,6 +87,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun CoachScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
     onBack: () -> Unit,
     onSetCoachMode: (Boolean) -> Unit,
     onSetAggressiveness: (CoachAggressiveness) -> Unit,
@@ -225,7 +230,8 @@ fun CoachScreen(
 
                 // Interactive weekly volume & adherence curve
                 item {
-                    CoachVolumeTrendCard(points = PursuitSeedData.weeklyVolumePoints)
+                    if (engineWeeks.isEmpty()) VolumeUnavailableCard()
+                    else CoachVolumeTrendCard(points = engineWeeks.volumePoints(), current = engineWeeks.indexOf(engineWeeks.currentWeek()))
                 }
 
                 // Lift-by-lift sparkline diagnostics
@@ -456,6 +462,7 @@ private fun CoachStatTile(value: String, subtitle: String, modifier: Modifier) {
 @Composable
 fun CoachReviewScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
     onClose: () -> Unit,
     onToggleKeptExercise: (String) -> Unit,
     onToggleProposal: (String) -> Unit,
@@ -599,12 +606,13 @@ fun CoachReviewScreen(
                 }
 
                 item {
-                    WeeklySetsVolumeCard(
-                        title = "Weekly direct sets",
-                        subtitle = "Block 3 → Block 4",
-                        volumes = PursuitSeedData.weeklyMuscleVolumes,
+                    val week = engineWeeks.currentWeek()
+                    if (week == null) VolumeUnavailableCard() else WeeklySetsVolumeCard(
+                        title = "Weekly sets",
+                        subtitle = "Direct · Credited",
+                        volumes = week.muscleVolumes(),
                         showTodaySplit = false,
-                        footerText = "Tick = MEV. Strength-phase weeks shown; deload week lowers volume across the board.",
+                        footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
                     )
                 }
 
@@ -767,6 +775,7 @@ fun CoachReviewScreen(
 @Composable
 fun WorkoutRecapScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
     onSelectEffort: (WorkoutEffort) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -992,12 +1001,13 @@ fun WorkoutRecapScreen(
                 }
 
                 item {
-                    WeeklySetsVolumeCard(
-                        title = "Sets this week",
-                        subtitle = "Today adds the highlighted part",
-                        volumes = PursuitSeedData.weeklyMuscleVolumes,
-                        showTodaySplit = true,
-                        footerText = "Tick = weekly target. +n = sets from today.",
+                    val week = engineWeeks.currentWeek()
+                    if (week == null) VolumeUnavailableCard() else WeeklySetsVolumeCard(
+                        title = "Weekly sets",
+                        subtitle = "Direct · Credited",
+                        volumes = week.muscleVolumes(),
+                        showTodaySplit = false,
+                        footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
                     )
                 }
 

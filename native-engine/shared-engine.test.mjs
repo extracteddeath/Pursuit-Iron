@@ -141,6 +141,9 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     const sets=ex.map((e,i)=>({slotId:e.slotId,sets:Array.from({length:e.sets-(i===ex.length-1?1:0)},()=>({load:100,reps:8,rir:2}))}));
     const nothing=await host.call('recordWorkout',{exercises:[{slotId:ex[0].slotId,sets:[]}]});
     assert.equal(nothing.result.reason,'NO_LOGGED_SETS');assert.equal(nothing.saved,undefined,'nothing logged starts nothing');
+    const fresh=(await host.call('planWeeks')).result;
+    assert.equal(fresh.status,'plan_weeks_ready',JSON.stringify(fresh).slice(0,200));assert.equal(fresh.weeks.length,t.program.weeks);
+    assert.ok(fresh.weeks.every(w=>w.done===0&&w.planned>0&&w.muscles.length>0),'a new program shows its weeks before any workout');
     const r=await host.call('recordWorkout',{exercises:sets});
     assert.equal(r.result.status,'workout_recorded',JSON.stringify(r.result));
     assert.equal(r.result.completed,t.program.total-1);
@@ -148,6 +151,18 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.equal(hist.workouts.length,1);
     const after=(await host.call('today')).result;
     assert.ok(after.days.find(d=>d.dayId===t.days.find(x=>x.next).dayId).done,'the session shows done on Today');
+    const w=(await host.call('planWeeks')).result,cur=w.weeks.find(x=>x.current),plan=(await host.call('read')).result.view.plan;
+    assert.equal(w.status,'plan_weeks_ready');assert.equal(w.weeks.length,plan.weeks.length);
+    assert.equal(cur.done,r.result.completed,'done is what was logged, not what was planned');
+    assert.equal(w.weeks.filter(x=>x!==cur).reduce((n,x)=>n+x.done,0),0);
+    for(const x of w.weeks)assert.equal(x.planned,x.days.reduce((n,d)=>n+d.sets,0));
+    assert.deepEqual(cur.days.map(d=>[d.dayId,d.done,d.sets]),after.days.map(d=>[d.dayId,d.done,d.sets]),'the same days Today lists');
+    const ids=cur.muscles.map(m=>m.id);
+    assert.ok(ids.includes('lats')&&ids.includes('upper_back')&&!ids.includes('back'),ids.join());
+    // Every muscle the plan trains directly has a row.
+    const trained=plan.weeks[0].audit.ledgers.filter(l=>l.id.startsWith('direct.')&&l.actual>0&&l.id!=='direct.back').map(l=>l.id.slice(7));
+    assert.deepEqual(trained.filter(k=>!w.weeks[0].muscles.some(m=>m.id===k)),[]);
+    console.log('PLAN_WEEKS',JSON.stringify(cur.muscles.map(m=>m.name+' '+m.direct+'+'+m.credited+'/'+m.minimum)));
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
 

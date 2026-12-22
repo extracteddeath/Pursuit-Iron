@@ -678,10 +678,11 @@ private fun MiniMetricPill(label: String, value: String, modifier: Modifier = Mo
 @Composable
 internal fun CoachVolumeTrendCard(
     points: List<WeeklyVolumePoint>,
+    current: Int,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberPursuitHaptics()
-    var selectedIdx by remember { mutableIntStateOf(points.lastIndex.coerceAtLeast(0)) }
+    var selectedIdx by remember(points) { mutableIntStateOf(current.coerceIn(0, points.lastIndex.coerceAtLeast(0))) }
     val selected = points.getOrNull(selectedIdx) ?: return
     val maxSets = remember(points) { points.maxOf { maxOf(it.plannedSets, it.actualSets) }.coerceAtLeast(1) }
     val completionPct = ((selected.actualSets.toFloat() / selected.plannedSets.coerceAtLeast(1)) * 100f).toInt()

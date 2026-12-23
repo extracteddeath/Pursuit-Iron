@@ -66,8 +66,14 @@ export async function reviewLegacyGymStock(capture){
             if(g.inventory!==undefined&&!object(g.inventory)||g.limits!==undefined&&!object(g.limits)||
                 g.barWeights!=null&&!object(g.barWeights)||g.platePairs!==undefined&&!object(g.platePairs)||
                 g.machineVariants!==undefined&&!object(g.machineVariants))return fail('INVALID_LEGACY_GYM_FIELDS',g.id);
+            // The original app saves limitUnit only when load limits are edited;
+            // editing a rack list never sets it, and every reader of the rack
+            // (its editor label, prescriptions, analytics) then takes it as kg.
+            // Read a missing unit the same way. An explicit unit it doesn't
+            // know still requires review.
+            const rackUnit=g.limitUnit===undefined||g.limitUnit===null||g.limitUnit===''?'kg':g.limitUnit;
             for(const [id,values] of Object.entries(g.inventory??{})){
-                const s=key(id)?exactStock(id,values,g.limitUnit):null;
+                const s=key(id)?exactStock(id,values,rackUnit):null;
                 if(s)stocks.push(s);
                 else issues.push({kind:'rack',id,reason:'EXACT_RACK_OR_UNIT_REVIEW_REQUIRED'});
             }

@@ -279,6 +279,33 @@ test('a shorter first workout at a gym with plates and dumbbells, before any lif
     console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
 });
 
+test('a swapped lift is recorded as the lift that was done: one, two, part-way, and one the engine does not take',{timeout:900000},async()=>{
+    for(const gym of [null,HOME_GYM])for(const which of ['one','two','part','unknown']){
+        const host=bareEngine();await host.open(null);
+        const ask=async(m,arg)=>{const r=await host.call(m,arg);if(r.saved)saved=r.saved;return r.result;};let saved=null;
+        if(gym)await ask('registerHostGym',gym);
+        assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5})).status,'transaction_committed');
+        const plan=(await ask('previewWorkout')).exercises,can=[];
+        for(const x of plan){if(/assisted/.test(x.slotId))continue;const o=await ask('swapOptions',{slotId:x.slotId});if(o.options.length)can.push([x.slotId,o.options]);}
+        assert.ok(can.length>=2,JSON.stringify(plan.map(x=>x.slotId)));
+        const picked=which==='two'?can.slice(0,2):can.slice(0,1),sets=(x,n=x.sets.length)=>Array.from({length:n},(_,i)=>({load:40,reps:x.sets[i].reps??8,rir:2}));
+        const exercises=plan.flatMap(x=>{const p=picked.find(([id])=>id===x.slotId);
+            if(!p)return [{slotId:x.slotId,sets:sets(x)}];
+            const to=which==='unknown'?'not_a_lift':(which==='two'?p[1].find(o=>!picked.some(q=>q!==p&&q[1][0]===o)):p[1][0]).exerciseId;
+            return which==='part'?[{slotId:x.slotId,sets:sets(x,1)},{slotId:x.slotId,swappedTo:to,sets:sets(x,x.sets.length-1)}]:[{slotId:x.slotId,swappedTo:to,sets:sets(x)}];});
+        const r=await ask('recordWorkout',{exercises});
+        assert.equal(r.status,'workout_recorded',which+JSON.stringify(r).slice(0,300));
+        const w=JSON.parse(saved).workspace.finishedWorkouts.at(-1),text=JSON.stringify(w);
+        console.log('SHARED_SWAP',gym?'gym':'no gym',which,r.completed,'refused',JSON.stringify(r.refused).slice(0,300),picked.map(([id,o])=>id+' > '+o.length).join(' '));
+        const swapped=exercises.filter(e=>e.swappedTo),mine=r.refused.filter(x=>swapped.some(e=>e.slotId===x.slotId));
+        if(which==='unknown')assert.deepEqual(mine.map(x=>x.exerciseId),['not_a_lift']);
+        // Several swaps can't cross between equipment with and without known
+        // weights: each is either recorded or reported, never dropped quietly.
+        else for(const e of swapped)assert.notEqual(text.includes('"'+e.swappedTo+'"'),mine.some(x=>x.exerciseId===e.swappedTo),e.swappedTo);
+        if(which==='one')assert.deepEqual(mine,[]);
+    }
+});
+
 test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;

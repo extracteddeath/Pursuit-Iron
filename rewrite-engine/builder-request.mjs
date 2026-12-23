@@ -14,7 +14,7 @@ import {normalizeBuilderChoices,editBuilderTopology,describeBuilderConstructionF
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
-import {placeLifts,defaultLifts,LIFTS} from './main-lifts.mjs';
+import {placeLifts,defaultLifts,fittingAnchors,LIFTS} from './main-lifts.mjs';
 import {GEAR_PRESETS,gearExclusions} from './gym-gear.mjs';
 
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
@@ -76,7 +76,12 @@ export function builderRequest(draft){
     // Strength lifts: placed only where the split's own method seeds no anchors.
     const lifts=effectiveBuilderLifts(draft);
     const seeded=editBuilderTopology(base,S.split,S.days);
-    return !isNamed&&lifts&&!seeded.anchors.length?{...seeded,anchors:placeLifts(S.split,S.days,lifts).anchors}:seeded;
+    if(isNamed||!lifts||seeded.anchors.length)return seeded;
+    const anchors=placeLifts(S.split,S.days,lifts).anchors;
+    // The goal's default lifts bend to the gym and the barbell cap. The
+    // athlete's own never do: a conflict there is refused with its reason.
+    const gear=new Set(base.equipment),out=new Set(base.excludedExerciseIds);
+    return {...seeded,anchors:draft.lifts?anchors:fittingAnchors(anchors,A.barbellCap,EXERCISES,ex=>catalogExerciseEligible(ex,gear,A.allowBodyweight,out))};
 }
 
 const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Strength lifts to use a rotating strength or powerbuilding plan.',

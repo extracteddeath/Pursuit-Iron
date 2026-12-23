@@ -6,6 +6,7 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {Adapter} from '../board.js';
@@ -16,7 +17,7 @@ import {warmupStock} from '../models/lift-info.mjs';
 import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
 import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
-import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
+import {setCardBar,setCardRir,setCardE1rm,standardBarInventory} from '../models/logger-set-card.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
@@ -469,20 +470,23 @@ export class WorkoutAdapter extends Adapter{
             const r=await this.ev('edit_actual',{rowId:row.id,actual});
             if(!this.fail(r,'Couldn\'t correct')){if(this.drafts[row.id]===submittedDraft)delete this.drafts[row.id];this.snack('Set corrected');}
         };
+        // The goal and live e1RM are on the RIR row; this line only speaks when the
+        // weight typed reads harder or easier than planned, or as a likely PR.
         const effortOf=(row,d)=>{
-            if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};
+            if(warm(row))return {hint:'',hintFg:'var(--osv)',hintW:500};
             if(row.kind==='extension')return {hint:row.techniqueType==='rest_pause'?'Rest-pause cluster · same weight after ~15 s · stop if technique breaks down':'Extends your last working set · stop if technique breaks down',hintFg:'var(--osv)',hintW:500};
             const t=row.target??row.issuedTarget,plan=t.rir,planTxt=Number.isInteger(plan)?' · plan '+plan:'';
             const w=Number(d.w),r=Number(d.r);
-            if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
-            if(!this.loadable(ex,d.w))return {hint:'No estimate · this load can’t be made'+planTxt,hintFg:'var(--osv)',hintW:500};
-            if(!best)return {hint:'No estimate yet · not enough comparable history'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!(w>0)||!(r>0))return {hint:'',hintFg:'var(--osv)',hintW:500};
+            if(!this.loadable(ex,d.w))return {hint:'',hintFg:'var(--osv)',hintW:500};
+            if(!best)return {hint:'',hintFg:'var(--osv)',hintW:500};
             const evidence=loggerDraftRir(best,w,r);
-            if(!evidence)return {hint:'No comparable effort estimate'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!evidence)return {hint:'',hintFg:'var(--osv)',hintW:500};
             const x=evidence.rir;
             if(evidence.possiblePR)return {hint:'★ Possible PR attempt · estimate above your best e1RM'+planTxt,hintFg:'var(--p)',hintW:700};
             const off=Number.isInteger(plan)&&Math.abs(x-plan)>=2;
-            return {hint:'Estimated ~'+x+' RIR'+planTxt+(off?(x>plan?' · lighter than planned':' · harder than planned'):''),hintFg:off?'var(--p)':'var(--osv)',hintW:off?700:500};
+            if(!off)return {hint:'',hintFg:'var(--osv)',hintW:500};
+            return {hint:'Estimated ~'+x+' RIR'+planTxt+(x>plan?' · lighter than planned':' · harder than planned'),hintFg:'var(--p)',hintW:700};
         };
         const sets=ex.rows.map((row,i)=>({row,i})).filter(({i})=>!st.focus||i===selIdx||i===ex.rows.findIndex((r,j)=>j>selIdx&&r.status==='pending'))
             .filter(({row})=>!(hideWarm&&warm(row))).map(({row,i})=>{
@@ -490,7 +494,8 @@ export class WorkoutAdapter extends Adapter{
             const done=doneRow(row),active=i===selIdx,label=labels[i],t=row.target??row.issuedTarget;
             const rating=active&&!done&&(!warm(row)||row===calR);
             const last=lastOf(row);
-            const plate=ex.bar?workoutPlatePreview(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
+            const plate=ex.bar?setCardBar(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
+            const live=setCardE1rm(d.w,d.r,unit);
             const estimate=row.status==='performed'?loggerActualEstimate(row):loggerDraftEstimate(d.w,d.r);
             const beat=working(row)&&best&&estimate!==null&&estimate>best;
             const skipped=row.status==='skipped';
@@ -511,7 +516,7 @@ export class WorkoutAdapter extends Adapter{
                 ref:st.last?(last?last.reps+' @ '+num(last.load):'—'):rangeTxt(row),sub,
                 subFg:done&&!warm(row)?'var(--opc)':((i===bestIdx||(beat&&!done))&&!st.last?'var(--p)':'var(--osv)'),
                 bg:skipped?'var(--sch)':done?(warm(row)?'var(--sch)':'var(--pc)'):(active?'var(--sc)':'var(--scl)'),
-                selRing:active&&done?'inset 0 0 0 2px var(--p)':'none',mar:active?'6px 0':'0',
+                selRing:active?'inset 0 0 0 2px var(--p)':'none',mar:active?'6px 0':'0',
                 logLbl:edited?'Save':done?'Logged':'Log',logBg:done&&!edited?'var(--pc)':'var(--p)',logFg:done&&!edited?'var(--opc)':'var(--op)',
                 nfg:warm(row)?'var(--osv)':(done?'var(--opc)':'var(--os)'),cell:done?'var(--veil)':'var(--sch)',cfg2:done?'var(--opc)':'var(--os)',active,rating,
                 pressed:done?'true':'false',cr:done?'16px':'999px',cbg:done?'var(--p)':'transparent',cfg:done?'var(--op)':'var(--osv)',ring:done?'none':'inset 0 0 0 1.5px var(--ov)',
@@ -522,7 +527,10 @@ export class WorkoutAdapter extends Adapter{
                 wDown:()=>this.setDraft(row,{w:this.loadable(ex,d.w)?this.snap(ex,Math.max(0,Number(d.w)-ex.step),-1):this.snap(ex,d.w,-1)}),
                 rUp:()=>this.setDraft(row,{r:String(Math.min(100,(Number(d.r)||0)+1))}),rDown:()=>this.setDraft(row,{r:String(Math.max(1,(Number(d.r)||1)-1))}),
                 delay:(i*40)+'ms',
-                plates:plate.plates.map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
+                plates:plate.plates.map(p=>({w:(p.width/2)+'px',h:Math.round(p.height*38)+'px',c:'var(--'+p.color+')'})),
+                e1rm:!warm(row)&&live?live.text:'',
+                // The sleeve shortens as plates go on, so the bar keeps its length.
+                sleeve:Math.max(16,110-plate.plates.reduce((n,p)=>n+p.width/2+3,0))+'px',
                 plateTxt:plate.text,
                 ...effortOf(row,d),
                 unload:!done&&d.w!==''&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
@@ -531,9 +539,12 @@ export class WorkoutAdapter extends Adapter{
                     .concat(d.w===''?[]:[{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
                 openType:()=>this.setState({sheet:'type',typeFor:row.id}),remLbl:row.manualSupplementalSet?' or remove':'',
                 pcls:over&&active&&!done?'pulse':'',compact:!active,rad:active?'24px':'18px',pad:active?'14px 14px 16px':'6px',
-                rate:['0','1','2','3','4+','?'].map(v=>{const on=v===d.rir||(v==='4+'&&Number(d.rir)>=4);
-                    return {t:st.scale==='rpe'?({'0':'10','1':'9','2':'8','3':'7','4+':'≤6','?':'?'})[v]:v,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
-                        pick:()=>this.setDraft(row,{rir:on?'':(v==='4+'?'4':v)})};})
+                // RIR 0 to 4 with the planned value marked as the goal; tap the chosen one again to clear it.
+                rate:setCardRir(warm(row)?null:t.rir,d.rir==='?'?'':d.rir).map(v=>{
+                    const t2=st.scale==='rpe'?String(10-v.value):v.label;
+                    return {t:t2,goal:v.goal?'true':'false',on:v.on?'true':'false',flex:v.goal?'1.35':'1',aria:(st.scale==='rpe'?'RPE ':'RIR ')+t2+(v.goal?', goal':''),
+                        bg:v.on?'var(--p)':v.goal?'var(--pc)':'var(--sch)',fg:v.on?'var(--op)':v.goal?'var(--opc)':'var(--os)',ring:v.goal?'inset 0 0 0 2px var(--p)':'none',
+                        pick:()=>this.setDraft(row,{rir:v.on?'':String(v.value)})};})
             };
         });
         // Session totals
@@ -585,14 +596,14 @@ export class WorkoutAdapter extends Adapter{
                 return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
-            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell · plate inventory unavailable':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
+            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
             coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
             openPin:()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''}),
             notFocus:!st.focus,focusOn:st.focus,exitFocus:()=>this.setState({focus:false}),
             tP:st.last?'false':'true',lP:st.last?'true':'false',tBg:st.last?'transparent':'var(--pc)',lBg:st.last?'var(--pc)':'transparent',
             showTarget:()=>this.setState({last:false}),showLast:()=>this.setState({last:true}),refLabel:st.last?'Last':'Target',
-            effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE (optional)':'Reps left (optional)',
+            effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE':'RIR',
             warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
             sets,exDone:exDone(ex),exWork:exWork(ex),
             liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
@@ -921,8 +932,34 @@ export class WorkoutAdapter extends Adapter{
                 w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
             swRevT:w.mode==='amp'?'Reviewed':w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='amp'?(w.review?.status==='manual_amplifier_hold_review'?'Record straight sets':'Start'):w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
-            swapErrOn:!!w.err,swapErr:w.err??''
+            swapErrOn:!!w.err,swapErr:w.err??'',
+            ...this.customVals(w)
         };
+    }
+    // Add exercise › New custom lift: a lift of their own, based on one that can be
+    // added here, set up on that lift's equipment in this gym, then added (shared
+    // engine: rewrite-engine/custom-lift.mjs).
+    customVals(w){
+        const c=this.state.custom,bases=[...new Map((w.options??[]).filter(o=>!o.exerciseId.startsWith('custom:')).map(o=>[o.exerciseId,{v:o.exerciseId,n:o.name}])).values()];
+        const set=o=>this.setState({custom:{...this.state.custom,...o}});
+        return {customCan:w.mode==='add'&&!w.loading&&bases.length>0,customOn:!!c,customName:c?.name??'',customBase:c?.base??'',customBases:bases,
+            customHint:'Your own name for a lift. It moves and loads like the lift it’s based on and keeps its own history.',
+            customReady:!!c&&!c.busy&&c.name.trim().length>0&&!!c.base,
+            customOpen:()=>this.setState({custom:{name:'',base:'',busy:false}}),customCancel:()=>this.setState({custom:null}),
+            customSetName:e=>set({name:e.target.value}),customSetBase:e=>set({base:e.target.value}),
+            customMake:()=>void this.makeCustomLift()};
+    }
+    async makeCustomLift(){
+        const c=this.state.custom,gymId=this.state.swap?.options?.find(o=>o.exerciseId===c?.base)?.gymId;if(!c||!gymId)return;
+        this.setState({custom:{...c,busy:true}});
+        const r=await this.run(()=>createCustomLift(this.session,{name:c.name,baseExerciseId:c.base,gymFilter:g=>g.id===gymId}));
+        if(r?.status!=='custom_lift_created'){
+            this.setState({custom:{...c,busy:false},swap:{...this.state.swap,err:r?.reason==='DUPLICATE_CUSTOM_EXERCISE_NAME'||/CONFLICT/.test(r?.reason??'')?'That name is taken. Try another.':'Not made · '+words(r?.reason)}});return;
+        }
+        this.setState({custom:null});await this.openAddEx();
+        const i=this.state.swap?.options?.findIndex(o=>o.exerciseId===r.exerciseId)??-1;
+        if(i>=0){this.setState({swap:{...this.state.swap,sel:i,raw:{}}});setTimeout(()=>globalThis.document?.querySelector('[data-swap-field="swLoad"]')?.scrollIntoView({block:'center'}),60);}
+        else this.setState({swap:{...this.state.swap,err:r.name+' is saved. It can’t be added to this workout here; it’s in your exercises for next time.'}});
     }
     // A read/review that may need the clock recovered first (like ev()).
     async ev2(fn){

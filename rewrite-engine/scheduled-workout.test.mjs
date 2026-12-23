@@ -2917,7 +2917,12 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(active.issuance.exercises[0].progressionContext.method,method);
         assert.ok(active.rows.every(r=>r.target.load===(reverse?20:25)&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
         const other=issue(state,'2026-12-08','personal-method-other','B');delete other.equipment[0].calibrationLoad;
-        assert.notEqual(startScheduledWorkout(state,other).status,'training_ready');
+        // Another gym has no history for it: the lifter's own method still finds
+        // its weight in the workout, with nothing asked for before it starts.
+        const elsewhere=startScheduledWorkout(state,other);
+        assert.equal(elsewhere.status,'training_ready',JSON.stringify({reason:elsewhere.reason,detail:elsewhere.detail}));
+        assert.ok(elsewhere.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.target.load===null));
+        assert.equal(elsewhere.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,method);
         let actual=changed.workspace;
         for(const r of active.rows){const t=r.target,result=applyScheduledWorkoutEvent(actual,event(actual,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
             assert.equal(result.status,'training_ready');actual=result.workspace;}

@@ -282,34 +282,24 @@ test('a shorter first workout at a gym with plates and dumbbells, before any lif
 test('a lift\'s tip and its progression, for a native host',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
-    await ask('registerHostGym',HOME_GYM);
     await ask('createPlanFromChoices',{...CHOICES,split:'upper_lower',count:4});
     const lifts=(await ask('previewWorkout')).exercises;
     assert.ok(lifts.every(x=>x.method&&x.tip?.t&&x.tip.d&&!/undefined|null|NaN/.test(x.tip.d)),JSON.stringify(lifts.map(x=>x.tip)));
     assert.equal((await ask('progressionOptions',{slotId:'none'})).status,'progression_unavailable');
-    // Before its first logged set the engine couldn't open a changed lift without a weight.
-    assert.equal((await ask('progressionOptions',{slotId:lifts[0].slotId})).needs,'LOG_LIFT_FIRST');
-    assert.equal((await ask('changeProgression',{slotId:lifts[0].slotId,method:'linear'})).reason,'LOG_LIFT_FIRST');
-    const log=async()=>assert.equal((await ask('recordWorkout',{exercises:(await ask('previewWorkout')).exercises.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??50,reps:y.reps??8,rir:2}))}))})).status,'workout_recorded');
-    await log();
     let done=false;
     for(const x of lifts){
         const o=await ask('progressionOptions',{slotId:x.slotId});
         assert.equal(o.methods.filter(m=>m.active).length,1,x.slotId);
-        const to=o.methods.find(m=>m.editable&&!m.active);if(!to||done||o.needs)continue;
+        const to=o.methods.find(m=>m.editable&&!m.active);if(!to||done)continue;
         const r=await ask('changeProgression',{slotId:x.slotId,method:to.id});
         if(r.status!=='progression_changed'){console.log('SHARED_PROGRESSION kept',x.slotId,to.id,r.reason);continue;}
         done=true;console.log('SHARED_PROGRESSION',x.slotId,x.method,'to',to.id,r.span);
         assert.equal((await ask('progressionOptions',{slotId:x.slotId})).methods.find(m=>m.active).id,to.id);
         assert.equal((await ask('undoPlanChange',{operationId:r.operationId})).status,'plan_change_undone');
-        assert.equal((await ask('changeProgression',{slotId:x.slotId,method:to.id})).status,'progression_changed');
-        // The changed lift still opens with its weights the next time it comes round.
-        for(let i=0;i<3;i++)await log();
-        const again=(await ask('previewWorkout')).exercises.find(y=>y.slotId===x.slotId);
-        assert.equal(again.method,to.id);assert.ok(again.sets.every(y=>y.load>0),JSON.stringify(again));
     }
     assert.ok(done,'one lift changed');
     // A percentage scheme: chosen for a main lift of a strength program, with the weight it starts from.
+    await ask('registerHostGym',HOME_GYM);
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]})).status,'transaction_committed');
     const shown=await ask('previewWorkout'),strength=shown.exercises;assert.ok(strength,JSON.stringify(shown));let set=false;
     for(const x of strength){

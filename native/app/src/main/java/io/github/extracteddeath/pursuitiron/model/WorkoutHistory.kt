@@ -187,7 +187,7 @@ object WorkoutHistory {
     fun trends(history: List<CompletedWorkout>, limit: Int = 8): List<LiftTrend> =
         history.sortedBy { it.epochDay }
             .flatMap { w -> w.exercises.map { w to it } }
-            .groupBy { (_, ex) -> ex.catalogId ?: ex.exerciseId.substringAfter(':') }
+            .groupBy { (_, ex) -> PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.exerciseId) }
             .mapNotNull { (_, done) ->
                 val best = done.groupBy { (w, _) -> w.id }.mapNotNull { (_, day) ->
                     day.flatMap { (_, ex) -> ex.sets.filter { it.isWorking } }.maxOfOrNull { PrRecordEngine.estimateE1rm(it.load, it.reps) }?.takeIf { it > 0 }
@@ -200,13 +200,14 @@ object WorkoutHistory {
 
     /**
      * Same lift only by stable identity: the catalog id when both records have
-     * one, otherwise the exercise id. Names are never used, because two
-     * different variants or machines can share one, and combining their records
-     * would mix loads that aren't comparable.
+     * one, otherwise the exercise id, or the library lift its full name says it is.
+     * A lift from an engine workout is the same on every day. Partial names never count: different variants or machines can share
+     * one, and combining their records would mix loads that aren't comparable.
      */
     internal fun matches(done: CompletedExercise, ex: WorkoutExercise): Boolean =
         if (done.catalogId != null && ex.catalogId != null) done.catalogId == ex.catalogId
-        else done.exerciseId == ex.id
+        else done.exerciseId == ex.id ||
+            PrRecordEngine.recordKey(done.catalogId, done.name, done.exerciseId) == PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)
 
     fun stats(history: List<CompletedWorkout>, today: Long = todayEpochDay()): HistoryStats {
         val todayDate = LocalDate.ofEpochDay(today)

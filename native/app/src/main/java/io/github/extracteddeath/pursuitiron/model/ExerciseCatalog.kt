@@ -269,6 +269,30 @@ object ExerciseCatalog {
         CatalogExercise("db_shrug", "Dumbbell Shrug", ExerciseCategory.Back, MovementPattern.ForearmTrap, listOf("Traps"), listOf("Forearms"), EquipmentType.Dumbbell, defaultSets = 3, defaultRepsLow = 12, defaultRepsHigh = 18, defaultRirLow = 0, defaultRirHigh = 2, defaultRestSec = 60),
     )
 
+    private fun plainName(name: String) = " " + name.lowercase().replace(Regex("[^a-z0-9° ]+"), " ").replace(Regex(" +"), " ").trim() + " "
+    private fun spelledOut(name: String) = plainName(name).replace(" db ", " dumbbell ").trim()
+
+    // The same lift under the engine's name for it.
+    private val engineNames = mapOf(
+        "Deadlift" to "Conventional Deadlift", "Hip Thrust" to "Barbell Hip Thrust", "Good Morning" to "Barbell Good Morning",
+        "Face Pull" to "Cable Face Pull", "Hammer Curl" to "DB Hammer Curl", "Pec Deck" to "Pec Deck Fly",
+        "Overhead Cable Triceps Extension" to "Overhead Cable Triceps Ext",
+    )
+    private val byFullName: Map<String, CatalogExercise> by lazy {
+        val equipment = mapOf(EquipmentType.Dumbbell to "dumbbell", EquipmentType.EzBar to "ez bar")
+        val names = all.associateBy { spelledOut(it.name) }
+        // "Bench Press" is the library's barbell bench, which the engine names in full.
+        all.associateBy { spelledOut("${equipment[it.equipment] ?: it.equipment.label} ${it.name}") } + names +
+            engineNames.mapNotNull { (engine, own) -> names[spelledOut(own)]?.let { spelledOut(engine) to it } }
+    }
+
+    /**
+     * The library's entry for exactly this lift. Unlike [findByIdOrName] a partial
+     * match doesn't count: a dumbbell bench press is not the bench press, and its
+     * records must not mix with it.
+     */
+    fun sameLift(name: String): CatalogExercise? = byFullName[spelledOut(name)]
+
     fun findByIdOrName(id: String?, name: String? = null): CatalogExercise? {
         if (!id.isNullOrBlank()) {
             all.find { it.id.equals(id, ignoreCase = true) }?.let { return it }

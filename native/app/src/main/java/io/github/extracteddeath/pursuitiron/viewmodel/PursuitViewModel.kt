@@ -467,7 +467,7 @@ data class PursuitUiState(
                 val cat = ExerciseCatalog.findByIdOrName(ex.catalogId, ex.name)
                 ex.copy(
                     isFavorite = ex.id in favoriteExerciseIds || (cat?.id in favoriteExerciseIds) || ex.isFavorite,
-                    catalogId = ex.catalogId ?: cat?.id,
+                    catalogId = ex.catalogId ?: ExerciseCatalog.sameLift(ex.name)?.id,
                     pattern = ex.pattern ?: cat?.pattern,
                     benchAngle = if (ex.benchAngle != BenchAngle.None) ex.benchAngle else cat?.benchAngle ?: BenchAngle.None,
                     attachment = if (ex.attachment != CableAttachment.None) ex.attachment else cat?.attachment ?: CableAttachment.None,

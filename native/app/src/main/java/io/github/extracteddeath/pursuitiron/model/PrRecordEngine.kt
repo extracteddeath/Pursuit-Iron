@@ -78,9 +78,12 @@ object PrRecordEngine {
         return (weightLbs.toFloat() * (1f + reps / 30f)).toInt()
     }
 
-    /** One lift's key across days, gyms and the library. An engine slot id is "day:lift". */
+    /**
+     * One lift's key across days, gyms and the library. An engine slot id is
+     * "day:lift", or "day:planned>lift" for a swap; its name says which library lift it is.
+     */
     fun recordKey(catalogId: String?, name: String, id: String): String =
-        catalogId ?: ExerciseCatalog.findByIdOrName(null, name)?.id ?: id.substringAfter(':')
+        catalogId ?: ExerciseCatalog.sameLift(name)?.id ?: id.substringAfter(':').substringAfter('>')
 
     /**
      * Every lift's records from the workouts the lifter logged, oldest first, plus

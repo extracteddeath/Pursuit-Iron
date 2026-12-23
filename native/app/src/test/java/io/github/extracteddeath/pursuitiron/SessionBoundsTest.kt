@@ -97,4 +97,20 @@ class SessionBoundsTest {
         val sameId = CompletedExercise(exerciseId = ex.id, catalogId = null, name = "Renamed", sets = emptyList())
         assertTrue(WorkoutHistory.matches(sameId, ex.copy(catalogId = null)))
     }
+
+    @Test
+    fun anEngineLiftIsTheLibrarysOnlyByItsFullName() {
+        fun key(name: String, id: String) = io.github.extracteddeath.pursuitiron.model.PrRecordEngine.recordKey(null, name, id)
+        val bench = key("Barbell Bench Press", "d1:barbell_bench")
+        assertEquals(bench, key("Barbell Bench Press", "d4:barbell_bench"))
+        assertEquals(io.github.extracteddeath.pursuitiron.model.ExerciseCatalog.sameLift("Bench Press")!!.id, bench)
+        // Each of these holds "Bench Press" in its name and is a different lift.
+        listOf("Dumbbell Bench Press" to "d1:flat_db_press", "Smith Machine Bench Press" to "d1:smith_bench", "Paused Bench Press" to "d1:paused_bench").forEach { (name, id) ->
+            assertEquals(name, false, key(name, id) == bench)
+        }
+        assertEquals("machine-curl", key("Machine Curl Of No Library", "d1:cable_curl>machine-curl"))
+        val library = SampleWorkout.exercises.first().copy(id = "x", catalogId = bench)
+        assertTrue(WorkoutHistory.matches(CompletedExercise(exerciseId = "d1:barbell_bench", catalogId = null, name = "Barbell Bench Press", sets = emptyList()), library))
+        assertFalse(WorkoutHistory.matches(CompletedExercise(exerciseId = "d1:flat_db_press", catalogId = null, name = "Dumbbell Bench Press", sets = emptyList()), library))
+    }
 }

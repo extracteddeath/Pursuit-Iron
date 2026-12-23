@@ -57,9 +57,12 @@ def shot(name):
 def find(want, wait=20, scroll=0):
     end = time.time() + wait
     while True:
-        for n in nodes():
-            x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
-            if matches(n, want) and x2 > x1 and y2 > y1:
+        seen = nodes()
+        edges = [tuple(map(int, re.findall(r'\d+', n['bounds']))) for n in seen]
+        # While scrolling, a match behind the bottom bar can't be tapped yet.
+        low = max((e[3] for e in edges), default=0) * (0.8 if scroll else 1)
+        for n, (x1, y1, x2, y2) in zip(seen, edges):
+            if matches(n, want) and x2 > x1 and y2 > y1 and (y1 + y2) // 2 <= low:
                 return (x1 + x2) // 2, (y1 + y2) // 2
         if scroll:
             adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
@@ -73,6 +76,9 @@ def tap(want, wait=20, scroll=0, settle=2):
     at = find(want, wait, scroll)
     if at is None:
         problems.append(f'not found: {want}')
+        if APP not in ''.join(n.get('package', '') for n in nodes()):
+            print('DEVICE_CHECK FAILED: left the app', problems, flush=True)
+            sys.exit(1)
         print(f'!! not found: {want}', flush=True)
         shot('missing')
         return False
@@ -186,7 +192,7 @@ if find('#rest_preview_button', wait=3):
     back()
     # The rest of the walk needs a training day.
     tap(TABS['plan'])
-    tap('#plan_schedule_card', scroll=4)
+    tap('#plan_schedule_card', scroll=6)
     tap('#schedule_any_day', scroll=2, settle=6)
     shot('schedule')
     back()

@@ -256,9 +256,15 @@ alive('start')
 expect('the engine\'s tip', r'(Chase reps|Set by set|Linear|Top set|Rep ladder|Wave|Today)\.')
 
 
+def next_lift():
+    # Whatever the program put second.
+    said = [n.get('text') or n.get('content-desc') or '' for n in nodes()]
+    tap(next((t for t in said if t.startswith('Next exercise: ')), 'Next exercise'))
+
+
 def change_progression(button):
     """Picks the first other method the engine offers for this lift."""
-    tap('Next exercise: One-Arm Dumbbell Row')  # the main lift's method is the program's own
+    next_lift()  # the main lift's method is the program's own
     tap('#workout_progression_badge', settle=15)
     shot('progression')
     expect('progression', 'Progression engine', r' · Active')
@@ -318,7 +324,7 @@ log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
 # The lift whose change is waiting gets its first weight.
-tap('Next exercise: One-Arm Dumbbell Row')
+next_lift()
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
 # With sets logged the change waits for the workout to end.

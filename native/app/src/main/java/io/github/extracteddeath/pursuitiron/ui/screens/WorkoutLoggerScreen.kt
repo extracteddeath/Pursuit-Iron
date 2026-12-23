@@ -382,6 +382,7 @@ fun WorkoutLoggerScreen(
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
                         WorkoutLoggerBody(
                             uiState = uiState,
+                            liveRecord = liveRecord,
                             activeExercise = activeExercise,
                             onOpenExerciseSheet = onOpenExerciseSheet,
                             onToggleTargetOrLast = onToggleTargetOrLast,
@@ -568,6 +569,7 @@ fun WorkoutLoggerScreen(
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                     WorkoutLoggerBody(
                         uiState = uiState,
+                        liveRecord = liveRecord,
                         activeExercise = activeExercise,
                         onOpenExerciseSheet = onOpenExerciseSheet,
                         onToggleTargetOrLast = onToggleTargetOrLast,
@@ -728,6 +730,7 @@ fun WorkoutLoggerScreen(
 @Composable
 private fun WorkoutLoggerBody(
     uiState: PursuitUiState,
+    liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     activeExercise: WorkoutExercise,
     onOpenExerciseSheet: (String, Int) -> Unit,
     onToggleTargetOrLast: (Boolean) -> Unit,

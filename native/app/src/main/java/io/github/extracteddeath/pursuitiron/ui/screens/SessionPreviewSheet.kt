@@ -74,13 +74,15 @@ fun SessionPreviewSheet(
     /** Null for a workout the engine didn't plan: it shows without times. */
     preview: SessionPreview?,
     inProgress: Boolean,
+    /** A rest day shows the next workout whole; the engine shortens one only on its own day. */
+    restDay: Boolean,
     onLoadLengths: () -> Unit,
     onStart: (Int?) -> Unit,
     onInspect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(preview?.title) { if (preview != null && !inProgress) onLoadLengths() }
+    LaunchedEffect(preview?.revision) { if (preview != null && !inProgress && !restDay) onLoadLengths() }
     val length = preview?.lengths?.find { it.minutes == picked && it.status == "shorter" }
     val seconds = length?.seconds ?: preview?.seconds
     val sets = length?.sets ?: exercises.sumOf { it.sets.size }
@@ -105,10 +107,10 @@ fun SessionPreviewSheet(
                         Text(if (seconds == null) "$sets sets" else "${minutes(seconds)} min", style = MaterialTheme.typography.displaySmall)
                         Text(if (seconds == null) "No time estimate for this program" else "$sets working sets", style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (seconds != null && !inProgress) Text(doneAround(seconds), style = MaterialTheme.typography.bodyMedium)
+                    if (seconds != null && !inProgress && !restDay) Text(doneAround(seconds), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (preview != null && !inProgress) TimeChoices(preview, picked) { picked = it }
+            if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
                     LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.id)) { onInspect(ex.id) }
@@ -120,7 +122,7 @@ fun SessionPreviewSheet(
             )
             Button(onClick = { onStart(length?.minutes) }, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("preview_start_button")) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Text(if (inProgress) "Resume workout" else if (length != null) "Start ${length.minutes}-minute workout" else "Start workout", style = MaterialTheme.typography.titleMedium)
+                Text(if (inProgress) "Resume workout" else if (length != null) "Start ${length.minutes}-minute workout" else if (restDay) "Train today anyway" else "Start workout", style = MaterialTheme.typography.titleMedium)
             }
         }
     }

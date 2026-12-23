@@ -199,7 +199,7 @@ if find('#rest_preview_button', wait=3):
     tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
-tap('#today_preview_button', settle=15)
+tap('#today_preview_button', settle=20)
 shot('preview')
 expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
 tap('30 min')
@@ -236,9 +236,10 @@ tap('#today_workout_more_button')
 shot('today-menu')
 tap('Discard workout')
 shot('discard-confirm')
-tap('Discard', settle=4)
+tap('Discard', settle=1)
+expect('after discarding', 'Workout discarded')  # the message leaves by itself
 shot('today-discarded')
-expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b', 'Workout discarded')
+expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b')
 tap('#today_start_workout_button', settle=12)
 
 # Log a set, finish, and see it kept.

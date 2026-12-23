@@ -583,11 +583,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun loadSessionLengths() {
         val shown = _sessionPreview.value ?: return
-        if (shown.lengths.isNotEmpty()) return
+        if (shown.lengths.isNotEmpty() && shown.lengths.none { it.status == "unavailable" }) return
         viewModelScope.launch(Dispatchers.Default) {
             val full = runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull() ?: return@launch
-            // Only while it is still the same workout.
-            _sessionPreview.update { if (it?.lifts == full.lifts) full else it }
+            // Not over a newer answer: the schedule can change while this one is worked out.
+            _sessionPreview.update { if (it != null && it.lifts == full.lifts && full.revision >= it.revision) full else it }
         }
     }
 

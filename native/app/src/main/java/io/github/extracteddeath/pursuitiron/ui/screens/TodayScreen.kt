@@ -121,6 +121,7 @@ fun TodayScreen(
     var discarding by remember { mutableStateOf(false) }
     if (previewOpen) SessionPreviewSheet(
         title = uiState.workoutTitle, exercises = uiState.workoutExercises, preview = preview, inProgress = uiState.hasActiveWorkout,
+        restDay = uiState.isRestDayPreview,
         onLoadLengths = onLoadLengths,
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },

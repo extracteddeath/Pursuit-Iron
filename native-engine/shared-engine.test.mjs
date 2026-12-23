@@ -262,6 +262,23 @@ test('session preview for a native host: time per lift, what fits in less, and a
     assert.equal((await ask('sessionPreview',{minutes:[45]})).status,'preview_ready','and the plan moves on');
 });
 
+test('a shorter first workout at a gym with plates and dumbbells, before any lift has a weight',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:60,equipment:['barbell','bench','rack','dumbbell','pullup_bar'],phases:[{phase:'hypertrophy_accumulation',weeks:4}],mainLifts:'powerbuilding',experience:'intermediate'})).status,'transaction_committed');
+    const refused=await ask('previewWorkout',{maximumMinutes:30});
+    assert.equal(refused.reason,'LOAD_REVIEW_REQUIRED','a shortened start needs weights first: '+JSON.stringify(refused).slice(0,300));
+    const p=await ask('sessionPreview',{minutes:[45,30]}),short=p.lengths.findLast(l=>l.status==='shorter');
+    assert.ok(short,JSON.stringify(p.lengths));
+    const out=Object.values(short.keep).filter(n=>n===0).length;
+    const exercises=p.lifts.filter(l=>short.keep[l.slotId]>0).map(l=>({slotId:l.slotId,sets:Array.from({length:short.keep[l.slotId]},()=>({load:50,reps:8,rir:2}))}));
+    const r=await ask('recordWorkout',{exercises,maximumMinutes:short.minutes});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r).slice(0,300));
+    assert.equal(r.completed,short.sets);
+    console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
+});
+
 test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;

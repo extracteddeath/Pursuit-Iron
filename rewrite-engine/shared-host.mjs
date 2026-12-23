@@ -258,12 +258,15 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
     if(!s.view.activeWorkout){
         const ex=s.view.nextSession?.session?.exercises??[];
         if(!ex.length)return {status:'workout_not_recorded',reason:'NO_NEXT_SESSION'};
-        const calibrations=[];let start;
+        let calibrations=[],limit=maximumMinutes,start;
         for(let k=0;k<=ex.length;k++){
-            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes});
+            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
             if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
             const slotId=start.detail.slotId,first=logged.get(slotId)?.[0];
+            // A shortened start wants a weight even for a lift it leaves out. The
+            // whole workout doesn't, and what wasn't logged is skipped below.
+            if(!first&&limit!==null){limit=null;calibrations=[];k=-1;continue;}
             if(!first||calibrations.some(c=>c.slotId===slotId))return {status:'workout_not_recorded',reason:'STARTING_LOAD_REQUIRED',slotId};
             const e=ex.find(x=>x.slotId===slotId);
             calibrations.push({slotId,load:first.load,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});

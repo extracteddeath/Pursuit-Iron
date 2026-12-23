@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +90,7 @@ fun CoachScreen(
     onReview: () -> Unit,
     onSetAutoCoach: (Boolean) -> Unit,
     onSetSize: (String?) -> Unit,
+    onSetFocus: (String) -> Unit,
     onSetPermission: (String, Boolean) -> Unit,
     onUndoDecision: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -99,6 +101,7 @@ fun CoachScreen(
             return@CoachScaffold
         }
         item { ModeCard(coach, onSetAutoCoach) }
+        item { FocusCard(coach, onSetFocus) }
         item { NextDecisionCard(coach, onReview) }
         item { ObservedSection(coach) }
         if (engineWeeks.isNotEmpty()) {
@@ -144,6 +147,7 @@ fun CoachReviewScreen(
             }
             draft is CoachDraft.Unavailable -> item { CoachNote("No draft yet", CoachText.reason(draft.reason).orEmpty()) }
             draft is CoachDraft.Ready -> {
+                if (coach.focusNote.isNotBlank()) item { CoachNote("Your focus", coach.focusNote) }
                 item {
                     CoachNote(
                         "Block ${draft.block}: ${draft.phase}",
@@ -290,6 +294,21 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard
 }
 
 /** What the engine goes by (coach-assessment, performance-records, coach-proposal-limits). None of it can be tuned yet. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FocusCard(coach: CoachView, onSave: (String) -> Unit) = CoachCard {
+    var draft by remember(coach.planId, coach.focusNote) { mutableStateOf(coach.focusNote) }
+    Text("Block focus note", style = MaterialTheme.typography.titleMedium)
+    androidx.compose.material3.OutlinedTextField(
+        value = draft, onValueChange = { draft = it.take(120) },
+        placeholder = { Text("e.g. Bring up upper chest and lockouts") },
+        supportingText = { Text("Shown with your next block's draft. It doesn't change the plan.") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("coach_focus_input"),
+    )
+    if (draft.trim() != coach.focusNote) Button(onClick = { onSave(draft) }, modifier = Modifier.testTag("coach_focus_save")) { Text("Save focus") }
+}
+
 @Composable
 private fun RulesCard() = CoachCard {
     Text("How Coach decides", style = MaterialTheme.typography.titleMedium)

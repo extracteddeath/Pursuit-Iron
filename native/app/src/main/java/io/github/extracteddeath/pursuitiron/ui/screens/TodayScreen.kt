@@ -102,6 +102,9 @@ fun TodayScreen(
     onOpenCoach: () -> Unit,
     onOpenCoachReview: () -> Unit,
     onSelectMood: (ReadinessMood) -> Unit,
+    /** The engine's question and advice for today; null for a program it doesn't have. */
+    feel: iron.shared.TodayFeel?,
+    insight: iron.shared.TodayInsight?,
     onToggleOutline: () -> Unit,
     preview: SessionPreview?,
     /** The engine is still building this program. */
@@ -195,7 +198,9 @@ fun TodayScreen(
                                     animatedContentScope = animatedContentScope,
                                 )
                             }
+                            if (insight != null && !uiState.hasActiveWorkout) InsightCard(insight)
                             FeelingReadinessCard(
+                                feel = feel,
                                 selectedMood = uiState.selectedMood,
                                 onSelectMood = onSelectMood,
                             )
@@ -245,11 +250,14 @@ fun TodayScreen(
                     }
                 }
 
+                if (insight != null && !uiState.hasActiveWorkout && !uiState.isRestDayPreview) item { InsightCard(insight) }
+
                 item {
                     if (uiState.isRestDayPreview) {
                         RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory))
                     } else {
                         FeelingReadinessCard(
+                            feel = feel,
                             selectedMood = uiState.selectedMood,
                             onSelectMood = onSelectMood,
                         )
@@ -633,13 +641,26 @@ private fun RecoveryTile(label: String, value: String, sub: String, modifier: Mo
 }
 
 @Composable
+private fun InsightCard(insight: iron.shared.TodayInsight) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth().testTag("today_insight")) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(insight.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+            Text(insight.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
 private fun FeelingReadinessCard(
+    feel: iron.shared.TodayFeel?,
     selectedMood: ReadinessMood,
     onSelectMood: (ReadinessMood) -> Unit,
 ) {
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
-    val coachingNote = when (selectedMood) {
+    // Nothing is marked until it is answered today.
+    val answered = feel == null || feel.chosen != null
+    val coachingNote = feel?.note?.ifBlank { null } ?: when (selectedMood) {
         ReadinessMood.Fresh -> "Train as planned."
         ReadinessMood.Normal -> "Train as planned."
         ReadinessMood.BeatUp -> "The workout will offer to leave one more rep in reserve."
@@ -711,7 +732,7 @@ private fun FeelingReadinessCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ReadinessMood.entries.forEachIndexed { idx, mood ->
-                    val selected = selectedMood == mood
+                    val selected = answered && selectedMood == mood
                     val isFirst = idx == 0
                     val isLast = idx == ReadinessMood.entries.lastIndex
                     val chipShape = RoundedCornerShape(

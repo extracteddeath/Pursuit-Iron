@@ -78,6 +78,10 @@ unsigned. Nothing here publishes.
   (`engine/EngineDetails.kt`). The lift sheet's records and trend, and the recap's
   records and volume, are the engine's (`iron/shared/SharedHistory.kt`,
   `engine/EngineHistory.kt`), unless the phone has a workout or set the engine lacks.
+- "How do you feel?" saves the engine's daily check-in, and Today shows the engine's
+  advice under the workout. The block focus note on Coach is kept by the engine too
+  (`iron/shared/SharedCheckIn.kt`). The logger's bar and live estimated max follow
+  every tap, so they are worked out here and tested against the engine's `setCard`.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

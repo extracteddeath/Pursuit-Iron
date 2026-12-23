@@ -41,6 +41,8 @@ data class CoachView(
   val sizes: List<CoachSize>, val size: String?,
   /** A declined draft that can be reopened as it was. */
   val declinedId: String?,
+  /** The lifter's focus for this program, in their words; empty when there is none. */
+  val focusNote: String = "",
 )
 
 /** The next block to approve or decline, or the reason there is none. */
@@ -88,6 +90,7 @@ suspend fun SharedEngine.coach(): CoachView? {
     sizes = r["limits"].obj().arr("options").map { x -> x.obj().let { CoachSize(it.str("id") ?: "", it.int("percent") ?: 0, it.int("swaps") ?: 0, it.int("mainLiftSets")) } },
     size = r["limits"].obj().str("size"),
     declinedId = r["declined"].obj().str("id"),
+    focusNote = r.str("focusNote") ?: "",
   )
 }
 

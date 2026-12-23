@@ -454,6 +454,7 @@ fun PursuitIronRoot(
                         onReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                         onSetAutoCoach = viewModel::setAutoCoach,
                         onSetSize = viewModel::setCoachProposalSize,
+                        onSetFocus = viewModel::setBlockFocus,
                         onSetPermission = viewModel::setCoachPermission,
                         onUndoDecision = viewModel::undoCoachDecision,
                     )
@@ -1164,6 +1165,8 @@ private fun MainTabHost(
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
                     onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                     onSelectMood = viewModel::selectMood,
+                    feel = engineToday?.feel?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
+                    insight = engineToday?.insight?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
                     onToggleOutline = viewModel::toggleOutlineExpanded,
                     preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && (!uiState.hasActiveWorkout || uiState.engineWorkoutPlanId != null && uiState.workoutMinutes == null) },
                     building = viewModel.engineBuilding.collectAsStateWithLifecycle().value == uiState.activeProgramId && uiState.hasProgram && !uiState.hasActiveWorkout,

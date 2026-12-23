@@ -68,6 +68,8 @@ data class TodayView(
   val program: TodayProgram?,
   val days: List<TodayDay>,
   val workspaceRevision: Long?,
+  val feel: TodayFeel? = null,
+  val insight: TodayInsight? = null,
 ) {
   val hasProgram: Boolean get() = program != null
 
@@ -107,6 +109,13 @@ data class TodayView(
           )
         },
         workspaceRevision = (root["workspaceRevision"] as? JsonPrimitive)?.longOrNull,
+        feel = (root["feel"] as? JsonObject)?.let { f ->
+          TodayFeel(
+            title = f.str("title") ?: "", chosen = f.str("chosen"), note = f.str("note") ?: "",
+            options = f.arr("options").map { x -> x.obj().let { FeelOption(it.str("id") ?: "", it.str("label") ?: "", it.str("sub") ?: "", it.bool("on") ?: false) } },
+          )
+        },
+        insight = (model["insight"] as? JsonObject)?.let { TodayInsight(it.str("t") ?: "", it.str("d") ?: "") },
       )
     }
 

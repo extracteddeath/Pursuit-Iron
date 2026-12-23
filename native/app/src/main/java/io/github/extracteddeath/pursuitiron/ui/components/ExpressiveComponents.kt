@@ -178,6 +178,8 @@ fun InlineBarbellPlates(
     modifier: Modifier = Modifier,
     centered: Boolean = false,
     showSummaryText: Boolean = true,
+    /** The load to the fraction, on the logger's set card. */
+    exactLoadLbs: Double? = null,
 ) {
     val extended = LocalPursuitColors.current
     val result = calculateInventoryBarbellPlates(
@@ -185,7 +187,8 @@ fun InlineBarbellPlates(
         barWeightLbs = barWeightLbs,
         platePairsOwned = platePairsOwned,
     )
-    val plates = result.platesPerSide
+    val exactText = exactLoadLbs?.let { io.github.extracteddeath.pursuitiron.model.LoggerSetCard.barText(it, barWeightLbs, platePairsOwned) }
+    val plates = exactLoadLbs?.let { io.github.extracteddeath.pursuitiron.model.LoggerSetCard.plates(it, barWeightLbs, platePairsOwned) } ?: result.platesPerSide
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val barColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     val deltaStr = if (result.deltaFromTargetLbs > 0) "+${result.deltaFromTargetLbs} lb" else "${result.deltaFromTargetLbs} lb"
@@ -241,14 +244,14 @@ fun InlineBarbellPlates(
                 )
                 if (showSummaryText) {
                     Text(
-                        text = if (plates.isEmpty()) "bar only" else "${formatPlatesPerSide(plates)} / side",
+                        text = exactText ?: if (plates.isEmpty()) "bar only" else "${formatPlatesPerSide(plates)} / side",
                         style = MaterialTheme.typography.bodySmall,
                         color = textColor,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
-            if (!result.isExact) {
+            if (exactText == null && !result.isExact) {
                 Text(
                     text = "Closest loadable: ${result.loadedTotalLbs} lb ($deltaStr)",
                     style = MaterialTheme.typography.labelSmall,

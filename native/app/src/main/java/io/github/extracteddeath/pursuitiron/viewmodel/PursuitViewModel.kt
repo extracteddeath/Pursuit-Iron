@@ -8,6 +8,8 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.checkIn
+import iron.shared.setBlockFocus
 import iron.shared.liftInfo
 import iron.shared.recap
 import iron.shared.changeProgression
@@ -229,7 +231,7 @@ data class PursuitUiState(
     val todaySwaps: io.github.extracteddeath.pursuitiron.engine.TodaySwaps? = null,
     /** A progression change chosen mid-workout; the engine takes it once the workout is over. */
     val pendingProgression: iron.shared.ProgressionChange? = null,
-    val selectedMood: ReadinessMood = ReadinessMood.Fresh,
+    val selectedMood: ReadinessMood = ReadinessMood.Normal,
     val outlineExpanded: Boolean = true,
     /** The engine's days for this week; empty means the logged workouts say (WorkoutHistory.weekStrip). */
     val weekStrip: List<WeekDayCell> = emptyList(),
@@ -611,7 +613,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             if (_engineStatus.value !is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) return@launch
             runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).today() }
-                .onSuccess { _engineToday.value = it }
+                .onSuccess { today ->
+                    _engineToday.value = today
+                    // An answer counts for its own day only.
+                    today.feel?.let { f -> _uiState.update { s -> s.copy(selectedMood = ReadinessMood.entries.find { it.engineId == f.chosen } ?: ReadinessMood.Normal) } }
+                }
         }
     }
 
@@ -1437,7 +1443,17 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun selectMood(mood: ReadinessMood) = _uiState.update { it.copy(selectedMood = mood) }
+    /** Saves how the lifter feels today as the engine's check-in; the plan itself doesn't change. */
+    fun selectMood(mood: ReadinessMood) {
+        _uiState.update { it.copy(selectedMood = mood) }
+        val feel = _engineToday.value?.feel ?: return
+        _engineToday.update { it?.copy(feel = feel.choosing(mood.engineId)) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val refused = runCatching { engine().checkIn(mood.engineId) }.getOrElse { "ENGINE_UNAVAILABLE" }
+            if (refused != null) postNotice("Couldn't save how you feel")
+            refreshEngineToday()
+        }
+    }
     fun toggleOutlineExpanded() = _uiState.update { it.copy(outlineExpanded = !it.outlineExpanded) }
 
     // Plan & Program Editor
@@ -4097,6 +4113,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     ) { this.answerDraft(draft, accepted) }
 
     fun setCoachPermission(id: String, on: Boolean) = coachChange { this.setCoachPermission(id, on) }
+
+    fun setBlockFocus(note: String) = coachChange(done = { if (note.isBlank()) "Focus cleared" else "Focus saved" }) { this.setBlockFocus(note.trim()) }
 
     fun setCoachProposalSize(size: String?) = coachChange { this.setCoachProposalSize(size) }
 

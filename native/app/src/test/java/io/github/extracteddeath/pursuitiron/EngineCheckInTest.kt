@@ -1,0 +1,92 @@
+// Pursuit Iron — EngineCheckInTest.kt
+//
+// How you feel, the block focus note, and the parts of the logger and Progress
+// that Android works out itself but must show as the engine would.
+
+package io.github.extracteddeath.pursuitiron
+
+import io.github.extracteddeath.pursuitiron.model.Consistency
+import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
+import io.github.extracteddeath.pursuitiron.model.ReadinessMood
+import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+import iron.shared.BuilderChoices
+import iron.shared.GraalRuntime
+import iron.shared.HostGym
+import iron.shared.MemoryStore
+import iron.shared.SharedEngine
+import iron.shared.checkIn
+import iron.shared.coach
+import iron.shared.createPlan
+import iron.shared.registerHostGym
+import iron.shared.setBlockFocus
+import iron.shared.today
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+
+class EngineCheckInTest {
+  private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
+
+  @Test
+  fun feelingAndFocusAreTheEngines() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Feel", split = "upper_lower", count = 4, minutes = 60, phases = listOf("hypertrophy_accumulation" to 4))))
+      val before = engine.today().feel!!
+      assertNull("nothing is chosen before it is answered", before.chosen)
+      assertEquals("the same answers in the same words", ReadinessMood.entries.map { Triple(it.engineId, it.label, it.subtitle) }, before.options.map { Triple(it.id, it.label, it.sub) })
+      assertNull(engine.checkIn("beat_up"))
+      val after = engine.today()
+      assertEquals("beat_up", after.feel!!.chosen)
+      assertEquals(listOf("beat_up"), after.feel!!.options.filter { it.on }.map { it.id })
+      assertTrue(after.insight.toString(), after.insight!!.title.contains("hard day"))
+      assertEquals("UNKNOWN_FEEL", engine.checkIn("great"))
+
+      assertEquals("", engine.coach()!!.focusNote)
+      assertNull(engine.setBlockFocus("Bring up upper chest"))
+      assertEquals("Bring up upper chest", engine.coach()!!.focusNote)
+    }
+  }
+
+  @Test
+  fun theSetCardSaysWhatTheEngineSays() = runBlocking {
+    val owned = mapOf(45.0 to 3, 25.0 to 1, 10.0 to 2, 5.0 to 1, 2.5 to 1)
+    for (plates in listOf(owned, null)) SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      if (plates != null) engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench"), 45.0, plates, null, null, null, null))
+      for (load in listOf(null, 45.0, 135.0, 145.0, 190.0, 227.5, 315.0)) for (reps in listOf(1, 5, 10, 12)) {
+        val card = engine.call("setCard", buildJsonObject {
+          put("exerciseId", "barbell_bench"); put("weight", load?.let { JsonPrimitive(if (it % 1.0 == 0.0) "${it.toInt()}" else "$it") } ?: JsonPrimitive("")); put("reps", "$reps")
+        }).result as JsonObject
+        val bar = card["bar"] as JsonObject
+        val status = (bar["status"] as JsonPrimitive).content
+        val mine = LoggerSetCard.barText(load ?: 0.0, 45, plates)
+        if (status == "exact") assertEquals("$load", (bar["text"] as JsonPrimitive).content, mine) else assertNull("$load can't be made", mine)
+        val e1rm = (card["e1rm"] as? JsonObject)?.get("text")?.takeUnless { it is JsonNull } as? JsonPrimitive
+        assertEquals("$load x $reps", e1rm?.content ?: "e1RM —", LoggerSetCard.e1rmText(load ?: 0.0, reps))
+      }
+    }
+  }
+
+  @Test
+  fun consistencyCountsTheLastTenWeeks() {
+    val today = LocalDate.of(2026, 12, 23) // a Wednesday
+    val lift = SampleWorkout.exercises.first().let { ex -> ex.copy(sets = ex.sets.map { it.copy(isLogged = true) }) }
+    fun w(id: String, day: LocalDate) = WorkoutHistory.capture(id, "Day", "p", 60, WorkoutEffort.Right, listOf(lift), epochDay = day.toEpochDay())
+    val c = Consistency.of(listOf(w("a", today), w("b", today), w("c", today.minusDays(1)), w("old", today.minusWeeks(11))), today)
+    assertEquals(listOf(0, 1, 2, null, null, null, null), c.weeks.last())
+    assertEquals(listOf(10, 2), listOf(c.weeks.size, c.activeDays))
+    assertEquals("Last 10 weeks · 2 active days" to "2d logged", c.sub to c.badge)
+    assertEquals("Start today", Consistency.of(emptyList(), today).badge)
+  }
+}

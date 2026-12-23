@@ -7,6 +7,8 @@ package io.github.extracteddeath.pursuitiron
 
 import io.github.extracteddeath.pursuitiron.model.Consistency
 import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
+import io.github.extracteddeath.pursuitiron.engine.EngineHistory
+import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
@@ -18,6 +20,11 @@ import iron.shared.customLifts
 import iron.shared.liftInfo
 import iron.shared.logMeasurement
 import iron.shared.measurements
+import iron.shared.PlanPreview
+import iron.shared.PlanWeeks
+import iron.shared.planWeeks
+import iron.shared.previewPlan
+import iron.shared.setRecords
 import iron.shared.removeMeasurement
 import iron.shared.previewWorkout
 import iron.shared.LoggedExercise
@@ -71,9 +78,9 @@ class EngineCheckInTest {
     }
   }
 
-  /** The engine adds a lift only when the day still has time and room for it; otherwise it says which lift it left out. */
+  /** A lift added today is logged whether or not the day had room for it: past the plan it counts as extra work. */
   @Test
-  fun aCustomLiftDoneTodayCountsWhenTheDayHasRoom() = runBlocking {
+  fun aCustomLiftDoneTodayIsLogged() = runBlocking {
     for (minutes in listOf(120, 60)) SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
@@ -87,9 +94,35 @@ class EngineCheckInTest {
       assertEquals(listOf(lift.exerciseId to 2, 0), listOf(logged.exercises.single().let { it.added to it.sets.size }, logged.extra))
       val planned = engine.previewWorkout()!!.entries.first().let { (slot, sets) -> LoggedExercise(slot, listOf(LoggedSet(50.0, sets.first().reps ?: 8, 2, 1))) }
       val r = engine.recordWorkout(listOf(planned) + logged.exercises)
-      val room = minutes == 120
-      assertEquals(r.toString(), listOf(true, if (room) 3 else 1, if (room) emptyList() else listOf(lift.exerciseId)), listOf(r.recorded, r.completed, r.refusedSwaps))
-      assertEquals(if (room) 1 else null, engine.liftInfo(lift.exerciseId)?.sessionCount)
+      assertEquals(r.toString(), listOf(true, 3, emptyList<String>()), listOf(r.recorded, r.completed, r.refusedSwaps))
+      assertEquals(1, engine.liftInfo(lift.exerciseId)?.sessionCount)
+    }
+  }
+
+  /** The builder's last step shows the program Create then makes, and a badge names the record the recap will. */
+  @Test
+  fun thePreviewIsTheProgramAndABadgeIsTheRecap() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val gear = listOf("barbell", "rack", "bench", "dumbbell")
+      engine.registerHostGym(HostGym("home", "Home", gear, 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
+      val choices = BuilderChoices("Preview", split = "full_body", count = 2, minutes = 60, phases = listOf("hypertrophy_accumulation" to 3), operation = "create_program", equipment = gear)
+      val preview = engine.previewPlan(choices)
+      assertTrue(preview.toString(), preview is PlanPreview.Ready)
+      assertTrue("a preview saves nothing", engine.planWeeks().weeks.isEmpty())
+      assertEquals("transaction_committed", engine.createPlan(choices))
+      fun PlanWeeks.days() = weeks.map { w -> w.days.map { listOf(it.title, it.sets, it.minutes, it.preview) } }
+      assertEquals(engine.planWeeks().days(), (preview as PlanPreview.Ready).weeks.days())
+      assertTrue(engine.previewPlan(choices.copy(minutes = 1)) is PlanPreview.Refused)
+
+      val slot = engine.previewWorkout()!!.keys.first { "db_" in it }
+      val id = slot.substringAfter(':')
+      assertEquals("nothing to beat yet", emptyList<Any>(), engine.setRecords(id, emptyList(), LoggedSet(30.0, 8)))
+      assertTrue(engine.recordWorkout(listOf(LoggedExercise(slot, listOf(LoggedSet(30.0, 8, 2, 1))))).recorded)
+      val records = engine.setRecords(id, emptyList(), LoggedSet(35.0, 8))
+      assertEquals(listOf(PrType.E1rm, PrType.Weight, PrType.SetVolume, PrType.RepCountBest), records.map { EngineHistory.recordTypes[it.metric] })
+      assertEquals("+5", records[1].up)
+      assertEquals(emptyList<Any>(), engine.setRecords(id, listOf(LoggedSet(35.0, 8)), LoggedSet(35.0, 8)))
     }
   }
 

@@ -82,12 +82,15 @@ unsigned. Nothing here publishes.
   advice under the workout. The block focus note on Coach is kept by the engine too
   (`iron/shared/SharedCheckIn.kt`). The logger's bar and live estimated max follow
   every tap, so they are worked out here and tested against the engine's `setCard`.
-- A lift added to the engine's workout goes to the program's history when the day has
-  time and room for it; otherwise it stays on the phone, and the app says so. The lifter can
+- A lift added to the engine's workout goes to the program's history. Past the day's time or
+  room it counts as extra work, which never changes the plan. The lifter can
   make a lift of their own there, based on one the gym can do
   (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
 - Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
   next one can be drafted again around chosen muscles (`focusNextBlock`).
+- The builder's last step shows the engine's program before it is created (`previewPlan`).
+- A record badge in the engine's workout is the engine's answer (`setRecords`), by the recap's rules.
+  Quick workouts, which the engine never sees, still use the phone's own records.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

@@ -776,3 +776,46 @@ test('the set card and consistency squares come from the shared models',{timeout
     const db=await ask('setCard',{exerciseId:'cable_curl',unit:'lb',weight:'30',reps:'10'});
     assert.equal(db.barbell,false);assert.equal(db.bar,null);
 });
+
+test('a preview of the builder\'s program, and records for a set being logged',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>{const r=await host.call(m,arg);assert.ok(!r.error,JSON.stringify(r).slice(0,300));return r.result;};
+    await ask('registerHostGym',HOME_GYM);
+    const q={...CHOICES,equipment:['barbell','bench','rack','dumbbell','pullup_bar'],operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:2}],split:'full_body',count:2};
+    const p=await ask('previewPlanFromChoices',q);
+    assert.equal(p.status,'plan_preview_ready',JSON.stringify(p).slice(0,300));assert.equal(p.weeks.length,2);
+    assert.equal((await ask('planWeeks')).weeks.length,0,'a preview saves nothing');
+    assert.notEqual((await ask('previewPlanFromChoices',{...q,minutes:1})).status,'plan_preview_ready');
+    assert.equal((await ask('createPlanFromChoices',q)).status,'transaction_committed');
+    const made=await ask('planWeeks'),days=x=>x.weeks.map(w=>w.days.map(d=>[d.title,d.sets,d.minutes,d.preview]));
+    assert.deepEqual(days(p),days(made),'the program created is the one previewed');
+    const exerciseId=(await ask('read')).view.nextSession.session.exercises.find(e=>/db_|dumbbell/.test(e.exerciseId)).exerciseId;
+    assert.deepEqual((await ask('setRecords',{exerciseId,set:{load:50,reps:8}})).records,[],'nothing to beat yet');
+    const train=async load=>{const x=(await ask('read')).view.nextSession.session.exercises;
+        const r=await ask('recordWorkout',{exercises:x.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:e.prescription.loadingMode==='bodyweight'?0:load,reps:e.prescription.loadingMode==='bodyweight'?e.prescription.reps[1]:8,rir:2}))}))});assert.equal(r.status,'workout_recorded',JSON.stringify(r));};
+    await train(50);
+    const live=(await ask('setRecords',{exerciseId,set:{load:55,reps:8}})).records;
+    assert.deepEqual(live.map(r=>r.metric),['estimated1RM','heaviestLoad','highestSetVolume','loadAtReps'],JSON.stringify(live));
+    assert.deepEqual((await ask('setRecords',{exerciseId,before:[{load:55,reps:8}],set:{load:55,reps:8}})).records,[]);
+    await train(50);await train(55);
+    const recap=(await ask('recap')).records.find(r=>r.exerciseId===exerciseId);
+    assert.equal(recap.value,live[0].value,'the recap names the same record');assert.equal(recap.up,live[0].up);
+    console.log('SHARED_SET_RECORDS',JSON.stringify({live,recap}).slice(0,700));
+});
+
+test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:60})).status,'transaction_committed');
+    const calf=await ask('createCustomLift',{name:'Step calf raise, paused',baseExerciseId:'db_calf_raise'});
+    assert.equal(calf.status,'custom_lift_created',JSON.stringify(calf));
+    const q=(await ask('previewWorkout')).exercises;
+    // Most planned sets skipped; a full session's time; one set below the usual two.
+    const planned=q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map((y,j)=>i<2&&j===0?{load:y.load??50,reps:y.reps,rir:2}:{skipped:true})}));
+    const r=await ask('recordWorkout',{exercises:[...planned,{added:calf.exerciseId,sets:[{load:25,reps:12,rir:2},{load:25,reps:12,rir:1}]},
+        {added:'cable_curl',sets:[{load:40,reps:15,rir:0}]}]});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.deepEqual(r.refused,[],JSON.stringify(r.refused));
+    assert.equal(r.completed,2+2+1,'both added lifts are logged');
+    assert.equal((await ask('liftInfo',{exerciseId:calf.exerciseId})).model.sessionCount,1);
+});

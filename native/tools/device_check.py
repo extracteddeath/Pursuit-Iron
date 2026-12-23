@@ -181,6 +181,13 @@ for i in range(12):
     if find('#floating_start_fab', wait=1):
         break
     shot(f'builder-{i + 2}')
+    if find('#review_edit_rules', wait=1):
+        # The last step: the engine's own program, before it is created.
+        if find('Your program', wait=60, scroll=8):
+            shot('builder-program')
+            expect('the program before it is created', 'Week 1', r'\d+ lifts · \d+ sets · about \d+ min')
+        else:
+            problems.append('no program on the last step')
 shot('today-building')
 time.sleep(60)  # the engine builds the program
 tap(TABS['today'])

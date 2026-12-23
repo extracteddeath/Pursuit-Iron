@@ -1093,3 +1093,52 @@ test('an extra set on a full day is logged as extra work, and the program is unc
     assert.equal(hist.workouts[0].rows.filter(r=>r.identity.slotId===lift.slotId&&r.kind==='working'&&r.status==='performed').length,before+1);
     assert.equal(await planned(),plan,'the program\'s sets are not changed');
 });
+
+test('program detail for a native host: the web Program detail screen\'s values',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('programDetail')).status,'no_program');
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,strengthStyle:'top_backoff',anchors:[]})).status,'transaction_committed');
+    let d=await ask('programDetail');
+    assert.equal(d.status,'program_detail_ready',JSON.stringify(d).slice(0,300));
+    assert.equal(d.subtitle,'Block 1 of 1 · week 1 of 4 · Hypertrophy');
+    assert.deepEqual(d.tabs,['Overview','Lifts','Muscles']);
+    const weeks=(await ask('planWeeks')).weeks;
+    assert.deepEqual(d.overview.wave.map(b=>b.value),weeks.map(w=>w.days.reduce((n,x)=>n+x.sets,0)),'the wave is the planned sets per week');
+    assert.ok(d.overview.wave[0].current&&d.overview.weeks[0].current);
+    assert.ok(d.lifts.options.length>0&&d.muscles.rows.length>0);
+    assert.ok(d.muscles.rows.every(r=>r.directShare+r.creditedShare<1));
+    // One workout: week 1 shows sets done.
+    let w=await ask('startWorkout',{});
+    const e=w.exercises.find(x=>x.sets.some(y=>y.kind==='working')),first=e.sets.find(y=>y.kind==='working');
+    for(const x of e.sets.filter(y=>y.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+    w=await ask('logSet',{rowId:first.rowId,load:45,reps:first.target.reps,rir:2});
+    if(w.status!=='workout_ready')w=await ask('logSet',{rowId:first.rowId,load:50,reps:first.target.reps,rir:2});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    d=await ask('programDetail',{lift:1});
+    assert.equal(d.overview.weeks[0].done,1,JSON.stringify(d.overview.weeks));
+    assert.equal(d.lifts.selected,Math.min(1,d.lifts.options.length-1));
+});
+
+test('your stats for a native host: the web You screen\'s numbers',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    let y=await ask('youStats');
+    assert.equal(y.status,'you_stats_ready',JSON.stringify(y));
+    assert.equal(y.workouts,0);assert.equal(y.lastWorkoutAt,null);assert.deepEqual(y.milestone,{target:1,progress:0});
+    assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
+    let w=await ask('startWorkout',{});
+    const e=w.exercises.find(x=>x.sets.some(s=>s.kind==='working'));
+    for(const x of e.sets){
+        if(x.kind!=='working'){w=await ask('skipSet',{rowId:x.rowId});continue;}
+        w=await ask('logSet',{rowId:x.rowId,load:100,reps:8,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    }
+    assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    y=await ask('youStats');
+    assert.equal(y.workouts,1);
+    assert.equal(y.workingSets,e.sets.filter(x=>x.kind==='working').length,JSON.stringify(y));
+    assert.equal(y.currentStreakWeeks,1);
+    assert.ok(Number.isFinite(y.lastWorkoutAt));
+    assert.deepEqual(y.milestone,{target:10,progress:0.1});
+});

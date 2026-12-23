@@ -26,8 +26,10 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
+import {programDetailView,doneByWeek} from './program-detail-view.mjs';
 import {coachView,draftView} from './coach-view.mjs';
-import {strengthView,strengthSelections} from './strength-view.mjs';
+import {strengthView,readStrengthSelected} from './strength-view.mjs';
+import {youStats} from './you-stats-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
 import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
@@ -666,12 +668,33 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             }
             return planWeeks(s,workouts);
         },
+        // The selected program's detail (Overview, Lifts, Muscles), as the web
+        // Program detail screen shows it. lift: which main lift's weeks to show.
+        programDetail:async({lift=0}={})=>{
+            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
+            if(!planId)return programDetailView(s);
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
+                if(page?.status!=='training_history_ready')return {status:'program_detail_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId};
+                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+            }
+            return programDetailView(s,{done:doneByWeek(workouts),lift});
+        },
         // Strength levels, score and the three-lift total, from logged workouts.
         strength:async({unit='lb'}={})=>{
             const {workspaceRevision}=await session.read(),read=extra=>session.readStrengthDashboard({workspaceRevision,displayUnit:unit,...extra});
-            const d=await read({}),standardSelections=strengthSelections(d);
             const profile=(await session.readProfileDashboard({workspaceRevision}))?.profile;
-            return strengthView(Object.keys(standardSelections).length?await read({standardSelections}):d,profile);
+            return strengthView(await readStrengthSelected(read),profile);
+        },
+        // The You screen's numbers: workouts, working sets, records, streaks,
+        // the next milestone and the best estimated 1RM, as the web shows them.
+        youStats:async({unit='lb'}={})=>{
+            const {workspaceRevision}=await session.read();
+            const str=await readStrengthSelected(extra=>session.readStrengthDashboard({workspaceRevision,displayUnit:unit,...extra}));
+            const perf=await session.readPerformanceDashboard({workspaceRevision}),hist=await session.readHistory({workspaceRevision,limit:1});
+            const finished=(hist?.status==='training_history_ready'?hist.workouts:[]).map(w=>w.finishedAt).filter(Number.isFinite);
+            return youStats({achievements:str?.achievements,overview:perf?.overview,estimated:str?.estimated,lastFinishedAt:finished.length?Math.max(...finished):null});
         },
         // The lifter's own details as the host holds them: sex for the
         // benchmark, age (saved as an estimated birth date), experience and

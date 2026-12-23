@@ -107,7 +107,7 @@ class EngineCheckInTest {
       engine.start(bundle)
       val gear = listOf("barbell", "rack", "bench", "dumbbell")
       engine.registerHostGym(HostGym("home", "Home", gear, 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
-      val choices = BuilderChoices("Preview", split = "full_body", count = 1, minutes = 60, phases = listOf("hypertrophy_accumulation" to 3), operation = "create_program", equipment = gear)
+      val choices = BuilderChoices("Preview", split = "full_body", count = 2, minutes = 60, phases = listOf("hypertrophy_accumulation" to 3), operation = "create_program", equipment = gear)
       val preview = engine.previewPlan(choices)
       assertTrue(preview.toString(), preview is PlanPreview.Ready)
       assertTrue("a preview saves nothing", engine.planWeeks().weeks.isEmpty())

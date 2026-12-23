@@ -554,3 +554,21 @@ test('recap for a native host: the web recap\'s values after a recorded workout'
     assert.deepEqual((await host.call('recap',{workoutId:m.workoutId})).result,m,'the same recap by id');
     console.log('SHARED_RECAP',JSON.stringify({title:m.title,subtitle:m.subtitle,sets:m.sets,volume:m.volume,records:m.records.slice(0,2),next:m.next.title}).slice(0,800));
 });
+
+test('weekly volume for a native host: the web Progress weeks, logged against planned',{timeout:600000},async()=>{
+    // Today from the clock, as on a phone, so the workout falls in this week.
+    const host=bareEngine();await host.open(null);
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const before=(await host.call('weeklyVolume')).result;
+    assert.equal(before.status,'weekly_volume_ready',JSON.stringify(before).slice(0,300));
+    assert.equal(before.scope,'selected_program');assert.equal(before.rows.length,8);
+    assert.equal(before.rows.reduce((n,r)=>n+r.actual,0),0,'nothing logged yet');
+    const ex=(await host.call('read')).result.view.nextSession.session.exercises;
+    const r=await host.call('recordWorkout',{exercises:ex.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:100,reps:8,rir:2}))}))});
+    assert.equal(r.result.status,'workout_recorded');
+    const after=(await host.call('weeklyVolume')).result,week=after.rows.find(x=>x.actual>0);
+    assert.equal(after.rows.reduce((n,x)=>n+x.actual,0),r.result.completed,'every logged working set counts once');
+    // A flexible schedule dates no sessions ahead, so no week carries a planned count.
+    assert.ok((week.planned===null||week.planned>=week.actual)&&week.completedSessions===1,JSON.stringify(week));
+    console.log('SHARED_WEEKLY_VOLUME',JSON.stringify(week));
+});

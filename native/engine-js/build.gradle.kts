@@ -6,6 +6,7 @@
 // bundle in GraalJS, so a broken bridge fails the native build.
 plugins {
   alias(libs.plugins.kotlin.jvm)
+  alias(libs.plugins.kotlin.serialization)
   `java-test-fixtures`
 }
 

@@ -245,25 +245,51 @@ const LB_PER_KG=2.20462262185;
 // the next logged set never slides into it (A1 done, A2 skipped, A3 done).
 // Effort the host didn't record stays unknown, never a reported target.
 // A load in the host's unit is recorded as entered when the unit matches.
-async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null}={}){
-    const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
-        .map((x,n)=>({...x,position:Number.isSafeInteger(x?.position)&&x.position>0?x.position:n+1,key:e?.slotId+'#'+n}))
+// Makes one swap in the workout under way; its sets still to do become the new lift's.
+async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
+    const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
+    const o=await session.readLiveSubstitutionOptions({...at,sourceSlotId});
+    const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
+    const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads.includes(sets[0].load)));
+    if(!option)return {reason:o?.status==='live_substitution_options_ready'?'SWAP_NOT_OFFERED':o?.reason??'SWAP_REFUSED'};
+    const choice={sourceSlotId,exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,load:sets[0].load,
+        ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
+    const review=await session.reviewLiveSubstitution({...at,choice});
+    if(review?.status!=='live_substitution_review')return {reason:review?.reason??'SWAP_REFUSED'};
+    const r=await session.acceptLiveSubstitution({workspaceRevision:s.workspaceRevision,review,accepted:true});
+    return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'SWAP_REFUSED'};
+}
+async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null,swapAtStart=true}={}){
+    const queue=(e,tag='')=>(Array.isArray(e?.sets)?e.sets:[])
+        .map((x,n)=>({...x,position:Number.isSafeInteger(x?.position)&&x.position>0?x.position:n+1,key:e?.slotId+tag+'#'+n}))
         .filter(x=>x.skipped!==true&&Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
-        .filter(x=>!drop.has(x.key))]));
+        .filter(x=>!drop.has(x.key));
+    const list=Array.isArray(exercises)?exercises:[];
+    const logged=new Map(list.filter(e=>!e?.swappedTo).map(e=>[e?.slotId,queue(e)]));
+    // Lifts done in place of a planned one: slot → the lift and its sets. Sets
+    // logged on the planned lift before the swap stay that lift's own.
+    const swaps=new Map(list.filter(e=>e?.swappedTo).map(e=>[e.slotId,{exerciseId:e.swappedTo,sets:queue(e,'>'+e.swappedTo)}]).filter(([,x])=>x.sets.length));
     const refused=[];
     // Nothing logged is not a workout: start nothing.
-    if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
+    if(!swaps.size&&![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
     let s=await session.read();
     if(s?.status!=='training_screen_ready')return {status:'workout_not_recorded',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     if(!s.view.activeWorkout){
         const ex=s.view.nextSession?.session?.exercises??[];
         if(!ex.length)return {status:'workout_not_recorded',reason:'NO_NEXT_SESSION'};
-        let calibrations=[],limit=maximumMinutes,start;
-        for(let k=0;k<=ex.length;k++){
-            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit});
+        // One swap from the start is the plan's own session substitution. The
+        // engine takes only one that way; others are made during the workout.
+        const [only]=swapAtStart&&swaps.size===1?swaps:[];
+        let calibrations=[],limit=maximumMinutes,start,choice=only&&!logged.get(only[0])?.length?{slotId:only[0],exerciseId:only[1].exerciseId}:null;
+        const firstLoad=slotId=>(choice?.slotId===slotId?swaps.get(slotId).sets:logged.get(slotId))?.[0];
+        for(let k=0;k<=ex.length+1;k++){
+            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit,...(choice?{substitutionChoice:choice}:{})});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
-            if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
-            const slotId=start.detail.slotId,first=logged.get(slotId)?.[0];
+            if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED')){
+                if(!choice||start?.status==='workout_start_review')break;
+                choice=null;calibrations=[];k=-1;continue; // not as a substitution; try it during the workout
+            }
+            const slotId=start.detail.slotId,first=firstLoad(slotId);
             // A shortened start wants a weight even for a lift it leaves out. The
             // whole workout doesn't, and what wasn't logged is skipped below.
             if(!first&&limit!==null){limit=null;calibrations=[];k=-1;continue;}
@@ -273,15 +299,24 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         }
         if(start?.status!=='workout_start_review')return {status:'workout_not_recorded',reason:start?.reason??'START_REFUSED'};
         const rd=start.request?.readiness;
-        const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+        const st=await session.acceptStart({...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
+            ...(choice?{sessionSubstitutionAccepted:true,sessionSubstitutionReview:start.request.sessionSubstitution.review}:{})});
         if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_recorded',reason:st?.reason??'START_REFUSED'};
+        if(choice){logged.set(choice.slotId,swaps.get(choice.slotId).sets);swaps.delete(choice.slotId);}
     }
     let completed=0,skipped=0;
     for(let guard=0;guard<500;guard++){
         s=await session.read();
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
-        const slotId=row.identity?.slotId,queue=row.kind==='working'?logged.get(slotId):null;
+        const slotId=row.identity?.slotId;
+        if(swaps.has(slotId)&&row.kind==='working'&&!logged.get(slotId)?.length){
+            const swap=swaps.get(slotId),to=await swapDuring(session,s,slotId,swap);
+            swaps.delete(slotId);
+            if(to.slotId){logged.set(to.slotId,swap.sets.map((x,n)=>({...x,position:n+1})));continue;}
+            refused.push({key:null,slotId,exerciseId:swap.exerciseId,sets:swap.sets.length,reason:to.reason});
+        }
+        const queue=row.kind==='working'?logged.get(slotId):null;
         const position=row.kind==='working'?w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).indexOf(row)+1:0;
         const at=queue?queue.findIndex(x=>x.position===position):-1,set=at>=0?queue.splice(at,1)[0]:null;
         const t=row.target??row.issuedTarget??{},unit=t.unit??'lb',from=['lb','kg'].includes(set?.unit)?set.unit:'lb';
@@ -511,6 +546,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The next workout's time, lifts, and what fits in less time.
         sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
+        // What the engine takes in place of one lift of the next workout, best first.
+        // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
+        swapOptions:async({slotId}={})=>{
+            const s=await session.read(),n=s?.view?.nextSession;
+            if(s?.status!=='training_screen_ready'||!n)return {status:'swap_options_unavailable',reason:s?.reason??'NO_NEXT_SESSION',options:[]};
+            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId});
+            if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',options:[]};
+            const options=[];
+            for(const c of r.candidates.slice(0,20)){
+                const v=await session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}});
+                if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
+                    equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
+            }
+            return {status:'swap_options_ready',slotId,options};
+        },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
@@ -562,9 +612,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // active engine workout. Nothing is saved unless the rehearsal records.
         // maximumMinutes: the length the workout was started at, or null for all of it.
         recordWorkout:async({exercises=[],maximumMinutes=null}={})=>{
-            const dry=await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true,maximumMinutes});
+            const rehearse=async swapAtStart=>({swapAtStart,...await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true,maximumMinutes,swapAtStart})});
+            let dry=await rehearse(true);
+            // A swap can be made two ways, and which one takes these loads depends
+            // on the gym: keep the way that records more of what was done.
+            if(exercises.some(e=>e?.swappedTo)&&(dry.status!=='workout_recorded'||dry.refused.length)){
+                const other=await rehearse(false);
+                if(other.status==='workout_recorded'&&(dry.status!=='workout_recorded'||other.completed>dry.completed))dry=other;
+            }
             if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
-            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes});
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart:dry.swapAtStart});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
         },
         // The native builder's choices, reviewed and accepted in one call: the

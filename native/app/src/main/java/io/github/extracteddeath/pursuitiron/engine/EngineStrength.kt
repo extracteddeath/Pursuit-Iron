@@ -33,7 +33,7 @@ fun PursuitUiState.lifterDetails(): LifterDetails = LifterDetails(
 
 /** This lift's level: by the engine's exercise id, or its name for a library lift. */
 fun StrengthView.levelOf(exercise: WorkoutExercise): LiftLevel? {
-  val id = exercise.id.substringAfter(':')
+  val id = exercise.engineLiftId
   return levels.find { it.exerciseId == id } ?: levels.find { it.name.equals(exercise.name, ignoreCase = true) }
 }
 

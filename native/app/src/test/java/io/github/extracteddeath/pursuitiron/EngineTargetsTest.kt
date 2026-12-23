@@ -120,4 +120,19 @@ class EngineTargetsTest {
     assertEquals(listOf(null, 0, 2), recap(set, set).let { listOf(it.avgRirDrift, it.ratedSets, it.loggedSets) })
     assertEquals(listOf(-2f, 1, 2), recap(set, set.copy(rir = 1, rirRated = true)).let { listOf(it.avgRirDrift, it.ratedSets, it.loggedSets) })
   }
+
+  @Test
+  fun aSwapKeepsLoggedSetsAndGoesToTheEngineAsTheLiftDone() {
+    val base = SampleWorkout.exercises.first()
+    val planned = base.copy(id = "d1:cable_curl", sets = List(3) { n -> base.sets.first().copy(id = "d1:cable_curl_$n", number = n + 1, isLogged = n == 0, weightLbs = 50, exactLbs = null, reps = 10, rirRated = false, isUserAdded = false) })
+    val other = base.copy(id = "d1:row", sets = base.sets.map { it.copy(isLogged = false) })
+    val option = iron.shared.SwapOption("machine-curl", "Machine Curl", listOf("machine"))
+    val after = io.github.extracteddeath.pursuitiron.engine.EngineSwap.replace(listOf(other, planned), "d1:cable_curl") { io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(it, option) }
+    assertEquals(listOf("d1:row", "d1:cable_curl", "d1:cable_curl>machine-curl"), after.map { it.id })
+    assertEquals(listOf(1, 2, 0), listOf(after[1].sets.size, after[2].sets.size, after[2].sets.first().weightLbs))
+    val done = after.map { ex -> if (ex.swappedTo == null) ex else ex.copy(sets = ex.sets.map { it.copy(isLogged = true, weightLbs = 60) }) }
+    val logged = EngineTargets.logged(done).exercises
+    assertEquals(listOf("d1:cable_curl" to null, "d1:cable_curl" to "machine-curl"), logged.map { it.slotId to it.swappedTo })
+    assertEquals(listOf(listOf(1), listOf(1, 2)), logged.map { l -> l.sets.map { it.position } })
+  }
 }

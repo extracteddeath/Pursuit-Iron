@@ -6,6 +6,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.material.icons.filled.SwapHoriz
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +79,7 @@ fun SessionPreviewSheet(
     restDay: Boolean,
     onStart: (Int?) -> Unit,
     onInspect: (String) -> Unit,
+    onSwap: (WorkoutExercise) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -94,7 +97,7 @@ fun SessionPreviewSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("SESSION PREVIEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(title, style = MaterialTheme.typography.headlineMedium)
-                    Text("${exercises.count { length?.keep?.get(it.id) != 0 }} exercises", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${exercises.count { length?.keep?.get(it.slotId) != 0 }} exercises", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close)) }
             }
@@ -110,7 +113,7 @@ fun SessionPreviewSheet(
             if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
-                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.id)) { onInspect(ex.id) }
+                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.slotId), if (preview == null || inProgress || restDay) null else ({ onSwap(ex) })) { onInspect(ex.id) }
                 }
             }
             if (length != null) Text(
@@ -156,8 +159,8 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
 
 /** [keep]: the sets a shorter workout leaves of this lift; null shows all of it. */
 @Composable
-private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, keep: Int?, onClick: () -> Unit) {
-    val planned = preview?.lifts?.find { it.slotId == ex.id }
+private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
+    val planned = preview?.lifts?.find { it.slotId == ex.slotId }
     val done = ex.sets.count { it.isLogged }
     Surface(
         onClick = onClick, shape = groupedCardShape(index, count, outer = 22.dp, inner = 6.dp), color = MaterialTheme.colorScheme.surfaceContainer,
@@ -183,6 +186,9 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
             if (planned != null && keep != 0) Column(horizontalAlignment = Alignment.End) {
                 if (keep == null || keep == ex.sets.size) Text("~${minutes(planned.seconds)} min", style = MaterialTheme.typography.titleMedium)
                 Text("rest ${formatRestDuration(planned.restSeconds)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (onSwap != null && keep != 0) IconButton(onClick = onSwap, modifier = Modifier.testTag("preview_swap_${ex.slotId}")) {
+                Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name}")
             }
         }
     }

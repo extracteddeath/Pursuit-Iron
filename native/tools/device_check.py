@@ -202,6 +202,20 @@ expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · 
 tap('#today_preview_button', settle=4)
 shot('preview')
 expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
+tap('Swap Concentration Curl', scroll=3, settle=15)
+shot('preview-swap')
+expect('swaps', 'COUNTS TOWARD YOUR PROGRAM')
+said = [n.get('text') for n in nodes() if n.get('text')]
+offered = said[said.index('Same muscles, sets and reps. Best match first') + 1:] if 'Same muscles, sets and reps. Best match first' in said else []
+if offered:
+    print('-- swapping to', offered[0], flush=True)
+    tap(offered[0], settle=3)
+    shot('preview-swapped')
+    expect('the preview after the swap', re.escape(offered[0]))
+else:
+    problems.append('no lift to swap to')
+if not find('30 min', wait=3):
+    tap('#today_preview_button', settle=4)
 tap('30 min')
 shot('preview-30')
 expect('shorter preview', r'Start 30-minute workout', 'Today only')

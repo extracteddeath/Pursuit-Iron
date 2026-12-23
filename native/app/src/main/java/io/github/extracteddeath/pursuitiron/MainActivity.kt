@@ -7,6 +7,7 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
@@ -382,6 +383,7 @@ fun PursuitIronRoot(
                         onOpenSwapExercise = { ex ->
                             viewModel.openSwapper(
                                 mode = SwapperMode.SwapInLogger,
+                                workoutExerciseId = ex.id,
                                 sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                                 sourceExerciseName = ex.name,
                             )
@@ -944,6 +946,7 @@ fun PursuitIronRoot(
                                 viewModel.closeExerciseSheet()
                                 viewModel.openSwapper(
                                     mode = SwapperMode.SwapInLogger,
+                                    workoutExerciseId = inspectedEx.id,
                                     sourceExerciseId = inspectedEx.catalogId?.ifBlank { null } ?: inspectedEx.id,
                                     sourceExerciseName = inspectedEx.name,
                                 )
@@ -1014,7 +1017,8 @@ fun PursuitIronRoot(
                 viewModel.openLineupSheet(false)
                 viewModel.openSwapper(
                     mode = SwapperMode.SwapInLogger,
-                    sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                    workoutExerciseId = ex.id,
+                                sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                     sourceExerciseName = ex.name,
                 )
             },
@@ -1112,6 +1116,8 @@ fun PursuitIronRoot(
             onSelectExercise = viewModel::applySwapSelection,
             onDismiss = viewModel::closeSwapper,
             bannedIds = uiState.bannedExerciseIds,
+            engineChoices = viewModel.swapChoices.collectAsStateWithLifecycle().value,
+            onSelectEngineOption = viewModel::applyEngineSwap,
         )
     }
 }
@@ -1157,6 +1163,7 @@ private fun MainTabHost(
                     coachStatus = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.status,
                     onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
                     onDiscard = viewModel::discardWorkout,
+                    onSwap = { ex -> viewModel.openSwapper(SwapperMode.SwapInPreview, sourceExerciseName = ex.name, workoutExerciseId = ex.slotId) },
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },
                     onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
@@ -1212,7 +1219,8 @@ private fun MainTabHost(
                 onSwapLift = { ex ->
                     viewModel.openSwapper(
                         mode = SwapperMode.SwapInLogger,
-                        sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                        workoutExerciseId = ex.id,
+                                sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                         sourceExerciseName = ex.name,
                     )
                 },

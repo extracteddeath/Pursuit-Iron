@@ -279,6 +279,50 @@ test('a shorter first workout at a gym with plates and dumbbells, before any lif
     console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
 });
 
+test('a lift\'s tip and its progression, for a native host',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('createPlanFromChoices',{...CHOICES,split:'upper_lower',count:4});
+    const lifts=(await ask('previewWorkout')).exercises;
+    assert.ok(lifts.every(x=>x.method&&x.tip?.t&&x.tip.d&&!/undefined|null|NaN/.test(x.tip.d)),JSON.stringify(lifts.map(x=>x.tip)));
+    assert.equal((await ask('progressionOptions',{slotId:'none'})).status,'progression_unavailable');
+    let done=false;
+    for(const x of lifts){
+        const o=await ask('progressionOptions',{slotId:x.slotId});
+        assert.equal(o.methods.filter(m=>m.active).length,1,x.slotId);
+        const to=o.methods.find(m=>m.editable&&!m.active);if(!to||done)continue;
+        const r=await ask('changeProgression',{slotId:x.slotId,method:to.id});
+        if(r.status!=='progression_changed'){console.log('SHARED_PROGRESSION kept',x.slotId,to.id,r.reason);continue;}
+        done=true;console.log('SHARED_PROGRESSION',x.slotId,x.method,'to',to.id,r.span);
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).methods.find(m=>m.active).id,to.id);
+        assert.equal((await ask('undoPlanChange',{operationId:r.operationId})).status,'plan_change_undone');
+    }
+    assert.ok(done,'one lift changed');
+    // A percentage scheme: chosen for a main lift of a strength program, with the weight it starts from.
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]})).status,'transaction_committed');
+    const shown=await ask('previewWorkout'),strength=shown.exercises;assert.ok(strength,JSON.stringify(shown));let set=false;
+    for(const x of strength){
+        const o=await ask('progressionOptions',{slotId:x.slotId}),to=o.schemes.find(k=>!k.why);
+        assert.ok(o.schemes.every(k=>k.why||k.rows.length),x.slotId);
+        if(!to)continue;
+        assert.equal((await ask('changeProgression',{slotId:x.slotId,scheme:to.key})).reason,'STARTING_WEIGHT_REQUIRED');
+        const r=await ask('changeProgression',{slotId:x.slotId,scheme:to.key,startingWeight:200});
+        assert.equal(r.status,'progression_changed',JSON.stringify(r));
+        const first=(await ask('previewWorkout')).exercises.find(y=>y.slotId===x.slotId).sets;
+        assert.ok(first.every(y=>y.load>0&&y.load<200),JSON.stringify(first));
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
+        // Clearing it takes its starting weight with it; undo brings both back.
+        const cleared=await ask('changeProgression',{slotId:x.slotId,scheme:null});
+        assert.equal(cleared.status,'progression_changed',JSON.stringify(cleared));
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active),undefined);
+        assert.equal((await ask('undoPlanChange',{operationId:cleared.operationId})).status,'plan_change_undone');
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
+        console.log('SHARED_PROGRESSION scheme',x.slotId,to.key);set=true;break;
+    }
+    assert.ok(set,JSON.stringify(strength.map(x=>x.slotId)));
+});
+
 test('a swapped lift is recorded as the lift that was done: one, two, part-way, and one the engine does not take',{timeout:900000},async()=>{
     for(const gym of [null,HOME_GYM])for(const which of ['one','two','part','unknown']){
         const host=bareEngine();await host.open(null);
@@ -598,4 +642,69 @@ test('weekly volume for a native host: the web Progress weeks, logged against pl
     // A flexible schedule dates no sessions ahead, so no week carries a planned count.
     assert.ok((week.planned===null||week.planned>=week.actual)&&week.completedSessions===1,JSON.stringify(week));
     console.log('SHARED_WEEKLY_VOLUME',JSON.stringify(week));
+});
+
+test('check-in, block focus, custom lifts and body measurements for a native host',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    await host.call('registerHostGym',HOME_GYM);
+    assert.equal((await host.call('createPlanFromChoices',{...CHOICES,minutes:120,equipment:['barbell','bench','rack','dumbbell','pullup_bar']})).result.status,'transaction_committed');
+    // A low check-in turns on readiness advice for today; the plan is unchanged.
+    const plan=JSON.stringify((await host.call('read')).result.view.plan.weeks);
+    const low=(await host.call('checkIn',{energy:2,sleep:4,soreness:3,note:'Long shift'})).result;
+    assert.equal(low.status,'checkin_saved',JSON.stringify(low));assert.equal(low.readinessAdvice,true);
+    assert.deepEqual((await host.call('todayCheckIn')).result.checkIn,{date:'2026-12-14',energy:2,sleep:4,soreness:3,note:'Long shift'});
+    let today=(await host.call('today')).result.model;
+    assert.equal(today.insight?.t,'You said today is a hard day.',JSON.stringify(today.insight));
+    assert.match(today.insight.d,/low energy/);
+    assert.equal(JSON.stringify((await host.call('read')).result.view.plan.weeks),plan,'advice only');
+    assert.equal((await host.call('checkIn',{energy:4,sleep:4,soreness:4})).result.readinessAdvice,false,'today\'s report corrected');
+    today=(await host.call('today')).result.model;
+    assert.notEqual(today.insight?.t,'You said today is a hard day.');
+    // The focus note is the lifter's words with the program and its drafts.
+    assert.equal((await host.call('setBlockFocus',{note:'  Bring up arms  '})).result.status,'block_focus_saved');
+    assert.equal((await host.call('blockFocus')).result.note,'Bring up arms');
+    assert.equal((await host.call('coach')).result.focusNote,'Bring up arms');
+    assert.equal((await host.call('setBlockFocus',{note:'Bring up arms'})).result.changed,false);
+    // A custom lift, then done in a workout as a lift added for today.
+    const made=(await host.call('createCustomLift',{name:'Step calf raise, paused',baseExerciseId:'db_calf_raise'})).result;
+    assert.equal(made.status,'custom_lift_created',JSON.stringify(made));assert.match(made.exerciseId,/^custom:/);
+    assert.equal((await host.call('createCustomLift',{name:'Step calf raise, paused',baseExerciseId:'db_calf_raise'})).result.reason,'DUPLICATE_CUSTOM_EXERCISE_NAME');
+    assert.deepEqual((await host.call('customLifts')).result.lifts.map(x=>x.name),['Step calf raise, paused']);
+    const ex=(await host.call('read')).result.view.nextSession.session.exercises;
+    const planned=ex.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:50,reps:8,rir:2}))}));
+    const r=(await host.call('recordWorkout',{exercises:[...planned,{added:made.exerciseId,sets:[{load:25,reps:12,rir:2},{load:25,reps:10,rir:1}]}]})).result;
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.deepEqual(r.refused,[],JSON.stringify(r.refused));
+    assert.equal(r.completed,ex.reduce((n,e)=>n+e.sets,0)+2,'the added lift\'s two sets count');
+    const info=(await host.call('liftInfo',{exerciseId:made.exerciseId})).result;
+    assert.equal(info.model.sessionCount,1,JSON.stringify(info).slice(0,300));
+    // Body measurements by site.
+    assert.equal((await host.call('logMeasurement',{site:'waist',value:84,unit:'cm'})).result.status,'measurement_saved');
+    let m=(await host.call('measurements')).result;
+    assert.equal(m.status,'measurements_read',JSON.stringify(m));
+    assert.deepEqual(m.sites.map(x=>[x.site,x.unit,x.rows.map(y=>y.value)]),[['waist','cm',[84]]]);
+    assert.equal((await host.call('removeMeasurement',{measurementId:m.sites[0].rows[0].measurementId})).result.status,'measurement_removed');
+    assert.deepEqual((await host.call('measurements')).result.sites,[]);
+    console.log('SHARED_CHECKIN_FOCUS_CUSTOM',JSON.stringify({insight:low.readinessAdvice,custom:made.exerciseId,completed:r.completed}));
+});
+
+test('a finished Auto Coach block: the next block with the lifter\'s muscle focus',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:90,operation:'create_continuous',preset:'auto_coach',goal:'manual',
+        includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:2}]})).status,'transaction_committed');
+    assert.equal((await ask('focusNextBlock',{musclePriorities:{biceps:'high'}})).status,'draft_unavailable','only at a finished block');
+    for(let i=0;i<4;i++){
+        const q=(await ask('previewWorkout')).exercises;
+        assert.equal((await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??100,reps:y.reps,rir:2}))}))})).status,'workout_recorded');
+    }
+    assert.equal((await ask('setBlockFocus',{note:'Arms this block'})).status,'block_focus_saved');
+    const plain=await ask('draftNextBlock'),d=await ask('focusNextBlock',{musclePriorities:{biceps:'high'}});
+    assert.equal(d.status,'draft_ready',JSON.stringify(d).slice(0,600));
+    assert.equal(d.focusNote,'Arms this block');assert.deepEqual(d.musclePriorities,{biceps:'high'});
+    const arms=x=>x.muscles.filter(m=>['biceps','triceps'].includes(m.id)).reduce((n,m)=>n+m.after,0);
+    assert.ok(arms(d)>arms(plain),JSON.stringify({focused:d.muscles,plain:plain.muscles}));
+    const before=(await ask('planWeeks')).weeks.length;
+    assert.equal((await ask('answerDraft',{fingerprint:d.fingerprint,accepted:true})).status,'draft_approved');
+    assert.ok((await ask('planWeeks')).weeks.length>before,'the focused block is added');
+    console.log('SHARED_FOCUS_NEXT',JSON.stringify({plain:arms(plain),focused:arms(d),weeks:d.weeks}));
 });

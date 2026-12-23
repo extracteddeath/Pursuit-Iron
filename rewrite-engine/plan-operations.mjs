@@ -1636,7 +1636,7 @@ function rebuildReviewedAutomaticTopology(input,referenceCache=null,verifiedPref
     const phase=reference.phases?.[0],catalog=reference.catalog;
     if(!Array.isArray(edits)||!int(edits.length,1,32)||reference.phases?.length!==1||
         !phase||!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)||
-        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(reference.split)||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns','upper_lower_alt','arnold','bro','glute_focus','torso_limbs','ppla','ula'].includes(reference.split)||
         phase.anchors?.length||phase.automaticTechniques||phase.pairs?.length||phase.reviewedProductiveContinuation||
         phase.reviewedRestChoices?.length||reference.personalExerciseChoices?.length||reference.seedRetainedRoster||
         reference.predecessorWeek||reference.retentionWeeks?.length||reference.lockedWeeks?.length||

@@ -63,6 +63,11 @@ const nextState=(w,plan)=>({...structuredClone(w),revision:w.revision+1,
     plans:w.plans.map(p=>p.id===plan.id?plan:structuredClone(p))});
 const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,workspace,...extra});
 const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
+// A lift with no history finds its weight from the rep and RIR target, whoever
+// chose its method, sets or rest. Only a prescription that carries its own
+// manual targets is left out: those are the lifter's numbers, not ours.
+// A protected (lifter-authored) lift protects its dose, not a guessed load.
+const manualTargets=p=>p.owner==='manual';
 function loadContext(week,e){
     const p=e.prescription;
     return {phase:week.accessoryRecoverySlotIds?.includes(e.slotId)?'recovery':week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
@@ -977,8 +982,8 @@ function startWorkout(workspace,request,shadow){
                 equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
             if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
                 temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
-                p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||
-                !straightStrength&&(e.protected||week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role))||
+                p.legacyLoadingConvention||manualTargets(p)||
+                !straightStrength&&!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
                 (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||context.phase==='recovery'||
                 (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
@@ -1415,7 +1420,7 @@ function startWorkout(workspace,request,shadow){
             b.manualPrescription===undefined&&b.manualInventory===undefined&&
             !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&!customCatalog&&
             !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
-            !p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&!e.userOwned&&p.progressionSelection?.source!=='manual'&&
+            !p.advancedTechnique&&!p.percentageProtocol&&!manualTargets(p)&&
             ['primary_strength','secondary_strength'].includes(p.role)&&
              // A lift with no history finds its weight during the workout from
              // the rep and RIR target, in any phase and week but recovery: the
@@ -1478,8 +1483,7 @@ function startWorkout(workspace,request,shadow){
             noExplicitLoad:b.calibrationLoad===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&b.manualPrescription===undefined&&b.manualInventory===undefined,
             ordinaryBoundary:!accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced,
             ordinarySession:!shadow&&!returning&&!temporaryRequest&&returnHistory.status==='ordinary_history',
-            ordinaryPrescription:!p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!owned(p),
-            unprotected:!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId),
+            ordinaryPrescription:!p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!manualTargets(p),
             accessoryRole:['hypertrophy_compound','hypertrophy_isolation'].includes(p.role),
             ordinaryMethod:['double','dynamic','linear'].includes(progressionContext.method),
             productivePhase:progressionContext.phase!=='recovery',

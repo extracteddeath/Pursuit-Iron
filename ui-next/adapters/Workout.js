@@ -6,6 +6,7 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
 import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
@@ -42,8 +43,6 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
 const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials',rest_pause:'Rest-pause'};
-const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
-    REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 

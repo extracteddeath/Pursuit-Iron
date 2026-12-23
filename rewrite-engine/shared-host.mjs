@@ -40,6 +40,7 @@ import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
+import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -1187,6 +1188,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
             return liveResult(session,await session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,timer:w.timer,
                 ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,c.left)+delta)))})}));
+        },
+        // Next-set coaching and longer rest for a lift (with next-set coaching
+        // or adaptive rest on in the program), after a working set is logged.
+        workoutAdvice:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'no_advice',reason:'NO_ACTIVE_WORKOUT'};
+            return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
+        },
+        // Apply one piece of advice: kind live (the next set) or rest (this countdown).
+        useAdvice:async({kind,adviceId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await session.acceptWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,kind,adviceId,accepted:true});
+            if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
+            return liveWithRest(session,await session.read());
         },
         discardWorkout:async()=>{
             const r=await liveEvent(session,'discard_workout',{approved:true});

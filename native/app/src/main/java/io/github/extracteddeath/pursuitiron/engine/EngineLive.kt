@@ -31,9 +31,10 @@ import iron.shared.undoLive
  * After a sync: [complete] when the engine holds every set it can plan for,
  * [outside] counts logged sets it won't take (a lift it doesn't know, or a set
  * more than the day has room for), and [starts] is the
- * weight to fill in for a set still to do, by set id.
+ * weight to fill in for a set still to do, by set id. [reasons] are the engine's
+ * own words for what it turned down in this sync.
  */
-data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<String, Double>)
+data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<String, Double>, val reasons: Set<String> = emptySet())
 
 class EngineLive {
   /** A lift of the logger the engine can hold. Its sets keep their place, counted from 0. */
@@ -73,12 +74,14 @@ class EngineLive {
       engine.trainToday()
       val loads = wanted.filter { it.swap == null && it.added == null && it.done.isNotEmpty() }.associate { it.exercise.slotId to it.done.first().second.load }
       // A shorter workout can need a weight for a lift it leaves out. The whole one doesn't.
-      live = engine.startLive(minutes, loads).workout ?: (if (minutes != null) engine.startLive(null, loads).workout else null)
-        ?: return LiveSync(false, outside, emptyMap())
+      var start = engine.startLive(minutes, loads)
+      if (start.workout == null && minutes != null) start = engine.startLive(null, loads)
+      live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
     var now: LiveWorkout = live
     var missed = 0
-    fun take(change: LiveChange): Boolean { change.workout?.let { now = it }; return change.workout != null }
+    val reasons = mutableSetOf<String>()
+    fun take(change: LiveChange): Boolean { change.reason?.let(reasons::add); change.workout?.let { now = it }; return change.workout != null }
     fun lift(w: Wanted) = now.lifts.find(w::isIn)
 
     // First what the logger no longer has, so its places are free.
@@ -120,6 +123,6 @@ class EngineLive {
       val sets = lift(w)?.sets.orEmpty()
       w.sets.filter { (_, s) -> !s.isLogged }.mapNotNull { (place, s) -> sets.getOrNull(place)?.startLbs?.takeIf { it > 0 }?.let { s.id to it } }
     }.toMap()
-    return LiveSync(missed == 0, outside, starts)
+    return LiveSync(missed == 0, outside, starts, reasons)
   }
 }

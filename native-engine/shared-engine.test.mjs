@@ -296,7 +296,7 @@ test('schedule for a native host: fixed weekdays, training early and late, movin
     assert.equal(v.fixed,false);assert.equal(v.days.length,3);assert.equal(v.upcoming[0].date,null);
     assert.deepEqual(await ask('trainToday'),{status:'schedule_unchanged'});
     assert.equal((await ask('changeSchedule',{action:'weekdays',weekdays:[0,2]})).status,'schedule_not_changed','one weekday for each day');
-    const fixed=await ask('changeSchedule',{action:'weekdays',weekdays:[4,0,2]});
+    const built=saved,fixed=await ask('changeSchedule',{action:'weekdays',weekdays:[4,0,2]});
     assert.equal(fixed.status,'schedule_changed',JSON.stringify(fixed));assert.ok(fixed.operationId);
     v=await ask('schedule');
     assert.deepEqual(v.days.map(d=>d.weekday),[0,2,4]);assert.deepEqual(v.upcoming.slice(0,3).map(e=>e.date),['2026-12-21','2026-12-23','2026-12-25']);
@@ -308,6 +308,12 @@ test('schedule for a native host: fixed weekdays, training early and late, movin
     const early=await ask('trainToday');
     assert.deepEqual([early.status,early.from],['schedule_changed','2026-12-23'],JSON.stringify(early));
     assert.equal(await train(),'workout_recorded');
+
+    // Picked on a Tuesday that is one of the days: it starts today, not next Monday.
+    saved=built;await day('2026-12-22');
+    assert.equal((await ask('changeSchedule',{action:'weekdays',weekdays:[0,1,4]})).status,'schedule_changed');
+    v=await ask('schedule');
+    assert.deepEqual([v.canStart,v.days.map(d=>d.weekday),v.upcoming.slice(0,4).map(e=>e.date)],[true,[1,4,0],['2026-12-22','2026-12-25','2026-12-28','2026-12-29']]);
 
     saved=monday;await day('2026-12-24'); // Wednesday was missed
     v=await ask('schedule');assert.equal(v.upcoming[0].missed,true);

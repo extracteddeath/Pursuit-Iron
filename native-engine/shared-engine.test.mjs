@@ -756,3 +756,23 @@ test('a lift\'s progression changes on a three-block cycle',{timeout:900000},asy
     assert.equal((await ask('progressionOptions',{slotId:changed.slotId})).methods.find(m=>m.active).id,changed.method);
     console.log('SHARED_THREE_BLOCK_PROGRESSION',JSON.stringify(changed));
 });
+
+test('the set card and consistency squares come from the shared models',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('consistency')).model.activeDays,0);
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,equipment:['barbell','bench','rack','dumbbell','pullup_bar']})).status,'transaction_committed');
+    const q=(await ask('previewWorkout')).exercises;
+    assert.equal((await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??40,reps:y.reps,rir:2}))}))})).status,'workout_recorded');
+    const c=(await ask('consistency')).model;
+    assert.equal(c.activeDays,1);assert.match(c.sub,/^Last 10 weeks · 1 active day/);
+    // The gym's own plates load the bar.
+    const bench=await ask('setCard',{exerciseId:'barbell_bench',unit:'lb',weight:'185',reps:'5',goalRir:2,pickedRir:1});
+    assert.equal(bench.barbell,true);assert.equal(bench.bar.preset,false);assert.equal(bench.bar.text,'45 · 25 / side');
+    assert.deepEqual(bench.rir.map(x=>[x.goal,x.on]),[[false,false],[false,true],[true,false],[false,false],[false,false]]);
+    assert.match(bench.e1rm.text,/^e1RM \d+ lb$/);
+    // Not a barbell lift: no bar.
+    const db=await ask('setCard',{exerciseId:'cable_curl',unit:'lb',weight:'30',reps:'10'});
+    assert.equal(db.barbell,false);assert.equal(db.bar,null);
+});

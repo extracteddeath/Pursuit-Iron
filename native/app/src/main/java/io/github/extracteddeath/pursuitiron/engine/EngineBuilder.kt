@@ -85,7 +85,7 @@ object EngineBuilder {
   /**
    * More / Less per muscle as engine priorities; Normal is left out.
    */
-  private fun priorities(focus: Map<MuscleGroupOption, MuscleFocusState>): Map<String, String> = buildMap {
+  fun priorities(focus: Map<MuscleGroupOption, MuscleFocusState>): Map<String, String> = buildMap {
     MuscleGroupOption.split(focus).forEach { (muscle, state) ->
       val level = when (state) {
         MuscleFocusState.Focus -> "high"

@@ -86,6 +86,8 @@ unsigned. Nothing here publishes.
   time and room for it; otherwise it stays on the phone, and the app says so. The lifter can
   make a lift of their own there, based on one the gym can do
   (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
+- Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
+  next one can be drafted again around chosen muscles (`focusNextBlock`).
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

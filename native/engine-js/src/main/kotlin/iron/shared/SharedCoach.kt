@@ -47,7 +47,8 @@ data class CoachView(
 
 /** The next block to approve or decline, or the reason there is none. */
 sealed interface CoachDraft {
-  data class Unavailable(val reason: String) : CoachDraft
+  /** short names the muscles (engine ids) a chosen focus leaves under their minimum. */
+  data class Unavailable(val reason: String, val short: List<String> = emptyList()) : CoachDraft
   data class Ready(
     val fingerprint: String, val reconsiders: String?, val block: Int, val phase: String, val fromPhase: String, val weeks: Int, val days: Int?, val reason: String?, val phaseReason: String?,
     val setsBefore: Int?, val setsAfter: Int?, val added: List<String>, val removed: List<String>, val changed: List<String>,
@@ -95,10 +96,15 @@ suspend fun SharedEngine.coach(): CoachView? {
 }
 
 /** Drafts the next block, or reopens a declined draft as it was. Nothing changes until answerDraft. */
-suspend fun SharedEngine.draftNextBlock(reopen: String? = null): CoachDraft {
-  val r = ask("draftNextBlock", buildJsonObject { reopen?.let { put("reopen", it) } })
+suspend fun SharedEngine.draftNextBlock(reopen: String? = null): CoachDraft = draft(ask("draftNextBlock", buildJsonObject { reopen?.let { put("reopen", it) } }))
+
+/** Drafts the next block around the lifter's muscles: engine muscle id to high or maintenance. Nothing changes until answerDraft. */
+suspend fun SharedEngine.focusNextBlock(priorities: Map<String, String>): CoachDraft =
+  draft(ask("focusNextBlock", buildJsonObject { put("musclePriorities", buildJsonObject { priorities.forEach { (muscle, level) -> put(muscle, level) } }) }))
+
+private fun draft(r: JsonObject): CoachDraft {
   val fingerprint = r.str("fingerprint")
-  if (r.str("status") != "draft_ready" || fingerprint == null) return CoachDraft.Unavailable(r.str("reason") ?: "NO_DRAFT")
+  if (r.str("status") != "draft_ready" || fingerprint == null) return CoachDraft.Unavailable(r.str("reason") ?: "NO_DRAFT", r.names("shortMuscles"))
   return CoachDraft.Ready(
     fingerprint = fingerprint, reconsiders = r.str("reconsiders"), block = r.int("block") ?: 1, phase = r.str("phase") ?: "", fromPhase = r.str("fromPhase") ?: "",
     weeks = r.int("weeks") ?: 0, days = r.int("days"), reason = r.str("reason"), phaseReason = r.str("phaseReason"), setsBefore = r.int("setsBefore"), setsAfter = r.int("setsAfter"),

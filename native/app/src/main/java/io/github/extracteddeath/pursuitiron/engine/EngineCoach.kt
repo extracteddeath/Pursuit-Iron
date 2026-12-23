@@ -54,6 +54,8 @@ object CoachText {
     "FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK" to CANT_CONVERT,
     "FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE" to CANT_CONVERT,
     "FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE" to CANT_CONVERT,
+    "AUTOMATIC_PROGRAM_REQUIRED" to "This program's days weren't built by the engine, so it can't rebuild them around a focus.",
+    "MINIMUM_DOSE_UNRESOLVED" to "Your days and session length can't hold that focus and still train everything enough.",
     "ENGINE_UNAVAILABLE" to "The engine isn't running. Restart the app and try again.",
     "ACTIVE_WORKOUT_LOCK" to "Finish the workout in progress first.",
     "PHASE_TRANSITION_EVIDENCE_REQUIRED" to "Coach can't move to the next phase: the last two weeks need every set done as planned.",
@@ -73,6 +75,10 @@ object CoachText {
   fun phaseReason(code: String?): String? = phaseReasons[code]
 
   fun reason(code: String?): String? = code?.let { reasons[it] ?: "Coach can't decide yet (${it.lowercase().replace('_', ' ')})." }
+
+  /** Why there is no draft, naming the muscles a chosen focus would leave short. */
+  fun unavailable(d: iron.shared.CoachDraft.Unavailable): String = reason(d.reason).orEmpty() +
+    if (d.short.isEmpty()) "" else " Too little for: " + d.short.joinToString(", ") { it.replace('_', ' ') } + "."
 
   fun decision(d: CoachDecision): String {
     val what = when {

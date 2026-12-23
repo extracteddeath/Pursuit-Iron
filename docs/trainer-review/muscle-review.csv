@@ -1,0 +1,28 @@
+ID,Target,Acceptable when requested,Excellent review also checks,Reject this inference
+M01,Chest,Preserve required press and angle,Track specific practice separately from fly work,Fly replaces locked press
+M02,Lats,Verify lat-directed movement,Separate vertical pull and shoulder extension requests,Supporting-only row fills direct quota
+M03,Upper and mid-back,Verify requested row and support,Track trunk demand before the next hinge,Any pulling movement counted as required row
+M04,Upper traps,Retain elevation if specified,Check grip cost and nearby pulling,Timed carry silently replaces shrug reps
+M05,Front delts,Keep overhead practice when requested,Review other pressing before adding raises,Front raise credited as overhead press
+M06,Side delts,Keep explicit lateral work,Price both sides and cuff changes,All pressing credited as lateral work
+M07,Rear delts,Keep rear-delt role,Review consecutive dates and row overlap,Unclassified row counted as direct
+M08,Biceps and elbow flexion,Keep the stated grip and supinated quota,Show broader flexion separately,Neutral sets fill a strict supinated request
+M09,Brachialis and brachioradialis,Keep requested neutral or pronated work,Check wrist demand and grip order,Any curl fills either grip target
+M10,Triceps,Preserve elbow extension intent,Track overhead and pressdown work separately when requested,Supporting presses erase direct deficit
+M11,Forearm wrist flexion,Identify wrist flexion,Check position relative to heavy holds,A hold fills dynamic wrist flexion
+M12,Forearm wrist extension,Identify wrist extension,Distinguish wrist from elbow movement,Reverse arm curl replaces wrist extension
+M13,Grip,Match grip type and measure,Check interference with later pulls,Unrequested holding during rows counted as pinch practice
+M14,Quadriceps,Preserve knee-dominant role,Separate exact squat practice from other quad work,Leg extension satisfies exact squat date
+M15,Hamstrings,Respect curl and hinge roles,Check demands before adjacent hinge sessions,Hinge fills locked knee-flexion slot
+M16,Gluteus maximus,Retain specified hip-extension task,Distinguish explicit unilateral versus bilateral roles,Generic lower-body credit fills every glute goal
+M17,Adductors,Match requested adduction,Confirm support and attachment for each side,Automatic full adduction credit from every squat
+M18,"Hip abductors, including gluteus medius and minimus",Match requested abduction,"Check cuff, support and time for both sides",Adduction credited as abduction
+M19,Gastrocnemius,Verify knee position for a straight-knee request,Keep shared calf parent count deduplicated,Bent-knee work satisfies a locked straight-knee requirement
+M20,Soleus,Separate soleus goal from bent-knee prescription,Allow reviewed standing contribution without doubling calf volume,Assume zero soleus involvement from standing work
+M21,Tibialis anterior,Verify dorsiflexion,Check resistance setup and increments,Plantar flexion satisfies dorsiflexion
+M22,Rectus abdominis,Match prescribed trunk action,Keep timed and dynamic progression distinct,Hold becomes a repetition record
+M23,Obliques and lateral trunk,Distinguish lateral and rotational tasks,Check side balance and both-side duration,Side bend automatically counts as anti-rotation
+M24,Spinal erectors,Distinguish explicit extension from static demand,Check surrounding hinges and unsupported rows,Bracing during a squat fills a dynamic extension quota
+M25,Hip flexors,Verify requested hip-flexion action,Check available support and grip demand,Generic abdominal work fills hip-flexion quota
+M26,Rotator cuff and scapular control,Match named action and direction,Separate rotation and scapular control requirements,Any rear-delt movement clears external rotation
+M27,Neck,Require explicit selection and reviewed setup,Keep direction and manual restrictions,Shrugs silently fulfill a neck prescription

@@ -201,8 +201,10 @@ export class BuilderAdapter extends Adapter{
             this.gymsUnread=r?.status!=='gym_registry_ready';
             this.gyms=(r?.registry?.gyms??[]).filter(g=>g.active&&gymEquipment(g).length);
             const g=this.gyms.find(x=>x.id===r.registry.defaultGymId)??this.gyms[0];
-            if(g&&open&&builderDraft.equip===before)builderDraft.equip=gymChoice(g);
-            this.edit({});
+            // A gym picked here changes the choices, so any review is redone; a
+            // review already under way (the review step) is otherwise kept.
+            if(g&&open&&builderDraft.equip===before){builderDraft.equip=gymChoice(g);this.edit({});if(this.state.step===5)void this.review();}
+            else this.setState({});
         });
         // B1128: experience is the athlete's, set in onboarding and edited in
         // the profile; program creation reads it and never asks.

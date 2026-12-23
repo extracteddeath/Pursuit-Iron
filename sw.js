@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1137-r67f70df2885afbc3";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1137-r5f0376cd4514c150";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -119,10 +119,8 @@ const SHELL=[
   "./modules/bundle/chunk-MMH76S63.js",
   "./modules/bundle/chunk-N5H3SXJW.js",
   "./modules/bundle/chunk-N6IDNQ2K.js",
-  "./modules/bundle/chunk-NBGP4JTD.js",
   "./modules/bundle/chunk-NDSQJKL4.js",
   "./modules/bundle/chunk-NKDZ4F4X.js",
-  "./modules/bundle/chunk-NNY73KBX.js",
   "./modules/bundle/chunk-NOMEDD5B.js",
   "./modules/bundle/chunk-NRQ7LTHG.js",
   "./modules/bundle/chunk-NRQGN62E.js",
@@ -171,6 +169,7 @@ const SHELL=[
   "./modules/bundle/chunk-T7VJZEUY.js",
   "./modules/bundle/chunk-TDRZW257.js",
   "./modules/bundle/chunk-TFZ2KLXK.js",
+  "./modules/bundle/chunk-TGG5DIYV.js",
   "./modules/bundle/chunk-TTM5F6TS.js",
   "./modules/bundle/chunk-TXRM7S2D.js",
   "./modules/bundle/chunk-UA557YHQ.js",
@@ -201,6 +200,7 @@ const SHELL=[
   "./modules/bundle/chunk-ZMOZDYLQ.js",
   "./modules/bundle/chunk-ZOPUN3O4.js",
   "./modules/bundle/chunk-ZQRVDSW7.js",
+  "./modules/bundle/chunk-ZWUX7J2G.js",
   "./modules/bundle/main.js",
   "./modules/calculator-estimates.js",
   "./modules/engine-api.js",

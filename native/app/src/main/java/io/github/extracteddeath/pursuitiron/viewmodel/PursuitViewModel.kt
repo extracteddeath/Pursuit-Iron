@@ -731,18 +731,31 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }.getOrNull()
         }
 
+    private suspend fun engineRecords(exercise: WorkoutExercise, set: io.github.extracteddeath.pursuitiron.model.ExerciseSet): List<iron.shared.SetRecord> {
+        val before = exercise.sets.filter { it.isLogged && it.id != set.id && it.type != io.github.extracteddeath.pursuitiron.model.SetType.WarmUp && it.reps > 0 }
+        return runCatching {
+            engine().setRecords(exercise.engineLiftId, before.map { iron.shared.LoggedSet(it.load, it.reps) }, iron.shared.LoggedSet(set.load, set.reps))
+        }.getOrDefault(emptyList())
+    }
+
+    /** The record the open set would be with the weight and reps entered, or null. Asked in the engine's workout only. */
+    suspend fun liveRecord(exercise: WorkoutExercise, set: io.github.extracteddeath.pursuitiron.model.ExerciseSet): String? = withContext(Dispatchers.Default) {
+        if (set.load <= 0 || set.reps <= 0) return@withContext null
+        val best = engineRecords(exercise, set).mapNotNull { io.github.extracteddeath.pursuitiron.engine.EngineHistory.recordTypes[it.metric] }
+        listOf(
+            io.github.extracteddeath.pursuitiron.model.PrType.Weight to "Weight PR",
+            io.github.extracteddeath.pursuitiron.model.PrType.RepCountBest to "${set.reps}RM PR",
+            io.github.extracteddeath.pursuitiron.model.PrType.E1rm to "e1RM PR",
+        ).firstOrNull { it.first in best }?.second
+    }
+
     /** Marks a set just logged with the records the engine says it beats. Without an answer it stays unmarked. */
     private fun markEngineRecords(exerciseId: String, setId: String) {
         val exercise = _uiState.value.workoutExercises.find { it.id == exerciseId } ?: return
         val done = exercise.sets.filter { it.isLogged && it.type != io.github.extracteddeath.pursuitiron.model.SetType.WarmUp && it.reps > 0 }
         val set = done.find { it.id == setId } ?: return
         viewModelScope.launch(Dispatchers.Default) {
-            val records = runCatching {
-                val engine = engine()
-                val id = exercise.addedAs ?: exercise.engineLiftId
-                fun at(x: io.github.extracteddeath.pursuitiron.model.ExerciseSet) = iron.shared.LoggedSet(x.load, x.reps)
-                engine.setRecords(id, done.filter { it.id != setId }.map(::at), at(set))
-            }.getOrDefault(emptyList())
+            val records = engineRecords(exercise, set)
             if (records.isEmpty()) return@launch
             val types = records.mapNotNull { io.github.extracteddeath.pursuitiron.engine.EngineHistory.recordTypes[it.metric] }
             _uiState.update { s ->

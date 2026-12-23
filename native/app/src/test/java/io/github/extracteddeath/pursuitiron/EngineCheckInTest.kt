@@ -16,6 +16,9 @@ import iron.shared.catalog
 import iron.shared.createCustomLift
 import iron.shared.customLifts
 import iron.shared.liftInfo
+import iron.shared.previewWorkout
+import iron.shared.LoggedExercise
+import iron.shared.LoggedSet
 import iron.shared.recordWorkout
 import iron.shared.BuilderChoices
 import iron.shared.GraalRuntime
@@ -65,12 +68,13 @@ class EngineCheckInTest {
     }
   }
 
+  /** The engine adds a lift only when the day still has time and room for it; otherwise it says which lift it left out. */
   @Test
-  fun aCustomLiftDoneTodayCountsInTheProgram() = runBlocking {
-    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+  fun aCustomLiftDoneTodayCountsWhenTheDayHasRoom() = runBlocking {
+    for (minutes in listOf(120, 60)) SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
-      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Custom", split = "upper_lower", count = 4, minutes = 60, phases = listOf("hypertrophy_accumulation" to 4), equipment = listOf("barbell", "rack", "bench", "dumbbell"))))
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Custom", split = "upper_lower", count = 4, minutes = minutes, phases = listOf("hypertrophy_accumulation" to 4), equipment = listOf("barbell", "rack", "bench", "dumbbell"))))
       val base = engine.catalog().first { it.id == "db_calf_raise" }
       val lift = engine.createCustomLift("Paused calf raise", base.id).lift!!
       assertEquals("DUPLICATE_CUSTOM_EXERCISE_NAME", engine.createCustomLift("Paused calf raise", base.id).reason)
@@ -78,9 +82,11 @@ class EngineCheckInTest {
       val mine = EngineSwap.custom(lift, base).let { ex -> ex.copy(sets = ex.sets.take(2).map { it.withLoad(25.0).copy(isLogged = true, reps = 12) }) }
       val logged = EngineTargets.logged(listOf(mine))
       assertEquals(listOf(lift.exerciseId to 2, 0), listOf(logged.exercises.single().let { it.added to it.sets.size }, logged.extra))
-      val r = engine.recordWorkout(logged.exercises)
-      assertEquals(r.toString(), listOf(true, 2, emptyList<String>()), listOf(r.recorded, r.completed, r.refusedSwaps))
-      assertEquals(1, engine.liftInfo(lift.exerciseId)!!.sessionCount)
+      val planned = engine.previewWorkout()!!.entries.first().let { (slot, sets) -> LoggedExercise(slot, listOf(LoggedSet(50.0, sets.first().reps ?: 8, 2, 1))) }
+      val r = engine.recordWorkout(listOf(planned) + logged.exercises)
+      val room = minutes == 120
+      assertEquals(r.toString(), listOf(true, if (room) 3 else 1, if (room) emptyList() else listOf(lift.exerciseId)), listOf(r.recorded, r.completed, r.refusedSwaps))
+      assertEquals(if (room) 1 else null, engine.liftInfo(lift.exerciseId)?.sessionCount)
     }
   }
 

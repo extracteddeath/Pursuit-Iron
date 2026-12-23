@@ -777,13 +777,20 @@ export class WorkoutAdapter extends Adapter{
     async openAddEx(){
         const s=this.screen,a=this.active;
         this.setState({sheet:'swap',swap:{mode:'add',loading:true,options:[],sel:null,raw:{},review:null,err:''}});
-        const r=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision}));
+        let r=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision}));
         const have=new Set(a.rows.map(x=>x.identity.exerciseId));
+        // No room in today's plan (its phase, or nothing new fits): the lift can
+        // still be logged as extra work outside the plan (shared engine outsidePlan).
+        let outside=false;
+        if(r?.reason==='LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION'||r?.status==='live_addition_options_ready'&&!(r.options??[]).some(o=>!have.has(o.exerciseId))){
+            const x=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,outsidePlan:true}));
+            if(x?.status==='live_addition_options_ready'){r=x;outside=true;}
+        }
         const why={LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION:'Extra exercises can be added in building weeks of a planned program.',
             LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT:'This workout has a special structure (supersets, techniques or percentages), so extra exercises can’t be added.',
             LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT:'Not while an injury report is active.',LIVE_ADDITION_EXACT_GYM_REQUIRED:'Set up this gym first; extra exercises need registered equipment.'}[r?.reason];
         const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(await this.gymFits()).slice(0,30);
-        this.setState({swap:{...this.state.swap,loading:false,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
+        this.setState({swap:{...this.state.swap,loading:false,outside,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
     // Switch equipment for the rest of this exercise today (readWorkoutEquipment →
     // reviewWorkoutEquipment → acceptWorkoutEquipment). Same movement, same gym,
@@ -842,7 +849,13 @@ export class WorkoutAdapter extends Adapter{
             this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':(why??'Not allowed · '+words(r?.reason))}});return;
         }
         if(this.state.swap.mode==='add'){
-            const r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
+            const at={workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice};
+            let r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,...(this.state.swap.outside?{outsidePlan:true}:{})}));
+            // Past today's planned time or sets: offered as extra work outside the plan.
+            if(!this.state.swap.outside&&r?.reason==='LIVE_ADDITION_DOSE_OR_TIME_REFUSED'){
+                const x=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,outsidePlan:true}));
+                if(x?.status==='live_exercise_addition_review')r=x;
+            }
             const ok=r?.status==='live_exercise_addition_review';
             this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':'Not allowed · '+words(r?.reason)}});return;
         }
@@ -875,13 +888,13 @@ export class WorkoutAdapter extends Adapter{
             if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
                 const {slotId,...choice}=rv.choice;
                 const again=await this.run(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:{...choice,exerciseId:rv.identity.exerciseId,
-                    gymId:rv.identity.gymId,equipmentInstanceId:rv.identity.equipmentInstanceId,attachmentId:rv.identity.attachmentId}}),{refresh:false});
+                    gymId:rv.identity.gymId,equipmentInstanceId:rv.identity.equipmentInstanceId,attachmentId:rv.identity.attachmentId},...(rv.outsidePlan?{outsidePlan:true}:{})}),{refresh:false});
                 const same=again?.status==='live_exercise_addition_review'&&JSON.stringify([again.identity.exerciseId,again.choice.load,again.choice.sets,again.choice.reps])===JSON.stringify([rv.identity.exerciseId,rv.choice.load,rv.choice.sets,rv.choice.reps]);
                 if(!same){this.setState({swap:{...this.state.swap,review:again?.status==='live_exercise_addition_review'?again:null,err:'The workout changed. Check the addition again.'}});return;}
                 rv=again;r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             }
             if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:'Not added · '+words(r?.reason)}});return;}
-            this.setState({sheet:null,swap:null});this.snack('Added for today. Your program isn’t changed.');return;
+            this.setState({sheet:null,swap:null});this.snack(rv.outsidePlan?'Logged as extra work today. Your program isn’t changed.':'Added for today. Your program isn’t changed.');return;
         }
         let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
         // The clock reference changed: recover, then re-review the same choice.
@@ -925,7 +938,7 @@ export class WorkoutAdapter extends Adapter{
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
                 why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
             swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':

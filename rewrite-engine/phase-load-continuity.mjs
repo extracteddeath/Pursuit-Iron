@@ -141,7 +141,8 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             source.percentageProtocol||source.strengthScheme||source.legacyPercentage||source.mixedEquipment||
             source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
             ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
-                s.rir===null||s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||
+                s.rir===null||s.reps+s.rir>30||
+                request.loadingMode!=='bodyweight'&&(s.reps<prior.reps[0]||s.rir<prior.rir)||
                 loads[i]===null||(request.loadingMode==='bodyweight'?loads[i]!==0:loads[i]<=0)||
                 !inventory.loads.includes(loads[i]))||
             (current.method!=='dynamic'&&new Set(loads).size!==1))
@@ -151,8 +152,11 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         // A clean complete source may require a lower weight for a harder
         // rep/effort demand. Distinguish capacity from adverse evidence;
         // only this reason can enter the bounded scheduled transfer.
-        if(ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
-            return fail(source.timeLimitedSession||request.loadingMode==='bodyweight'?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
+        // Bodyweight has no lighter load: hold it and let the lifter's
+        // reported effort carry the shortfall.
+        const below=ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir||s.reps<prior.reps[0]||s.rir<prior.rir);
+        if(below&&request.loadingMode!=='bodyweight')
+            return fail(source.timeLimitedSession?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
         // A fully performed visit within a shortened session has exact
         // positional actuals. Hold only those observed registered loads
         // at a smaller dose; never use omitted sibling work to infer
@@ -161,7 +165,8 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
                 unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
             evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
-                ...(source.timeLimitedSession?{completeVisitInTimeLimitedSession:true}:{})},mayAutoApply:false};
+                ...(source.timeLimitedSession?{completeVisitInTimeLimitedSession:true}:{}),
+                ...(below?{bodyweightBelowTarget:true}:{})},mayAutoApply:false};
     }
     // Leaving a strength curve is a prescription boundary even when the
     // last week's numerical targets match the new ordinary prescription.
@@ -172,13 +177,17 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         return fail('CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED');
     const ordered=[...source.sets].sort((a,b)=>a.position-b.position);
     const loads=ordered.map(s=>loadHundredths(s.load));
+    // A bodyweight ladder at zero added load has nothing lighter to move
+    // to. Short of the new target, it holds bodyweight at the new reps.
+    const bodyweight=request.loadingMode==='bodyweight'&&current.method==='ladder'&&
+        inventory.loads.length===1&&inventory.loads[0]===0&&loads.every(n=>n===0);
+    const below=ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir);
     if((current.method!=='dynamic'&&new Set(loads).size!==1)||
-        loads.some(n=>!inventory.loads.includes(n))||
-        ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
+        loads.some(n=>!inventory.loads.includes(n))||below&&!bodyweight)
         return fail('CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED');
     return {status:'progression_review',reason,referenceId:source.receiptId,
         targets:loads.map((load,i)=>({position:i+1,load:load/100,unit:inventory.unit,
             reps:current.reps[0],rir:current.rir})),
         evidence:{previousContext:structuredClone(source.progressionContext),currentContext:structuredClone(current),
-            ...(latest!==source?{recoveryReceiptId:latest.receiptId}:{})},mayAutoApply:false};
+            ...(latest!==source?{recoveryReceiptId:latest.receiptId}:{}),...(below?{bodyweightBelowTarget:true}:{})},mayAutoApply:false};
 }

@@ -1094,9 +1094,14 @@ export class WorkoutAdapter extends Adapter{
                 const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
                 if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});},
             addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
-                pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
+                pick:async()=>{const s=this.screen,at={workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId};
+                    let rv=await this.run(()=>this.session.reviewLiveSetAddition(at),{refresh:false});
+                    // No room left in today's plan: the set is logged as extra work (shared engine outsidePlan), as on Android.
+                    if(['SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED','LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION','SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED'].includes(rv?.reason)){
+                        const x=await this.run(()=>this.session.reviewLiveSetAddition({...at,outsidePlan:true}),{refresh:false});if(x?.status?.endsWith('review'))rv=x;}
                     if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
-                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
+                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));
+                    if(!this.fail(r,'Set not added')){this.setState({sheet:null});if(rv.outsidePlan)this.snack('Logged as extra work today. Your program isn’t changed.');}}},
                 ...(()=>{const w=ex.rows.filter(r=>r.kind==='working'),first=w[0];
                     if(!first||ex.rows.some(r=>r.status==='performed')||!(first.target?.load>0))return [];
                     const added=ex.rows.filter(r=>r.manualWarmup).length;if(added>=5)return [];

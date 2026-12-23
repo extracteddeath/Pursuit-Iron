@@ -259,8 +259,9 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // not merely an incomplete session or absent RIR. One available
     // step down at most; do not jump to theoretical loads or max reps.
     const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<=p.rir&&!acceptedBelowRange(r,flexPolicy));
-    if(hardMisses.length>=Math.ceil(p.sets/2)){
-        if(bodyweight)return refused('BODYWEIGHT_REGRESSION_REVIEW_REQUIRED',h.receiptId);
+    // Bodyweight has no lighter step: its ladder below repeats the lowest
+    // rung in range, and the lifter's reported effort does the rest.
+    if(hardMisses.length>=Math.ceil(p.sets/2)&&!bodyweight){
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;
         if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
             rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);

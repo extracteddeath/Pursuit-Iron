@@ -1173,10 +1173,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
         // One more working set after a lift's last one, as the web's Add set.
+        // When today's plan has no room left (time or weekly sets), the set
+        // is logged as extra work beyond the plan (outsidePlan true).
         addSet:async({slotId}={})=>{
             const s=await session.read(),w=s?.view?.activeWorkout;
             if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
-            const rv=await session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId});
+            const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId};
+            let rv=await session.reviewLiveSetAddition(at);
+            if(['SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED','LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION','SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED'].includes(rv?.reason)){
+                const x=await session.reviewLiveSetAddition({...at,outsidePlan:true});
+                if(x?.status?.endsWith('review'))rv=x;
+            }
             if(!rv?.status?.endsWith('review'))return {status:'workout_not_changed',reason:rv?.reason??'SET_ADDITION_REFUSED'};
             return liveResult(session,await session.acceptLiveSetAddition({review:rv,accepted:true}));
         },

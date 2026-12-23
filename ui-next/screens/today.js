@@ -1,8 +1,8 @@
 // Today — board Main (prototype Main.dc.html), markup and sizes copied.
 // Renders todayModel; owns no training data. Parts of the board the engine
-// can't back yet are left out rather than faked: the readiness check-in
-// (Fresh / Normal / Beat up, sleep, RHR), "Train a different day" and
-// "Skip today" in the session menu, and the block-end Coach card.
+// can't back yet are left out rather than faked: sleep and RHR beside the
+// check-in, "Train a different day" and "Skip today" in the session menu, and
+// the block-end Coach card. "How do you feel?" saves the engine's daily check-in.
 import {createElement as h,Fragment,useState,useEffect} from 'react';
 import {Icon,Scroll,Sheet,Bar} from '../kit.js';
 import {todayModel,phaseTitle} from '../models/today.mjs';
@@ -12,6 +12,34 @@ import {OutlineButton} from '../kit.js';
 import {SessionPreview,useSessionPreview,mins,restText,doneAround} from './session-preview.js';
 import {workoutProgress,PREVIEW_MINUTES} from '../../rewrite-engine/session-preview.mjs';
 import {discardWorkout} from '../models/discard-workout.mjs';
+import {feelCard,feelCheckIn} from '../models/feel.mjs';
+
+// "How do you feel?" (board Main): the engine's daily check-in for today. A beat-up
+// day turns on readiness advice in the hero; the plan only changes if you pick an option.
+function FeelCard({session,rev,date,toast,onRefresh}){
+    const [saved,setSaved]=useState(undefined),[busy,setBusy]=useState(false);
+    useEffect(()=>{let live=true;setSaved(undefined);
+        if(rev!=null&&date)whenFree(()=>session.readProfileDashboard({workspaceRevision:rev}),()=>live).then(d=>{
+            if(live)setSaved(d?.status==='profile_dashboard_ready'?d.profile.dailyCheckIns.find(c=>c.date===date)??null:null);}).catch(()=>{});
+        return ()=>{live=false;};},[session,rev,date]);
+    if(saved===undefined||!session?.reviewProfileChange)return null;
+    const card=feelCard(saved);
+    const pick=async id=>{
+        if(busy||id===card.chosen)return;setBusy(true);
+        const r=await session.reviewProfileChange({workspaceRevision:rev,type:'daily_checkin',value:feelCheckIn(id,date),previousEventId:saved?.eventId??null});
+        const a=r?.approvalFingerprint?await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
+        setBusy(false);
+        if(!['profile_event_ready','profile_already_applied'].includes(a?.status)){toast?.('Couldn\'t save how you feel. Try again.');return;}
+        setSaved({...feelCheckIn(id,date),eventId:a.workspace?.profileEvents?.at(-1)?.id??saved?.eventId??null});onRefresh?.();
+    };
+    return h('section',{'data-today-feel':card.chosen??'',style:{borderRadius:28,background:'var(--scl)',padding:'14px 16px',display:'flex',flexDirection:'column',gap:10}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline'}},h('span',{className:'emph',style:{fontSize:16}},card.title)),
+        h('div',{role:'radiogroup','aria-label':'How do you feel today',style:{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:6}},
+            card.options.map(o=>h('button',{key:o.id,type:'button',role:'radio','aria-checked':o.on?'true':'false',disabled:busy,onClick:()=>void pick(o.id),'data-feel':o.id,
+                style:{height:52,borderRadius:o.on?16:20,background:o.on?'var(--p)':'var(--sch)',color:o.on?'var(--op)':'var(--os)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:2,transition:'border-radius 200ms,background 200ms'}},
+                h('span',{style:{fontSize:14,fontWeight:700}},o.label),h('span',{style:{fontSize:11,opacity:.85}},o.sub)))),
+        h('div',{style:{fontSize:13,lineHeight:'18px',color:'var(--osv)'}},card.note));
+}
 
 
 // The engine takes one read at a time, and the gym notice, readiness and outlook all
@@ -103,6 +131,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                             (m.canEarly||onQuick)&&h('button',{type:'button',className:'more','aria-label':'Train anyway','data-rest-early':'',onClick:()=>m.canEarly?(early?onStart(null):setEarly(true)):onQuick()},h(Icon,{name:'bolt',size:22}))),
                         h('div',{className:'foot'},m.canEarly?(early?'Tap again to start it today. Later dates stay as they are.':'Rest is part of the plan. You can still start early.'):'Train anyway with a quick workout. Extra sessions don\'t move your plan forward.')),
                     (m.state==='complete'||m.state==='none')&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open Plan')))),
+            (m.state==='start'||m.state==='blocked'||m.state==='rest')&&!locked&&h(FeelCard,{session,rev,date,toast,onRefresh}),
             rows&&h('section',{className:'nx-outline'},
                 h('button',{type:'button','aria-expanded':open?'true':'false',onClick:()=>setOpen(!open)},
                     h('span',{className:'emph',style:{fontSize:16,textAlign:'left'}},'Session outline ',h('span',{style:{color:'var(--osv)',fontWeight:500}},'· '+rows.length),

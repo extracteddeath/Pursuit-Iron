@@ -1377,7 +1377,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         reviewGymChange:({workspaceRevision,registryRevision,gyms,defaultGymId}={})=>exclusive(async()=>{
             gymReview=null;const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('GYM_VIEW_STALE_OR_ACTIVE');
+                current.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE_OR_ACTIVE');
+            // During a workout the engine allows only a custom lift's new setups.
             const request={operationId:newId(),expectedWorkspaceRevision:workspaceRevision,
                 expectedRegistryRevision:registryRevision,gyms:structuredClone(gyms),defaultGymId};
             const review=await controller.reviewGyms(request);

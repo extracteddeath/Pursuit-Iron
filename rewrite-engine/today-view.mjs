@@ -65,7 +65,9 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     const quick=screen.freestyleView?.activeWorkout,active=quick??view.activeWorkout;
     const planName=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??'Saved training';
     const titleOf=e=>{const w=plan?.weeks?.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId));};
-    const base={planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
+    // Who drives the program; "Review" when Auto Coach waits at a finished block.
+    const c=plan?.continuous,coach=!plan?null:c?.preset!=='auto_coach'?'Guided':plan.weeks.length&&plan.weeks.every(w=>w.status==='completed')?'Review':'Auto';
+    const base={coach,planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
     // An issued workout has priority over program selection and upcoming plans.
     if(active){
         const rows=(active.rows??[]).filter(r=>r.kind==='working');

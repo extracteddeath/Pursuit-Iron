@@ -110,4 +110,14 @@ class EngineTargetsTest {
     assertEquals(0, engine.perSetAdvice.size)
     assertEquals("Double" to "Double progression", engine.shortBadge to engine.whyHeadline)
   }
+
+  @Test
+  fun theRecapJudgesEffortOnlyFromRatedSets() {
+    val lift = SampleWorkout.exercises.first()
+    val set = lift.sets.first().copy(isLogged = true, rirRated = false, rir = 3, targetRir = 3, targetRirLow = 3, targetRirHigh = 3)
+    fun recap(vararg sets: io.github.extracteddeath.pursuitiron.model.ExerciseSet) =
+      io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState(workoutExercises = listOf(lift.copy(sets = sets.toList()))).sessionRecapSummary
+    assertEquals(listOf(null, 0, 2), recap(set, set).let { listOf(it.avgRirDrift, it.ratedSets, it.loggedSets) })
+    assertEquals(listOf(-2f, 1, 2), recap(set, set.copy(rir = 1, rirRated = true)).let { listOf(it.avgRirDrift, it.ratedSets, it.loggedSets) })
+  }
 }

@@ -399,7 +399,8 @@ object CoachGuardrails {
             val working = ex.sets.filter { it.type.countsTowardProgression && it.isLogged }
             working.any { set ->
                 val floor = ProgressionEngine.parseRepFloor(set.targetLabel, set.reps)
-                set.reps < floor && set.rir <= set.targetRir
+                val effort = set.shownRir
+                set.reps < floor && effort != null && effort <= set.targetRir
             }
         }
         if (liftsWithHardMisses >= 2) {

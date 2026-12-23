@@ -532,21 +532,15 @@ data class ProgramExerciseDiff(
     val afterSummary: String,
 )
 
-data class NextTimeCue(
-    val arrow: String,
-    val name: String,
-    val note: String,
-    val target: String,
-)
-
 data class SessionRecapSummary(
     val loggedSets: Int,
     val totalSets: Int,
     val totalVolumeLbs: Int,
     val prCount: Int,
-    val avgRirDrift: Float,
+    /** Average reps in reserve against the goal, over the sets the lifter rated; null when none was. */
+    val avgRirDrift: Float?,
+    val ratedSets: Int,
     val amplifierEffectiveReps: Int,
-    val nextTimeCues: List<NextTimeCue>,
 )
 
 data class LiftTrend(

@@ -431,6 +431,7 @@ fun PursuitIronRoot(
                     ActiveOverlay.WorkoutRecap -> WorkoutRecapScreen(
                         uiState = uiState,
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        next = viewModel.recapNext.collectAsStateWithLifecycle().value,
                         onSelectEffort = viewModel::selectWorkoutEffort,
                         onDone = viewModel::finishRecap,
                     )

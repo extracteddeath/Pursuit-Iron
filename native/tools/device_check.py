@@ -257,7 +257,10 @@ expect('one set logged', r'\b1/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
+time.sleep(15)  # the engine records it
 shot('recap')
+expect('recap', 'Effort not rated', 'No new records')
+expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')
 alive('finish')

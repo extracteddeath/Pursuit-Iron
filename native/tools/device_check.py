@@ -248,7 +248,7 @@ if at is None:
 else:
     kept = re.search(r'(\d+) sets', at['text']).group(1)
     tap(at['text'], settle=12)
-    expect('the shorter workout', rf'0/{kept} sets')
+    expect('the shorter workout', rf'0/{kept} sets', 'Warm up first', r'reps · 3 RIR')
 
 # Log a set, finish, and see it kept.
 log_set()

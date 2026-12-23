@@ -200,6 +200,11 @@ if find('#rest_preview_button', wait=3):
     tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+tap('Beat up', scroll=3, settle=12)
+shot('today-beat-up')
+expect('a hard day', 'Nothing changes unless you', 'You said today is a hard day')
+tap('Normal', scroll=1, settle=8)
+tap(TABS['plan']); tap(TABS['today'])
 tap('#today_preview_button', settle=4)
 shot('preview')
 expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
@@ -227,7 +232,7 @@ expect('shorter workouts in the menu', r'Start 30 min · \d+ sets')
 back()
 tap('#today_auto_coach_pill')
 shot('coach')
-expect('coach', 'Coaching mode', 'Guided', 'Auto Coach')
+expect('coach', 'Coaching mode', 'Guided', 'Auto Coach', 'Block focus note')
 back()
 tap(TABS['plan'])
 shot('plan-program')
@@ -261,11 +266,14 @@ def change_progression(button):
     return None
 
 
-# A lift never logged: the change waits for the workout that gives it a weight.
-if change_progression('Apply after this workout'):
-    tap('#workout_progression_badge', settle=10)
-    expect('a change that waits', r'Waiting for this workout to end: .* progression')
-    back()
+# Nothing logged yet: the program takes the change now, and the lift shows it.
+began = time.time()
+picked = change_progression('Apply')
+if picked and find(picked.replace(' progression', ''), wait=240) is None:
+    problems.append('the change never reached the lift')
+print(f'-- the change took {time.time() - began:.0f} s', flush=True)
+shot('progression-changed')
+expect('the changed lift still has its targets', r'reps · \d RIR')
 tap('Previous exercise')
 
 # A workout under way stays on Today, and can be dropped.
@@ -306,6 +314,27 @@ expect('one set logged', r'\b1/\d+ sets')
 tap('Next exercise: One-Arm Dumbbell Row')
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
+# With sets logged the change waits for the workout to end.
+adb('logcat', '-b', 'main', '-c')
+tap('Previous exercise')
+if change_progression('Apply after this workout'):
+    tap('#workout_progression_badge', settle=10)
+    expect('a change that waits', r'Waiting for this workout to end: .* progression')
+    back()
+# A lift of the lifter's own, added for today.
+tap('Open workout lineup', settle=3)
+tap('Add exercise to today', scroll=3, settle=8)
+if tap('New custom lift', wait=40):
+    tap('Name'); adb('shell', 'input', 'text', 'My%scurl')
+    tap('Based on'); adb('shell', 'input', 'text', 'hammer'); time.sleep(3)
+    back()  # the keyboard
+    shot('custom-lift')
+    tap('Hammer Curl')
+    tap('Create and add', settle=10)
+    shot('custom-lift-added')
+    expect('the new lift', 'My curl')
+    log_set()
+    expect('its set counts', r'\b3/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
@@ -338,6 +367,12 @@ back()
 tap(TABS['you'])
 shot('you-after')
 expect('history kept', r'1\D+workouts? logged')
+
+tap(TABS['progress'])
+tap('History')
+shot('history')
+expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
+tap(TABS['you'])
 
 # A cold start must come back to the same place.
 adb('shell', 'am', 'force-stop', APP)

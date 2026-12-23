@@ -78,7 +78,8 @@ import io.github.extracteddeath.pursuitiron.model.ProgressionSetAdvice
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
-import io.github.extracteddeath.pursuitiron.model.estimateOneRepMax
+import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
+import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.InlineBarbellPlates
@@ -88,6 +89,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -336,6 +338,7 @@ internal fun ActiveSetExpandedCard(
                 ) {
                     InlineBarbellPlates(
                         totalWeightLbs = set.weightLbs,
+                        exactLoadLbs = set.load,
                         barWeightLbs = barWeightLbsOverride,
                         platePairsOwned = platePairsOwned,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -344,7 +347,7 @@ internal fun ActiveSetExpandedCard(
             }
 
             val totalRepsForE1rm = set.reps + set.restPauseClusters.sum()
-            val liveE1rm = estimateOneRepMax(set.weightLbs, totalRepsForE1rm)
+            val liveE1rm = LoggerSetCard.e1rm(set.load, totalRepsForE1rm)?.roundToInt() ?: 0
 
             // Type-specific middle section
             when (set.type) {
@@ -440,7 +443,7 @@ internal fun ActiveSetExpandedCard(
                         set.weightLbs <= 0 || totalRepsForE1rm <= 0 -> null
                         heaviest > 0 && set.weightLbs > heaviest -> "Weight PR"
                         bestAtReps > 0 && set.weightLbs > bestAtReps -> "${totalRepsForE1rm}RM PR"
-                        bestE1rm > 0 && liveE1rm > bestE1rm -> "e1RM PR"
+                        bestE1rm > 0 && PrRecordEngine.estimateE1rm(set.load, totalRepsForE1rm) > bestE1rm -> "e1RM PR"
                         set.isPr -> "PR"
                         else -> null
                     }
@@ -487,7 +490,7 @@ internal fun ActiveSetExpandedCard(
                                     }
                                 }
                                 Text(
-                                    text = if (liveE1rm > 0) "e1RM $liveE1rm lb" else "e1RM —",
+                                    text = LoggerSetCard.e1rmText(set.load, totalRepsForE1rm),
                                     style = MonoStatSmall,
                                     color = if (livePrLabel != null) extended.amberAccent else MaterialTheme.colorScheme.primary,
                                     fontWeight = if (livePrLabel != null) FontWeight.Bold else FontWeight.Medium,

@@ -314,6 +314,7 @@ fun ProgressScreen(
                 }
 
                 ProgressSubTab.History -> {
+                    item { ConsistencyCard(uiState.workoutHistory) }
                     val workouts = uiState.workoutHistory.sortedByDescending { it.epochDay }
                     if (workouts.isEmpty()) item {
                         Text(
@@ -343,6 +344,36 @@ fun ProgressScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ConsistencyCard(history: List<io.github.extracteddeath.pursuitiron.model.CompletedWorkout>) {
+    val c = remember(history) { io.github.extracteddeath.pursuitiron.model.Consistency.of(history) }
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Consistency", style = MaterialTheme.typography.titleMedium)
+                    Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ExpressiveChipBadge(text = c.badge, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            // The badge and the line above say what the squares show.
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxWidth().height(182.dp)) {
+                val cell = 20.dp.toPx(); val step = 27.dp.toPx(); val radius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+                val across = if (c.weeks.size > 1) (size.width - cell) / (c.weeks.size - 1) else 0f
+                c.weeks.forEachIndexed { w, days -> days.forEachIndexed { d, count ->
+                    if (count != null) drawRoundRect(
+                        color = when { count >= 2 -> on; count == 1 -> on.copy(alpha = 0.65f); else -> off },
+                        topLeft = androidx.compose.ui.geometry.Offset(w * minOf(across, step * 1.4f), d * step), size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = radius,
+                    )
+                } }
+            }
+            Text(io.github.extracteddeath.pursuitiron.model.Consistency.NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

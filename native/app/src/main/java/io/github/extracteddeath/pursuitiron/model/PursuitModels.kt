@@ -35,10 +35,11 @@ enum class ActiveOverlay {
     Schedule,
 }
 
-enum class ReadinessMood(val label: String, val subtitle: String) {
-    Fresh("Fresh", "slept well"),
-    Normal("Normal", "as usual"),
-    BeatUp("Beat up", "sore or tired"),
+/** [engineId] is the engine's name for the answer (rewrite-engine/feel-view.mjs). */
+enum class ReadinessMood(val label: String, val subtitle: String, val engineId: String) {
+    Fresh("Fresh", "slept well", "fresh"),
+    Normal("Normal", "as usual", "normal"),
+    BeatUp("Beat up", "sore or tired", "beat_up"),
 }
 
 enum class SetTypeGroup(val label: String) {
@@ -332,6 +333,8 @@ data class WorkoutExercise(
     val percentageScheme: PercentageSchemeConfig? = null,
     /** The engine's id of this lift when it is done instead of a planned one. */
     val swappedTo: String? = null,
+    /** The engine's id of a lift added to its workout for the day; null when it has none. */
+    val addedAs: String? = null,
     /** The engine's tip for this lift today; null for a lift it didn't plan. */
     val tip: iron.shared.LoggerTip? = null,
 )

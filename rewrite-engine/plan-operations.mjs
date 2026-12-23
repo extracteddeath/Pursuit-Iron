@@ -1521,6 +1521,19 @@ async function programSchemeAttempt(workspace,request,source,{q,option,construct
             diff.push({kind:'program_scheme_added',weekId:w.id,dayId:row.dayId,slotId,exerciseId:row.exercise.exerciseId,sets:row.exercise.sets});
     }
     if(!diff.length)return fail('PROGRAM_SCHEME_UNCHANGED');
+    // A cleared or replaced scheme takes its starting weight with it: a basis
+    // whose block no longer runs a percentage scheme on this lift is removed,
+    // and the review says so. Bases of other lifts and blocks stay.
+    if(Array.isArray(next.trainingMaxBases)){
+        const runs=b=>planWeekHistory(next).some(w=>w.blockId===b.blockId&&w.sessions.some(s=>s.exercises.some(e=>
+            e.slotId===b.identity.slotId&&e.exerciseId===b.identity.exerciseId&&e.prescription?.percentageProtocol?.blockId===b.blockId)));
+        const gone=next.trainingMaxBases.filter(b=>b.identity.exerciseId===q.exerciseId&&!runs(b));
+        if(gone.length){
+            next.trainingMaxBases=next.trainingMaxBases.filter(b=>!gone.includes(b));
+            if(!next.trainingMaxBases.length&&next.percentageRecalibrations===undefined)delete next.trainingMaxBases;
+            for(const b of gone)diff.push({kind:'program_scheme_basis_removed',blockId:b.blockId,slotId:b.identity.slotId,exerciseId:b.identity.exerciseId,load:b.load,unit:b.unit,basisKind:b.kind});
+        }
+    }
     diff.push(...structuredClone(extraDiff));
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_SCHEME_WORKSPACE');
     return envelopeReview(workspace,request,source,next,diff,suffix.map(w=>w.id),{schemeEditRequest:structuredClone(request),recipeUpdated:true});

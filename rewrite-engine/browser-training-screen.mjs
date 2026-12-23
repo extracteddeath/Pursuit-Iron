@@ -1417,7 +1417,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             profileReview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite'].includes(type))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite','daily_checkin','block_focus'].includes(type)&&
+                // A new custom lift may be made during a workout so it can be added to it;
+                // the workout keeps its own copy of every lift it holds, so editing one waits.
+                !(type==='custom_exercise'&&previousEventId===null))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
             const at=clock().wallMs,requestValue=structuredClone(value);
             if(['weigh_in','body_measurement'].includes(type)&&requestValue?.measurementId===undefined){
                 requestValue.measurementId=newId();
@@ -1683,7 +1686,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 ...(percentageDiscoverySlotIds!==undefined?{percentageDiscoverySlotIds:structuredClone(percentageDiscoverySlotIds)}:{}),
                 ...(percentageDiscoverySequence!==undefined?{percentageDiscoverySequence}:{}),
                 ...(substitutionReview?{sessionSubstitution:{accepted:true,choice:structuredClone(substitutionChoice),review:substitutionReview}}:{}),
-                ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
+                // Readiness may be on for today alone when the lifter's check-in is low.
+                readiness:{catalog:EXERCISES,accepted:false},
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
             if(generation!==startReviewGeneration)return refuse('WORKOUT_START_REVIEW_INVALIDATED');

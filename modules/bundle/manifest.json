@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-MKWZHXKG.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-R2XKY4HW.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-UI6NMTJL.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-IHLELMHD.js"
   },
   "inputs": {
-    "files": 489,
-    "aggregate": "6ee80844d0e1315d2c32a5fab8fc26d55328b9e9426525561382d9628f583cb7"
+    "files": 491,
+    "aggregate": "77722fe596ac00a56b45ce2732eb81bbccee631b05d85785dfdc9bfcdc6a943b"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -198,6 +198,7 @@
     "rewrite-engine/load-inventory.mjs",
     "rewrite-engine/load-transition.mjs",
     "rewrite-engine/logger-strength.mjs",
+    "rewrite-engine/logger-tip.mjs",
     "rewrite-engine/main-lifts.mjs",
     "rewrite-engine/manual-prescription-issuance.mjs",
     "rewrite-engine/manual-workout-context.mjs",
@@ -225,6 +226,7 @@
     "rewrite-engine/program-scenario.mjs",
     "rewrite-engine/program-sharing.mjs",
     "rewrite-engine/progression-selection.mjs",
+    "rewrite-engine/progression-view.mjs",
     "rewrite-engine/ramp-volume-progression.mjs",
     "rewrite-engine/recap-history.mjs",
     "rewrite-engine/recap-view.mjs",

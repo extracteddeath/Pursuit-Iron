@@ -303,3 +303,37 @@ test('profile keeps training experience from onboarding and rejects unknown leve
     const plain=await applyProfileEvent(structuredClone(initial),{expectedWorkspaceRevision:0,event:profile});
     assert.equal(plain.status,'profile_event_ready','experience stays optional');
 });
+
+test('daily check-ins, block focus notes and custom lifts made during a workout',async()=>{
+    let w={revision:0,plans:[{id:'plan-a'}],history:[]};
+    const apply=async(e,ws=w)=>applyProfileEvent(ws,{expectedWorkspaceRevision:ws.revision,event:e});
+    const ok=async e=>{const r=await apply(e);assert.equal(r.status,'profile_event_ready',JSON.stringify(r));w=r.workspace;};
+    const check=(id,at,prev,v)=>event(id,'daily_checkin',at,prev,{date:'2026-12-22',energy:3,sleep:3,soreness:3,note:'',...v});
+    await ok(check('c1','2026-12-22',null,{energy:2,note:'Slept badly'}));
+    // A second report for the same day corrects the first; it must name it.
+    assert.equal((await apply(check('c2','2026-12-22',null,{energy:4}))).reason,'INVALID_DAILY_CHECKIN');
+    await ok(check('c2','2026-12-22','c1',{energy:4}));
+    for(const bad of [{energy:0},{sleep:6},{soreness:2.5},{date:'2026-02-30'},{note:'x'.repeat(281)}])
+        assert.equal((await apply(check('bad','2026-12-22','c2',bad))).reason,'INVALID_DAILY_CHECKIN',JSON.stringify(bad));
+    let p=readTrainingProfile(w,date('2026-12-23'));
+    assert.deepEqual(p.dailyCheckIns.map(c=>[c.date,c.energy,c.note]),[['2026-12-22',4,'']]);
+    // A focus note belongs to an existing plan; clearing it leaves none.
+    const focus=(id,prev,note,planId='plan-a')=>event(id,'block_focus','2026-12-22',prev,{planId,note});
+    assert.equal((await apply(focus('f0',null,'Arms','missing'))).reason,'BLOCK_FOCUS_PLAN_REQUIRED');
+    await ok(focus('f1',null,'Bring up my arms; shoulder is touchy'));
+    assert.equal((await apply(focus('f2','f1','Bring up my arms; shoulder is touchy'))).reason,'INVALID_BLOCK_FOCUS','no change is no event');
+    p=readTrainingProfile(w,date('2026-12-23'));
+    assert.deepEqual(p.blockFocus.map(f=>[f.planId,f.note]),[['plan-a','Bring up my arms; shoulder is touchy']]);
+    await ok(focus('f2','f1',''));
+    p=readTrainingProfile(w,date('2026-12-23'));
+    assert.deepEqual(p.blockFocus,[]);assert.equal(p.blockFocusEventIds['plan-a'],'f2');
+    // During a workout: a new custom lift, a check-in and a note may be saved;
+    // editing a custom lift waits, since the workout holds its own copy.
+    const live={...w,activeWorkout:{workoutId:'live',rows:[]}};
+    const custom=(id,prev,v)=>event(id,'custom_exercise','2026-12-22',prev,{exerciseId:'custom:mine',name:'Cable curl, rope',baseExerciseId:'db_curl',notes:'',archived:false,...v});
+    const made=await apply(custom('k1',null,{}),live);
+    assert.equal(made.status,'profile_event_ready',JSON.stringify(made));
+    assert.deepEqual(made.workspace.activeWorkout,live.activeWorkout,'the workout itself is untouched');
+    assert.equal((await apply(custom('k2','k1',{notes:'slow'}),made.workspace)).reason,'CUSTOM_EXERCISE_ACTIVE_WORKOUT_LOCK');
+    assert.equal((await apply(check('c3','2026-12-22','c2',{sleep:1}),made.workspace)).status,'profile_event_ready');
+});

@@ -12,6 +12,7 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -500,6 +501,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         return r?.status==='operation_review'?{...r,screen:s}:r;
     };
+    // A builder draft as a reviewed plan, exactly as the web builder reviews it:
+    // the same request, the same checks of the reviewed program (equipment,
+    // time cap) and the same words when it can't. Not yet saved.
+    const reviewDraft=async draft=>{
+        const checked=reviewBuilderRequest(draft);
+        if(checked.status!=='builder_request_ready')return checked;
+        const q=checked.choices,n=checked.normalized,s=await session.read();
+        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
+        const problem=builderProposalProblem(q,r);
+        if(problem)return {status:'builder_request_refused',...problem};
+        return {...r,screen:s};
+    };
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -959,6 +974,27 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(await store.adopt(from,copy)){await session.read();return {...result,refused:dry.refused.map(({key,...x})=>x)};}
             const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
+        },
+        // The builder's draft as the engine request both apps send
+        // (rewrite-engine/builder-request.mjs), or why it can't be built.
+        builderRequest:draft=>{
+            const r=reviewBuilderRequest(draft);
+            return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
+        },
+        // Builds and selects the program for a builder draft, exactly as the web
+        // builder does: the same request, the same checks of the reviewed
+        // program (equipment, time cap) and the same words when it can't.
+        createPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
+        // The program a builder draft would create, week by week in planWeeks'
+        // shape, or why it can't be built. Nothing is saved.
+        previewPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
         },
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review

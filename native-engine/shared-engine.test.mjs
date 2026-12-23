@@ -803,6 +803,33 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     console.log('SHARED_SET_RECORDS',JSON.stringify({live,recap}).slice(0,700));
 });
 
+test('a builder draft builds the same program the web builder makes',{timeout:900000},async()=>{
+    const {builderRequest:webRequest}=await import('../rewrite-engine/builder-request.mjs');
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    // A strength cycle with hand-edited blocks (a deload after the first, the
+    // strength block's own style), two muscles raised, bench twice as priority.
+    const draft={state:{kind:1,goal:1,exp:1,split:'upper_lower',days:4,len:75,mus:{side_delts:1,calves:2}},
+        adv:{equipment:'standard',strengthStyle:'top_backoff'},
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4,deload:true},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve',deload:false}],
+        lifts:{bench:{on:true,imp:'priority',n:2,variant:1},squat:{on:true,imp:'normal',n:1,variant:0},deadlift:{on:true,imp:'normal',n:1,variant:0},ohp:{on:false,imp:'normal',n:1,variant:0}}};
+    const asked=(await host.call('builderRequest',draft)).result;
+    assert.equal(asked.status,'builder_request_ready',JSON.stringify(asked).slice(0,300));
+    assert.deepEqual(asked.choices,webRequest(draft),'the host sends exactly the web builder\'s request');
+    assert.deepEqual(asked.choices.phases,[{phase:'hypertrophy_accumulation',weeks:4},{phase:'recovery',weeks:1},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve'}]);
+    assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance'});
+    assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',4],['inc-bb-bench',3]]);
+    const made=(await host.call('createPlanFromDraft',draft)).result;
+    assert.equal(made.status,'transaction_committed',JSON.stringify(made).slice(0,300));
+    const plan=(await host.call('read')).result.view.plan;
+    assert.deepEqual(plan.weeks.map(w=>w.phase).filter((p,i,a)=>p!==a[i-1]),['hypertrophy_accumulation','recovery','strength_accumulation']);
+    const ids=new Set(plan.weeks[0].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+    assert.ok(ids.has('barbell_bench')&&ids.has('inc-bb-bench')&&ids.has('back_squat')&&ids.has('conventional_deadlift'),[...ids].join());
+    // A lift asked more often than the split has days for it is refused, with the web builder's words.
+    const tooMany=(await host.call('createPlanFromDraft',{...draft,lifts:{...draft.lifts,squat:{on:true,imp:'normal',n:3,variant:0}}})).result;
+    assert.equal(tooMany.status,'builder_request_refused');assert.equal(tooMany.reason,'MAIN_LIFT_UNPLACED');
+    assert.equal(tooMany.message,'Squat has only 2 fitting days. Edit Strength lifts or change the split.');
+});
+
 test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
@@ -818,4 +845,18 @@ test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000}
     assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.deepEqual(r.refused,[],JSON.stringify(r.refused));
     assert.equal(r.completed,2+2+1,'both added lifts are logged');
     assert.equal((await ask('liftInfo',{exerciseId:calf.exerciseId})).model.sessionCount,1);
+});
+
+test('a builder draft previews the program it creates',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    const draft={state:{kind:0,goal:0,exp:1,split:'full_body',days:3,len:60,mus:{}},adv:{equipment:'standard'}};
+    const preview=await host.call('previewPlanFromDraft',draft);
+    assert.equal(preview.result.status,'plan_preview_ready',JSON.stringify(preview.result).slice(0,300));
+    assert.equal(preview.saved,undefined,'a preview saves nothing');
+    assert.equal((await ask('createPlanFromDraft',draft)).status,'transaction_committed');
+    const made=await ask('planWeeks');
+    assert.deepEqual(made.weeks.map(w=>w.days.map(d=>d.sets)),preview.result.weeks.map(w=>w.days.map(d=>d.sets)));
+    const refused=await ask('previewPlanFromDraft',{...draft,lifts:{squat:{on:true,imp:'normal',n:5,variant:0}}});
+    assert.equal(refused.status,'builder_request_refused');assert.match(refused.message,/^Squat has/);
 });

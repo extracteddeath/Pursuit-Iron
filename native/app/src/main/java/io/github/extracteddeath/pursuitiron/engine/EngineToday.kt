@@ -8,6 +8,7 @@
 // own state until it moves onto the engine.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
@@ -15,6 +16,18 @@ import io.github.extracteddeath.pursuitiron.model.WeekDayCell
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.TodayView
+
+/**
+ * What Today draws: the workout under way when sets are logged, else the
+ * engine's next session, else the next day of a program the engine didn't build.
+ */
+fun PursuitUiState.forToday(today: TodayView?): PursuitUiState {
+  val shown = withEngineToday(today)
+  if (hasActiveWorkout) return shown.copy(workoutTitle = workoutTitle, workoutExercises = workoutExercises, isRestDayPreview = false)
+  if (shown !== this || !hasProgram) return shown
+  val day = ProgramWorkout.nextDay(activeProgram) ?: return this
+  return copy(workoutTitle = day.name, workoutExercises = ProgramWorkout.exercises(day, workoutHistory))
+}
 
 /** The state Today draws: the engine's when it holds a program, otherwise this one. */
 fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
@@ -62,9 +75,13 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
     selectedWeek = program.week,
     // On a rest day the title is about the day ("Recover"); the workout keeps its own name.
     workoutTitle = (if (today.state == "rest") today.days.firstOrNull { it.next }?.title else today.title) ?: workoutTitle,
-    isRestDayPreview = isRestDayPreview || today.state == "rest",
+    isRestDayPreview = today.state == "rest",
     workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises,
     planDays = days,
     weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,
   )
 }
+
+/** The lift with its first [sets] sets, as a shorter workout leaves it; null when that leaves none. */
+fun WorkoutExercise.keeping(sets: Int): WorkoutExercise? =
+  if (sets <= 0) null else copy(sets = this.sets.take(sets), setSummary = setSummary.replaceFirst(Regex("^\\d+"), minOf(sets, this.sets.size).toString()))

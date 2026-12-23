@@ -158,7 +158,8 @@ import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.engine.engineCoach
 import io.github.extracteddeath.pursuitiron.engine.engineSchedule
 import io.github.extracteddeath.pursuitiron.engine.engineWeeks
-import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import io.github.extracteddeath.pursuitiron.engine.forToday
+import io.github.extracteddeath.pursuitiron.engine.status
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
@@ -1142,7 +1143,7 @@ private fun MainTabHost(
             AppTab.Today -> {
                 val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
                 TodayScreen(
-                    uiState = uiState.withEngineToday(engineToday),
+                    uiState = uiState.forToday(engineToday),
                     blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.auto && it.blockDone } == true,
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
@@ -1150,8 +1151,11 @@ private fun MainTabHost(
                     onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                     onSelectMood = viewModel::selectMood,
                     onToggleOutline = viewModel::toggleOutlineExpanded,
-                    onToggleRestDayPreview = viewModel::toggleRestDayPreview,
-                    restDay = engineToday?.state == "rest" && uiState.enginePlans[uiState.activeProgramId] == engineToday?.program?.planId,
+                    preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && (!uiState.hasActiveWorkout || uiState.engineWorkoutPlanId != null && uiState.workoutMinutes == null) },
+                    building = viewModel.engineBuilding.collectAsStateWithLifecycle().value == uiState.activeProgramId && uiState.hasProgram && !uiState.hasActiveWorkout,
+                    coachStatus = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.status,
+                    onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
+                    onDiscard = viewModel::discardWorkout,
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },
                     onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },

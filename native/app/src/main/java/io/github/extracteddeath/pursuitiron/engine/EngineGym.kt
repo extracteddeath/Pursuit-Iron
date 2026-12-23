@@ -29,7 +29,7 @@ object EngineGym {
       if (plates.isNotEmpty() && oneOf("barbell", "ezbar", "trapbar", "landmine")) add("barbell")
       if (oneOf("bench", "inclinebench", "declinebench", "preacher")) add("bench")
       if (hasDumbbells && "dumbbell" in on) add("dumbbell")
-      listOf("rack", "inclinebench", "bands", "pullup_bar", "leg_press", "smith").filterTo(this) { it in on }
+      listOf("rack", "inclinebench", "bands", "pullup_bar", "leg_press", "smith", "abwheel", "wristroller", "gripper", "neckharness").filterTo(this) { it in on }
       if (g.machines.any { it.enabled && GymStations.isStation(it) }) add("cable")
       if (on.any { it in MACHINES } || addedMachines(g).isNotEmpty()) add("machine")
     }

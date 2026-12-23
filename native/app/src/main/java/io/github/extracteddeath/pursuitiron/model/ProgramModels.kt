@@ -157,7 +157,7 @@ val weekdayLabels = listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 t
 val weekdayFullNames = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
 
 enum class ProgramMode(val label: String, val subtitle: String) {
-    AutoCoach("Auto Coach", "Adapts volume, rest & blocks automatically"),
+    AutoCoach("Auto Coach", "Drafts each next block from your results; you approve it"),
     TrainingCycle("Training Cycle", "Structured multi-week block with deload"),
     CustomProgram("Custom Program", "Fixed template you control manually"),
 }
@@ -201,14 +201,35 @@ enum class MuscleFocusState(val label: String, val shortLabel: String, val setsD
 enum class MuscleGroupOption(val id: String, val label: String) {
     Chest("chest", "Chest"),
     Back("back", "Back"),
+    Traps("traps", "Traps"),
+    /** Older programs' one choice for side and rear delts; the builder now offers each ([split]). */
+    Shoulders("shoulders", "Shoulders"),
+    FrontDelts("front_delts", "Front delts"),
+    SideDelts("side_delts", "Side delts"),
+    RearDelts("rear_delts", "Rear delts"),
+    Biceps("biceps", "Biceps"),
+    Triceps("triceps", "Triceps"),
+    Forearms("forearms", "Forearms"),
     Quads("quads", "Quads"),
     Hamstrings("hamstrings", "Hamstrings"),
     Glutes("glutes", "Glutes"),
-    Shoulders("shoulders", "Shoulders"),
-    Biceps("biceps", "Biceps"),
-    Triceps("triceps", "Triceps"),
     Calves("calves", "Calves"),
-    Core("core", "Core"),
+    Adductors("adductors", "Adductors"),
+    Abductors("abductors", "Abductors"),
+    Core("core", "Abs"),
+    LowerBack("lower_back", "Lower back"),
+    Neck("neck", "Neck");
+
+    companion object {
+        /** What the builder offers: the engine's own muscles, as on the web. */
+        val choices: List<MuscleGroupOption> = entries - Shoulders
+
+        /** An older Shoulders choice as side and rear delts. */
+        fun split(focus: Map<MuscleGroupOption, MuscleFocusState>): Map<MuscleGroupOption, MuscleFocusState> {
+            val shoulders = focus[Shoulders] ?: return focus
+            return mapOf(SideDelts to shoulders, RearDelts to shoulders) + (focus - Shoulders)
+        }
+    }
 }
 
 @Serializable
@@ -316,7 +337,7 @@ data class TrainingProgram(
             if (constraints.deloadAtEndOfBlock) add("Deload")
             if (constraints.allowSupersets) add("Supersets")
             if (!constraints.allowBodyweight) add("No BW")
-            if (constraints.autoCoachEnabled) add("Auto Coach")
+            if (mode == ProgramMode.AutoCoach) add("Auto Coach")
             val focusedCount = constraints.muscleFocus.count { it.value == MuscleFocusState.Focus }
             val reducedCount = constraints.muscleFocus.count { it.value == MuscleFocusState.Reduce }
             if (focusedCount > 0) add("+$focusedCount focus")
@@ -434,7 +455,7 @@ object ProgramCatalog {
     ): List<RankedSplitOption> {
         val lowerFocused = listOf(MuscleGroupOption.Glutes, MuscleGroupOption.Quads, MuscleGroupOption.Hamstrings)
             .count { muscleFocus[it] == MuscleFocusState.Focus }
-        val upperFocused = listOf(MuscleGroupOption.Chest, MuscleGroupOption.Back, MuscleGroupOption.Shoulders, MuscleGroupOption.Biceps, MuscleGroupOption.Triceps)
+        val upperFocused = listOf(MuscleGroupOption.Chest, MuscleGroupOption.Back, MuscleGroupOption.Shoulders, MuscleGroupOption.SideDelts, MuscleGroupOption.RearDelts, MuscleGroupOption.Biceps, MuscleGroupOption.Triceps, MuscleGroupOption.Traps, MuscleGroupOption.Forearms)
             .count { muscleFocus[it] == MuscleFocusState.Focus }
         val armFocused = listOf(MuscleGroupOption.Biceps, MuscleGroupOption.Triceps)
             .count { muscleFocus[it] == MuscleFocusState.Focus }
@@ -511,7 +532,11 @@ object ProgramCatalog {
             l.contains("squat") || l.contains("leg press") || l.contains("leg extension") -> MuscleGroupOption.Quads
             l.contains("romanian") || l.contains("rdl") || l.contains("leg curl") || l.contains("deadlift") -> MuscleGroupOption.Hamstrings
             l.contains("hip thrust") || l.contains("glute") || l.contains("split squat") -> MuscleGroupOption.Glutes
-            l.contains("overhead press") || l.contains("db press") || l.contains("lateral raise") || l.contains("rear delt") || l.contains("face pull") || l.contains("upright") -> MuscleGroupOption.Shoulders
+            l.contains("overhead press") || l.contains("db press") -> MuscleGroupOption.FrontDelts
+            l.contains("lateral raise") || l.contains("upright") -> MuscleGroupOption.SideDelts
+            l.contains("rear delt") || l.contains("face pull") -> MuscleGroupOption.RearDelts
+            l.contains("shrug") -> MuscleGroupOption.Traps
+            l.contains("wrist") || l.contains("reverse curl") -> MuscleGroupOption.Forearms
             l.contains("curl") -> MuscleGroupOption.Biceps
             l.contains("pushdown") || l.contains("extension") || l.contains("skullcrusher") -> MuscleGroupOption.Triceps
             l.contains("calf") -> MuscleGroupOption.Calves
@@ -1177,7 +1202,7 @@ object ProgramCatalog {
                 if (usedBb) barbellsUsed++
                 val catalogEntry = ExerciseCatalog.findByIdOrName(null, resolvedName)
                 val muscle = inferMuscleGroup(resolvedName)
-                val focusDelta = muscle?.let { c.muscleFocus[it]?.setsDelta } ?: 0
+                val focusDelta = muscle?.let { MuscleGroupOption.split(c.muscleFocus)[it]?.setsDelta } ?: 0
                 val scaledSets = ((lift.baseSets * c.sessionLength.setsMultiplier).toInt() + c.volumeStyle.setsDelta + focusDelta)
                     .coerceIn(1, 6)
                 val role = GoalPrescriptionEngine.classifyLiftRole(resolvedName, exIdx, catalogEntry)
@@ -1268,7 +1293,7 @@ object ProgramCatalog {
 
         val modeLabel = when {
             draft.mode == ProgramMode.TrainingCycle -> "Cycle"
-            c.autoCoachEnabled -> "Auto Coach"
+            draft.mode == ProgramMode.AutoCoach -> "Auto Coach"
             else -> "Single"
         }
         val volLabel = if (c.volumeStyle != TrainingVolume.Standard) " · ${c.volumeStyle.shortLabel}" else ""
@@ -1298,6 +1323,18 @@ object ProgramCatalog {
         5 -> setOf(1, 2, 4, 5, 6)
         else -> setOf(1, 2, 3, 4, 5, 6)
     }
+
+    /**
+     * The builder's choices behind a saved program, so the engine can build a
+     * program that never reached it. Its blocks stay as they are.
+     */
+    fun draftOf(p: TrainingProgram): BuilderDraft = BuilderDraft(
+        name = p.name, mode = p.mode, split = p.split, goal = p.goal,
+        // A saved program's block length already counts its deload week.
+        constraints = p.constraints.copy(blockWeeks = p.constraints.blockWeeks - if (p.constraints.deloadAtEndOfBlock) 1 else 0),
+        cyclePresetId = "custom_cycle", customPhases = p.phases.ifEmpty { defaultCustomPhases }, sourceTemplateId = p.templateId,
+        coachThreeBlocks = p.mode == ProgramMode.AutoCoach && p.phases.size > 1,
+    )
 
     /** Stands in while the lifter has no program (PursuitUiState.hasProgram). */
     val noProgram = TrainingProgram(

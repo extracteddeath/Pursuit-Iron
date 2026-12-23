@@ -8,6 +8,8 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.engine.keeping
+import io.github.extracteddeath.pursuitiron.engine.forToday
 import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
@@ -88,12 +90,14 @@ class EngineBuilderTest {
   fun musclePrioritiesReachTheEngine() = runBlocking {
     val focus = mapOf(
       MuscleGroupOption.Shoulders to MuscleFocusState.Focus,
+      MuscleGroupOption.Traps to MuscleFocusState.Focus,
+      MuscleGroupOption.Forearms to MuscleFocusState.Focus,
       MuscleGroupOption.Quads to MuscleFocusState.Reduce,
       MuscleGroupOption.Back to MuscleFocusState.Normal,
     )
     val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(muscleFocus = focus, deloadAtEndOfBlock = false))
     val choices = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!
-    assertEquals(mapOf("side_delts" to "high", "rear_delts" to "high", "quads" to "maintenance"), choices.musclePriorities)
+    assertEquals(mapOf("side_delts" to "high", "rear_delts" to "high", "traps" to "high", "forearms" to "high", "quads" to "maintenance"), choices.musclePriorities)
     // The engine accepts them and keeps them as sent.
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
@@ -101,6 +105,33 @@ class EngineBuilderTest {
       assertTrue(answer.take(300), answer.contains("builder_ready"))
       choices.musclePriorities.forEach { (muscle, level) -> assertTrue("$muscle in ${answer.take(2000)}", answer.contains("\"$muscle\":\"$level\"")) }
     }
+  }
+
+  @Test
+  fun aSavedProgramGivesTheEngineTheSameChoicesAgain() {
+    // What setup made and never sent: rebuilt from the program alone.
+    val drafts = ProgramCatalog.templates.map { templateDraft(it.id) } + BuilderDraft(cyclePresetId = "hypertrophy_spec") +
+      BuilderDraft(mode = ProgramMode.CustomProgram) + custom(3, deload = true)
+    for (draft in drafts) {
+      val again = ProgramCatalog.draftOf(ProgramCatalog.generateProgram(draft, "p"))
+      assertEquals(draft.name, EngineBuilder.choices(draft, ExperienceLevel.Intermediate)?.phases, EngineBuilder.choices(again, ExperienceLevel.Intermediate)?.phases)
+    }
+  }
+
+  @Test
+  fun todayShowsAProgramTheEngineHasNotBuiltAndAWorkoutUnderWay() {
+    val program = ProgramCatalog.generateProgram(BuilderDraft(), "p")
+    val made = PursuitUiState(savedPrograms = listOf(program), activeProgramId = "p")
+    assertTrue(made.workoutExercises.isEmpty())
+    val shown = made.forToday(null)
+    assertTrue(shown.workoutExercises.isNotEmpty() && shown.totalSetsCount > 0)
+    val first = shown.workoutExercises.first()
+    // What a shorter workout leaves of a lift.
+    val lift = first.copy(setSummary = "3 × 8–12", sets = List(3) { first.sets[0] })
+    assertEquals(listOf(2, "2 × 8–12", null), listOf(lift.keeping(2)?.sets?.size, lift.keeping(2)?.setSummary, lift.keeping(0)))
+    val started = made.copy(workoutTitle = "Under way", workoutExercises = listOf(first.copy(sets = first.sets.mapIndexed { i, s -> s.copy(isLogged = i == 0) })))
+    val under = started.forToday(null)
+    assertEquals(listOf("Under way", 1, 1), listOf(under.workoutTitle, under.workoutExercises.size, under.loggedSetsCount))
   }
 
   @Test

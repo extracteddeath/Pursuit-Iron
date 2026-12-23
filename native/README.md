@@ -60,6 +60,15 @@ unsigned. Nothing here publishes.
   the engine didn't build shows no volume there, not sample numbers.
 - Coach is the engine's (`engine/EngineCoach.kt`, `ui/screens/CoachScreen.kt`): block
   evidence, permissions, decisions, and the next block to approve or decline.
+- Every new program, setup's first one included, is sent to the engine. One the
+  engine turned down is remembered and not tried again at each launch.
+- Today shows the workout under way, else the engine's next session, else the
+  program's own next day (`engine/EngineToday.kt`). Preview shows its time, each
+  lift's time and the engine's 45, 30 and 20 minute versions
+  (`rewrite-engine/session-preview.mjs`, `ui/screens/SessionPreviewSheet.kt`).
+  Swapping a lift from the preview is not there yet.
+- Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets
+  loads the same way in both. There is no Coach score: the engine doesn't have one.
 - Schedule is the engine's (`engine/EngineSchedule.kt`, `ui/screens/ScheduleScreen.kt`).
   The builder's training days become fixed weekdays. Training on another day moves
   the workout to today first, because the engine records it only on its own day.

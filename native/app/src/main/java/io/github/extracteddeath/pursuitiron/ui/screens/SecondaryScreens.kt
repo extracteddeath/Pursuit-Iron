@@ -920,7 +920,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     val faqs = listOf(
-        "How does Auto Coach decide changes?" to "Auto Coach reviews your last 3–5 weeks of logged RIR, rep targets, and skipped sets before proposing block changes.",
+        "How does Auto Coach decide changes?" to "When a block ends it compares what you logged with the plan (sets done, effort, hard misses) and drafts the next block. You approve every draft.",
         "What happens when I skip a workout?" to "It is dropped and counts as passed for the week. Progression, volume and streaks ignore it, and nothing is doubled up later.",
         "Why is a weight marked \"can't be loaded\"?" to "The prescribed weight cannot be built using the plates configured in your active gym.",
         "Is my data stored anywhere else?" to "Everything is saved only on this device. Settings › Your data backs it up to a file you choose.",

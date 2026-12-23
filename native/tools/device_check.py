@@ -57,9 +57,12 @@ def shot(name):
 def find(want, wait=20, scroll=0):
     end = time.time() + wait
     while True:
-        for n in nodes():
-            x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
-            if matches(n, want) and x2 > x1 and y2 > y1:
+        seen = nodes()
+        edges = [tuple(map(int, re.findall(r'\d+', n['bounds']))) for n in seen]
+        # While scrolling, a match behind the bottom bar can't be tapped yet.
+        low = max((e[3] for e in edges), default=0) * (0.8 if scroll else 1)
+        for n, (x1, y1, x2, y2) in zip(seen, edges):
+            if matches(n, want) and x2 > x1 and y2 > y1 and (y1 + y2) // 2 <= low:
                 return (x1 + x2) // 2, (y1 + y2) // 2
         if scroll:
             adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
@@ -73,6 +76,9 @@ def tap(want, wait=20, scroll=0, settle=2):
     at = find(want, wait, scroll)
     if at is None:
         problems.append(f'not found: {want}')
+        if APP not in ''.join(n.get('package', '') for n in nodes()):
+            print('DEVICE_CHECK FAILED: left the app', problems, flush=True)
+            sys.exit(1)
         print(f'!! not found: {want}', flush=True)
         shot('missing')
         return False
@@ -151,10 +157,20 @@ if tap('#workout_empty_add'):
 back(); back()
 alive('quick workout')
 
-# A program built by the engine.
-launch()
-tap(TABS['plan'])
-tap('#no_program_build')
+def expect(what, *texts):
+    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
+    for t in texts:
+        if not re.search(t, seen):
+            problems.append(f'{what}: no "{t}"')
+            print(f'!! {what}: no "{t}"', flush=True)
+
+
+# Setup, to its first program: the way most people get one.
+adb('shell', 'pm', 'clear', APP); launch()
+for i in range(3):
+    tap('#onboarding_continue_button')
+    shot(f'setup-{i + 2}')
+tap('#onboarding_open_builder_button')
 shot('builder')
 for i in range(12):
     if not tap('#program_builder_(next|save)_button', wait=4, settle=2):
@@ -164,28 +180,78 @@ for i in range(12):
     if find('#floating_start_fab', wait=1):
         break
     shot(f'builder-{i + 2}')
+shot('today-building')
 time.sleep(60)  # the engine builds the program
 tap(TABS['today'])
+# Chosen weekdays: on another day Today is a rest day that still shows the next workout.
+if find('#rest_preview_button', wait=3):
+    shot('today-rest')
+    expect('a rest day', r'Next: \w+', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+    tap('#rest_preview_button', settle=4)
+    expect('the next workout from a rest day', r'\d+ working sets')
+    back()
+    # The rest of the walk needs a training day.
+    tap(TABS['plan'])
+    tap('#plan_schedule_card', scroll=6)
+    tap('#schedule_any_day', scroll=2, settle=6)
+    shot('schedule')
+    back()
+    tap(TABS['today'])
 shot('today-program')
+expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+tap('#today_preview_button', settle=4)
+shot('preview')
+expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
+tap('30 min')
+shot('preview-30')
+expect('shorter preview', r'Start 30-minute workout', 'Today only')
+back()
+tap('#today_workout_more_button', settle=4)
+shot('shorter-menu')
+expect('shorter workouts in the menu', r'Start 30 min · \d+ sets')
+back()
+tap('#today_auto_coach_pill')
+shot('coach')
+expect('coach', 'Coaching mode', 'Guided', 'Auto Coach')
+back()
 tap(TABS['plan'])
 shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
 
+# A workout under way stays on Today, and can be dropped.
+def log_set():
+    for _ in range(9):
+        tap('Increase Weight · lb', settle=1)
+    tap('#active_set_log_button', settle=4)
 
-def expect(what, *texts):
-    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
-    for t in texts:
-        if not re.search(t, seen):
-            problems.append(f'{what}: no "{t}"')
-            print(f'!! {what}: no "{t}"', flush=True)
 
+log_set()
+back()
+tap(TABS['today'])
+shot('today-in-progress')
+expect('workout under way', r'\b1/\d+ done', r'[1-9]\d* exercises', 'Resume')
+tap('#today_workout_more_button')
+shot('today-menu')
+tap('Discard workout')
+shot('discard-confirm')
+tap('Discard', settle=1)
+expect('after discarding', 'Workout discarded')  # the message leaves by itself
+shot('today-discarded')
+expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b')
+# The shorter one, straight from the menu, is the one that gets finished.
+tap('#today_workout_more_button', settle=3)
+at = next((n for n in nodes() if re.match(r'Start 45 min · \d+ sets', n.get('text') or '')), None)
+if at is None:
+    problems.append('no 45 minute workout to start')
+else:
+    kept = re.search(r'(\d+) sets', at['text']).group(1)
+    tap(at['text'], settle=12)
+    expect('the shorter workout', rf'0/{kept} sets', 'Warm up first', r'reps · 3 RIR')
 
 # Log a set, finish, and see it kept.
-for _ in range(9):
-    tap('Increase Weight · lb', settle=1)
-tap('#active_set_log_button', settle=4)
+log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
 tap('#workout_finish_early_button')

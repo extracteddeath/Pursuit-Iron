@@ -28,9 +28,13 @@ import iron.shared.setCoachPermission
 import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import iron.shared.strength
+import iron.shared.sessionPreview
 import iron.shared.warmups
 import iron.shared.syncProfile
 import io.github.extracteddeath.pursuitiron.engine.lifterDetails
+import io.github.extracteddeath.pursuitiron.engine.keeping
+import io.github.extracteddeath.pursuitiron.engine.engineCoach
+import io.github.extracteddeath.pursuitiron.engine.withCoachMode
 import kotlinx.coroutines.flow.first
 import iron.shared.today
 import kotlin.math.roundToInt
@@ -193,6 +197,8 @@ data class PursuitUiState(
     // the engine when the program becomes active (the engine acts on its
     // selected plan), so Today never shows another program's week.
     val enginePending: Map<String, PendingEngineOps> = emptyMap(),
+    /** Programs the engine turned down, so opening the app doesn't try them again. */
+    val engineRefused: Set<String> = emptySet(),
     val builderDraft: BuilderDraft = BuilderDraft(),
     val showProgramSwitcherSheet: Boolean = false,
     val templateFilterGoal: TrainingGoal? = null,
@@ -206,7 +212,10 @@ data class PursuitUiState(
     val adaptiveRest: Boolean = true,
     val stepperWeightEntry: Boolean = true,
     val trainingPrefs: TrainingPreferences = TrainingPreferences(),
+    /** Set only on what Today draws, when the engine says today is a rest day. */
     val isRestDayPreview: Boolean = false,
+    /** The time the workout under way was shortened to; null for all of it. */
+    val workoutMinutes: Int? = null,
     val selectedMood: ReadinessMood = ReadinessMood.Fresh,
     val outlineExpanded: Boolean = true,
     /** The engine's days for this week; empty means the logged workouts say (WorkoutHistory.weekStrip). */
@@ -569,6 +578,14 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineSchedule = MutableStateFlow<iron.shared.ScheduleView?>(null)
     val engineSchedule: StateFlow<iron.shared.ScheduleView?> = _engineSchedule.asStateFlow()
 
+    // The next workout's time, each lift's, and its 45, 30 and 20 minute versions.
+    private val _sessionPreview = MutableStateFlow<iron.shared.SessionPreview?>(null)
+    val sessionPreview: StateFlow<iron.shared.SessionPreview?> = _sessionPreview.asStateFlow()
+
+    // The program the engine is building right now, if any. A large one takes a while on a phone.
+    private val _engineBuilding = MutableStateFlow<String?>(null)
+    val engineBuilding: StateFlow<String?> = _engineBuilding.asStateFlow()
+
     // Strength levels from the engine; null until it answers.
     private val _engineStrength = MutableStateFlow<iron.shared.StrengthView?>(null)
     val engineStrength: StateFlow<iron.shared.StrengthView?> = _engineStrength.asStateFlow()
@@ -585,8 +602,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun followEngineToday() {
         _engineToday.collect { today ->
             if (today != null) _engineStrength.value = runCatching { engine().strength() }.getOrNull()
+            _sessionPreview.value = if (today?.program == null) null else runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull()
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
+            _uiState.update { it.withCoachMode(it.engineCoach(_engineCoach.value)) }
             _engineSchedule.value = if (today?.program == null) null else runCatching { engine().schedule() }.getOrNull()
         }
     }
@@ -603,19 +622,22 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // and links it to the native program, so Today shows the engine's program.
     // A program the engine can't build stays unlinked, and the notice says so.
     // [created] is the notice for the new program, [undo] its Undo.
-    private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String, undo: () -> Unit) {
+    // Without [created] it says nothing: a program that was never sent before.
+    private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String?, undo: (() -> Unit)? = null) {
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
         val state = _uiState.value
         val choices = builder.choices(draft, state.userProfile.experience)
         val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
-        postNotice(if (note == null) created else "$created. $note", "Undo", undo)
+        val undoLabel = if (undo == null) null else "Undo"
+        if (created != null) postNotice(if (note == null) created else "$created. $note", undoLabel, undo)
         if (choices == null) return
         // The engine answers later: say so only while this is still the active program.
         fun previewOnly() {
-            if (_uiState.value.activeProgramId == programId) {
-                postNotice("$created. Preview only: the engine didn't build it with these choices and ${state.activeGym.name}'s equipment", "Undo", undo)
+            if (created != null && _uiState.value.activeProgramId == programId) {
+                postNotice("$created. Preview only: the engine didn't build it with these choices and ${state.activeGym.name}'s equipment", undoLabel, undo)
             }
         }
+        _engineBuilding.value = programId
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
                 // Built for the gym that was active when the lifter pressed Create.
@@ -632,10 +654,15 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     engine.today()
                 }
             }.onSuccess { today ->
-                val planId = today?.program?.planId ?: return@onSuccess previewOnly()
+                val planId = today?.program?.planId
+                if (planId == null) {
+                    _uiState.update { it.copy(engineRefused = it.engineRefused + programId) }
+                    return@onSuccess previewOnly()
+                }
                 _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }
                 _engineToday.value = today
             }.onFailure { previewOnly() }
+            _engineBuilding.update { if (it == programId) null else it }
         }
     }
 
@@ -672,7 +699,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
                 // A workout finished after midnight, or opened before its day, still counts today.
-                engineWithGym(state).let { it.trainToday(); it.recordWorkout(logged) }
+                engineWithGym(state).let { it.trainToday(); it.recordWorkout(logged, state.workoutMinutes) }
             }
                 .onSuccess { r ->
                     if (r.recorded) refreshEngineToday()
@@ -682,6 +709,26 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
                 .onFailure { postNotice("Saved on this phone; the engine couldn't record it right now") }
         }
+    }
+
+    /** Drops the workout under way: nothing is saved or recorded. Undo brings it back. */
+    fun discardWorkout() {
+        val before = _uiState.value
+        restJob?.cancel()
+        amplifierRestJob?.cancel()
+        clockJob?.cancel()
+        _uiState.update { it.fresh(it.workoutTitle, emptyList()).copy(activeOverlay = ActiveOverlay.None, showFinishEarlySheet = false) }
+        postNotice("Workout discarded", "Undo") {
+            _uiState.update {
+                it.copy(
+                    workoutTitle = before.workoutTitle, workoutExercises = before.workoutExercises, activeExerciseIndex = before.activeExerciseIndex,
+                    activeSetIndex = before.activeSetIndex, workoutClockSeconds = before.workoutClockSeconds, activeSessionId = before.activeSessionId,
+                    engineWorkoutPlanId = before.engineWorkoutPlanId, workoutMinutes = before.workoutMinutes,
+                ).withRecords()
+            }
+            if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
+        }
+        _uiState.update { it.withRecords() }
     }
 
     /** The Start button: back to the workout under way, else the program's next session, else an empty workout. */
@@ -700,17 +747,18 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         openOverlay(ActiveOverlay.WorkoutLogger)
     }
 
-    private fun PursuitUiState.fresh(title: String, exercises: List<WorkoutExercise>, planId: String? = null) = copy(
+    private fun PursuitUiState.fresh(title: String, exercises: List<WorkoutExercise>, planId: String? = null, minutes: Int? = null) = copy(
         workoutTitle = title, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0,
-        workoutClockSeconds = 0, isWorkoutPaused = false, activeSessionId = null, engineWorkoutPlanId = planId,
+        workoutClockSeconds = 0, isWorkoutPaused = false, activeSessionId = null, engineWorkoutPlanId = planId, workoutMinutes = minutes,
+        isRestRunning = false, restPillVisible = false,
     )
 
     /**
      * Start from Today. A workout with logged sets reopens. For a program linked
      * to the engine, the logger opens on the engine's next session. Any other
-     * program opens its own next day.
+     * program opens its own next day. [minutes] opens the engine's shorter version.
      */
-    fun startWorkoutFromToday(today: iron.shared.TodayView?) {
+    fun startWorkoutFromToday(today: iron.shared.TodayView?, minutes: Int? = null) {
         val state = _uiState.value
         if (state.hasActiveWorkout) { openOverlay(ActiveOverlay.WorkoutLogger); return }
         if (!state.hasProgram) { startQuickWorkout(); return }
@@ -732,12 +780,25 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // The engine's own targets for each set (reps, reps in reserve, rest,
             // and the load where the engine sets one). Without a preview the
             // session still opens with Today's sets and reps.
-            val (preview, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                runCatching { engineWithGym(state).let { it.previewWorkout() to it.catalog().associateBy { l -> l.id } } }.getOrNull()
-            } ?: (null to emptyMap<String, iron.shared.CatalogLift>())
-            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')]), lifts[ex.id.substringAfter(':')], state.activeGym.barWeights.barbellLbs) }
+            val (previews, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                runCatching { engineWithGym(state).let { e -> e.previewWorkout(minutes).let { it to (it ?: e.previewWorkout()) } to e.catalog().associateBy { l -> l.id } } }.getOrNull()
+            } ?: ((null to null) to emptyMap<String, iron.shared.CatalogLift>())
+            val (short, preview) = previews
+            // Until its lifts have weights the engine opens only the whole workout; its
+            // shorter version still says what stays, so the whole one is trimmed to that.
+            val keep = if (minutes == null || short != null) null else _sessionPreview.value?.lengths?.find { it.minutes == minutes && it.status == "shorter" }?.keep
+            if (minutes != null && short == null && keep == null) {
+                postNotice("The engine couldn't shorten this workout")
+                return@launch
+            }
+            // A shorter workout leaves some lifts out entirely.
+            val exercises = shown.workoutExercises.filter { short == null || minutes == null || it.id in short }.mapNotNull { ex ->
+                val lift = lifts[ex.id.substringAfter(':')]
+                io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lift), lift, state.activeGym.barWeights.barbellLbs)
+                    .let { if (keep == null) it else it.keeping(keep[ex.id] ?: 0) }
+            }
                 .map { WorkoutHistory.withLast(it, state.workoutHistory) }
-            _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId) }
+            _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId, minutes) }
             openOverlay(ActiveOverlay.WorkoutLogger)
         }
     }
@@ -754,6 +815,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
             refreshEngineToday()
+            // A program made in setup was once never sent to the engine: send it now.
+            val s = _uiState.value
+            if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready && s.hasProgram && !s.hasActiveWorkout &&
+                s.activeProgramId !in s.enginePlans && s.activeProgramId !in s.enginePending && s.activeProgramId !in s.engineRefused
+            ) linkEngineProgram(s.activeProgramId, ProgramCatalog.draftOf(s.activeProgram), null)
         }
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
@@ -1108,7 +1174,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 builderDraft = draft,
             )
         }
-        postNotice(current.userProfile.displayName.ifBlank { null }?.let { "Welcome $it · ${generated.name} is ready" } ?: "${generated.name} is ready")
+        val welcome = current.userProfile.displayName.ifBlank { null }?.let { "Welcome $it · ${generated.name} is ready" } ?: "${generated.name} is ready"
+        linkEngineProgram(generated.id, draft, welcome)
     }
 
     fun skipOnboarding() {
@@ -1338,7 +1405,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun toggleRestDayPreview() = _uiState.update { it.copy(isRestDayPreview = !it.isRestDayPreview) }
     fun selectMood(mood: ReadinessMood) = _uiState.update { it.copy(selectedMood = mood) }
     fun toggleOutlineExpanded() = _uiState.update { it.copy(outlineExpanded = !it.outlineExpanded) }
 
@@ -3888,7 +3954,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun setCoachProposalSize(size: String?) = coachChange { this.setCoachProposalSize(size) }
 
     fun setAutoCoach(on: Boolean) {
-        var done = if (on) "Auto Coach is on" else "Auto Coach is paused. This block runs as written"
+        var done = if (on) "Auto Coach is on" else "Guided: this program runs as written"
         coachChange(done = { done }, undoable = true) {
             val r = this.setAutoCoach(on)
             if (r.converted) done = "Auto Coach takes over after ${r.afterWeek?.let { "week $it" } ?: "this block"}. Your current weeks stay as they are"

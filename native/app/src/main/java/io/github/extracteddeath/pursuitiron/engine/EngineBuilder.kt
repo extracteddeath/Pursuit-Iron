@@ -83,19 +83,16 @@ object EngineBuilder {
     }
 
   /**
-   * More / Less per muscle as engine priorities; Normal is left out. The
-   * builder's one Shoulders choice is side and rear delts: front delts are
-   * trained by pressing, and raising them too takes sets from the chest.
+   * More / Less per muscle as engine priorities; Normal is left out.
    */
   private fun priorities(focus: Map<MuscleGroupOption, MuscleFocusState>): Map<String, String> = buildMap {
-    focus.forEach { (muscle, state) ->
+    MuscleGroupOption.split(focus).forEach { (muscle, state) ->
       val level = when (state) {
         MuscleFocusState.Focus -> "high"
         MuscleFocusState.Reduce -> "maintenance"
         MuscleFocusState.Normal -> return@forEach
       }
-      val ids = if (muscle == MuscleGroupOption.Shoulders) listOf("side_delts", "rear_delts") else listOf(muscle.id)
-      ids.forEach { put(it, level) }
+      put(muscle.id, level)
     }
   }
 

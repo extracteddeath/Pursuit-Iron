@@ -1265,8 +1265,9 @@ fun MuscleFocusSelectorCard(
 ) {
     val haptics = rememberPursuitHaptics()
     val extended = LocalPursuitColors.current
-    val focused = muscleFocus.filterValues { it == MuscleFocusState.Focus }.keys.map { it.label }
-    val reduced = muscleFocus.filterValues { it == MuscleFocusState.Reduce }.keys.map { it.label }
+    val focus = MuscleGroupOption.split(muscleFocus)
+    val focused = focus.filterValues { it == MuscleFocusState.Focus }.keys.map { it.label }
+    val reduced = focus.filterValues { it == MuscleFocusState.Reduce }.keys.map { it.label }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (focused.isNotEmpty() || reduced.isNotEmpty()) {
@@ -1293,8 +1294,8 @@ fun MuscleFocusSelectorCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MuscleGroupOption.entries.forEach { muscle ->
-                    val current = muscleFocus[muscle] ?: MuscleFocusState.Normal
+                MuscleGroupOption.choices.forEach { muscle ->
+                    val current = focus[muscle] ?: MuscleFocusState.Normal
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1537,17 +1538,6 @@ fun ProgramConstraintsEditor(
                 },
                 tag = "constraint_supersets_switch",
             )
-
-            ConstraintToggleRow(
-                title = "Auto Coach",
-                subtitle = if (constraints.autoCoachEnabled) "Adapts loads, rest & deloads automatically" else "Manual progression control",
-                checked = constraints.autoCoachEnabled,
-                onToggle = {
-                    haptics.tick()
-                    onUpdate(constraints.copy(autoCoachEnabled = !constraints.autoCoachEnabled))
-                },
-                tag = "constraint_autocoach_switch",
-            )
         }
     }
 }
@@ -1614,7 +1604,7 @@ fun ProgramPreviewCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (program.constraints.autoCoachEnabled) {
+                if (program.mode == ProgramMode.AutoCoach) {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = null,

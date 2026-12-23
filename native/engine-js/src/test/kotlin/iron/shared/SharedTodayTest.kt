@@ -101,6 +101,19 @@ class SharedTodayTest {
       assertEquals(today.outline.map { it.slotId }, preview.keys.toList())
       assertEquals(today.program!!.total, preview.values.sumOf { it.size })
       assertTrue(preview.values.flatten().all { it.reps != null && it.rir != null && it.restSeconds != null && !it.done })
+      // Its time, and a shorter version of it; still nothing saved.
+      val session = engine.sessionPreview(listOf(30))!!
+      assertEquals("reading times saves nothing", writes, store.writes)
+      assertEquals(preview.keys.toList() to today.program!!.total, session.lifts.map { it.slotId } to session.sets)
+      assertTrue(session.seconds > 30 * 60 && session.lifts.all { it.seconds > 0 && it.restSeconds > 0 })
+      val half = session.lengths.single()
+      assertEquals("shorter", half.status)
+      assertTrue(half.seconds!! <= 30 * 60 && half.sets!! < session.sets)
+      val short = engine.previewWorkout(30)!!
+      assertEquals(half.keep.filterValues { it > 0 }, short.mapValues { it.value.size })
+      val r = engine.recordWorkout(short.map { (slot, sets) -> LoggedExercise(slot, sets.map { LoggedSet(100.0, 8, 2) }) }, 30)
+      assertTrue("not recorded: ${r.reason}", r.recorded)
+      assertEquals(half.sets, r.completed)
       println("NATIVE_PREVIEW " + preview.entries.joinToString { (k, v) -> "$k ${v.size}x${v.first().reps}@${v.first().rir}" })
     }
   }

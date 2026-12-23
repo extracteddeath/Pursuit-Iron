@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-XPD6UYIE.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-MIDFZHLY.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-POCA6YOE.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-YWDVSYNI.js"
   },
   "inputs": {
-    "files": 500,
-    "aggregate": "88428ad47501f3368f7ea879e71305926975e1e00907f48fb6c6f66d040e9f00"
+    "files": 503,
+    "aggregate": "1cca13632638b3bbabcc3d6556983502acfb82d56f2ce8fb728ce7af619d5c90"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -201,6 +201,8 @@
     "rewrite-engine/live-adjustment.mjs",
     "rewrite-engine/load-inventory.mjs",
     "rewrite-engine/load-transition.mjs",
+    "rewrite-engine/logger-clock-view.mjs",
+    "rewrite-engine/logger-prefill.mjs",
     "rewrite-engine/logger-set-card.mjs",
     "rewrite-engine/logger-strength.mjs",
     "rewrite-engine/logger-tip.mjs",
@@ -275,6 +277,7 @@
     "rewrite-engine/warmup-policy.mjs",
     "rewrite-engine/wave-renewal.mjs",
     "rewrite-engine/weekly-volume.mjs",
+    "rewrite-engine/workout-advice-view.mjs",
     "rewrite-engine/workout-clock.mjs",
     "rewrite-engine/workout-plate-preview.mjs",
     "rewrite-engine/workspace-backup.mjs",

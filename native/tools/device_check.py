@@ -233,6 +233,28 @@ shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
+expect('the engine\'s tip', r'(Chase reps|Set by set|Linear|Top set|Rep ladder|Wave|Today)\.')
+
+
+def change_progression(button):
+    """Picks the first other method the engine offers for this lift."""
+    tap('#workout_progression_badge', settle=15)
+    shot('progression')
+    expect('progression', 'Progression engine', r' · Active')
+    said = [n.get('text') or '' for n in nodes()]
+    for name in ['Double progression', 'Dynamic double progression', 'Linear progression', 'Rep ladder']:
+        if name in said:
+            tap(name, settle=1)
+            if tap(button, scroll=6, settle=1) and find('Progression engine', wait=1) is None:
+                return name  # the sheet closed: this one could be applied
+    problems.append('no other progression to pick')
+    return None
+
+
+# Nothing logged yet: the program takes the change now.
+picked = change_progression('Apply')
+time.sleep(10)
+shot('progression-changed')
 
 # A workout under way stays on Today, and can be dropped.
 def log_set():
@@ -268,6 +290,9 @@ else:
 log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
+# With a set logged the change waits for the workout to end.
+if change_progression('Apply after this workout'):
+    expect('a change that waits', 'after this workout')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags

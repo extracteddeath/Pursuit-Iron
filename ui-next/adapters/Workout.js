@@ -6,6 +6,7 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
 import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
@@ -42,8 +43,6 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
 const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials',rest_pause:'Rest-pause'};
-const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
-    REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
@@ -1000,7 +999,7 @@ export class WorkoutAdapter extends Adapter{
             const workoutId=this.active.workoutId;
             const res=await this.ev('finish');
             if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
-            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'create',text:st.finNote.trim()}));
+            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'save',text:st.finNote.trim()}));
             this.setState({saved:true,sheet:null});
             this.ctx.go('Recap',{workoutId,performance:res.performance??null});
         };
@@ -1081,7 +1080,7 @@ export class WorkoutAdapter extends Adapter{
             savePin:()=>this.savePin(ex),
             _unused:async()=>{const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
                 const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-                    ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+                    ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
                 if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
             finStats:[{v:doneAll+'/'+workAll,l:'working sets'},{v:Math.round(vol/100)/10+'k',l:unit+' moved'},{v:'—',l:'PRs'}],
             finEarly:!allDone,finEarlyTxt:(workAll-doneAll)+' sets not logged will be saved as omitted, not failed. Progression, volume and streaks ignore them.',
@@ -1120,7 +1119,7 @@ export class WorkoutAdapter extends Adapter{
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
         const p=pins[0];if(!p&&!text)return;
         const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-            ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+            ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
         if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
     }
     // Android "Progression engine" sheet for the current lift. Plan edits are

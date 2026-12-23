@@ -1259,9 +1259,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(noteRetry?.key===key)request=noteRetry.request;
             else{
                 const current=await read();
-                if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                // A lift's note may be written during a workout too: both loggers
+                // pin one from the lift's sheet. Notes change no training data.
+                if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
                 const view=await controller.readExerciseNotes({exerciseId});
-                if(view.status!=='exercise_notes_ready'||view.workspaceRevision!==workspaceRevision||view.activeWorkout)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                if(view.status!=='exercise_notes_ready'||view.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
                 if(noteId!==null&&!view.notes.some(n=>n.id===noteId&&n.revision===noteRevision))return refuse('NOTE_VIEW_STALE');
                 if(!['save','delete'].includes(action)||action==='delete'&&noteId===null)return refuse('INVALID_NOTE_ACTION');
                 request={operationId:newId(),noteId:noteId??newId(),expectedNoteRevision:noteRevision,expectedWorkspaceRevision:workspaceRevision,

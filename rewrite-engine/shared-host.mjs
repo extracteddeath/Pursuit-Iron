@@ -369,6 +369,10 @@ function liveWorkoutView(s){
         exercises:lifts,next:next?{rowId:next.id,slotId:next.identity?.slotId}:null,
         logged:working.filter(r=>r.status==='performed').length,total:working.length};
 }
+// Live swap and addition options as both loggers list them.
+const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
+    loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.
@@ -1108,6 +1112,48 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const workoutId=w.workoutId,r=await liveEvent(session,'finish');
             if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'FINISH_REFUSED'};}
             return {status:'workout_finished',workoutId};
+        },
+        // Lifts that can replace one in the workout under way (the web
+        // logger's Swap): each with the weights its equipment loads (empty when
+        // any weight is entered).
+        workoutSwapOptions:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
+            if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
+            return {status:'swap_options_ready',slotId,options:liveOptions(s,o.options)};
+        },
+        // The rest of a lift today done as another: load is its first weight.
+        swapInWorkout:async({slotId,exerciseId,load}={})=>{
+            if(!Number.isFinite(load)||load<0)return {status:'workout_not_changed',reason:'STARTING_LOAD_REQUIRED'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await swapDuring(session,s,slotId,{exerciseId,sets:[{load}]});
+            return r.slotId?liveWorkoutView(await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // Lifts that can be added today (the web logger's Add exercise). When
+        // the plan has no room, extra work outside the plan (outsidePlan true).
+        workoutAddOptions:async()=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'add_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision},have=new Set(w.rows.map(r=>r.identity?.exerciseId));
+            let o=await session.readLiveAdditionOptions(at),outsidePlan=false;
+            if(o?.reason==='LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION'||o?.status==='live_addition_options_ready'&&!(o.options??[]).some(x=>!have.has(x.exerciseId))){
+                const x=await session.readLiveAdditionOptions({...at,outsidePlan:true});
+                if(x?.status==='live_addition_options_ready'){o=x;outsidePlan=true;}
+            }
+            if(o?.status!=='live_addition_options_ready')return {status:'add_options_unavailable',reason:o?.reason??'ADDITION_REFUSED',options:[]};
+            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,o.options.filter(x=>!have.has(x.exerciseId)))};
+        },
+        // Adds a lift for today: sets × reps at load, rir reps left. Logged as
+        // extra work outside the plan when the plan has no room for it.
+        addToWorkout:async({exerciseId,load,sets=3,reps=10,rir=2}={})=>{
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(sets)||sets<1||sets>10||!Number.isSafeInteger(reps)||reps<1||reps>30)
+                return {status:'workout_not_changed',reason:'INVALID_ADDITION'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await addDuring(session,s,{exerciseId,sets:Array.from({length:sets},()=>({load,reps,rir}))});
+            return r.slotId?liveWorkoutView(await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
         discardWorkout:async()=>{
             const r=await liveEvent(session,'discard_workout',{approved:true});

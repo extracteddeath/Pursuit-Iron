@@ -914,3 +914,34 @@ test('the live logger: start, log, edit, undo, skip and finish with the engine\'
     assert.equal((await ask('discardWorkout')).status,'workout_discarded');
     assert.equal((await ask('workout')).status,'no_workout');
 });
+
+test('the live logger swaps a lift and adds one during the workout',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,equipment:HOME_GYM.equipment})).status,'transaction_committed');
+    let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    const pick=o=>o.anyWeight?40:o.loads[Math.floor(o.loads.length/3)];
+    // The engine takes either an addition or a swap in one workout, not both (on the web too).
+    const adds=await ask('workoutAddOptions');
+    assert.equal(adds.status,'add_options_ready',JSON.stringify(adds).slice(0,300));
+    const add=adds.options.find(o=>!w.exercises.some(e=>e.exerciseId===o.exerciseId));
+    w=await ask('addToWorkout',{exerciseId:add.exerciseId,load:pick(add),sets:2,reps:12,rir:2});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    const added=w.exercises.find(e=>e.exerciseId===add.exerciseId);
+    assert.equal(added.sets.filter(x=>x.kind==='working').length,2);
+    assert.equal((await ask('workoutSwapOptions',{slotId:w.exercises[0].slotId})).reason,'LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
+    assert.equal((await ask('discardWorkout')).status,'workout_discarded');
+    w=await ask('startWorkout',{});
+    let lift,to;
+    for(const e of w.exercises){
+        const swaps=await ask('workoutSwapOptions',{slotId:e.slotId});
+        assert.equal(swaps.status,'swap_options_ready',JSON.stringify(swaps).slice(0,300));
+        if(swaps.options.length){lift=e;to=swaps.options[0];break;}
+    }
+    assert.ok(to,'a lift with something to swap to');
+    w=await ask('swapInWorkout',{slotId:lift.slotId,exerciseId:to.exerciseId,load:pick(to)});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.ok(w.exercises.some(e=>e.exerciseId===to.exerciseId),'the swapped-in lift is in the workout');
+    assert.equal((await ask('addToWorkout',{exerciseId:add.exerciseId,load:-5})).reason,'INVALID_ADDITION');
+});

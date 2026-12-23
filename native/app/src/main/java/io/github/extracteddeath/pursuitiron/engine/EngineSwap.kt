@@ -43,7 +43,7 @@ object EngineSwap {
     val id = "${planned.slotId}>${option.exerciseId}"
     val words = { s: String -> s.replace('_', ' ').replaceFirstChar { it.uppercase() } }
     return planned.copy(
-      id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.findByIdOrName(null, option.name)?.id,
+      id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.sameLift(option.name)?.id,
       initials = option.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       equipment = option.equipment.joinToString(", ") { words(it) }, usesBarbell = catalog?.barbell ?: ("barbell" in option.equipment),
       primaryMuscles = catalog?.primaryMuscles?.map(words) ?: planned.primaryMuscles, secondaryMuscles = catalog?.secondaryMuscles?.map(words) ?: planned.secondaryMuscles,

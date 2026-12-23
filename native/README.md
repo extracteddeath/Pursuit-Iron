@@ -74,6 +74,10 @@ unsigned. Nothing here publishes.
   `ui/screens/EngineProgressionSheet.kt`, `iron/shared/SharedProgression.kt`). A
   progression change goes to the program; with sets logged, or for a lift never logged, it waits for the workout
   to end. The Kotlin rules advise only on workouts and lifts the engine didn't plan.
+- Program details show the engine's plan for a program it built, block by block
+  (`engine/EngineDetails.kt`). The lift sheet's records and trend, and the recap's
+  records and volume, are the engine's (`iron/shared/SharedHistory.kt`,
+  `engine/EngineHistory.kt`), unless the phone has a workout or set the engine lacks.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

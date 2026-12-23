@@ -46,7 +46,8 @@ def shot(name):
     height = int(bar.group(1)) if bar else 0
     for n in seen:
         x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
-        if n.get('package') == APP and n.get('clickable') == 'true' and y2 > y1 and (y1 + y2) // 2 < height:
+        # A tall sheet's scrim fills the screen; it closes from anywhere above the sheet.
+        if n.get('package') == APP and n.get('content-desc') != 'Close sheet' and n.get('clickable') == 'true' and y2 > y1 and (y1 + y2) // 2 < height:
             problems.append(f'{name}: {n.get("resource-id") or n.get("content-desc")} is under the {height}px status bar')
             print(f'!! {problems[-1]}', flush=True)
     if not height:
@@ -230,6 +231,13 @@ expect('coach', 'Coaching mode', 'Guided', 'Auto Coach')
 back()
 tap(TABS['plan'])
 shot('plan-program')
+tap('Edit')
+tap('#program_editor_details_button', settle=5)
+shot('program-details')
+expect('program details', 'Program details', r'Hypertrophy · W1–\d+', 'Volume load wave', 'Weekly sets')
+back()
+back()
+tap(TABS['plan'])
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
@@ -316,6 +324,17 @@ print(f'-- after the workout ({time.time() - began:.0f} s): {said}', flush=True)
 if said is None or 'done, week' not in said:
     problems.append(f'the waiting change: {said}')
 alive('finish')
+tap(TABS['exercises'])
+tap('Bench Press', settle=6)
+tap('Charts', settle=3)
+began = time.time()
+# 45 × 5: the engine rounds the estimate to 53, the phone's own rule says 52.
+if find('53 lb', wait=90) is None:
+    problems.append('the lift sheet never showed the engine\'s records')
+print(f'-- the engine\'s records took {time.time() - began:.0f} s', flush=True)
+shot('lift-charts')
+expect('the lift just logged', 'Heaviest', r'\b[1-9]\d* lb\b', 'Best weight by rep count')
+back()
 tap(TABS['you'])
 shot('you-after')
 expect('history kept', r'1\D+workouts? logged')

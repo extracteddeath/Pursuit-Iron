@@ -130,6 +130,9 @@ fun LiftLevelCard(strength: StrengthView?, exercise: WorkoutExercise, prefs: Tra
 }
 
 /** Asks the engine for warm-ups to a working weight (null: just the weights to pick from). */
+/** The engine's records and trend for a lift, or null when it has none. */
+typealias LiftInfoLookup = suspend (WorkoutExercise) -> iron.shared.LiftInfo?
+
 typealias WarmupLookup = suspend (WorkoutExercise, Double?, WarmupPreset) -> WarmupPlan?
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -671,7 +674,7 @@ fun LiftSessionHistoryList(
                                 }
                             }
                             Text(
-                                text = "${session.sessionName} · Vol ${formatWeightDisplay(session.totalVolumeLbs, prefs.weightUnit)} · e1RM ${formatWeightDisplay(session.topE1rm, prefs.weightUnit)}",
+                                text = "${session.sessionName} · Vol ${formatWeightDisplay(session.totalVolumeLbs, prefs.weightUnit)}" + if (session.topE1rm > 0) " · e1RM ${formatWeightDisplay(session.topE1rm, prefs.weightUnit)}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

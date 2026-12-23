@@ -63,6 +63,8 @@ fun WorkoutRecapScreen(
     engineWeeks: List<PlanWeek>,
     /** The program's next workout, from the engine; null while it is unknown. */
     next: SessionPreview?,
+    /** The engine's records and volume; null for a workout it didn't record, or not yet. */
+    engineRecap: iron.shared.Recap?,
     onSelectEffort: (WorkoutEffort) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -70,6 +72,8 @@ fun WorkoutRecapScreen(
     val extended = LocalPursuitColors.current
     val context = LocalContext.current
     val recap = uiState.sessionRecapSummary
+    val prCount = engineRecap?.records?.size ?: recap.prCount
+    val volume = engineRecap?.takeIf { it.volumeLabel.isNotBlank() }?.let { it.volume to it.volumeLabel } ?: ("%.1fk".format(recap.totalVolumeLbs / 1000f) to "lb moved")
     val mins = uiState.workoutClockSeconds / 60
     val secs = uiState.workoutClockSeconds % 60
     val drift = recap.avgRirDrift
@@ -106,8 +110,8 @@ fun WorkoutRecapScreen(
                     onClick = {
                         val shareText = buildString {
                             appendLine(uiState.workoutTitle + if (uiState.hasProgram) " · ${uiState.activeProgram.name}" else "")
-                            appendLine("%02d:%02d · ${recap.loggedSets}/${recap.totalSets} sets · %.1fk lb moved".format(mins, secs, recap.totalVolumeLbs / 1000f))
-                            appendLine("PRs today: ${recap.prCount} · All-time PRs: ${uiState.allTimePrCount}")
+                            appendLine("%02d:%02d · ${recap.loggedSets}/${recap.totalSets} sets · ${volume.first} ${volume.second}".format(mins, secs))
+                            appendLine("PRs today: $prCount · All-time PRs: ${uiState.allTimePrCount}")
                             appendLine(driftLabel)
                         }
                         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -176,13 +180,13 @@ fun WorkoutRecapScreen(
                                 MorphingShapeBadge(
                                     badgeShape = ExpressiveBadgeShape.SoftBurst,
                                     size = 56.dp,
-                                    containerColor = if (recap.prCount > 0) extended.amberContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                    active = recap.prCount > 0,
+                                    containerColor = if (prCount > 0) extended.amberContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                    active = prCount > 0,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.EmojiEvents,
                                         contentDescription = "Session complete",
-                                        tint = if (recap.prCount > 0) extended.onAmberContainer else MaterialTheme.colorScheme.primary,
+                                        tint = if (prCount > 0) extended.onAmberContainer else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(26.dp),
                                     )
                                 }
@@ -194,8 +198,8 @@ fun WorkoutRecapScreen(
                             ) {
                                 RecapMiniTile("%02d:%02d".format(mins, secs), "time", Modifier.weight(1f))
                                 RecapMiniTile("${recap.loggedSets}/${recap.totalSets}", "sets", Modifier.weight(1f))
-                                RecapMiniTile("%.1fk".format(recap.totalVolumeLbs / 1000f), "lb moved", Modifier.weight(1f))
-                                RecapMiniTile("${recap.prCount}", "PRs", Modifier.weight(1f))
+                                RecapMiniTile(volume.first, volume.second, Modifier.weight(1f))
+                                RecapMiniTile("$prCount", "PRs", Modifier.weight(1f))
                             }
 
                             Row(
@@ -227,9 +231,15 @@ fun WorkoutRecapScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Personal records", style = MaterialTheme.typography.titleMedium)
-                            Text("${recap.prCount} today · ${uiState.allTimePrCount} all-time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("$prCount today · ${uiState.allTimePrCount} all-time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (prSets.isEmpty()) {
+                        if (engineRecap != null && engineRecap.records.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                engineRecap.records.forEachIndexed { idx, r ->
+                                    RecapPrRow(name = r.name, sub = r.detail, value = r.value, delta = r.up, shape = groupedCardShape(idx, engineRecap.records.size, outer = 22.dp, inner = 6.dp))
+                                }
+                            }
+                        } else if (engineRecap != null || prSets.isEmpty()) {
                             RecapPrRow(
                                 name = "No new records",
                                 sub = "Records count from a lift's second workout",

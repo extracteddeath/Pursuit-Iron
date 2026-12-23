@@ -205,7 +205,7 @@ class PersistenceTest {
         val ex = SampleWorkout.exercises.first()
         fun w(day: Long, slot: String, lbs: Int) = WorkoutHistory.capture(
             "w$day", "Day", "p", 60, WorkoutEffort.Right,
-            listOf(ex.copy(id = slot, catalogId = null, sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
+            listOf(ex.copy(id = slot, catalogId = null, name = if ("squat" in slot) "Back Squat" else "Barbell Bench Press", sets = listOf(ex.sets.first().copy(type = SetType.Working, weightLbs = lbs, reps = 5, isLogged = true)))),
             epochDay = day,
         )
         val history = listOf(w(12, "d3:bench", 110), w(10, "d1:bench", 100), w(11, "d2:squat", 200))

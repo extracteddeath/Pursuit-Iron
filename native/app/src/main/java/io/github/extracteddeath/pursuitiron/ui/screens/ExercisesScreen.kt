@@ -82,6 +82,7 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.formatPrescription
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.formatRirRange
+import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import io.github.extracteddeath.pursuitiron.model.formatWeightDisplay
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
@@ -99,6 +100,7 @@ fun ExercisesScreen(
     uiState: PursuitUiState,
     strength: StrengthView?,
     warmups: WarmupLookup,
+    liftInfo: LiftInfoLookup,
     onSearchChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSelectCategory: (ExerciseCategory) -> Unit,
@@ -197,6 +199,7 @@ fun ExercisesScreen(
                                     onToggleFavorite = { onToggleFavorite(detailExercise.id) },
                                     strength = strength,
                                     warmups = warmups,
+                                    liftInfo = liftInfo,
                                     trainingPrefs = uiState.trainingPrefs,
                                     activeGym = uiState.activeGym,
                                     history = uiState.workoutHistory,
@@ -550,6 +553,7 @@ fun ExerciseDetailContent(
     onToggleFavorite: () -> Unit = {},
     strength: StrengthView? = null,
     warmups: WarmupLookup,
+    liftInfo: LiftInfoLookup,
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
     history: List<CompletedWorkout> = emptyList(),
@@ -559,13 +563,19 @@ fun ExerciseDetailContent(
     val haptics = rememberPursuitHaptics()
     var showAllReps by remember(exercise.id) { mutableStateOf(false) }
 
-    val analytics = remember(exercise.id, exercise.sets, recordProfile, history) {
+    val phone = remember(exercise.id, exercise.sets, recordProfile, history) {
         LiftAnalyticsEngine.buildSnapshot(
             exercise = exercise,
             history = history,
             recordProfile = recordProfile,
         )
     }
+    // The engine's records and trend, once it answers, for a lift it has every workout of.
+    val info by androidx.compose.runtime.produceState<iron.shared.LiftInfo?>(null, exercise.id, history.size) { value = null; value = liftInfo(exercise) }
+    val engine = remember(info, phone) { info?.let { io.github.extracteddeath.pursuitiron.engine.EngineHistory.snapshot(it, phone) } }
+    val analytics = engine ?: phone
+    @Suppress("NAME_SHADOWING")
+    val recordProfile = info?.takeIf { engine != null }?.let { io.github.extracteddeath.pursuitiron.engine.EngineHistory.records(it, exercise.id, exercise.name) } ?: recordProfile
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
@@ -700,7 +710,8 @@ fun ExerciseDetailContent(
                     prefs = trainingPrefs,
                 )
 
-                val heaviest = recordProfile?.heaviestWeightLbs?.takeIf { it > 0 }?.let { formatWeightDisplay(it, trainingPrefs.weightUnit) } ?: "—"
+                val heaviest = info?.heaviest?.takeIf { engine != null }?.let { formatLoadDisplay(it.value, trainingPrefs.weightUnit) }
+                    ?: recordProfile?.heaviestWeightLbs?.takeIf { it > 0 }?.let { formatWeightDisplay(it, trainingPrefs.weightUnit) } ?: "—"
                 val bestE1rm = recordProfile?.bestE1rmLbs?.takeIf { it > 0 }?.let { formatWeightDisplay(it, trainingPrefs.weightUnit) } ?: "—"
                 val bestSetVol = recordProfile?.bestSetVolume?.takeIf { it > 0 }?.let { "$it lb" } ?: "—"
                 val bestSessionVol = recordProfile?.bestSessionVolume?.takeIf { it > 0 }?.let {
@@ -795,7 +806,7 @@ fun ExerciseDetailContent(
                                         ) {
                                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 2.dp)) {
                                                 Text(
-                                                    text = "${rep}RM",
+                                                    text = if (rep == 15 && engine != null) "15RM+" else "${rep}RM",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (entry != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -805,7 +816,7 @@ fun ExerciseDetailContent(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = entry?.let { "${it.weightLbs} lb" } ?: "—",
+                                                text = entry?.let { it.exactLbs?.let { lb -> formatLoadDisplay(lb, trainingPrefs.weightUnit) } ?: "${it.weightLbs} lb" } ?: "—",
                                                 style = MonoStatSmall,
                                                 fontWeight = if (entry != null) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (entry != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -825,7 +836,7 @@ fun ExerciseDetailContent(
                                             modifier = Modifier.width(64.dp),
                                         )
                                         Text(
-                                            text = entry?.let { "${it.e1rm}" } ?: "—",
+                                            text = entry?.e1rm?.takeIf { it > 0 }?.toString() ?: "—",
                                             style = MonoStatSmall,
                                             fontWeight = if (entry != null) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (entry != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

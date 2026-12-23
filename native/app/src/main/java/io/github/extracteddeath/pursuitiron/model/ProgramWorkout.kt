@@ -21,7 +21,7 @@ object ProgramWorkout {
         )
         WorkoutHistory.withLast(
             base.copy(
-                id = d.id, name = d.name, catalogId = lift?.id ?: d.catalogId, isToday = true, setSummary = d.prescriptionLabel,
+                id = d.id, name = d.name, catalogId = d.catalogId ?: ExerciseCatalog.sameLift(d.name)?.id, isToday = true, setSummary = d.prescriptionLabel,
                 progressionMethod = d.progression.title, progressionType = d.progression, defaultRestSeconds = d.restSeconds,
                 sets = (1..d.sets).map { n ->
                     ExerciseSet(

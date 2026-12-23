@@ -72,7 +72,7 @@ unsigned. Nothing here publishes.
 - In a workout the engine planned, targets, the tip under the lift, shorter versions
   and progression are the engine's (`engine/EngineTargets.kt`,
   `ui/screens/EngineProgressionSheet.kt`, `iron/shared/SharedProgression.kt`). A
-  progression change goes to the program; with sets logged it waits for the workout
+  progression change goes to the program; with sets logged, or for a lift never logged, it waits for the workout
   to end. The Kotlin rules advise only on workouts and lifts the engine didn't plan.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.

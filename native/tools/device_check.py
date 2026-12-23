@@ -253,17 +253,9 @@ def change_progression(button):
     return None
 
 
-# Nothing logged yet: the program takes the change now.
-picked = change_progression('Apply')
-began = time.time()
-# The badge on the lift names its method, once the engine has the new weeks.
-if picked and find(picked.replace(' progression', ''), wait=240) is None:
-    problems.append('the change never reached the lift')
-    log()
-print(f'-- the change took {time.time() - began:.0f} s', flush=True)
-if picked:
-    expect('the changed lift', r'0/3')
-shot('progression-changed')
+# A lift never logged: the change waits for the workout that gives it a weight.
+if change_progression('Apply after this workout'):
+    expect('a change that waits', 'after this workout')
 tap('Previous exercise')
 
 # A workout under way stays on Today, and can be dropped.
@@ -300,11 +292,6 @@ else:
 log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
-# With a set logged the change waits for the workout to end.
-if change_progression('Apply after this workout'):
-    expect('a change that waits', 'after this workout')
-    shot('progression-waits')
-tap('Previous exercise')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags

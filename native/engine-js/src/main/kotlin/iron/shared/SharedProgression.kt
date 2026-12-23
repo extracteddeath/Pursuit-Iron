@@ -24,7 +24,11 @@ data class ProgressionScheme(
   val key: String, val title: String, val summary: String, val basis: String, val why: String?, val active: Boolean, val span: String?, val sets: List<String>,
 )
 
-data class ProgressionOptions(val slotId: String, val note: String, val ways: List<ProgressionWay>, val schemes: List<ProgressionScheme>)
+/**
+ * needs is why the method can't change yet: LOG_LIFT_FIRST (the engine wants one
+ * logged set of it) or EQUIPMENT_WEIGHTS_UNKNOWN (the gym doesn't list its weights).
+ */
+data class ProgressionOptions(val slotId: String, val note: String, val ways: List<ProgressionWay>, val schemes: List<ProgressionScheme>, val needs: String?)
 
 /** One change to one lift: a method, a scheme with its starting weight, or neither to clear the scheme. */
 @Serializable
@@ -59,6 +63,7 @@ suspend fun SharedEngine.progressionOptions(slotId: String): ProgressionOptions?
         s.str("why"), s.yes("active"), s.str("span"), s.items("rows").map { "${it.str("reps")} × ${it.str("pct")}" },
       )
     },
+    r.str("needs"),
   )
 }
 

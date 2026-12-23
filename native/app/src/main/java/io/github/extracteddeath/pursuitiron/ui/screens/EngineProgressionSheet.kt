@@ -106,18 +106,22 @@ internal fun EngineProgressionSheet(
                         FilterChip(selected = schemes, onClick = { schemes = true }, label = { Text("Strength schemes") })
                     }
                     if (!schemes) {
-                        if (options.note.isNotBlank()) Note(options.note)
+                        // A lift not logged yet has no weight to carry over; after this workout it will.
+                        val wait = afterWorkout || options.needs == "LOG_LIFT_FIRST"
+                        val unknown = options.needs == "EQUIPMENT_WEIGHTS_UNKNOWN"
+                        if (unknown) Note("Add this lift's equipment and weights to your gym first. The engine needs them to change how it progresses.")
+                        else if (options.note.isNotBlank()) Note(options.note)
                         options.ways.forEach { w ->
-                            Choice(w.title, listOf(w.summary, w.rule), selected = way == w.id, active = w.active && currentScheme == null, enabled = w.editable || w.active) { way = w.id }
+                            Choice(w.title, listOf(w.summary, w.rule), selected = way == w.id, active = w.active && currentScheme == null, enabled = w.editable && !unknown || w.active) { way = w.id }
                         }
                         val to = options.ways.find { it.id == way }
                         // A main lift can have its method set by the program: nothing to apply then.
-                        if (options.ways.any { it.editable && !it.active }) Button(
+                        if (!unknown && options.ways.any { it.editable && !it.active }) Button(
                             onClick = { to?.let { onChange(ProgressionChange(planId, slot, "${exercise.name} · ${it.title}", method = it.id)) } },
                             enabled = to != null && to.editable && !to.active,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) { Text(if (afterWorkout) "Apply after this workout" else "Apply") }
+                        ) { Text(if (wait) "Apply after this workout" else "Apply") }
                     } else {
                         // The ones this lift can run come first.
                         options.schemes.sortedBy { it.why != null }.forEach { s ->

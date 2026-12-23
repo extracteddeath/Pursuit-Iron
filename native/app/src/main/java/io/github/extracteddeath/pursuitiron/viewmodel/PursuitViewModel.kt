@@ -3451,14 +3451,15 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Changes how a lift of the program progresses. Before the first logged set
-     * the workout takes it at once; after that it waits for the workout to end, as
+     * the workout takes it at once, unless the lift was never logged; after that it waits for the workout to end, as
      * on the web, so logged sets are judged by the targets they were done to.
      */
     fun changeEngineProgression(change: iron.shared.ProgressionChange) {
         _uiState.update { it.copy(showProgressionRulesSheet = false) }
         val before = _uiState.value.pendingProgression
         _uiState.update { it.copy(pendingProgression = change) }
-        if (_uiState.value.hasActiveWorkout) {
+        val unlogged = change.method != null && _progression.value?.takeIf { it.slotId == change.slotId }?.options?.needs == "LOG_LIFT_FIRST"
+        if (_uiState.value.hasActiveWorkout || unlogged) {
             postNotice("${change.label} after this workout", "Undo") { _uiState.update { it.copy(pendingProgression = before) } }
             return
         }
@@ -3483,6 +3484,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.getOrNull() }
         } finally { changingProgression = false }
         if (r == null) { postNotice("The engine couldn't change this right now; it will try again when you next open the app"); return false }
+        // Still never logged: it keeps waiting for the workout that logs it.
+        if (r.reason == "LOG_LIFT_FIRST") { dismissSnackbar(); return false }
         _uiState.update { if (it.pendingProgression == change) it.copy(pendingProgression = null) else it }
         refreshEngineToday()
         postNotice(
@@ -3491,7 +3494,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 "NOTHING_TO_CHANGE", "NO_PLANNED_SESSION" -> "Nothing to change: your upcoming sessions already do this"
                 "KEPT_AS_PLANNED" -> "The engine kept your upcoming sessions as planned"
                 "NO_SCHEME_START" -> "This lift's block has already started, so a scheme can only start with your next block"
-                "EXACT_PERCENTAGE_STOCK_REQUIRED" -> "Add this lift's equipment and weights to your gym first"
+                "EXACT_PERCENTAGE_STOCK_REQUIRED", "EQUIPMENT_WEIGHTS_UNKNOWN" -> "Add this lift's equipment and weights to your gym first"
                 else -> "The engine couldn't make this change (${r.reason ?: "refused"})"
             },
         )

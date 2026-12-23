@@ -59,12 +59,13 @@ object EngineTargets {
    * The workout after its program changed, before anything is logged: the lift
    * in [slotId], and any lift whose number of sets moved with it, take the new
    * plan. The others keep what the lifter entered; a lift the plan dropped goes.
+   * [method] is how the changed lift progresses now.
    */
-  fun replan(exercises: List<WorkoutExercise>, preview: Map<String, PlannedLift>, slotId: String): List<WorkoutExercise> = exercises.mapNotNull { ex ->
+  fun replan(exercises: List<WorkoutExercise>, preview: Map<String, PlannedLift>, slotId: String, method: String? = null): List<WorkoutExercise> = exercises.mapNotNull { ex ->
     if (':' !in ex.id) return@mapNotNull ex
     val planned = preview[ex.slotId] ?: return@mapNotNull null
     if (ex.swappedTo != null || ex.slotId != slotId && planned.size == ex.sets.count { !it.isUserAdded }) ex
-    else apply(ex, planned, ex.sets.firstOrNull()?.loadStepLbs ?: 5.0)
+    else apply(if (ex.slotId == slotId && method != null) ex.copy(progressionMethod = method) else ex, planned, ex.sets.firstOrNull()?.loadStepLbs ?: 5.0)
   }.ifEmpty { exercises }
 
   /** The engine's shorter version of a workout under way. Logged sets always stay. */

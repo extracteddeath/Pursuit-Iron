@@ -255,7 +255,12 @@ def change_progression(button):
 
 # Nothing logged yet: the program takes the change now.
 picked = change_progression('Apply')
-time.sleep(10)
+began = time.time()
+# The badge on the lift names its method, once the engine has the new weeks.
+if picked and find(picked.replace(' progression', ''), wait=240) is None:
+    problems.append('the change never reached the lift')
+    log()
+print(f'-- the change took {time.time() - began:.0f} s', flush=True)
 if picked:
     expect('the changed lift', r'0/3')
 shot('progression-changed')

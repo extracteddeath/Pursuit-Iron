@@ -730,6 +730,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
         }
         _uiState.update { it.withRecords() }
+        // Once the message with Undo has gone: a workout brought back keeps its change waiting.
+        if (before.pendingProgression != null) viewModelScope.launch {
+            delay(8_000)
+            if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
+        }
     }
 
     /** The Start button: back to the workout under way, else the program's next session, else an empty workout. */
@@ -771,7 +776,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch {
-            applyPendingProgression()
+            // The engine answers one thing at a time, and new weeks can take it a while on a phone.
+            if (changingProgression) postNotice("Finishing your progression change, then opening the workout")
             // On fixed weekdays the engine starts a workout only on its own day,
             // so training on another day moves it to today.
             val moved = kotlinx.coroutines.withContext(Dispatchers.Default) { runCatching { engine().trainToday() }.getOrNull() }
@@ -819,6 +825,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
             refreshEngineToday()
+            // A change left waiting when the app closed.
+            if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
             // A program made in setup was once never sent to the engine: send it now.
             val s = _uiState.value
             if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready && s.hasProgram && !s.hasActiveWorkout &&
@@ -3458,17 +3466,23 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             if (!applyPendingProgression()) return@launch
             val state = _uiState.value
             val preview = withContext(Dispatchers.Default) { runCatching { engineWithGym(state).previewWorkout(state.workoutMinutes) }.getOrNull() } ?: return@launch
-            _uiState.update { s -> if (s.hasActiveWorkout) s else s.copy(workoutExercises = io.github.extracteddeath.pursuitiron.engine.EngineTargets.replan(s.workoutExercises, preview, change.slotId).map { WorkoutHistory.withLast(it, s.workoutHistory) }) }
+            _uiState.update { s -> if (s.hasActiveWorkout) s else s.copy(workoutExercises = io.github.extracteddeath.pursuitiron.engine.EngineTargets.replan(s.workoutExercises, preview, change.slotId, change.label.substringAfterLast(" · ").takeIf { change.method != null || change.scheme != null }).map { WorkoutHistory.withLast(it, s.workoutHistory) }) }
         }
     }
+
+    @Volatile private var changingProgression = false
 
     /** Hands the engine the change waiting for it, if any. True when the program changed. */
     private suspend fun applyPendingProgression(): Boolean {
         val state = _uiState.value
         val change = state.pendingProgression ?: return false
-        if (state.enginePlans[state.activeProgramId] != change.planId) return false
-        val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.getOrNull() }
-        if (r == null) { postNotice("The engine couldn't change this right now; it will try again before your next workout"); return false }
+        if (changingProgression || state.enginePlans[state.activeProgramId] != change.planId) return false
+        changingProgression = true
+        postNotice("Working out the new weeks…")
+        val r = try {
+            withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.getOrNull() }
+        } finally { changingProgression = false }
+        if (r == null) { postNotice("The engine couldn't change this right now; it will try again when you next open the app"); return false }
         _uiState.update { if (it.pendingProgression == change) it.copy(pendingProgression = null) else it }
         refreshEngineToday()
         postNotice(
@@ -3481,6 +3495,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 else -> "The engine couldn't make this change (${r.reason ?: "refused"})"
             },
         )
+        // Another one chosen while this was under way.
+        if (_uiState.value.let { it.pendingProgression != null && !it.hasActiveWorkout }) return applyPendingProgression() || r.changed
         return r.changed
     }
 

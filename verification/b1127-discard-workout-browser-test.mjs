@@ -47,7 +47,7 @@ try{
     await page.waitForSelector('select[name=sex]');await page.select('select[name=sex]','male');await fill('input[name=age]','30');await fill('input[name=weight]','180');
     await tap(/^Save and continue$/);
     await tap(/^Build my program$/);await build('Fixed program');
-    await tap(/^Start workout$/);
+    await tap(/^Start( workout)?$/);
     await page.waitForSelector('[aria-label="Set 1 weight"]',{timeout:30000});
     const first=await page.$eval('h1,h2',e=>e.innerText).catch(()=>'');
 
@@ -61,7 +61,7 @@ try{
     await page.waitForFunction(()=>/Tap again/.test(document.querySelector('[data-discard-workout]')?.innerText??''),{timeout:10000});
     await page.click('[data-discard-workout]');
     await until(/Workout discarded/,30000);
-    await until(/Start workout|Review and start/,30000);
+    await until(/(^|\n)Start( workout)?(\n|$)|Review and start/,30000);
     assert.doesNotMatch(await text(),/Resume workout/,'Today no longer offers Resume');
 
     // The same session starts again; History stays empty after a reload.

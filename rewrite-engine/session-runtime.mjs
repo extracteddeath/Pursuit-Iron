@@ -964,8 +964,10 @@ export function reviewLiveExerciseAddition(state,r){
         !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
         !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||
         workoutExercises(state).length>=30||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
-        !['hypertrophy_isolation','hypertrophy_compound'].includes(r.role)||!int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
-        !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(r.role)||![undefined,true].includes(r.outsidePlan)||
+        (r.outsidePlan?!int(q.sets,1,10)||!int(q.reps,1,30)||!int(q.rir,0,5)||!int(q.restSeconds,0,600):
+            !int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
+            !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300))||
         !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0)
         return refuse('INVALID_LIVE_EXERCISE_ADDITION');
     if(i.exerciseId.startsWith('custom:')?!validLiveCustomSnapshot(r.customCatalog,i.exerciseId):r.customCatalog!==undefined)

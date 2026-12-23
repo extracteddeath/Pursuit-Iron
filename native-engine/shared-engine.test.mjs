@@ -802,3 +802,20 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     assert.equal(recap.value,live[0].value,'the recap names the same record');assert.equal(recap.up,live[0].up);
     console.log('SHARED_SET_RECORDS',JSON.stringify({live,recap}).slice(0,700));
 });
+
+test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:60})).status,'transaction_committed');
+    const calf=await ask('createCustomLift',{name:'Step calf raise, paused',baseExerciseId:'db_calf_raise'});
+    assert.equal(calf.status,'custom_lift_created',JSON.stringify(calf));
+    const q=(await ask('previewWorkout')).exercises;
+    // Most planned sets skipped; a full session's time; one set below the usual two.
+    const planned=q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map((y,j)=>i<2&&j===0?{load:y.load??50,reps:y.reps,rir:2}:{skipped:true})}));
+    const r=await ask('recordWorkout',{exercises:[...planned,{added:calf.exerciseId,sets:[{load:25,reps:12,rir:2},{load:25,reps:12,rir:1}]},
+        {added:'cable_curl',sets:[{load:40,reps:15,rir:0}]}]});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.deepEqual(r.refused,[],JSON.stringify(r.refused));
+    assert.equal(r.completed,2+2+1,'both added lifts are logged');
+    assert.equal((await ask('liftInfo',{exerciseId:calf.exerciseId})).model.sessionCount,1);
+});

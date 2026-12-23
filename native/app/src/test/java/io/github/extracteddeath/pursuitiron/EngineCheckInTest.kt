@@ -78,9 +78,9 @@ class EngineCheckInTest {
     }
   }
 
-  /** The engine adds a lift only when the day still has time and room for it; otherwise it says which lift it left out. */
+  /** A lift added today is logged whether or not the day had room for it: past the plan it counts as extra work. */
   @Test
-  fun aCustomLiftDoneTodayCountsWhenTheDayHasRoom() = runBlocking {
+  fun aCustomLiftDoneTodayIsLogged() = runBlocking {
     for (minutes in listOf(120, 60)) SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
@@ -94,9 +94,8 @@ class EngineCheckInTest {
       assertEquals(listOf(lift.exerciseId to 2, 0), listOf(logged.exercises.single().let { it.added to it.sets.size }, logged.extra))
       val planned = engine.previewWorkout()!!.entries.first().let { (slot, sets) -> LoggedExercise(slot, listOf(LoggedSet(50.0, sets.first().reps ?: 8, 2, 1))) }
       val r = engine.recordWorkout(listOf(planned) + logged.exercises)
-      val room = minutes == 120
-      assertEquals(r.toString(), listOf(true, if (room) 3 else 1, if (room) emptyList() else listOf(lift.exerciseId)), listOf(r.recorded, r.completed, r.refusedSwaps))
-      assertEquals(if (room) 1 else null, engine.liftInfo(lift.exerciseId)?.sessionCount)
+      assertEquals(r.toString(), listOf(true, 3, emptyList<String>()), listOf(r.recorded, r.completed, r.refusedSwaps))
+      assertEquals(1, engine.liftInfo(lift.exerciseId)?.sessionCount)
     }
   }
 

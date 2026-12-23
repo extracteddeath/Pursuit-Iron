@@ -334,6 +334,17 @@ print('-- live:', [l.split('live workout', 1)[1] for l in said.splitlines() if '
 if 'live workout: 2 logged, in step' not in said:
     problems.append('the engine is not in step with the logger')
 shot('next-set')
+# Closed mid-workout: the sets are still there, and the engine still has the same ones.
+time.sleep(2)
+adb('logcat', '-c')
+adb('shell', 'am', 'force-stop', APP); launch()
+if find('#workout_finish_early_button', wait=30) is None:
+    tap(TABS['today']); tap('Resume', settle=6)
+expect('the workout after a restart', r'\b2/\d+ sets')
+time.sleep(25)
+if 'live workout: 2 logged, in step' not in (adb('logcat', '-d', '-s', 'PursuitEngine:I') or ''):
+    problems.append('out of step after a restart')
+shot('restarted')
 # With sets logged the change waits for the workout to end.
 adb('logcat', '-b', 'main', '-c')
 tap('Previous exercise')
@@ -360,6 +371,7 @@ shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
 time.sleep(15)  # the engine records it
 shot('recap')
+print('-- finishing:', [l.split('live workout', 1)[1] for l in adb('logcat', '-d', '-s', 'PursuitEngine:I').splitlines() if 'live workout' in l], flush=True)
 expect('recap', 'Effort not rated', 'No new records')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)

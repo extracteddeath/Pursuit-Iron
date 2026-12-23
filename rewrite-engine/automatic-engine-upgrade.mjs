@@ -27,7 +27,10 @@ export const AUTOMATIC_UPGRADE_KEY='pi:auto-engine-upgrade';
 // remembered by an older build gets exactly one new attempt.
 // v2: strength rows saved below the catalog rep window carry over.
 // v3: other rows outside the window carry over as their overlap with it.
-export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v3';
+// v4: rows with a saved per-set effort profile carry over as that overlap too.
+// v5: a gym rack list saved without a unit is read as kg, as the original app reads it.
+// v6: a pin to a program no longer saved resolves as the original app shows it.
+export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v6';
 const refused=(reason,detail)=>({status:'automatic_upgrade_refused',reason,...(detail===undefined?{}:{detail})});
 const localDate=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 
@@ -209,10 +212,17 @@ export function describeAutomaticRefusal(result){
     const d=result?.detail,list=Array.isArray(d)?d:Array.isArray(d?.detail)?d.detail:[];
     const reason=Array.isArray(d)?result.reason:d?.reason??result?.reason;
     if(!list.length)return [words(reason)];
+    // Settings-stage blockers are bare codes, not saved plans.
+    if(list.every(x=>typeof x==='string'))return list.map(x=>BLOCKER_WORDS[x]??words(x));
     return list.map(x=>(x.name??(x.kind==='cycle'?'A saved cycle':'A saved program'))+': '+
         (x.issues?.length?x.issues.map(words).join(', '):x.row?rowWords(x.row):words(x.reason)+(x.detail?' ('+words(x.detail)+')':'')+
             (x.week?' in week '+x.week:'')));
 }
+const BLOCKER_WORDS={
+    LEGACY_PROFILE_SOURCE_REPAIR_REQUIRED:'Profile: a saved bodyweight or measurement entry has a date or unit the new engine can\'t read',
+    LEGACY_PROFILE_DISPLAY_UNIT_SOURCE_REPAIR_REQUIRED:'Profile: your saved bodyweight has a unit the new engine can\'t read',
+    LEGACY_RACK_SOURCE_REPAIR_REQUIRED:'Gym: a saved weight list (for example dumbbell sizes) is empty or has a unit the new engine can\'t read'
+};
 // The saved row that could not carry over, e.g. "deadlift in week 5 is saved
 // as 2–4 reps; the new engine's range for it is 4–6".
 function rowWords(r){

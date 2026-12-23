@@ -1031,3 +1031,65 @@ test('the live logger keeps a lift\'s pinned note and the workout\'s note',{time
     assert.ok(JSON.stringify(notes).includes('Felt strong'),JSON.stringify(notes).slice(0,300));
     assert.equal((await ask('pinNote',{exerciseId:lift.exerciseId,text:''})).status,'note_saved','an empty note removes the pin');
 });
+
+test('a missed bodyweight set holds bodyweight, and the next workouts start',{timeout:1200000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:60,
+        equipment:['barbell','bench','rack','dumbbell','pullup_bar'],phases:[{phase:'hypertrophy_accumulation',weeks:3}]})).status,'transaction_committed');
+    // A plank short of its reps at no reserve, once before the target's
+    // effort changes (week 1) and once before it stays the same (week 2).
+    const planks=[];
+    for(let n=0;n<6;n++){
+        let w=await ask('startWorkout',{});
+        assert.equal(w.status,'workout_ready','workout '+(n+1)+' '+JSON.stringify(w).slice(0,300));
+        for(const e of w.exercises)for(const x of e.sets){
+            if(x.kind!=='working'){w=await ask('skipSet',{rowId:x.rowId});continue;}
+            const cur=w.exercises.find(q=>q.slotId===e.slotId).sets.find(q=>q.rowId===x.rowId);
+            const plank=e.exerciseId==='weighted-plank';
+            if(plank)planks.push({workout:n+1,...cur.target});
+            const miss=plank&&(n===0||n===2);
+            w=await ask('logSet',{rowId:x.rowId,load:cur.start?.load??cur.target.load??50,
+                reps:miss?cur.target.reps-3:cur.target.reps,rir:miss?0:cur.target.rir});
+            assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+        }
+        assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    }
+    assert.ok(planks.length>=6,JSON.stringify(planks));
+    // Still bodyweight, still the plan's reps: nothing lighter to move to.
+    assert.ok(planks.every(p=>p.load===0&&p.reps===20),JSON.stringify(planks));
+});
+
+test('an extra set on a full day is logged as extra work, and the program is unchanged',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:45,equipment:HOME_GYM.equipment})).status,'transaction_committed');
+    const planned=async()=>JSON.stringify((await ask('planWeeks')).weeks.map(x=>x.days.map(d=>d.sets)));
+    const plan=await planned();
+    let w=await ask('startWorkout',{});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    // A lift the gym makes 50 or 45 lb for (dumbbells, a stack or the bare bar).
+    let lift=null,load=null;
+    const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
+    for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working'))){
+        const first=e.sets.find(x=>x.kind==='working');
+        for(const l of [50,45]){const r=await ask('logSet',{rowId:first.rowId,load:l,reps:8,rir:2});if(r.status==='workout_ready'){w=r;load=l;break;}}
+        if(load!==null){lift=e;break;}
+    }
+    assert.ok(lift,'a lift with a 50 or 45 lb weight');
+    for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+    for(const x of working().filter(x=>x.status==='pending')){
+        w=await ask('logSet',{rowId:x.rowId,load,reps:8,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    }
+    const before=working().length;
+    w=await ask('addSet',{slotId:lift.slotId});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal(working().length,before+1);
+    w=await ask('logSet',{rowId:working().at(-1).rowId,load,reps:7,rir:1});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    const hist=(await host.call('readHistory',{workspaceRevision:(await ask('read')).workspaceRevision,limit:5})).result;
+    assert.equal(hist.workouts[0].rows.filter(r=>r.identity.slotId===lift.slotId&&r.kind==='working'&&r.status==='performed').length,before+1);
+    assert.equal(await planned(),plan,'the program\'s sets are not changed');
+});

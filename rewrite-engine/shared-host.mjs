@@ -33,6 +33,7 @@ import {methodTip} from './logger-tip.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
+import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -509,7 +510,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             // Readiness when the plan has it on, or for today after a low check-in.
             const readiness=s?.status==='training_screen_ready'&&!s.selectionLocked&&next?.id&&v.plan?
                 await session.readTodayReadiness({workspaceRevision:s.workspaceRevision,planId:s.selectedPlanId,planRevision:v.planRevision,sessionId:next.id}):null;
-            return todayView(s,readiness);
+            const c=(await profileNow())?.dailyCheckIns.find(x=>x.date===(today??civil()));
+            return {...todayView(s,readiness),feel:feelCard(c??null)};
         },
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{
@@ -561,7 +563,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The lifter's own report for today: energy, sleep and soreness, 1 to 5.
         // A 1 or 2 turns on readiness advice for today; the plan never changes
         // unless the lifter accepts an option. Saving again corrects today's.
-        checkIn:async({energy,sleep,soreness,note=''}={})=>{
+        // feel ('fresh', 'normal', 'beat_up') stands for the three scores, as Today asks it.
+        checkIn:async({energy,sleep,soreness,note='',feel=null}={})=>{
+            if(feel!==null){const v=feelCheckIn(feel,today??civil());if(!v)return {status:'checkin_not_saved',reason:'UNKNOWN_FEEL'};({energy,sleep,soreness}=v);}
             const p=await profileNow();if(!p)return {status:'checkin_not_saved',reason:'PROFILE_UNAVAILABLE'};
             const date=today??civil(),prior=p.dailyCheckIns.find(c=>c.date===date);
             const value={date,energy,sleep,soreness,note:typeof note==='string'?note.trim():note};

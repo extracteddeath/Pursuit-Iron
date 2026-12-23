@@ -279,6 +279,27 @@ test('a shorter first workout at a gym with plates and dumbbells, before any lif
     console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
 });
 
+test('a lift\'s tip and its progression, for a native host',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('createPlanFromChoices',{...CHOICES,split:'upper_lower',count:4});
+    const lifts=(await ask('previewWorkout')).exercises;
+    assert.ok(lifts.every(x=>x.method&&x.tip?.t&&x.tip.d&&!/undefined|null|NaN/.test(x.tip.d)),JSON.stringify(lifts.map(x=>x.tip)));
+    assert.equal((await ask('progressionOptions',{slotId:'none'})).status,'progression_unavailable');
+    let done=false;
+    for(const x of lifts){
+        const o=await ask('progressionOptions',{slotId:x.slotId});
+        assert.equal(o.methods.filter(m=>m.active).length,1,x.slotId);
+        const to=o.methods.find(m=>m.editable&&!m.active);if(!to||done)continue;
+        const r=await ask('changeProgression',{slotId:x.slotId,method:to.id});
+        if(r.status!=='progression_changed'){console.log('SHARED_PROGRESSION kept',x.slotId,to.id,r.reason);continue;}
+        done=true;console.log('SHARED_PROGRESSION',x.slotId,x.method,'to',to.id,r.span);
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).methods.find(m=>m.active).id,to.id);
+        assert.equal((await ask('undoPlanChange',{operationId:r.operationId})).status,'plan_change_undone');
+    }
+    assert.ok(done,'one lift changed');
+});
+
 test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;

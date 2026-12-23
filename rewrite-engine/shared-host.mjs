@@ -26,9 +26,11 @@ import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,strengthSelections} from './strength-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
+import {methodTip} from './logger-tip.mjs';
+import {progressionSheetModel,methodRequest} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
-import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -227,6 +229,19 @@ function plannedSets(rows){
             rir:Number.isFinite(t.rir)?t.rir:null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null,done:row.status==='performed'});
     }
     return [...by].filter(([,x])=>x.sets.length).map(([slotId,x])=>({slotId,...x}));
+}
+// The lift's method and the logger's tip for it, as the web shows them.
+function withTip(x,session){
+    const p=session.exercises.find(e=>e.slotId===x.slotId)?.prescription,set=x.sets[0],method=methodKey(p);
+    const range=Array.isArray(p?.reps)&&p.reps[0]!==p.reps[1]?p.reps:null;
+    return {...x,method,tip:methodTip({method,range,target:{load:set.load,reps:set.reps,rir:set.rir}})};
+}
+// One lift of the plan by its slot: the day and lift its next planned week holds.
+function plannedLift(s,slotId){
+    const plan=s?.view?.plan;
+    for(const w of plan?.weeks??[])if(w.status==='planned')for(const d of w.sessions){
+        const e=d.exercises.find(x=>x.slotId===slotId);if(e)return {plan,dayId:d.dayId,exerciseId:e.exerciseId};}
+    return null;
 }
 async function selectPlan(session,planId){
     const s=await session.read();
@@ -507,10 +522,38 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
             const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
-            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
+            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows).map(x=>withTip(x,s.view.nextSession.session))};
         },
         // The next workout's time, lifts, and what fits in less time.
         sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
+        // The ways this lift can progress, and which one it uses now.
+        progressionOptions:async({slotId}={})=>{
+            const at=plannedLift(await session.read(),slotId);
+            if(!at)return {status:'progression_unavailable',reason:'NO_PLANNED_SESSION',methods:[]};
+            const m=progressionSheetModel(at);
+            return {status:'progression_ready',slotId,note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable}))};
+        },
+        // Changes it for the weeks still to come, reviewed and accepted in one
+        // call: the host's button is the lifter's acceptance. A week the engine
+        // won't change stays as planned, as in the web's sheet.
+        changeProgression:async({slotId,method}={})=>{
+            const skip=[];
+            for(let i=0;i<6;i++){
+                const s=await session.read(),at=plannedLift(s,slotId),q=at&&methodRequest(at,method,skip);
+                if(!q)return {status:'progression_not_changed',reason:at?'NOTHING_TO_CHANGE':'NO_PLANNED_SESSION'};
+                const {span,...req}=q,r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
+                if(r?.status==='operation_review'){
+                    const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+                    if(a?.status!=='transaction_committed')return {status:'progression_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+                    const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+                    return {status:'progression_changed',span,partly:skip.length>0,operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
+                }
+                const week=r?.detail?.weekId??(r?.reason==='PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED'?req.prescriptionEdit?.weekId:null);
+                if(!week)return {status:'progression_not_changed',reason:r?.reason??'REFUSED'};
+                skip.push(week);
+            }
+            return {status:'progression_not_changed',reason:'KEPT_AS_PLANNED'};
+        },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
         // Refresh, restart or duplicate one plan as the web Plan screen does, in

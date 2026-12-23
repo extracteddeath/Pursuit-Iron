@@ -14,6 +14,9 @@ import iron.shared.LoggedSet
 import iron.shared.CatalogLift
 import iron.shared.PlannedLift
 import iron.shared.PlannedSet
+import iron.shared.SessionLength
+import iron.shared.SessionPreview
+import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
 import io.github.extracteddeath.pursuitiron.model.WarmupTarget
 
 object EngineTargets {
@@ -52,6 +55,35 @@ object EngineTargets {
       primaryMuscles = lift.primaryMuscles.map(::plain), secondaryMuscles = lift.secondaryMuscles.map(::plain),
     ), planned, loadStep)
 
+  /**
+   * The workout after its program changed, before anything is logged: the lift
+   * in [slotId], and any lift whose number of sets moved with it, take the new
+   * plan. The others keep what the lifter entered; a lift the plan dropped goes.
+   */
+  fun replan(exercises: List<WorkoutExercise>, preview: Map<String, PlannedLift>, slotId: String): List<WorkoutExercise> = exercises.mapNotNull { ex ->
+    if (':' !in ex.id) return@mapNotNull ex
+    val planned = preview[ex.slotId] ?: return@mapNotNull null
+    if (ex.swappedTo != null || ex.slotId != slotId && planned.size == ex.sets.count { !it.isUserAdded }) ex
+    else apply(ex, planned, ex.sets.firstOrNull()?.loadStepLbs ?: 5.0)
+  }.ifEmpty { exercises }
+
+  /** The engine's shorter version of a workout under way. Logged sets always stay. */
+  fun shorter(exercises: List<WorkoutExercise>, whole: SessionPreview, length: SessionLength): CoachGuardrails.ShortSessionPlan {
+    val left = length.keep.toMutableMap()
+    val picks = exercises.filter { ':' in it.id }.map { ex ->
+      val working = ex.sets.filter { it.type.countsTowardProgression }
+      val room = left[ex.slotId] ?: 0
+      val kept = if (length.status == "shorter") maxOf(working.count { it.isLogged }, minOf(working.size, room)) else working.size
+      left[ex.slotId] = (room - kept).coerceAtLeast(0)
+      CoachGuardrails.ShortSessionSelection(ex.id, ex.name, working.size, kept, CoachGuardrails.ShortSessionReason.Ordinary)
+    }
+    return CoachGuardrails.ShortSessionPlan(
+      maximumMinutes = length.minutes, originalSeconds = whole.seconds, estimatedSeconds = length.seconds ?: whole.seconds,
+      omittedSets = picks.sumOf { it.omittedSets }, protectedCount = picks.count { it.selectedSets > 0 }, selections = picks,
+      exceedsBudgetWithProtectedOnly = length.status !in setOf("fits", "shorter"),
+    )
+  }
+
   private fun plain(id: String) = id.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
   private fun withSets(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double): WorkoutExercise {
@@ -81,6 +113,7 @@ object EngineTargets {
     }
     return exercise.copy(
       sets = sets,
+      tip = (planned as? PlannedLift)?.tip,
       warmups = (planned as? PlannedLift)?.warmups.orEmpty().map { w -> WarmupTarget(w.load?.let { if (w.unit == "kg") it * LB_PER_KG else it }, w.reps, w.restSeconds) },
       setSummary = "${sets.size} × ${sets.first().reps} @ ${sets.first().rir} RIR",
       defaultRestSeconds = planned.firstOrNull()?.restSeconds ?: exercise.defaultRestSeconds,

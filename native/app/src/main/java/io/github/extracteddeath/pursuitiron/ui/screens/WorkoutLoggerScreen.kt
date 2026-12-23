@@ -161,6 +161,8 @@ fun WorkoutLoggerScreen(
     onOpenProgressionRules: () -> Unit = {},
     onCloseProgressionRules: () -> Unit = {},
     onSelectProgressionMethod: (ProgressionMethod) -> Unit = {},
+    engineProgression: io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.EngineProgression? = null,
+    onChangeEngineProgression: (iron.shared.ProgressionChange) -> Unit = {},
     onOpenCalculatorsForSet: (String) -> Unit = {},
     onCloseCalculators: () -> Unit = {},
     onApplyCalculatorWeight: (String, Int) -> Unit = { _, _ -> },
@@ -660,7 +662,17 @@ fun WorkoutLoggerScreen(
         }
 
         // Interactive Progression Rules & Engine Switcher Sheet
-        if (uiState.showProgressionRulesSheet) {
+        if (uiState.showProgressionRulesSheet && uiState.isEngineLift(activeExercise)) {
+            EngineProgressionSheet(
+                exercise = activeExercise,
+                planId = uiState.engineWorkoutPlanId.orEmpty(),
+                afterWorkout = uiState.hasActiveWorkout,
+                waiting = uiState.pendingProgression,
+                progression = engineProgression,
+                onChange = onChangeEngineProgression,
+                onDismiss = onCloseProgressionRules,
+            )
+        } else if (uiState.showProgressionRulesSheet) {
             ProgressionRulesSheet(
                 exercise = activeExercise,
                 bestE1rmLbs = uiState.recordFor(activeExercise)?.bestE1rmLbs ?: 0,
@@ -1098,6 +1110,11 @@ private fun WorkoutLoggerBody(
                     )
                 }
             }
+        }
+
+        // What to aim for, in the engine's words.
+        uiState.activeTip?.let { tip ->
+            item(key = "coach_tip_${activeExercise.id}") { CoachTipCard(tip) }
         }
 
         // Conditional Smart Auto-Progression / Fatigue Alert Banner

@@ -135,4 +135,43 @@ class EngineTargetsTest {
     assertEquals(listOf("d1:cable_curl" to null, "d1:cable_curl" to "machine-curl"), logged.map { it.slotId to it.swappedTo })
     assertEquals(listOf(listOf(1), listOf(1, 2)), logged.map { l -> l.sets.map { it.position } })
   }
+
+  private fun engineLift(slot: String, sets: Int, logged: Int = 0) = EngineTargets.apply(
+    SampleWorkout.exercises.first().copy(id = slot),
+    PlannedLift(List(sets) { PlannedSet(100.0, "lb", 8, 2, 120, it < logged) }, emptyList(), iron.shared.LoggerTip("Chase reps.", "Hit the top of 6–8.")),
+  )
+
+  @Test
+  fun anEngineLiftGetsTheEnginesTipAndNoOtherAdvice() {
+    // Far easier than the goal, and well short of it: the phone's rules would comment on both.
+    val lift = engineLift("d1:row", 3).let { ex -> ex.copy(sets = ex.sets.mapIndexed { n, s -> if (n == 2) s else s.copy(isLogged = true, reps = if (n == 0) 14 else 2, rir = if (n == 0) 5 else 0, rirRated = true) }) }
+    val state = PursuitUiState(workoutExercises = listOf(lift, lift.copy(id = "d1:curl")), engineWorkoutPlanId = "plan")
+    assertEquals("Chase reps.", state.activeTip?.title)
+    assertEquals(null, state.activeSmartAlert)
+    assertEquals(listOf(null, null), state.activeEngineEvaluation.let { listOf(it.liveAdjustment, it.adaptiveRestAdvice) })
+    assertEquals(0, state.sessionReadiness.recommendedRirBuffer)
+    assertEquals("done", null, state.copy(workoutExercises = listOf(engineLift("d1:row", 2, logged = 2))).activeTip)
+    assertEquals("not the program's", null, state.copy(engineWorkoutPlanId = null).activeTip)
+  }
+
+  @Test
+  fun aChangedProgramReplansOnlyWhatChanged() {
+    val typed = engineLift("d1:curl", 3).let { ex -> ex.copy(sets = ex.sets.map { it.withLoad(45.0) }) }
+    val added = SampleWorkout.exercises.last().copy(id = "mine")
+    val preview = mapOf("d1:row" to PlannedLift(List(5) { PlannedSet(150.0, "lb", 5, 1, 180, false) }, emptyList()), "d1:curl" to PlannedLift(List(3) { PlannedSet(30.0, "lb", 10, 2, 60, false) }, emptyList()))
+    val after = EngineTargets.replan(listOf(engineLift("d1:row", 3), typed, engineLift("d1:gone", 2), added), preview, "d1:row")
+    assertEquals(listOf("d1:row", "d1:curl", "mine"), after.map { it.id })
+    assertEquals(listOf(5, 150, 45), listOf(after[0].sets.size, after[0].sets.first().weightLbs, after[1].sets.first().weightLbs))
+  }
+
+  @Test
+  fun aShorterVersionIsTheEnginesAndKeepsLoggedSets() {
+    val lifts = listOf(engineLift("d1:row", 4), engineLift("d1:curl", 3, logged = 2), engineLift("d1:raise", 3))
+    val whole = iron.shared.SessionPreview("Pull", 3600, 10, emptyList(), emptyList())
+    val plan = EngineTargets.shorter(lifts, whole, iron.shared.SessionLength(30, "shorter", 1700, 4, mapOf("d1:row" to 3, "d1:curl" to 1, "d1:raise" to 0)))
+    assertEquals(listOf(3, 2, 0), plan.selections.map { it.selectedSets })
+    assertEquals(listOf(5, 60, 29), listOf(plan.omittedSets, plan.originalMinutes, plan.estimatedMinutes))
+    assertEquals(0, EngineTargets.shorter(lifts, whole, iron.shared.SessionLength(60, "fits", null, null, emptyMap())).omittedSets)
+    assertEquals(true, EngineTargets.shorter(lifts, whole, iron.shared.SessionLength(20, "too_short", null, null, emptyMap())).exceedsBudgetWithProtectedOnly)
+  }
 }

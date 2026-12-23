@@ -304,8 +304,8 @@ data class PlannedSet(val load: Double?, val unit: String, val reps: Int?, val r
 /** A warm-up the plan issues before a main lift. load is null until the lift has a weight. */
 data class PlannedWarmup(val load: Double?, val unit: String, val reps: Int, val restSeconds: Int?)
 
-/** One lift's working sets in order, and its planned warm-ups. */
-class PlannedLift(sets: List<PlannedSet>, val warmups: List<PlannedWarmup>) : List<PlannedSet> by sets
+/** One lift's working sets in order, its planned warm-ups, and the logger's tip for it. */
+class PlannedLift(sets: List<PlannedSet>, val warmups: List<PlannedWarmup>, val tip: LoggerTip? = null) : List<PlannedSet> by sets
 
 /**
  * The next workout's sets per engine slot (or the active workout's), as the
@@ -334,6 +334,6 @@ suspend fun SharedEngine.previewWorkout(maximumMinutes: Int? = null): Map<String
         reps = p("reps")?.intOrNull, rir = p("rir")?.intOrNull, restSeconds = p("restSeconds")?.intOrNull,
         done = p("done")?.booleanOrNull ?: false,
       )
-    }, warmups)
+    }, warmups, (o["tip"] as? JsonObject)?.let { t -> LoggerTip((t["t"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (t["d"] as? JsonPrimitive)?.contentOrNull.orEmpty()) })
   }.toMap()
 }

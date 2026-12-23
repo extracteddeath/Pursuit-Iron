@@ -8,6 +8,8 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.changeProgression
+import iron.shared.progressionOptions
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.engine.engineLiftId
 import iron.shared.previewWorkout
@@ -223,6 +225,8 @@ data class PursuitUiState(
     /** The time the workout under way was shortened to; null for all of it. */
     val workoutMinutes: Int? = null,
     val todaySwaps: io.github.extracteddeath.pursuitiron.engine.TodaySwaps? = null,
+    /** A progression change chosen mid-workout; the engine takes it once the workout is over. */
+    val pendingProgression: iron.shared.ProgressionChange? = null,
     val selectedMood: ReadinessMood = ReadinessMood.Fresh,
     val outlineExpanded: Boolean = true,
     /** The engine's days for this week; empty means the logged workouts say (WorkoutHistory.weekStrip). */
@@ -377,8 +381,15 @@ data class PursuitUiState(
     val activeSupersetPartner: SupersetPartnerInfo?
         get() = WorkoutFocusEngine.findSupersetPartner(workoutExercises, activeExerciseIndex)
 
+    /** The engine planned this lift, so its weights, reps and progression are the engine's alone. */
+    fun isEngineLift(exercise: WorkoutExercise) = engineWorkoutPlanId != null && ':' in exercise.id
+
+    /** The engine's tip for the open lift, until its sets are done. */
+    val activeTip: iron.shared.LoggerTip?
+        get() = activeExercise.takeIf { ex -> isEngineLift(ex) && ex.sets.any { !it.isLogged } }?.tip
+
     val activeSmartAlert: SmartAlert?
-        get() = WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
+        get() = if (isEngineLift(activeExercise)) null else WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
@@ -397,11 +408,12 @@ data class PursuitUiState(
             ).let { local ->
                 // The engine that built this workout sets the next weight and reps, so the
                 // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
-                if (engineWorkoutPlanId == null || ':' !in activeExercise.id || activeExercise.percentageScheme != null) local
+                if (!isEngineLift(activeExercise) || activeExercise.percentageScheme != null) local
                 else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
                     local.copy(
                         shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
                         whyDetail = "Your next weight and reps for this lift come from the sets you log here.", perSetAdvice = emptyMap(),
+                        liveAdjustment = null, adaptiveRestAdvice = null, repFlexBridge = null,
                     )
                 }
             }
@@ -410,7 +422,8 @@ data class PursuitUiState(
     val sessionReadiness: CoachGuardrails.ReadinessAssessment
         get() = CoachGuardrails.reviewSessionReadiness(
             mood = selectedMood,
-            exercises = workoutExercises,
+            // How a workout the engine planned went is the engine's to judge.
+            exercises = if (engineWorkoutPlanId != null) emptyList() else workoutExercises,
             activeInjuries = injuries,
         )
 
@@ -693,6 +706,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     }
                     else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
                     else if (extra > 0) postNotice("$extra added set${if (extra == 1) " is" else "s are"} saved on this phone only; the engine records the planned sets")
+                    if (r.recorded) applyPendingProgression()
                 }
                 .onFailure { postNotice("Saved on this phone; the engine couldn't record it right now") }
         }
@@ -757,6 +771,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         viewModelScope.launch {
+            applyPendingProgression()
             // On fixed weekdays the engine starts a workout only on its own day,
             // so training on another day moves it to today.
             val moved = kotlinx.coroutines.withContext(Dispatchers.Default) { runCatching { engine().trainToday() }.getOrNull() }
@@ -2603,7 +2618,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     if (next) {
                         loggedNow = true
                         val drift = set.rirDriftInfo
-                        driftHint = when (drift.drift) {
+                        // An unrated set only holds its goal, so it says nothing about effort.
+                        driftHint = if (set.shownRir == null) "" else when (drift.drift) {
                             RirDrift.OnTarget -> "on goal"
                             RirDrift.Easier -> "+${drift.delta} easy"
                             RirDrift.Harder -> "${-drift.delta} harder"
@@ -2643,7 +2659,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         val rpSuffix = if (set.restPauseClusters.isNotEmpty()) {
                             " + RP ${set.restPauseClusters.joinToString("+")}"
                         } else ""
-                        setNumberLabel = "Set ${set.number} · ${set.weightLbs}×${set.reps}$rpSuffix ($driftHint)$prBadgeNote"
+                        setNumberLabel = "Set ${set.number} · ${set.weightLbs}×${set.reps}$rpSuffix${if (driftHint.isEmpty()) "" else " ($driftHint)"}$prBadgeNote"
                         set.copy(
                             isLogged = true,
                             isPr = set.isPr || eval.achievedTypes.isNotEmpty(),
@@ -3408,7 +3424,65 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleTargetWhyExpanded() = _uiState.update { it.copy(targetWhyExpanded = !it.targetWhyExpanded) }
 
-    fun openProgressionRulesSheet(show: Boolean) = _uiState.update { it.copy(showProgressionRulesSheet = show) }
+    fun openProgressionRulesSheet(show: Boolean) {
+        val s = _uiState.value
+        _uiState.update { it.copy(showProgressionRulesSheet = show) }
+        _progression.value = null
+        if (!show || !s.isEngineLift(s.activeExercise)) return
+        val slot = s.activeExercise.slotId
+        viewModelScope.launch(Dispatchers.Default) {
+            val options = runCatching { engine().progressionOptions(slot) }.getOrNull()
+            _progression.value = EngineProgression(slot, options)
+        }
+    }
+
+    /** options is null when the program has no more sessions of the lift. */
+    data class EngineProgression(val slotId: String, val options: iron.shared.ProgressionOptions?)
+    private val _progression = MutableStateFlow<EngineProgression?>(null)
+    val progression: StateFlow<EngineProgression?> = _progression.asStateFlow()
+
+    /**
+     * Changes how a lift of the program progresses. Before the first logged set
+     * the workout takes it at once; after that it waits for the workout to end, as
+     * on the web, so logged sets are judged by the targets they were done to.
+     */
+    fun changeEngineProgression(change: iron.shared.ProgressionChange) {
+        _uiState.update { it.copy(showProgressionRulesSheet = false) }
+        val before = _uiState.value.pendingProgression
+        _uiState.update { it.copy(pendingProgression = change) }
+        if (_uiState.value.hasActiveWorkout) {
+            postNotice("${change.label} after this workout", "Undo") { _uiState.update { it.copy(pendingProgression = before) } }
+            return
+        }
+        viewModelScope.launch {
+            if (!applyPendingProgression()) return@launch
+            val state = _uiState.value
+            val preview = withContext(Dispatchers.Default) { runCatching { engineWithGym(state).previewWorkout(state.workoutMinutes) }.getOrNull() } ?: return@launch
+            _uiState.update { s -> if (s.hasActiveWorkout) s else s.copy(workoutExercises = io.github.extracteddeath.pursuitiron.engine.EngineTargets.replan(s.workoutExercises, preview, change.slotId).map { WorkoutHistory.withLast(it, s.workoutHistory) }) }
+        }
+    }
+
+    /** Hands the engine the change waiting for it, if any. True when the program changed. */
+    private suspend fun applyPendingProgression(): Boolean {
+        val state = _uiState.value
+        val change = state.pendingProgression ?: return false
+        if (state.enginePlans[state.activeProgramId] != change.planId) return false
+        val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.getOrNull() }
+        if (r == null) { postNotice("The engine couldn't change this right now; it will try again before your next workout"); return false }
+        _uiState.update { if (it.pendingProgression == change) it.copy(pendingProgression = null) else it }
+        refreshEngineToday()
+        postNotice(
+            if (r.changed) "${change.label} for ${r.span.replaceFirstChar { it.lowercase() }.ifEmpty { "your upcoming sessions" }}" + if (r.partly) "; the other weeks stay as planned" else ""
+            else when (r.reason) {
+                "NOTHING_TO_CHANGE", "NO_PLANNED_SESSION" -> "Nothing to change: your upcoming sessions already do this"
+                "KEPT_AS_PLANNED" -> "The engine kept your upcoming sessions as planned"
+                "NO_SCHEME_START" -> "This lift's block has already started, so a scheme can only start with your next block"
+                "EXACT_PERCENTAGE_STOCK_REQUIRED" -> "Add this lift's equipment and weights to your gym first"
+                else -> "The engine couldn't make this change (${r.reason ?: "refused"})"
+            },
+        )
+        return r.changed
+    }
 
     fun switchActiveExerciseProgression(method: ProgressionMethod) {
         val prev = _uiState.value.workoutExercises

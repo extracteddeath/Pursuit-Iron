@@ -401,6 +401,8 @@ fun PursuitIronRoot(
                         onOpenProgressionRules = { viewModel.openProgressionRulesSheet(true) },
                         onCloseProgressionRules = { viewModel.openProgressionRulesSheet(false) },
                         onSelectProgressionMethod = viewModel::switchActiveExerciseProgression,
+                        engineProgression = viewModel.progression.collectAsStateWithLifecycle().value,
+                        onChangeEngineProgression = viewModel::changeEngineProgression,
                         onOpenCalculatorsForSet = { setId -> viewModel.openCalculatorsSheet(setId) },
                         onCloseCalculators = { viewModel.openCalculatorsSheet(null) },
                         onApplyCalculatorWeight = viewModel::applyCalculatorWeight,
@@ -1023,6 +1025,8 @@ fun PursuitIronRoot(
                 )
             },
             onApplyShortSession = viewModel::applyShortSessionPlan,
+            engineWorkout = uiState.engineWorkoutPlanId != null,
+            preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value,
             onDismiss = { viewModel.openLineupSheet(false) },
         )
     }

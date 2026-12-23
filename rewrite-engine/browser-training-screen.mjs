@@ -1045,10 +1045,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return controller.readExerciseAlternatives({workspaceRevision,planId:current.selectedPlanId,weekId,dayId,slotId,
                 gymId,catalog:EXERCISES,asOf:clock().wallMs});
         }),
-        readLiveAdditionOptions:({workspaceRevision,workoutRevision}={})=>exclusive(async()=>{
+        // outsidePlan: extra work beyond today's plan, logged as done (scheduled-workout).
+        readLiveAdditionOptions:({workspaceRevision,workoutRevision,outsidePlan}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
-            return controller.readLiveAdditionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision});
+            return controller.readLiveAdditionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,...(outsidePlan===true?{outsidePlan:true}:{})});
         }),
         readLiveSubstitutionOptions:({workspaceRevision,workoutRevision,sourceSlotId}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
@@ -1087,11 +1088,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewLiveExerciseAddition:({workspaceRevision,workoutRevision,choice}={})=>exclusive(async()=>{
+        reviewLiveExerciseAddition:({workspaceRevision,workoutRevision,choice,outsidePlan}={})=>exclusive(async()=>{
             additionReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             const reviewed=await controller.reviewLiveExerciseAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,
-                choice:{...structuredClone(choice),slotId:'live-add:'+newId()}});
+                choice:{...structuredClone(choice),slotId:'live-add:'+newId()},...(outsidePlan===true?{outsidePlan:true}:{})});
             if(reviewed.status==='live_exercise_addition_review')additionReview={workspaceRevision,review:structuredClone(reviewed),request:null};
             return reviewed;
         }),

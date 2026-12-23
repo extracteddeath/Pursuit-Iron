@@ -1857,15 +1857,19 @@ async function exactAutomaticEffortReplay(plan,construction,{allowPristine=false
                 const index=target.exercises.findIndex(e=>e.slotId===row.slotId),ref=target.exercises[index];
                 if(!ref)return null;
                 if(same(ref,row))continue;
+                // An effort edit, a progression method edit, or both: the same
+                // exercise, sets and reps as the canonical row.
+                const rp=row.reviewedPrescription,method=rp?.method;
                 if(old.status!=='planned'||row.userOwned!==true||row.protected||ref.userOwned||ref.protected||
-                    row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
-                    row.reviewedPrescription.progression!=='engine'||row.reviewedPrescription.method!==undefined||
-                    Object.keys(row.reviewedPrescription).sort().join(',')!=='policyVersion,progression'||
+                    rp?.policyVersion!=='reviewed-program-prescription-v1'||rp.progression!=='engine'||
+                    Object.keys(rp).sort().join(',')!==(method===undefined?'policyVersion,progression':'method,policyVersion,progression')||
+                    method!==undefined&&method!==row.prescription.progressionMethod||
                     locks.has(row.slotId)||ref.exerciseId!==row.exerciseId||ref.sets!==row.sets||
-                    !same(ref.prescription.reps,row.prescription.reps)||ref.prescription.rir===row.prescription.rir||
-                    ref.prescription.progressionMethod!==row.prescription.progressionMethod)return null;
+                    !same(ref.prescription.reps,row.prescription.reps)||
+                    ref.prescription.rir===row.prescription.rir&&ref.prescription.progressionMethod===row.prescription.progressionMethod||
+                    method===undefined&&ref.prescription.progressionMethod!==row.prescription.progressionMethod)return null;
                 const replay=reviewedProgramPrescription({...base,status:'planned',protectedSlotIds:[...locks]},target,ref,catalog,
-                    {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir});
+                    {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,...(method!==undefined?{method}:{})});
                 if(!replay||!same(replay,row))return null;
                 target.exercises[index]=replay;locks.add(row.slotId);edited.push({weekId:old.id,slotId:row.slotId});
             }

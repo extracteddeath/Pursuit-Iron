@@ -860,3 +860,21 @@ test('a builder draft previews the program it creates',{timeout:900000},async()=
     const refused=await ask('previewPlanFromDraft',{...draft,lifts:{squat:{on:true,imp:'normal',n:5,variant:0}}});
     assert.equal(refused.status,'builder_request_refused');assert.match(refused.message,/^Squat has/);
 });
+
+test('a program with a changed progression method refreshes, duplicates and restarts',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,phases:[{phase:'hypertrophy_accumulation',weeks:5}]})).status,'transaction_committed');
+    const q=(await ask('previewWorkout')).exercises,slot=q[2].slotId;
+    const to=(await ask('progressionOptions',{slotId:slot})).methods.find(m=>m.editable&&!m.active);
+    assert.equal((await ask('changeProgression',{slotId:slot,method:to.id})).status,'progression_changed');
+    const methods=()=>ask('read').then(s=>s.view.plan.weeks.map(w=>w.sessions.flatMap(d=>d.exercises).find(e=>e.slotId===slot)?.prescription.progressionMethod));
+    const planId=(await ask('today')).program.planId;
+    // Refresh rebuilds the same program with the edit: nothing to change.
+    assert.equal((await ask('reconstructPlan',{planId,operation:'refresh'})).status,'plan_unchanged');
+    for(const operation of ['duplicate','restart']){
+        const r=await ask('reconstructPlan',{planId,operation});
+        assert.equal(r.status,'plan_changed',operation+' '+JSON.stringify(r));
+        assert.ok((await methods()).every(m=>m===to.id),operation+' keeps the changed method');
+    }
+});

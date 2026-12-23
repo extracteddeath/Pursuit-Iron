@@ -266,11 +266,14 @@ def change_progression(button):
     return None
 
 
-# A lift never logged: the change waits for the workout that gives it a weight.
-if change_progression('Apply after this workout'):
-    tap('#workout_progression_badge', settle=10)
-    expect('a change that waits', r'Waiting for this workout to end: .* progression')
-    back()
+# Nothing logged yet: the program takes the change now, and the lift shows it.
+began = time.time()
+picked = change_progression('Apply')
+if picked and find(picked.replace(' progression', ''), wait=240) is None:
+    problems.append('the change never reached the lift')
+print(f'-- the change took {time.time() - began:.0f} s', flush=True)
+shot('progression-changed')
+expect('the changed lift still has its targets', r'reps · \d RIR')
 tap('Previous exercise')
 
 # A workout under way stays on Today, and can be dropped.
@@ -311,6 +314,13 @@ expect('one set logged', r'\b1/\d+ sets')
 tap('Next exercise: One-Arm Dumbbell Row')
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
+# With sets logged the change waits for the workout to end.
+adb('logcat', '-c')
+tap('Previous exercise')
+if change_progression('Apply after this workout'):
+    tap('#workout_progression_badge', settle=10)
+    expect('a change that waits', r'Waiting for this workout to end: .* progression')
+    back()
 # A lift of the lifter's own, added for today.
 tap('Open workout lineup', settle=3)
 tap('Add exercise to today', scroll=3, settle=8)

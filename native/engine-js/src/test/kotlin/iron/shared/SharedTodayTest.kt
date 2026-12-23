@@ -171,7 +171,6 @@ class SharedTodayTest {
       assertTrue(lifts.toString(), lifts.values.all { it.tip != null && it.tip!!.title.isNotBlank() && it.tip!!.text.isNotBlank() })
       assertNull(engine.progressionOptions("d9:nothing"))
       assertTrue(engine.progressionOptions(lifts.keys.first())!!.schemes.isNotEmpty())
-      assertEquals("LOG_LIFT_FIRST", engine.progressionOptions(lifts.keys.first())!!.needs)
       engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 4, 25.0 to 1, 10.0 to 1, 5.0 to 1), null, 5.0, 80.0, 5.0))
       assertTrue(engine.recordWorkout(engine.previewWorkout()!!.map { (slot, sets) -> LoggedExercise(slot, sets.map { LoggedSet(it.load ?: 50.0, it.reps ?: 8, 2) }) }).recorded)
       val changed = lifts.keys.any { slot ->

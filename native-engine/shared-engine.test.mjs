@@ -1120,3 +1120,25 @@ test('program detail for a native host: the web Program detail screen\'s values'
     assert.equal(d.overview.weeks[0].done,1,JSON.stringify(d.overview.weeks));
     assert.equal(d.lifts.selected,Math.min(1,d.lifts.options.length-1));
 });
+
+test('your stats for a native host: the web You screen\'s numbers',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    let y=await ask('youStats');
+    assert.equal(y.status,'you_stats_ready',JSON.stringify(y));
+    assert.equal(y.workouts,0);assert.equal(y.lastWorkoutAt,null);assert.deepEqual(y.milestone,{target:1,progress:0});
+    assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
+    let w=await ask('startWorkout',{});
+    const e=w.exercises.find(x=>x.sets.some(s=>s.kind==='working'));
+    for(const x of e.sets){
+        if(x.kind!=='working'){w=await ask('skipSet',{rowId:x.rowId});continue;}
+        w=await ask('logSet',{rowId:x.rowId,load:100,reps:8,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    }
+    assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    y=await ask('youStats');
+    assert.equal(y.workouts,1);
+    assert.equal(y.workingSets,e.sets.filter(x=>x.kind==='working').length,JSON.stringify(y));
+    assert.equal(y.currentStreakWeeks,1);
+    assert.ok(Number.isFinite(y.lastWorkoutAt));
+    assert.deepEqual(y.milestone,{target:10,progress:0.1});
+});

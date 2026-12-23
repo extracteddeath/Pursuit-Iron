@@ -17,7 +17,7 @@ import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
 import {reviewInjuryReturnLoad,verifyIssuedInjuryReturnSource} from './injury-return.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
-import {reviewSessionReadiness} from './session-readiness.mjs';
+import {reviewSessionReadiness,readinessCheckIn,readinessModeFor} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads,reviewProductiveReentryCalibration,reviewOmittedProductiveCalibration} from './boundary-load.mjs';
 import {validTemporaryRecoveryRoster} from './continuous-policy.mjs';
@@ -892,8 +892,9 @@ function startWorkout(workspace,request,shadow){
     }
     const sharedStrengthMode=plan.preferences.sharedStrengthMode??'off';
     if(!['off','advisory','guard'].includes(sharedStrengthMode))return fail('INVALID_SHARED_STRENGTH_MODE');
-    const readinessMode=plan.preferences.readinessMode??'off';
-    if(!['off','advisory','review'].includes(readinessMode))return fail('INVALID_READINESS_MODE');
+    const savedReadinessMode=plan.preferences.readinessMode??'off';
+    if(!['off','advisory','review'].includes(savedReadinessMode))return fail('INVALID_READINESS_MODE');
+    const checkIn=readinessCheckIn(workspace.profileEvents,request.today),readinessMode=readinessModeFor(savedReadinessMode,checkIn);
     let readiness=null;
     if(readinessMode!=='off'){
         // Only the exact saved plan-local extension may provide current
@@ -905,7 +906,7 @@ function startWorkout(workspace,request,shadow){
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
         readiness=reviewSessionReadiness({session,catalog:readinessCatalog,
             budgets:plan.preferences.readinessBudgets,muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
-            coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,
+            coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,checkIn,
             workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId:today.next.id});
         if(readiness.status!=='readiness_ready')return fail('READINESS_EVIDENCE_UNRESOLVED',readiness);
         if(readinessMode==='review'&&readiness.reviewRequired&&

@@ -34,7 +34,8 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
     useEffect(()=>{
         let live=true;
         setReadiness(null);
-        if(!locked&&pid&&sid&&['advisory','review'].includes(mode)&&session?.readTodayReadiness){
+        // Off plans answer disabled, unless today's check-in was low.
+        if(!locked&&pid&&sid&&session?.readTodayReadiness){
             whenFree(()=>session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
                 .then(result=>{if(live)setReadiness(result);}).catch(()=>{});
         }

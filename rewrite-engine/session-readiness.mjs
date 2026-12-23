@@ -21,8 +21,19 @@ const points=(ex,d)=>{
 };
 const overlaps=(a,b)=>Object.entries(a?.muscles??{}).some(([m,v])=>v?.credit>=.5&&b?.muscles?.[m]?.credit>=.5);
 
+// Today's check-in from the saved profile events; the latest correction wins.
+// The profile index validates lineage; this reads only the scores.
+export function readinessCheckIn(profileEvents,date){
+    const e=(Array.isArray(profileEvents)?profileEvents:[]).findLast(x=>x?.type==='daily_checkin'&&x.value?.date===date);
+    return e?{date,energy:e.value.energy,sleep:e.value.sleep,soreness:e.value.soreness}:null;
+}
+// Readiness is opt-in per plan. A low check-in today is the lifter asking
+// for advice, so it turns on advisory readiness for that day only.
+export function readinessModeFor(mode,checkIn){
+    return mode==='off'&&checkIn&&['energy','sleep','soreness'].some(k=>checkIn[k]<=2)?'advisory':mode;
+}
 export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coachingReceipts=[],asOf,
-    budgets=defaults,muscleBudgets=[],workspaceRevision,planId,planRevision,sessionId}={}){
+    budgets=defaults,muscleBudgets=[],checkIn=null,workspaceRevision,planId,planRevision,sessionId}={}){
     if(!int(asOf,1,Number.MAX_SAFE_INTEGER)||!int(workspaceRevision,0,Number.MAX_SAFE_INTEGER)||
         !int(planRevision,1,Number.MAX_SAFE_INTEGER)||!key(planId)||!key(sessionId)||
         !Array.isArray(session?.exercises)||!int(session.exercises.length,1,30)||
@@ -119,6 +130,15 @@ export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coac
     });
     for(const [slotId,a] of overlap)if(a.hardSets>=2)signals.push({kind:'recent_overlapping_hard_work',
         slotId,hardSets:a.hardSets,workoutIds:[...a.workoutIds]});
+    // The lifter's own check-in for today. A low score asks for a review of
+    // the session options; the lifter decides. It never changes the plan.
+    if(checkIn!==null){
+        const scores=['energy','sleep','soreness'];
+        if(!checkIn||typeof checkIn.date!=='string'||scores.some(k=>!int(checkIn[k],1,5)))return fail('INVALID_READINESS_CHECKIN');
+        const low=scores.filter(k=>checkIn[k]<=2);
+        if(low.length)signals.push({kind:'self_reported_low_readiness',date:checkIn.date,low,
+            energy:checkIn.energy,sleep:checkIn.sleep,soreness:checkIn.soreness});
+    }
     if(missing.length)signals.push({kind:'unreplayed_recent_history',receiptIds:missing.slice(0,30),count:missing.length});
     return {status:'readiness_ready',policyVersion:'session-readiness-v1',workspaceRevision,planId,planRevision,
         sessionId,asOf,reviewRequired:signals.length>0,historyComplete:missing.length===0,

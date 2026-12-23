@@ -47,7 +47,7 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {reviewSessionReadiness} from './session-readiness.mjs';
+import {reviewSessionReadiness,readinessCheckIn,readinessModeFor} from './session-readiness.mjs';
 import {restoreWorkout,reviewLiveSubstitutionUndo,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry,planCustomCatalog} from './custom-exercise-catalog.mjs';
@@ -1148,14 +1148,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const calendar=calendarToday(plan,today);
             if(calendar.status!=='calendar_ready'||calendar.next?.id!==sessionId||calendar.next?.status!=='planned')
                 return refused('TODAY_READINESS_SESSION_STALE');
-            const mode=plan.preferences.readinessMode??'off';
+            const checkIn=readinessCheckIn(w.profileEvents,today),mode=readinessModeFor(plan.preferences.readinessMode??'off',checkIn);
             if(!['advisory','review'].includes(mode))return {status:'today_readiness_disabled',workspaceRevision,planId,planRevision,sessionId,today};
             const session=plan.weeks.find(x=>x.id===calendar.next.weekId)?.sessions.find(x=>x.dayId===calendar.next.dayId);
             const exactCatalog=session?.exercises.some(e=>e.exerciseId.startsWith('custom:'))?planCustomCatalog(plan,catalog):catalog;
             if(!session||!exactCatalog)return refused('TODAY_READINESS_CATALOG_REQUIRED');
             const review=reviewSessionReadiness({session,catalog:exactCatalog,budgets:plan.preferences.readinessBudgets,
                 muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:w.finishedWorkouts??[],coachingReceipts:w.coachingReceipts??[],
-                asOf,workspaceRevision,planId,planRevision,sessionId});
+                checkIn,asOf,workspaceRevision,planId,planRevision,sessionId});
             if(review.status!=='readiness_ready')return {status:'today_readiness_unavailable',reason:review.reason,workspaceRevision,planId,planRevision,sessionId,today};
             return {status:'today_readiness_ready',workspaceRevision,planId,planRevision,sessionId,today,mode,review,mayAutoApply:false};
         },
@@ -2171,7 +2171,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async reviewProfileChange({workspaceRevision,id,at,type,value,previousEventId}={}){
             const w=await store.read();
-            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite'].includes(type))return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
+            // A new custom lift may be made during a workout, to be added to it; the
+            // workout keeps its own copy of each lift it holds, so edits wait.
+            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite','daily_checkin','block_focus'].includes(type)&&
+                !(type==='custom_exercise'&&previousEventId===null))return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
             if(type==='exercise_goal'){
                 const performance=reviewScheduledPerformance(w);
                 if(performance.status!=='performance_review')return performance;
@@ -2192,6 +2195,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...(type==='custom_exercise'?{customExercise:after.customExercises.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
                 ...(type==='exercise_favorite'?{exerciseFavorite:after.exerciseFavorites.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
                 ...(type==='exercise_setup'?{exerciseSetup:after.exerciseSetups.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
+                ...(type==='daily_checkin'?{dailyCheckIn:after.dailyCheckIns.find(x=>x.date===request.event.value.date)}:{}),
+                ...(type==='block_focus'?{blockFocus:after.blockFocus.find(x=>x.planId===request.event.value.planId)??null}:{}),
                 ...(type==='legacy_note_link'?{legacyNoteLink:after.legacyNoteLinks.find(x=>x.sourceExerciseId===request.event.value.sourceExerciseId)}:{})}};
             return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },

@@ -999,7 +999,7 @@ export class WorkoutAdapter extends Adapter{
             const workoutId=this.active.workoutId;
             const res=await this.ev('finish');
             if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
-            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'create',text:st.finNote.trim()}));
+            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'save',text:st.finNote.trim()}));
             this.setState({saved:true,sheet:null});
             this.ctx.go('Recap',{workoutId,performance:res.performance??null});
         };
@@ -1080,7 +1080,7 @@ export class WorkoutAdapter extends Adapter{
             savePin:()=>this.savePin(ex),
             _unused:async()=>{const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
                 const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-                    ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+                    ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
                 if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
             finStats:[{v:doneAll+'/'+workAll,l:'working sets'},{v:Math.round(vol/100)/10+'k',l:unit+' moved'},{v:'—',l:'PRs'}],
             finEarly:!allDone,finEarlyTxt:(workAll-doneAll)+' sets not logged will be saved as omitted, not failed. Progression, volume and streaks ignore them.',
@@ -1119,7 +1119,7 @@ export class WorkoutAdapter extends Adapter{
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
         const p=pins[0];if(!p&&!text)return;
         const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-            ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+            ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
         if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
     }
     // Android "Progression engine" sheet for the current lift. Plan edits are

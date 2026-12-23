@@ -1010,3 +1010,24 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     assert.equal(w.exercises.find(q=>q.slotId===e.slotId).sets.find(x=>x.rowId===a.live.rowId).target.load,a.live.to.load);
 });
+
+test('the live logger keeps a lift\'s pinned note and the workout\'s note',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
+    let w=await ask('startWorkout',{});
+    const lift=w.exercises.find(e=>e.sets.some(x=>x.kind==='working'));
+    assert.equal(lift.note,null);
+    w=await ask('pinNote',{exerciseId:lift.exerciseId,text:'Seat on 4'});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal(w.exercises.find(e=>e.slotId===lift.slotId).note,'Seat on 4');
+    w=await ask('pinNote',{exerciseId:lift.exerciseId,text:'Seat on 5'});
+    assert.equal(w.exercises.find(e=>e.slotId===lift.slotId).note,'Seat on 5');
+    for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+    w=await ask('logSet',{rowId:lift.sets.find(x=>x.kind==='working').rowId,load:100,reps:8,rir:2});
+    const done=await ask('finishWorkout',{note:'Felt strong'});
+    assert.equal(done.status,'workout_finished');
+    const notes=(await host.call('readWorkoutNotes',{workspaceRevision:(await ask('read')).workspaceRevision,workoutId:done.workoutId})).result;
+    assert.ok(JSON.stringify(notes).includes('Felt strong'),JSON.stringify(notes).slice(0,300));
+    assert.equal((await ask('pinNote',{exerciseId:lift.exerciseId,text:''})).status,'note_saved','an empty note removes the pin');
+});

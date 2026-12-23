@@ -312,6 +312,12 @@ test('a lift\'s tip and its progression, for a native host',{timeout:900000},asy
         const first=(await ask('previewWorkout')).exercises.find(y=>y.slotId===x.slotId).sets;
         assert.ok(first.every(y=>y.load>0&&y.load<200),JSON.stringify(first));
         assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
+        // Clearing it takes its starting weight with it; undo brings both back.
+        const cleared=await ask('changeProgression',{slotId:x.slotId,scheme:null});
+        assert.equal(cleared.status,'progression_changed',JSON.stringify(cleared));
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active),undefined);
+        assert.equal((await ask('undoPlanChange',{operationId:cleared.operationId})).status,'plan_change_undone');
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
         console.log('SHARED_PROGRESSION scheme',x.slotId,to.key);set=true;break;
     }
     assert.ok(set,JSON.stringify(strength.map(x=>x.slotId)));

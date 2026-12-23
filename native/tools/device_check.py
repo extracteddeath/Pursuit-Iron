@@ -315,7 +315,7 @@ tap('Next exercise: One-Arm Dumbbell Row')
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
 # With sets logged the change waits for the workout to end.
-adb('logcat', '-c')
+adb('logcat', '-b', 'main', '-c')
 tap('Previous exercise')
 if change_progression('Apply after this workout'):
     tap('#workout_progression_badge', settle=10)

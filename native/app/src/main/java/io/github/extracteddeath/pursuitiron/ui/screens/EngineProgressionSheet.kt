@@ -111,7 +111,8 @@ internal fun EngineProgressionSheet(
                             Choice(w.title, listOf(w.summary, w.rule), selected = way == w.id, active = w.active && currentScheme == null, enabled = w.editable || w.active) { way = w.id }
                         }
                         val to = options.ways.find { it.id == way }
-                        Button(
+                        // A main lift can have its method set by the program: nothing to apply then.
+                        if (options.ways.any { it.editable && !it.active }) Button(
                             onClick = { to?.let { onChange(ProgressionChange(planId, slot, "${exercise.name} · ${it.title}", method = it.id)) } },
                             enabled = to != null && to.editable && !to.active,
                             shape = RoundedCornerShape(50),

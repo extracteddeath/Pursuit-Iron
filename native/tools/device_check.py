@@ -313,7 +313,7 @@ log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
 # A lift of the lifter's own, added for today.
 tap('Open workout lineup', settle=3)
-tap('Add exercise', scroll=3, settle=8)
+tap('Add exercise to today', scroll=3, settle=8)
 if tap('New custom lift', wait=40):
     tap('Name'); adb('shell', 'input', 'text', 'My%scurl')
     tap('Based on'); adb('shell', 'input', 'text', 'hammer'); time.sleep(3)

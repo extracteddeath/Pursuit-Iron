@@ -68,6 +68,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     }
     return Object.freeze({
         read:()=>exclusive(read),
+        // The screen as the last read left it (every accepted event reads it
+        // again), for a caller that just made one. Read-only: never change it.
+        lastRead:()=>screen,
         acceptEffortRecovery:({review,accepted}={})=>exclusive(async()=>{
             const current=await read();
             if(accepted!==true||current.status!=='training_screen_effort_recovery_required'||JSON.stringify(current.effortRecovery)!==JSON.stringify(review))return refuse('EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');

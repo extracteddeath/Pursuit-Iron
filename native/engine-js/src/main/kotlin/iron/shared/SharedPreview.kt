@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
 data class PreviewLift(val slotId: String, val name: String, val sets: Int, val dose: String, val rir: Int?, val restSeconds: Int, val seconds: Int)
 
 /** status is fits (all of it already does), shorter, too_short or unavailable. keep is sets per slot, 0 for a lift left out. */
-data class SessionLength(val minutes: Int, val status: String, val seconds: Int?, val sets: Int?, val keep: Map<String, Int>)
+data class SessionLength(val minutes: Int, val status: String, val seconds: Int?, val sets: Int?, val keep: Map<String, Int>, val reason: String? = null)
 
 /** revision grows with every saved change, so an older answer can be told from a newer one. */
 data class SessionPreview(val revision: Int, val title: String, val seconds: Int, val sets: Int, val lifts: List<PreviewLift>, val lengths: List<SessionLength>)
@@ -36,7 +36,7 @@ suspend fun SharedEngine.sessionPreview(minutes: List<Int> = emptyList()): Sessi
     },
     lengths = (r["lengths"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map {
       SessionLength(it.int("minutes") ?: 0, it.str("status").orEmpty(), it.int("seconds"), it.int("sets"),
-        (it["keep"] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.intOrNull ?: 0 }.orEmpty())
+        (it["keep"] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.intOrNull ?: 0 }.orEmpty(), it.str("reason"))
     },
   )
 }

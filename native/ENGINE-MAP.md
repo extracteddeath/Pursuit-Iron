@@ -81,10 +81,10 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 | ProgressionEngine.kt | logger-tip, progression-view (shared-host `previewWorkout`, `progressionOptions`, `changeProgression`) | OrdinaryDoubleProgression, StrengthProgression (tested) | Engine lifts done; still advises on workouts the engine didn't plan |
 | StrengthSchemes.kt | percentage-prescription, strength-intensity-curve, training-max, gzclp/nsuns/ramp-volume/texas/wave-progression, strength-scheme | StrengthPrescription (curve), StrengthProgression | Port training-max and percentage-prescription, then one scheme at a time |
 | CoachGuardrails.kt | session-preview (shorter versions), injury-adjustment, session-readiness | Nothing | Shorter versions done for engine workouts; injuries and readiness next |
-| ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Plan, Progress, Coach and Recap set cards use the engine's `planWeeks`; the builder preview and program details still use this file |
+| ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Plan, Progress, Coach and Recap set cards use the engine's `planWeeks`, and program details its blocks; the builder preview, the editor and programs the engine did not build still use this file |
 | GoalPrescriptionEngine.kt | construct-week, construct-cycle | GuidedBuilder, BuilderReview (builder steps and eligibility only) | Port construct-week; the builder must call it |
-| PrRecordEngine.kt | performance-records | Nothing | Port performance-records |
-| LiftAnalyticsEngine.kt | continuous-history, performance-records | Nothing | Reads saved history (WorkoutHistory) now; switch to the engine's records |
+| PrRecordEngine.kt | performance-records (shared-host `recap`, `liftInfo`) | Nothing | Recap and lift sheet use the engine when it has every workout and set; the logger badge while logging and the You screen still use this file |
+| LiftAnalyticsEngine.kt | lift-info (shared-host `liftInfo`) | Nothing | Lift sheet done; this file covers lifts with workouts only the phone has |
 | ExerciseCatalog.kt | catalog-contract, custom-exercise-catalog, exercise-alternatives | Nothing | Exercise ids must match the web catalog before any history import |
 | WorkoutFocusEngine.kt | session-runtime, live-adjustment | OrdinarySetReplay, OrdinaryPairReplay, RestProjection, WorkoutDuration | Logger state should come from the replayed session |
 

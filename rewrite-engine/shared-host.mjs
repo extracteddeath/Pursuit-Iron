@@ -8,8 +8,11 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {consistencyModel} from './consistency-view.mjs';
+import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -29,6 +32,7 @@ import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
 import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
 import {readRecap} from './recap-view.mjs';
+import {setRecords} from './set-record.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
 import {methodTip} from './logger-tip.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
@@ -119,7 +123,16 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             current=await encodeWorkspace(EMPTY);onCommit(current.raw);return true;
         },
         compareAndSwap:(expected,next)=>swap(expected,next,false),
-        compareAndSwapRestore:(expected,next)=>swap(expected,next,true)
+        compareAndSwapRestore:(expected,next)=>swap(expected,next,true),
+        // The saved envelope as text, and taking over another store's state when
+        // that store began from exactly this one and every step it took went
+        // through these same write rules (a rehearsed workout, adopted once).
+        raw:()=>current?.raw??null,
+        adopt(fromRaw,other){
+            const to=other.raw();
+            if(!current||current.raw!==fromRaw||typeof to!=='string')return false;
+            return decodeWorkspace(to).then(next=>{if(current.raw!==fromRaw)return false;current=next;onCommit(next.raw);return true;});
+        }
     };
 }
 
@@ -309,9 +322,16 @@ async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
 }
 // A lift added for today only (a catalog or custom lift), as the web logger
 // adds one: the engine's addition options, its review, then the lifter's yes.
-async function addDuring(session,s,{exerciseId,sets}){
+// When today's plan has no room for it (time, sets, phase, or a second lift of
+// a movement), the lift is logged as extra work outside the plan: it was done.
+async function addDuring(session,s,lift){
+    const first=await addOnce(session,s,lift,false);
+    if(first.slotId||!/DOSE_OR_TIME|NOT_OFFERED|AUDITED_PRODUCTIVE|EXACT_LIVE_ADDITION_REQUIRED|CATALOG_OR_SCOPE/.test(first.reason??''))return first;
+    return addOnce(session,await session.read(),lift,true);
+}
+async function addOnce(session,s,{exerciseId,sets},outsidePlan){
     const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
-    const o=await session.readLiveAdditionOptions(at);
+    const o=await session.readLiveAdditionOptions({...at,...(outsidePlan?{outsidePlan:true}:{})});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
     const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
     if(!option)return {reason:o?.status==='live_addition_options_ready'?'ADDITION_NOT_OFFERED':o?.reason??'ADDITION_REFUSED'};
@@ -319,7 +339,7 @@ async function addDuring(session,s,{exerciseId,sets}){
     const choice={exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,
         load:sets[0].load,sets:Math.min(sets.length,10),reps:sets[0].reps,rir,restSeconds:option.restSeconds??90,
         ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
-    const review=await session.reviewLiveExerciseAddition({...at,choice});
+    const review=await session.reviewLiveExerciseAddition({...at,choice,...(outsidePlan?{outsidePlan:true}:{})});
     if(review?.status!=='live_exercise_addition_review')return {reason:review?.reason??'ADDITION_REFUSED'};
     const r=await session.acceptLiveExerciseAddition({workspaceRevision:s.workspaceRevision,review,accepted:true});
     return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'ADDITION_REFUSED'};
@@ -376,9 +396,10 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         if(to.slotId)logged.set(to.slotId,add.sets.map((x,n)=>({...x,position:n+1})));
         else refused.push({key:null,slotId:null,exerciseId:add.exerciseId,sets:add.sets.length,reason:to.reason});
     }
-    let completed=0,skipped=0;
+    let completed=0,skipped=0,fresh=false;
     for(let guard=0;guard<500;guard++){
-        s=await session.read();
+        // An accepted event has just read the screen again.
+        s=fresh?session.lastRead():await session.read();fresh=false;
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
         const slotId=row.identity?.slotId;
@@ -403,6 +424,7 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         }
         if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,refused,active:true};
         if(set)completed++;else skipped++;
+        fresh=true;
     }
     s=await session.read();
     const fin=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
@@ -458,6 +480,41 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const a=await session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
         return a?.status==='transaction_committed'?{ok:true,review}:{ok:false,reason:a?.reason??a?.status??'REFUSED'};
     };
+    // The builder's choices as a reviewed plan: checked in full, not yet saved.
+    const reviewChoices=async choices=>{
+        // The split's own defaults first, as the web builder applies them
+        // (for example PHAT's power-day lifts). Authored lifts are kept.
+        const {mainLifts,...given}=choices??{};
+        const seeded=typeof given.split==='string'?
+            editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
+        const q=seeded?.split?seeded:given;
+        // A strength or powerbuilding goal without lifts of its own gets the
+        // default main lifts (mainLifts names the goal).
+        if(mainLifts&&seeded?.split&&!q.anchors.length&&Array.isArray(q.equipment)){
+            const gear=new Set(q.equipment),out=new Set(q.excludedExerciseIds??[]);
+            q.anchors=defaultMainLifts({...q,mainLifts},EXERCISES,ex=>catalogExerciseEligible(ex,gear,q.allowBodyweight!==false,out));
+        }
+        const n=normalizeBuilderChoices(q);
+        if(n?.status!=='builder_ready')return n;
+        const s=await session.read();
+        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        return r?.status==='operation_review'?{...r,screen:s}:r;
+    };
+    // A builder draft as a reviewed plan, exactly as the web builder reviews it:
+    // the same request, the same checks of the reviewed program (equipment,
+    // time cap) and the same words when it can't. Not yet saved.
+    const reviewDraft=async draft=>{
+        const checked=reviewBuilderRequest(draft);
+        if(checked.status!=='builder_request_ready')return checked;
+        const q=checked.choices,n=checked.normalized,s=await session.read();
+        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
+        const problem=builderProposalProblem(q,r);
+        if(problem)return {status:'builder_request_refused',...problem};
+        return {...r,screen:s};
+    };
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -505,6 +562,31 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 await session.readTodayReadiness({workspaceRevision:s.workspaceRevision,planId:s.selectedPlanId,planRevision:v.planRevision,sessionId:next.id}):null;
             const c=(await profileNow())?.dailyCheckIns.find(x=>x.date===(today??civil()));
             return {...todayView(s,readiness),feel:feelCard(c??null)};
+        },
+        // Progress › History's Consistency squares: ten weeks of days, as the web shows them.
+        consistency:async()=>{
+            const s=await session.read(),from=now()-71*86400000,done=[];
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s?.workspaceRevision,offset,limit:50});
+                if(page?.status!=='training_history_ready')return {status:'consistency_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE'};
+                done.push(...page.workouts.map(w=>w.finishedAt));
+                more=page.hasMore===true&&page.workouts.length>0&&page.workouts.every(w=>w.finishedAt>=from);
+            }
+            return {status:'consistency_ready',model:consistencyModel(done,now())};
+        },
+        // The logger's set card for one lift, as the web draws it: the loaded bar
+        // (the gym's plates, or a standard bar when none are registered), RIR 0-4
+        // with the planned one as the goal, and the e1RM of the weight and reps typed.
+        setCard:async({exerciseId,unit='lb',weight='',reps='',goalRir=null,pickedRir=null}={})=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
+            const reg=dash?.status==='gym_registry_ready'?dash.registry:null,gym=reg?.gyms.find(g=>g.id===reg.defaultGymId);
+            const m=gym?.movements.find(x=>x.exerciseId===exerciseId),v=m?.variants.find(x=>x.id===m.defaultId)??m?.variants.find(x=>x.active);
+            const stock=gym?.stocks.find(x=>x.id===v?.stockId)?.inventory,plates=['barbell','smith'].includes(stock?.kind)?stock:null;
+            const base=exerciseId?.startsWith('custom:')?(await profileNow())?.customExercises.find(x=>x.exerciseId===exerciseId)?.baseExerciseId:exerciseId;
+            const barbell=!!plates||!!EXERCISES.find(e=>e.id===base)?.flags?.barbell;
+            const text=x=>x===null||x===undefined?'':String(x);
+            return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
+                rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
         },
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{
@@ -754,6 +836,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(pick.failure)return liftInfoFromSources(pick.failure,null);
             return liftInfoFromSources(await readLiftInfoSources(session,{workspaceRevision:rev,exerciseId,scope:pick.scope,displayUnit:unit}),pick.scope);
         },
+        // The records a set just logged beats, for a badge before the workout is
+        // saved. before: the lift's earlier sets today. Loads in unit.
+        setRecords:async({exerciseId,before=[],set,unit='lb'}={})=>{
+            const s=await session.read(),rev=s?.workspaceRevision;
+            const all=await session.readPerformanceDashboard({workspaceRevision:rev});
+            if(all?.status!=='performance_dashboard_ready')return {status:'set_records_unavailable',reason:all?.reason??'HISTORY_UNAVAILABLE'};
+            const reg=(await session.readGymDashboard({workspaceRevision:rev}))?.registry;
+            const mine=(all.scopes??[]).filter(x=>x.exerciseId===exerciseId&&x.gymId===reg?.defaultGymId)
+                .sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0))[0];
+            if(!mine)return {status:'set_records_ready',records:[]};
+            const d=await session.readPerformanceDashboard({workspaceRevision:rev,scope:mine.id});
+            const f=mine.unit===unit?1:unit==='kg'?1/0.45359237:0.45359237,to=x=>({...x,load:x?.load*f});
+            return {status:'set_records_ready',records:setRecords(d?.records,before.map(to),set?to(set):null,mine.unit)};
+        },
         // The ways this lift can progress and the percentage schemes it can run,
         // which one it uses now, and why a scheme doesn't fit.
         progressionOptions:async({slotId}={})=>{
@@ -860,7 +956,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // active engine workout. Nothing is saved unless the rehearsal records.
         // maximumMinutes: the length the workout was started at, or null for all of it.
         recordWorkout:async({exercises=[],maximumMinutes=null}={})=>{
-            const rehearse=async swapAtStart=>({swapAtStart,...await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true,maximumMinutes,swapAtStart})});
+            // The workout is rehearsed on a copy first, so a refusal never leaves
+            // a half-recorded workout. The rehearsal that records it is then kept
+            // as the saved state: the same events, through the same write rules.
+            const from=current;
+            const rehearse=async swapAtStart=>{const copy=await createMemoryWorkspaceStore(from,()=>{});
+                return {swapAtStart,copy,...await recordWorkout(sessionOn(copy),exercises,{skipRefused:true,maximumMinutes,swapAtStart})};};
             let dry=await rehearse(true);
             // A swap can be made two ways, and which one takes these loads depends
             // on the gym: keep the way that records more of what was done.
@@ -868,33 +969,48 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const other=await rehearse(false);
                 if(other.status==='workout_recorded'&&(dry.status!=='workout_recorded'||other.completed>dry.completed))dry=other;
             }
-            if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
-            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart:dry.swapAtStart});
+            const {copy,swapAtStart,...result}=dry;
+            if(dry.status!=='workout_recorded'){const s=await session.read();return {...result,active:!!s?.view?.activeWorkout};}
+            if(await store.adopt(from,copy)){await session.read();return {...result,refused:dry.refused.map(({key,...x})=>x)};}
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
+        },
+        // The builder's draft as the engine request both apps send
+        // (rewrite-engine/builder-request.mjs), or why it can't be built.
+        builderRequest:draft=>{
+            const r=reviewBuilderRequest(draft);
+            return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
+        },
+        // Builds and selects the program for a builder draft, exactly as the web
+        // builder does: the same request, the same checks of the reviewed
+        // program (equipment, time cap) and the same words when it can't.
+        createPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
+        // The program a builder draft would create, week by week in planWeeks'
+        // shape, or why it can't be built. Nothing is saved.
+        previewPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
         },
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
         createPlanFromChoices:async choices=>{
-            // The split's own defaults first, as the web builder applies them
-            // (for example PHAT's power-day lifts). Authored lifts are kept.
-            const {mainLifts,...given}=choices??{};
-            const seeded=typeof given.split==='string'?
-                editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
-            const q=seeded?.split?seeded:given;
-            // A strength or powerbuilding goal without lifts of its own gets the
-            // default main lifts (mainLifts names the goal).
-            if(mainLifts&&seeded?.split&&!q.anchors.length&&Array.isArray(q.equipment)){
-                const gear=new Set(q.equipment),out=new Set(q.excludedExerciseIds??[]);
-                q.anchors=defaultMainLifts({...q,mainLifts},EXERCISES,ex=>catalogExerciseEligible(ex,gear,q.allowBodyweight!==false,out));
-            }
-            const n=normalizeBuilderChoices(q);
-            if(n?.status!=='builder_ready')return n;
-            const s=await session.read();
-            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
-                preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+            const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
+        // The program these choices would create, week by week in planWeeks'
+        // shape. Nothing is saved; creating it afterwards builds the same one.
+        previewPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const plan=r.proposal.plan;
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
         }
     };
     return {

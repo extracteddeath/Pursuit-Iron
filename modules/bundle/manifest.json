@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-AWVEZVEY.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-UPF7XIQV.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-XPD6UYIE.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-MIDFZHLY.js"
   },
   "inputs": {
-    "files": 498,
-    "aggregate": "37910708f5ec93b6a0821ee1dd2ac5943a796d513f8d8ca5165eb51441147bb1"
+    "files": 500,
+    "aggregate": "88428ad47501f3368f7ea879e71305926975e1e00907f48fb6c6f66d040e9f00"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -131,6 +131,7 @@
     "rewrite-engine/browser-training-entry.mjs",
     "rewrite-engine/browser-training-screen.mjs",
     "rewrite-engine/browser-workspace-store.mjs",
+    "rewrite-engine/builder-request.mjs",
     "rewrite-engine/captured-gym-import.mjs",
     "rewrite-engine/captured-injury-import.mjs",
     "rewrite-engine/catalog-contract.mjs",
@@ -245,6 +246,7 @@
     "rewrite-engine/session-preview.mjs",
     "rewrite-engine/session-readiness.mjs",
     "rewrite-engine/session-runtime.mjs",
+    "rewrite-engine/set-record.mjs",
     "rewrite-engine/shared-basis-recovery.mjs",
     "rewrite-engine/shared-host.mjs",
     "rewrite-engine/shared-strength.mjs",

@@ -108,9 +108,14 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         readiness.planId===screen.selectedPlanId&&readiness.planRevision===view.planRevision&&
         readiness.sessionId===view.calendar?.next?.id&&readiness.today===view.calendar?.today?readiness.review:null;
     const recent=evidence?.reviewedWorkoutIds?.length??0;
-    const readinessInsight=evidence?.reviewRequired?{t:evidence.historyComplete?'Review recent training before starting.':'Recent training evidence is incomplete.',
+    // The lifter's own check-in comes first: their words, then the options.
+    const said=evidence?.signals?.find(x=>x.kind==='self_reported_low_readiness');
+    const words={energy:'low energy',sleep:'poor sleep',soreness:'soreness'};
+    const checkInInsight=said?{t:'You said today is a hard day.',
+        d:'Your check-in shows '+said.low.map(k=>words[k]).join(' and ')+'. You can shorten the workout or lighten weights before starting. Nothing changes unless you choose it.'}:null;
+    const readinessInsight=checkInInsight??(evidence?.reviewRequired?{t:evidence.historyComplete?'Review recent training before starting.':'Recent training evidence is incomplete.',
         d:evidence.historyComplete?(recent+' recent '+(recent===1?'workout reviewed':'workouts reviewed')+'. Review recovery and session options before starting.'):
-            'Some recent records could not be replayed. Review your training before changing loads.'}:null;
+            'Some recent records could not be replayed. Review your training before changing loads.'}:null);
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     // Fixed weekdays: when the next workout is dated after today, today is a rest
     // day. Starting early stays possible (the engine decides via canStart).

@@ -737,3 +737,22 @@ test('a lift whose method changed before its first set still finds its weight in
         console.log('SHARED_OWNED_FIRST_EXPOSURE',JSON.stringify({gym,method:to.id,next:again.sets.map(s=>s.load)}));
     }
 });
+
+test('a lift\'s progression changes on a three-block cycle',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:75,phases:[{phase:'hypertrophy_accumulation',weeks:5},
+        {phase:'strength_accumulation',weeks:4},{phase:'hypertrophy_accumulation',weeks:5}]})).status,'transaction_committed');
+    let changed=null;
+    for(const x of (await ask('previewWorkout')).exercises){
+        const o=await ask('progressionOptions',{slotId:x.slotId}),to=o.methods.find(m=>m.editable&&!m.active);
+        if(!to||o.needs)continue;
+        const t=Date.now(),r=await ask('changeProgression',{slotId:x.slotId,method:to.id});
+        assert.equal(r.status,'progression_changed',JSON.stringify(r));
+        changed={slotId:x.slotId,method:to.id,span:r.span,ms:Date.now()-t};break;
+    }
+    assert.ok(changed,'one lift changed');
+    assert.equal((await ask('progressionOptions',{slotId:changed.slotId})).methods.find(m=>m.active).id,changed.method);
+    console.log('SHARED_THREE_BLOCK_PROGRESSION',JSON.stringify(changed));
+});

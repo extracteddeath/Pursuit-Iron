@@ -1559,16 +1559,28 @@ async function reviewProgramBatch(workspace,request,source){
         const current=working.plans.find(p=>p.id===source.id);
         const sub={...structuredClone(step),sourcePlanId:source.id,expectedWorkspaceRevision:working.revision,
             expectedPlanRevision:current.revision,targetPolicyVersion:source.policyVersion,catalog:request.catalog};
+        if(step.operation==='edit_program_prescription')DEFERRED_EXACT_RECONSTRUCTION.add(sub);
         const review=await reviewPlanOperation(working,sub);
         if(review.status!=='operation_review'||!same(review.proposal.scopeWeekIds,[step[field].weekId])||
             review.proposal.plan.id!==source.id||review.proposal.diff.length!==1)
             return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:review.reason??'UNEXPECTED_STEP_SCOPE',detail:review.detail??null});
+        // Applying re-reviews the step from its own copy of the request.
+        const copy=review.proposal.transition?.prescriptionEditRequest;
+        if(DEFERRED_EXACT_RECONSTRUCTION.has(sub)&&copy)DEFERRED_EXACT_RECONSTRUCTION.add(copy);
         const applied=await applyPlanOperation(working,review,{accepted:true,fingerprint:review.approvalFingerprint});
         if(applied.status!=='operation_applied_for_persistence')
             return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:applied.reason,detail:applied.detail??null});
         working=applied.workspace;scope.add(step[field].weekId);
         diff.push(...structuredClone(review.proposal.diff));
         steps.push({index,operation:step.operation,weekId:step[field].weekId,approvalFingerprint:review.approvalFingerprint});
+    }
+    // The deferred exact reconstruction, once, from the earliest edited week.
+    const deferred=q.filter(x=>x.operation==='edit_program_prescription').map(x=>source.weeks.findIndex(w=>w.id===x.prescriptionEdit.weekId));
+    if(deferred.length){
+        const edited=working.plans.find(p=>p.id===source.id),first=Math.min(...deferred);
+        const proof=await exactPrescriptionReconstruction(working,working.revision,edited,first,saved.construction);
+        if(proof)return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index:q.findIndex(x=>x.prescriptionEdit?.weekId===source.weeks[first].id),
+            weekId:source.weeks[first].id,reason:'PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',detail:proof});
     }
     const plan=structuredClone(working.plans.find(p=>p.id===source.id));
     // Externally this is exactly one revision and one transaction inverse.
@@ -2161,6 +2173,31 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
         beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds}],
         [week.id],{prescriptionResetRequest:structuredClone(request),exactCanonicalReplay:true,recipeUpdated:true});
 }
+// Requests of a program batch whose exact reconstruction the batch proves
+// once for all its steps (reviewProgramBatch); never set from outside.
+const DEFERRED_EXACT_RECONSTRUCTION=new WeakSet();
+// Exact reconstruction of an edited plan from week index on, with every row
+// reserved: null when the planner keeps every reserved row as it is, else the
+// refusal detail. With the rows reserved, a reconstruction that only adds
+// rows (time the edit freed) still keeps the athlete's edit exactly: the
+// added rows are not taken, and nothing reserved changed or was removed.
+async function exactPrescriptionReconstruction(candidate,workspaceRevision,next,index,construction){
+    const exact=structuredClone(next);
+    for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
+    const replayProof=await exactAutomaticEffortReplay(next,construction);
+    if(replayProof)return null;
+    const preflight=await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
+        {operation:'optimize',expectedWorkspaceRevision:workspaceRevision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
+            targetPolicyVersion:exact.policyVersion,construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
+            retentionMode:'constructive',recordConstructionRecipe:true});
+    if(preflight.status==='operation_unchanged')return null;
+    const diff=preflight.proposal?.diff;
+    if(preflight.status==='operation_review'&&Array.isArray(diff)&&diff.length&&diff.every(d=>Array.isArray(d.removed)&&!d.removed.length&&
+        Array.isArray(d.changed)&&!d.changed.length&&d.proposedSets>=d.previousSets&&
+        (!d.amplifiers||!d.amplifiers.removed?.length&&!d.amplifiers.added?.length)))return null;
+    return {status:preflight.status,reason:preflight.reason??null,detail:preflight.detail??null,
+        diff:diff?.map(d=>({weekId:d.weekId,previousSets:d.previousSets,proposedSets:d.proposedSets}))??null};
+}
 async function reviewProgramPrescription(workspace,request,source){
     const q=request.prescriptionEdit,catalog=request.catalog;
     // Personal rows use their exact saved definition, never a mutable
@@ -2250,16 +2287,11 @@ async function reviewProgramPrescription(workspace,request,source){
             scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
         if(composed.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',composed.reason);
     }
-    const exact=structuredClone(next);
-    for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
-    const replayProof=await exactAutomaticEffortReplay(next,saved.construction);
-    const preflight=replayProof?{status:'operation_unchanged',evidence:replayProof}:await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
-        {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
-            targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
-            retentionMode:'constructive',recordConstructionRecipe:true});
-    if(preflight.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',{
-        status:preflight.status,reason:preflight.reason??null,detail:preflight.detail??null,
-        diff:preflight.proposal?.diff?.map(d=>({weekId:d.weekId,previousSets:d.previousSets,proposedSets:d.proposedSets}))??null});
+    // A batch proves the whole edited suffix once, after its last step.
+    if(!DEFERRED_EXACT_RECONSTRUCTION.has(request)){
+        const preflight=await exactPrescriptionReconstruction(candidate,workspace.revision,next,index,saved.construction);
+        if(preflight)return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',preflight);
+    }
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,
         ...(resetMethod?{methodReset:true}:{}),

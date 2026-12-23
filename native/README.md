@@ -86,6 +86,11 @@ unsigned. Nothing here publishes.
   room it counts as extra work, which never changes the plan. The lifter can
   make a lift of their own there, based on one the gym can do
   (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
+- The engine's workout runs live (`engine/EngineLive.kt`, `iron/shared/SharedLive.kt`): it starts at
+  the first logged set, and after each change the logger's sets are compared with the engine's and
+  only the differences are sent. The next set starts from the weight the engine gives. If the
+  engine can't take a set, finishing records the workout again as a whole (`recordWorkout`), which
+  says what it left out. The program can't change until the workout ends, as on the web.
 - Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
   next one can be drafted again around chosen muscles (`focusNextBlock`).
 - The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks

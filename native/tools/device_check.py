@@ -327,6 +327,13 @@ expect('one set logged', r'\b1/\d+ sets')
 next_lift()
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
+# Each set reaches the engine as it is logged, and gives the next one its weight.
+time.sleep(15)
+said = adb('logcat', '-d', '-s', 'PursuitEngine:I') or ''
+print('-- live:', [l.split('live workout', 1)[1] for l in said.splitlines() if 'live workout' in l], flush=True)
+if 'live workout: 2 logged, in step' not in said:
+    problems.append('the engine is not in step with the logger')
+shot('next-set')
 # With sets logged the change waits for the workout to end.
 adb('logcat', '-b', 'main', '-c')
 tap('Previous exercise')

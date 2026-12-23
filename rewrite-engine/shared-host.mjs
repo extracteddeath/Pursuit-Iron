@@ -39,6 +39,8 @@ import {progressionSheetModel,methodRequest,previewRows} from './progression-vie
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {feelCard,feelCheckIn} from './feel-view.mjs';
+import {loggerPrefill} from './logger-prefill.mjs';
+import {loggerClockValues} from './logger-clock-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -343,6 +345,65 @@ async function addOnce(session,s,{exerciseId,sets},outsidePlan){
     if(review?.status!=='live_exercise_addition_review')return {reason:review?.reason??'ADDITION_REFUSED'};
     const r=await session.acceptLiveExerciseAddition({workspaceRevision:s.workspaceRevision,review,accepted:true});
     return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'ADDITION_REFUSED'};
+}
+// The workout under way as both loggers draw it: each lift's sets in the
+// engine's order, with the engine's own target for every set (it moves as
+// sets are logged), what was done, and the next set to do.
+function liveWorkoutView(s){
+    const w=s?.view?.activeWorkout;
+    if(s?.status!=='training_screen_ready')return {status:'workout_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+    if(!w)return {status:'no_workout'};
+    const lifts=[],by=new Map();
+    for(const row of w.rows){
+        const slotId=row.identity?.slotId,exerciseId=row.identity?.exerciseId;
+        if(!by.has(slotId)){const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),sets:[]};by.set(slotId,lift);lifts.push(lift);}
+        const t=row.target??row.issuedTarget??{},a=row.actual;
+        by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
+            target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
+            done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
+            // What the logger fills in for a set to do (the web logger's own rule).
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals)}:{})});
+    }
+    const next=w.rows.find(r=>r.status==='pending');
+    const working=w.rows.filter(r=>r.kind==='working');
+    return {status:'workout_ready',workoutId:w.workoutId,revision:w.revision,issuedAt:w.issuedAt??null,
+        exercises:lifts,next:next?{rowId:next.id,slotId:next.identity?.slotId}:null,
+        logged:working.filter(r=>r.status==='performed').length,total:working.length};
+}
+// Live swap and addition options as both loggers list them.
+const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
+    loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{})}));
+// One logger event on the workout under way; a clock that needs recovering
+// (the app was closed for a while) is recovered once and the event retried,
+// as the web logger does.
+async function liveEvent(session,type,extra={}){
+    const attempt=async()=>{
+        const s=await session.read(),w=s?.view?.activeWorkout;
+        if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+        return session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type,...extra});
+    };
+    let r=await attempt();
+    if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'){
+        const s=await session.read(),w=s?.view?.activeWorkout;
+        const rec=w&&await session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,
+            choice:w.timer?'restart_remaining':'dismiss_countdown',accepted:true});
+        if(rec?.status==='training_ready')r=await attempt();
+    }
+    return r;
+}
+async function liveResult(session,r){
+    if(r?.status!=='training_ready')return {status:'workout_not_changed',reason:r?.detail?.reason??r?.reason??r?.status??'EVENT_REFUSED'};
+    return liveWithRest(session,await session.read());
+}
+// workout()'s view with the rest countdown and the workout's time, from the
+// engine's clock as the web logger reads it (left and elapsed in seconds).
+async function liveWithRest(session,s){
+    const v=liveWorkoutView(s),w=s?.view?.activeWorkout;
+    if(v.status!=='workout_ready')return v;
+    const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+    return {...v,clock:{elapsedSeconds:Math.round(c.elapsedS),paused:c.paused,
+        rest:w.timer?{leftSeconds:Math.max(0,Math.round(c.left)),over:c.over,progress:c.progress}:null}};
 }
 async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null,swapAtStart=true}={}){
     const queue=(e,tag='')=>(Array.isArray(e?.sets)?e.sets:[])
@@ -995,6 +1056,141 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await reviewDraft(draft);
             if(r?.status!=='operation_review')return r;
             return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+        },
+        // The live logger, the same engine calls the web logger makes:
+        // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
+        // finishWorkout or discardWorkout. Each returns workout()'s view.
+        workout:async()=>liveWithRest(session,await session.read()),
+        // Starts the next session (maximumMinutes: a shorter one). Most lifts
+        // start with no weight: the first set logged sets it. A lift whose
+        // scheme needs a first top set answers starting_load_required, with
+        // its slotId, until loads[slotId] gives one.
+        startWorkout:async({maximumMinutes=null,loads={}}={})=>{
+            const s=await session.read();
+            if(s?.status!=='training_screen_ready')return {status:'workout_not_started',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+            if(s.view.activeWorkout)return liveWithRest(session,s);
+            const ex=s.view.nextSession?.session?.exercises??[];
+            if(!ex.length)return {status:'workout_not_started',reason:'NO_NEXT_SESSION'};
+            const calibrations=[];let start;
+            for(let k=0;k<=ex.length;k++){
+                start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes});
+                const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
+                if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
+                const slotId=start.detail.slotId,e=ex.find(x=>x.slotId===slotId),load=Number(loads?.[slotId]);
+                if(!e||!Number.isFinite(load)||load<0||calibrations.some(c=>c.slotId===slotId))
+                    return {status:'starting_load_required',slotId,exerciseId:e?.exerciseId??null,name:e?exerciseName(s,e.exerciseId):null,
+                        reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};
+                calibrations.push({slotId,load,...(e.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
+            }
+            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED'};
+            const rd=start.request?.readiness;
+            const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+            if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_started',reason:st?.reason??'START_REFUSED'};
+            return liveWithRest(session,await session.read());
+        },
+        // A set done: load in unit (lb or kg), reps, and reps left (rir; null when not rated).
+        logSet:async({rowId,load,unit='lb',reps,rir=null}={})=>{
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100)return {status:'workout_not_changed',reason:'INVALID_SET'};
+            const rated=Number.isSafeInteger(rir)&&rir>=0&&rir<=10;
+            return liveResult(session,await liveEvent(session,'complete',{rowId,actual:{load,unit,reps,rir:rated?rir:null,...(rated?{rirSource:'reported'}:{})}}));
+        },
+        // A logged set corrected.
+        editSet:async({rowId,load,reps,rir=null}={})=>{
+            const s=await session.read(),row=s?.view?.activeWorkout?.rows.find(r=>r.id===rowId);
+            if(!row||row.status!=='performed')return {status:'workout_not_changed',reason:'SET_NOT_LOGGED'};
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100)return {status:'workout_not_changed',reason:'INVALID_SET'};
+            const rated=Number.isSafeInteger(rir)&&rir>=0&&rir<=10,actual={...row.actual,load,reps,rir:rated?rir:null};
+            if(rated)actual.rirSource=rir===row.actual.rir?row.actual.rirSource??'reported':'reported';else delete actual.rirSource;
+            return liveResult(session,await liveEvent(session,'edit_actual',{rowId,actual}));
+        },
+        // A logged or skipped set back to do.
+        undoSet:async({rowId}={})=>liveResult(session,await liveEvent(session,'undo',{rowId})),
+        skipSet:async({rowId}={})=>liveResult(session,await liveEvent(session,'skip',{rowId})),
+        // Saves the workout: sets not done are skipped (left out, not failed).
+        // With no working set logged nothing is saved (nothing_logged): discard it instead.
+        finishWorkout:async()=>{
+            let s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_finished',reason:'NO_ACTIVE_WORKOUT'};
+            if(!w.rows.some(r=>r.kind==='working'&&r.status==='performed'))return {status:'nothing_logged'};
+            const skipped=[];
+            const putBack=async()=>{for(const id of skipped.reverse())await liveEvent(session,'undo',{rowId:id});};
+            for(const row of w.rows.filter(r=>r.status==='pending')){
+                const r=await liveEvent(session,'skip',{rowId:row.id});
+                if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'SKIP_REFUSED'};}
+                skipped.push(row.id);
+            }
+            const workoutId=w.workoutId,r=await liveEvent(session,'finish');
+            if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'FINISH_REFUSED'};}
+            return {status:'workout_finished',workoutId};
+        },
+        // Lifts that can replace one in the workout under way (the web
+        // logger's Swap): each with the weights its equipment loads (empty when
+        // any weight is entered).
+        workoutSwapOptions:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
+            if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
+            return {status:'swap_options_ready',slotId,options:liveOptions(s,o.options)};
+        },
+        // The rest of a lift today done as another: load is its first weight.
+        swapInWorkout:async({slotId,exerciseId,load}={})=>{
+            if(!Number.isFinite(load)||load<0)return {status:'workout_not_changed',reason:'STARTING_LOAD_REQUIRED'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await swapDuring(session,s,slotId,{exerciseId,sets:[{load}]});
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // Lifts that can be added today (the web logger's Add exercise). When
+        // the plan has no room, extra work outside the plan (outsidePlan true).
+        workoutAddOptions:async()=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'add_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision},have=new Set(w.rows.map(r=>r.identity?.exerciseId));
+            let o=await session.readLiveAdditionOptions(at),outsidePlan=false;
+            if(o?.reason==='LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION'||o?.status==='live_addition_options_ready'&&!(o.options??[]).some(x=>!have.has(x.exerciseId))){
+                const x=await session.readLiveAdditionOptions({...at,outsidePlan:true});
+                if(x?.status==='live_addition_options_ready'){o=x;outsidePlan=true;}
+            }
+            if(o?.status!=='live_addition_options_ready')return {status:'add_options_unavailable',reason:o?.reason??'ADDITION_REFUSED',options:[]};
+            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,o.options.filter(x=>!have.has(x.exerciseId)))};
+        },
+        // Adds a lift for today: sets × reps at load, rir reps left. Logged as
+        // extra work outside the plan when the plan has no room for it.
+        addToWorkout:async({exerciseId,load,sets=3,reps=10,rir=2}={})=>{
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(sets)||sets<1||sets>10||!Number.isSafeInteger(reps)||reps<1||reps>30)
+                return {status:'workout_not_changed',reason:'INVALID_ADDITION'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await addDuring(session,s,{exerciseId,sets:Array.from({length:sets},()=>({load,reps,rir}))});
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // One more working set after a lift's last one, as the web's Add set.
+        addSet:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const rv=await session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId});
+            if(!rv?.status?.endsWith('review'))return {status:'workout_not_changed',reason:rv?.reason??'SET_ADDITION_REFUSED'};
+            return liveResult(session,await session.acceptLiveSetAddition({review:rv,accepted:true}));
+        },
+        // A set still to do taken out of today's workout.
+        removeSet:async({rowId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            return liveResult(session,await session.removeLiveSet({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,rowId,accepted:true}));
+        },
+        // The rest countdown: change it by delta seconds (0–900 s left), or dismiss it.
+        adjustRest:async({delta=0,dismiss=false}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w?.timer)return {status:'workout_not_changed',reason:'NO_REST_TIMER'};
+            const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+            if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
+            return liveResult(session,await session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,timer:w.timer,
+                ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,c.left)+delta)))})}));
+        },
+        discardWorkout:async()=>{
+            const r=await liveEvent(session,'discard_workout',{approved:true});
+            return r?.status==='training_ready'?{status:'workout_discarded'}:{status:'workout_not_changed',reason:r?.reason??'DISCARD_REFUSED'};
         },
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review

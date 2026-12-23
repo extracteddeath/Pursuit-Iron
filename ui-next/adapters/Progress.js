@@ -5,6 +5,7 @@
 // Volume: weekly working sets from history vs the plan's sets; muscle sets
 // from catalog credit. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
+import {consistencyModel} from '../models/consistency.mjs';
 import {Adapter} from '../board.js';
 import {strengthClubValues} from '../models/strength-values.mjs';
 import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
@@ -152,6 +153,7 @@ export class ProgressAdapter extends Adapter{
             weeksV,volumeScope,volumeNote,volumeEvidence:volume?{scope:volume.scope,rows:volume.rows,window:volume.window}:null,vol:mus.map(([m,d,c])=>({m:words(m),d:(d/vmx*100).toFixed(1)+'%',c:(c/vmx*100).toFixed(1)+'%',t:Math.round(d+c)})),
             bwV:bw?num(bw.value)+' '+unit:'No entries',bwD:bw&&bw0&&bw!==bw0?((bw.value-bw0.value>=0?'+':'−')+num(Math.abs(bw.value-bw0.value))+' since '+new Date(bw0.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})):'',bwPts,
             lenU:['in','cm'].map(t=>({t,on:st.len===t?'true':'false',bg:st.len===t?'var(--s)':'transparent',pick:()=>this.setState({len:t})})),meas,
+            consistency:consistencyModel(workouts.map(w=>w.finishedAt),Date.now()),
             hist:workouts.slice(0,20).map(w=>{const ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
                 const lifts=new Set(w.rows.map(r=>r.identity.slotId)).size,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;
                 const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;

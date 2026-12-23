@@ -8,6 +8,8 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.liftInfo
+import iron.shared.recap
 import iron.shared.changeProgression
 import iron.shared.progressionOptions
 import io.github.extracteddeath.pursuitiron.engine.slotId
@@ -573,6 +575,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _recapNext = MutableStateFlow<iron.shared.SessionPreview?>(null)
     val recapNext: StateFlow<iron.shared.SessionPreview?> = _recapNext.asStateFlow()
 
+    // What the engine makes of the workout just finished. Null until it has it.
+    private val _engineRecap = MutableStateFlow<iron.shared.Recap?>(null)
+    val engineRecap: StateFlow<iron.shared.Recap?> = _engineRecap.asStateFlow()
+
     // The program the engine is building right now, if any. A large one takes a while on a phone.
     private val _engineBuilding = MutableStateFlow<String?>(null)
     val engineBuilding: StateFlow<String?> = _engineBuilding.asStateFlow()
@@ -678,12 +684,24 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }.getOrNull()
         }
 
+    /** The engine's records and trend for a lift, or null when it has none of it. */
+    suspend fun liftInfo(exercise: WorkoutExercise): iron.shared.LiftInfo? = withContext(Dispatchers.Default) {
+        runCatching {
+            val engine = engine()
+            // The library names some lifts its own way; a logged workout has the engine's id.
+            val id = WorkoutHistory.engineLiftId(_uiState.value.workoutHistory, exercise) ?: exercise.engineLiftId
+            val lift = engine.catalog().let { all -> all.find { it.id == id } ?: all.find { it.name.equals(exercise.name, ignoreCase = true) } }
+            lift?.let { engine.liftInfo(it.id) }
+        }.getOrNull()
+    }
+
     // A workout started from the engine's session is recorded in the engine as
     // well (iron.shared.recordWorkout), so its history, progression and next
     // session are the engine's. The phone's own history keeps the workout
     // either way; if the engine refuses, the lifter is told why.
     private fun recordInEngine(state: PursuitUiState) {
         _recapNext.value = null
+        _engineRecap.value = null
         val planId = state.engineWorkoutPlanId ?: return
         if (state.enginePlans[state.activeProgramId] != planId) return
         val (logged, extra) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
@@ -697,6 +715,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .onSuccess { r ->
                     if (r.recorded) {
                         refreshEngineToday()
+                        // It counts only what it recorded, so a workout with sets kept on this phone keeps the phone's recap.
+                        if (r.refused == 0 && extra == 0 && r.refusedSwaps.isEmpty()) _engineRecap.value = runCatching { engine().recap() }.getOrNull()
                         _recapNext.value = runCatching { engine().sessionPreview() }.getOrNull()
                     }
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")

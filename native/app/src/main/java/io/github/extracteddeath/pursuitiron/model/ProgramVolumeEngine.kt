@@ -62,6 +62,8 @@ data class BlockMuscleMatrixRow(
     val weekSets: List<Float>,
     val mev: Int,
     val mrv: Int,
+    /** For a program the engine built: the weeks whose direct sets are under its minimum. It sets no upper limit. */
+    val belowMinimum: List<Boolean>? = null,
 )
 
 data class LiftProgressionRow(
@@ -419,24 +421,7 @@ object ProgramVolumeEngine {
             }
         }
 
-        // How this was built chips
-        val moreMuscles = constraints.muscleFocus.filter { it.value == MuscleFocusState.Focus }.keys.joinToString(", ") { it.label }
-        val lessMuscles = constraints.muscleFocus.filter { it.value == MuscleFocusState.Reduce }.keys.joinToString(", ") { it.label }
-        val goalLabel = if (program.goal == TrainingGoal.Powerbuilding) "Both (Strength + Size)" else program.goal.label
-        val howBuiltChips = buildList {
-            if (moreMuscles.isNotBlank()) add("MORE" to moreMuscles)
-            if (lessMuscles.isNotBlank()) add("LESS" to lessMuscles)
-            add("SPLIT" to program.split.label)
-            add("SCHEDULE" to if (constraints.flexibleSchedule) "Flexible queue (${days.size}d)" else "${days.size} days / wk")
-            add("SESSION" to constraints.sessionLength.label)
-            add("GOAL" to goalLabel)
-            add("BLOCK" to "$blockWeeks weeks")
-            add("DELOAD" to if (hasDeload) "Final week" else "Off")
-            add("BARBELL LIMIT" to constraints.barbellLimit.label)
-            add("APPROACH" to constraints.volumeStyle.label)
-            add("TARGETS" to if (constraints.autoSetRepTargets) "Auto" else "Manual")
-            add("SUPERSETS" to if (constraints.allowSupersets) "On" else "Off")
-        }
+        val howBuiltChips = howBuilt(program, days.size)
 
         return ProgramAnalyticsSnapshot(
             blockWeeks = blockWeeks,
@@ -449,6 +434,28 @@ object ProgramVolumeEngine {
             trainingInsights = insights,
             howBuiltChips = howBuiltChips,
         )
+    }
+
+    /** The lifter's own choices behind a program. */
+    fun howBuilt(program: TrainingProgram, days: Int): List<Pair<String, String>> {
+        val constraints = program.constraints
+        val moreMuscles = constraints.muscleFocus.filter { it.value == MuscleFocusState.Focus }.keys.joinToString(", ") { it.label }
+        val lessMuscles = constraints.muscleFocus.filter { it.value == MuscleFocusState.Reduce }.keys.joinToString(", ") { it.label }
+        val goalLabel = if (program.goal == TrainingGoal.Powerbuilding) "Both (Strength + Size)" else program.goal.label
+        return buildList {
+            if (moreMuscles.isNotBlank()) add("MORE" to moreMuscles)
+            if (lessMuscles.isNotBlank()) add("LESS" to lessMuscles)
+            add("SPLIT" to program.split.label)
+            add("SCHEDULE" to if (constraints.flexibleSchedule) "Flexible queue (${days}d)" else "$days days / wk")
+            add("SESSION" to constraints.sessionLength.label)
+            add("GOAL" to goalLabel)
+            add("BLOCK" to "${constraints.blockWeeks.coerceIn(4, 8)} weeks")
+            add("DELOAD" to if (constraints.deloadAtEndOfBlock) "Final week" else "Off")
+            add("BARBELL LIMIT" to constraints.barbellLimit.label)
+            add("APPROACH" to constraints.volumeStyle.label)
+            add("TARGETS" to if (constraints.autoSetRepTargets) "Auto" else "Manual")
+            add("SUPERSETS" to if (constraints.allowSupersets) "On" else "Off")
+        }
     }
 
     private fun buildSubHead(name: String, sets: Float, mev: Int, mrv: Int): SubHeadVolume =

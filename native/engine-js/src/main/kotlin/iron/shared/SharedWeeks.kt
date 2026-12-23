@@ -27,6 +27,8 @@ data class PlanWeek(
   val done: Int,
   val muscles: List<MuscleSets>,
   val days: List<TodayDay>,
+  /** Weeks of one block share it. */
+  val blockId: String? = null,
 )
 
 /** [planId] is the plan the weeks belong to; empty weeks when the engine has none. */
@@ -47,6 +49,7 @@ data class PlanWeeks(val planId: String?, val weeks: List<PlanWeek>) {
               preview = it.arr("preview").map { p -> p.obj().let { o -> (o.str("name") ?: "") to (o.str("dose") ?: "") } },
             )
           } },
+          blockId = w.str("blockId"),
         )
       })
     }

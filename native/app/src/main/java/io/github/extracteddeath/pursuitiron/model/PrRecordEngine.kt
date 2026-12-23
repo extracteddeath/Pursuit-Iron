@@ -24,6 +24,8 @@ data class RepBestEntry(
     val e1rm: Int,
     val dateLabel: String,
     val setNote: String = "",
+    /** The load to the fraction, when it is known. */
+    val exactLbs: Double? = null,
 )
 
 @Serializable

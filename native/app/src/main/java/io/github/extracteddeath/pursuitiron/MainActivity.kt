@@ -436,6 +436,7 @@ fun PursuitIronRoot(
                         uiState = uiState,
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         next = viewModel.recapNext.collectAsStateWithLifecycle().value,
+                        engineRecap = viewModel.engineRecap.collectAsStateWithLifecycle().value,
                         onSelectEffort = viewModel::selectWorkoutEffort,
                         onDone = viewModel::finishRecap,
                     )
@@ -518,6 +519,7 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                         onBack = viewModel::closeOverlay,
                         onSelectBlockTab = viewModel::selectProgramBlockTab,
                         onSelectDay = viewModel::selectEditorDay,
@@ -941,6 +943,7 @@ fun PursuitIronRoot(
                             onToggleFavorite = { viewModel.toggleExerciseFavorite(inspectedEx.id) },
                             strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                             warmups = viewModel::warmups,
+                            liftInfo = viewModel::liftInfo,
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
@@ -1208,6 +1211,7 @@ private fun MainTabHost(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 warmups = viewModel::warmups,
+                liftInfo = viewModel::liftInfo,
                 onSearchChanged = viewModel::updateExerciseSearch,
                 onClearSearch = viewModel::clearExerciseSearch,
                 onSelectCategory = viewModel::selectExerciseCategory,

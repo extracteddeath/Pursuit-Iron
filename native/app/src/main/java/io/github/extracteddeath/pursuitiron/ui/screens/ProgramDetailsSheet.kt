@@ -502,7 +502,7 @@ fun ProgramDetailsSheet(
 }
 
 @Composable
-private fun VolumeLoadWaveCard(
+internal fun VolumeLoadWaveCard(
     wavePoints: List<BlockWeekWavePoint>,
     selectedWeek: Int,
     onSelectWeek: (Int) -> Unit,
@@ -777,7 +777,7 @@ private fun SubHeadMiniRow(sub: SubHeadVolume) {
 }
 
 @Composable
-private fun BlockMatrixGridRow(
+internal fun BlockMatrixGridRow(
     row: BlockMuscleMatrixRow,
     hasDeload: Boolean,
     selectedWeek: Int,
@@ -804,6 +804,7 @@ private fun BlockMatrixGridRow(
                 val isSelected = (idx + 1) == selectedWeek
                 val (bg, fg) = when {
                     isDeload -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                    row.belowMinimum != null -> if (row.belowMinimum[idx]) extended.amberContainer to extended.onAmberContainer else extended.successContainer to extended.onSuccessContainer
                     value < row.mev -> extended.amberContainer to extended.onAmberContainer
                     value > row.mrv -> extended.dangerContainer to extended.onDangerContainer
                     else -> extended.successContainer to extended.onSuccessContainer
@@ -832,7 +833,7 @@ private fun BlockMatrixGridRow(
 }
 
 @Composable
-private fun ExpandableAnalyticsCard(
+internal fun ExpandableAnalyticsCard(
     title: String,
     subtitle: String,
     expanded: Boolean,

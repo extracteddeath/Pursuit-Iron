@@ -125,6 +125,10 @@ object WorkoutHistory {
         },
     )
 
+    /** The engine's id for a lift the lifter has logged from an engine workout ("d1:row", or "d1:row>curl" for a swap). */
+    fun engineLiftId(history: List<CompletedWorkout>, exercise: WorkoutExercise): String? =
+        history.flatMap { it.exercises }.lastOrNull { ':' in it.exerciseId && matches(it, exercise) }?.exerciseId?.substringAfter(':')?.substringAfter('>')
+
     /** Sessions for one lift, newest first, in the lift-detail shape. */
     fun sessionsFor(history: List<CompletedWorkout>, exercise: WorkoutExercise): List<LiftSessionLogEntry> =
         history.sortedByDescending { it.epochDay }.mapNotNull { w ->

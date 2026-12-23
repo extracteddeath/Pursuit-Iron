@@ -40,6 +40,7 @@ import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
+import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -356,7 +357,10 @@ function liveWorkoutView(s){
     const lifts=[],by=new Map();
     for(const row of w.rows){
         const slotId=row.identity?.slotId,exerciseId=row.identity?.exerciseId;
-        if(!by.has(slotId)){const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),sets:[]};by.set(slotId,lift);lifts.push(lift);}
+        if(!by.has(slotId)){
+            // The lift's pinned note, shown each time it comes up (the web's pin).
+            const pin=(s.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===exerciseId);
+            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pin?.text??null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
         const t=row.target??row.issuedTarget??{},a=row.actual;
         by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
@@ -1108,7 +1112,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         skipSet:async({rowId}={})=>liveResult(session,await liveEvent(session,'skip',{rowId})),
         // Saves the workout: sets not done are skipped (left out, not failed).
         // With no working set logged nothing is saved (nothing_logged): discard it instead.
-        finishWorkout:async()=>{
+        finishWorkout:async({note=''}={})=>{
             let s=await session.read(),w=s?.view?.activeWorkout;
             if(!w)return {status:'workout_not_finished',reason:'NO_ACTIVE_WORKOUT'};
             if(!w.rows.some(r=>r.kind==='working'&&r.status==='performed'))return {status:'nothing_logged'};
@@ -1121,6 +1125,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             }
             const workoutId=w.workoutId,r=await liveEvent(session,'finish');
             if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'FINISH_REFUSED'};}
+            // The workout's note, saved with it as the web's Finish sheet does.
+            const text=typeof note==='string'?note.trim():'';
+            if(text)await session.saveWorkoutNote({workspaceRevision:(await session.read()).workspaceRevision,workoutId,action:'save',text});
             return {status:'workout_finished',workoutId};
         },
         // Lifts that can replace one in the workout under way (the web
@@ -1187,6 +1194,32 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
             return liveResult(session,await session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,timer:w.timer,
                 ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,c.left)+delta)))})}));
+        },
+        // Next-set coaching and longer rest for a lift (with next-set coaching
+        // or adaptive rest on in the program), after a working set is logged.
+        workoutAdvice:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'no_advice',reason:'NO_ACTIVE_WORKOUT'};
+            return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
+        },
+        // Apply one piece of advice: kind live (the next set) or rest (this countdown).
+        useAdvice:async({kind,adviceId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await session.acceptWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,kind,adviceId,accepted:true});
+            if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
+            return liveWithRest(session,await session.read());
+        },
+        // A lift's pinned note (empty text removes it), shown each time the lift comes up.
+        pinNote:async({exerciseId,text=''}={})=>{
+            const s=await session.read(),t=String(text??'').trim();
+            const notes=await session.readExerciseNotes({workspaceRevision:s?.workspaceRevision,exerciseId});
+            const pin=(notes?.notes??[]).find(n=>n.pinned);
+            if(!pin&&!t)return {status:'note_unchanged'};
+            const r=await session.saveExerciseNote({workspaceRevision:s.workspaceRevision,exerciseId,
+                ...(pin?{noteId:pin.id,noteRevision:pin.revision}:{}),action:t?'save':'delete',text:t,pinned:true});
+            if(r?.status&&/unresolved|refus|error/.test(r.status))return {status:'note_not_saved',reason:r.reason??r.status};
+            return s.view.activeWorkout?liveWithRest(session,await session.read()):{status:'note_saved'};
         },
         discardWorkout:async()=>{
             const r=await liveEvent(session,'discard_workout',{approved:true});

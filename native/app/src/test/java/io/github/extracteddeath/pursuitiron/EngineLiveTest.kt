@@ -86,11 +86,14 @@ class EngineLiveTest {
       now = now.mapIndexed { i, ex -> if (i == dumbbell) ex.copy(sets = ex.sets + extra) else ex }
       val more = live.sync(engine, now, null)
       assertTrue(more.toString(), more.complete)
-      assertEquals(now[dumbbell].sets.size, done(dumbbell).count { it != null })
+      // The engine takes it when the day has room; otherwise it is counted as the phone's own.
+      val held = done(dumbbell).count { it != null }
+      assertEquals(now[dumbbell].sets.size, held + more.outside)
+      assertTrue(more.outside in 0..1)
 
       assertNull(engine.finishLive())
       assertNull(engine.liveWorkout())
-      assertEquals(now[dumbbell].sets.size, engine.liftInfo(now[dumbbell].engineLiftId)!!.setCount)
+      assertEquals(held, engine.liftInfo(now[dumbbell].engineLiftId)!!.setCount)
     }
   }
 

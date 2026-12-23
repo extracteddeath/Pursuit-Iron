@@ -29,7 +29,8 @@ import iron.shared.undoLive
 
 /**
  * After a sync: [complete] when the engine holds every set it can plan for,
- * [outside] counts logged sets of lifts it doesn't know, and [starts] is the
+ * [outside] counts logged sets it won't take (a lift it doesn't know, or a set
+ * more than the day has room for), and [starts] is the
  * weight to fill in for a set still to do, by set id.
  */
 data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<String, Double>)
@@ -58,7 +59,7 @@ class EngineLive {
 
   suspend fun sync(engine: SharedEngine, exercises: List<WorkoutExercise>, minutes: Int?): LiveSync {
     val (known, unknown) = exercises.partition { ':' in it.id || it.addedAs != null }
-    val outside = unknown.sumOf { ex -> ex.sets.count { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 } }
+    var outside = unknown.sumOf { ex -> ex.sets.count { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 } }
     val wanted = known.map(::Wanted)
     var live = engine.liveWorkout()
     if (wanted.all { it.done.isEmpty() }) {
@@ -101,8 +102,8 @@ class EngineLive {
         val set = logged(s)
         if (lift(w)!!.sets.getOrNull(place) == null) take(engine.addLiveSet(lift(w)!!.slotId))
         val at = lift(w)!!.sets.getOrNull(place)
-        // No place yet: the engine gives one only once the lift's own sets are done.
-        if (at == null) { missed++; continue }
+        // The day has no room for one more set: it stays on the phone, and finishing says so.
+        if (at == null) { if (s.isUserAdded) outside++ else missed++; continue }
         val key = "${at.rowId}:${set.loadLbs}:${set.reps}:${set.rir}"
         val held = when {
           key in refused -> false

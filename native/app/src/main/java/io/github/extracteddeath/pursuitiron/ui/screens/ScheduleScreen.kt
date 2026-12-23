@@ -148,7 +148,8 @@ private fun DaysCard(schedule: ScheduleView, onChange: (ScheduleChoice, String) 
     }
     Text(
         if (days.size != count) "Pick $count days for this program's $count workouts a week."
-        else days.sorted().mapIndexed { i, d -> "${ScheduleText.weekdays[d]}: ${schedule.days[i].title}" }.joinToString(" · "),
+        else if (days != current) "Workouts keep their order."
+        else schedule.days.filter { it.weekday != null }.sortedBy { it.weekday }.joinToString(" · ") { "${ScheduleText.weekdays[it.weekday!!]}: ${it.title}" },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

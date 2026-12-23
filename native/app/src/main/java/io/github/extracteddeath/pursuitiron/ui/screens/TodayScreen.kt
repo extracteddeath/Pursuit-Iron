@@ -176,7 +176,7 @@ fun TodayScreen(
                                     programName = uiState.activeProgram.name,
                                     weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
                                     nextSessionTitle = uiState.planDays.firstOrNull { !it.isDone && !it.title.contains("Rest", ignoreCase = true) }?.title ?: "Next session",
-                                    onSeeTomorrow = onNavigateToPlan,
+                                    onPreview = { previewOpen = true },
                                     onTrainAnyway = onStartWorkout,
                                 )
                             } else {
@@ -225,7 +225,7 @@ fun TodayScreen(
                             programName = uiState.activeProgram.name,
                             weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
                             nextSessionTitle = uiState.planDays.firstOrNull { !it.isDone && !it.title.contains("Rest", ignoreCase = true) }?.title ?: "Next session",
-                            onSeeTomorrow = onNavigateToPlan,
+                            onPreview = { previewOpen = true },
                             onTrainAnyway = onStartWorkout,
                         )
                     } else {
@@ -255,16 +255,14 @@ fun TodayScreen(
                     }
                 }
 
-                if (!uiState.isRestDayPreview) {
-                    item {
-                        SessionOutlineCard(
-                            uiState = uiState,
-                            preview = preview,
-                            building = building,
-                            onToggleExpand = onToggleOutline,
-                            onInspectExercise = onInspectExercise,
-                        )
-                    }
+                item {
+                    SessionOutlineCard(
+                        uiState = uiState,
+                        preview = preview,
+                        building = building,
+                        onToggleExpand = onToggleOutline,
+                        onInspectExercise = onInspectExercise,
+                    )
                 }
 
                 item {
@@ -533,7 +531,7 @@ private fun RestDayHeroCard(
     programName: String,
     weekLabel: String,
     nextSessionTitle: String,
-    onSeeTomorrow: () -> Unit,
+    onPreview: () -> Unit,
     onTrainAnyway: () -> Unit,
 ) {
     Surface(
@@ -565,14 +563,14 @@ private fun RestDayHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    onClick = onSeeTomorrow,
+                    onClick = onPreview,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("rest_see_tomorrow_button"),
+                        .testTag("rest_preview_button"),
                 ) {
-                    Text("See plan", style = MaterialTheme.typography.labelLarge)
+                    Text("Preview", style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onTrainAnyway,
@@ -812,14 +810,14 @@ private fun SessionOutlineCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Session outline · ${uiState.workoutExercises.size}",
+                            text = (if (uiState.isRestDayPreview) "Next: ${uiState.workoutTitle}" else "Session outline") + " · ${uiState.workoutExercises.size}",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         val note = when {
                             building -> "The engine is building your program. A long one can take a minute."
                             uiState.hasActiveWorkout -> "${uiState.loggedSetsCount} of ${uiState.totalSetsCount} sets done"
-                            preview != null -> "~${minutes(preview.seconds)} min · ${doneAround(preview.seconds)}"
+                            preview != null -> "~${minutes(preview.seconds)} min" + if (uiState.isRestDayPreview) "" else " · ${doneAround(preview.seconds)}"
                             else -> null
                         }
                         if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

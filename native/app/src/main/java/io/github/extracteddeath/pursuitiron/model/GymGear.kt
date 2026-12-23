@@ -29,6 +29,12 @@ object GymGear {
       "kettlebell" to "Kettlebells",
       "bands" to "Resistance bands",
     ),
+    "Small equipment" to listOf(
+      "abwheel" to "Ab wheel",
+      "wristroller" to "Wrist roller",
+      "gripper" to "Hand gripper",
+      "neckharness" to "Neck harness",
+    ),
     "Leg machines" to listOf(
       "leg_press" to "Leg press",
       "hacksquat" to "Hack squat",

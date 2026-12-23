@@ -1329,7 +1329,9 @@ object ProgramCatalog {
      * program that never reached it. Its blocks stay as they are.
      */
     fun draftOf(p: TrainingProgram): BuilderDraft = BuilderDraft(
-        name = p.name, mode = p.mode, split = p.split, goal = p.goal, constraints = p.constraints,
+        name = p.name, mode = p.mode, split = p.split, goal = p.goal,
+        // A saved program's block length already counts its deload week.
+        constraints = p.constraints.copy(blockWeeks = p.constraints.blockWeeks - if (p.constraints.deloadAtEndOfBlock) 1 else 0),
         cyclePresetId = "custom_cycle", customPhases = p.phases.ifEmpty { defaultCustomPhases }, sourceTemplateId = p.templateId,
         coachThreeBlocks = p.mode == ProgramMode.AutoCoach && p.phases.size > 1,
     )

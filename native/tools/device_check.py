@@ -177,6 +177,20 @@ for i in range(12):
 shot('today-building')
 time.sleep(60)  # the engine builds the program
 tap(TABS['today'])
+# Chosen weekdays: on another day Today is a rest day that still shows the next workout.
+if find('#rest_preview_button', wait=3):
+    shot('today-rest')
+    expect('a rest day', r'Next: \w+', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+    tap('#rest_preview_button', settle=4)
+    expect('the next workout from a rest day', r'\d+ working sets')
+    back()
+    # The rest of the walk needs a training day.
+    tap(TABS['plan'])
+    tap('#plan_schedule_card', scroll=4)
+    tap('#schedule_any_day', scroll=2, settle=6)
+    shot('schedule')
+    back()
+    tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 tap('#today_preview_button', settle=15)

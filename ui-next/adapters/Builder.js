@@ -17,6 +17,7 @@ import {previewDayMuscles} from '../../rewrite-engine/automatic-intent.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear,draftExclusions} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
+import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure,builderCycleDefaults as cycleDefaults,BUILDER_GOAL_PHASE,BUILDER_CYCLES,NAMED_WEEKS} from '../../rewrite-engine/builder-request.mjs';
 import {gearChoice} from '../models/gear.mjs';
 
 const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
@@ -25,13 +26,12 @@ const LABEL=Object.fromEntries([...MUSCLES.map(([l,k])=>[k,l]),['back','Back'],[
 // Families and names come from the engine (BUILDER_SPLITS, publicSplitName);
 // named methods are seeded by editBuilderTopology. Custom needs the authored
 // day editor (DayEditor board), so it is not offered here yet.
-const NAMED_WEEKS={five_three_one:4,five31_beginner:4,jt:3};
 const INTENT={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',chest:'Chest',back_day:'Back',shoulders:'Shoulders',arms:'Arms',chest_back:'Chest + Back',
     shoulders_arms:'Shoulders + Arms',torso:'Torso',limbs:'Limbs',glute:'Glutes',core_day:'Core'};
 const splitDesc=(k,n)=>{const p=methodPolicyForSplit(k);const seq=builderDays(k,n).map(d=>INTENT[d.intent]??String(d.intent).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())).join(' · ');
     return (p.mode==='pursuit_interpretation'?'Named method · ':'')+seq;};
-const GOAL_PHASE=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'];
-export const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4],['peak',2]]];
+const GOAL_PHASE=BUILDER_GOAL_PHASE;
+export const CYCLE=BUILDER_CYCLES;
 const LENS=[40,60,90,120,150];
 const duration=m=>({40:'20–40 min',60:'40–60 min',90:'60–90 min',120:'90–120 min',150:'120+ min (150 max)'})[m]??m+' min';
 function timeControl(S,set){
@@ -49,8 +49,7 @@ const recommend=days=>days<=3?'full_body':days===4?'upper_lower':days===5?'ulppl
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 
 // Default blocks for the cycle editor: the goal's preset cycle.
-export function builderCycleDefaults(){const S=builderDraft.state;if(!S)return null;const A={...ADV_DEFAULTS,...builderDraft.adv};
-    return CYCLE[S.goal].map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks,deload:false}));}
+export const builderCycleDefaults=()=>cycleDefaults(builderDraft);
 
 const volumeNames={minimalist:'Lower',balanced:'Balanced',high_volume:'Higher'};
 const rowStyle={display:'grid',gap:6,padding:14,borderRadius:18,background:'var(--scl)',fontSize:15,color:'var(--os)',textAlign:'left'};
@@ -126,12 +125,7 @@ function overview(plan){
  });
  return h('details',{style:{borderRadius:16,background:'var(--scl)',padding:14,fontSize:14,lineHeight:1.45}},h('summary',{style:{fontWeight:700}},'Block preview · '+plan.weeks.length+' weeks'),rows);
 }
-function explain(r){
- const info=describeBuilderConstructionFailure(r),cause=r?.detail,slot=cause?.detail;
- if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (EXERCISES.find(e=>e.id===slot.exerciseId)?.name??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Strength lifts, available equipment and exclusions.';
- if(info?.deficits?.length){const d=info.deficits[0];return 'Week '+info.week+' fell short on '+(LABEL[d.id.split('.').pop()]??words(d.id))+': '+d.achieved+' of '+d.required+' sets in the closest attempt. '+(info.capacityClassification==='time_saturated_attempt'?'Review time per session.':'Review priorities, exercise exclusions or split.')+' Your draft is saved.'}
- return describeBuilderReviewRefusal(r)?.message??'Review your choices and try again.';
-}
+const explain=r=>explainBuilderFailure(r);
 function equipment(){return builderDraft.equip?.list??EQUIPMENT_PRESETS[builderDraft.adv?.equipment??'full'].list;}
 function rankSplits(keys,S){
  const A={...ADV_DEFAULTS,...builderDraft.adv},gear=new Set(equipment()),excluded=new Set(draftExclusions(A.excludedExerciseIds));
@@ -239,70 +233,21 @@ export class BuilderAdapter extends Adapter{
             u.split=rankSplits(keys,next)[0].k;
         }
         this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();this.setState({...u,review:null});}
-    choices(){
-        const S=this.state,A={...ADV_DEFAULTS,...builderDraft.adv},ops=['create_program','create_cycle','create_continuous'];
-        const rotate=S.kind===2&&S.goal>0&&A.rotate===true;
-        const phases=rotate?[[S.goal===2?'hypertrophy_accumulation':'strength_accumulation',4],[S.goal===2?'strength_accumulation':'intensification',4],['peak',2]]:S.kind===0?[[GOAL_PHASE[S.goal],6]]:S.kind===1?CYCLE[S.goal]:[[GOAL_PHASE[S.goal],6]];
-        // Blocks edited by hand (cycle kind): used exactly, never silently replaced below.
-        const authored=S.kind===1&&builderDraft.blocks?flattenBlocks(builderDraft.blocks):null;
-        const name=publicSplitName(S.split)+' · '+S.days+' days',named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
-        const base={name,operation:ops[S.kind],...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
-            experience:['novice','intermediate','advanced'][S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
-            equipment:[...(builderDraft.equip?.list??EQUIPMENT_PRESETS[A.equipment].list)],
-            musclePriorities:Object.fromEntries(Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance'])),
-             spreadSessions:A.spreadSessions,forearmsOnLower:A.forearmsOnLower,allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
-            automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
-            ...(A.weeklyVolumeRamp==='flat'?{weeklyVolumeRamp:'flat'}:{}),...(A.maximumAccessorySets!=null?{maximumAccessorySets:A.maximumAccessorySets}:{}),
-            ...(A.directMinimumSets?{directMinimumSets:{...A.directMinimumSets}}:{}),...(A.readinessMode!=='off'?{readinessMode:A.readinessMode}:{}),...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
-            split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:authored??phases.map(([phase,weeks])=>{
-                const style=rotate&&({strength_accumulation:A.strengthBlock,intensification:A.intenseBlock,peak:A.peakBlock})[phase];
-                return {phase,weeks:rotate?weeks:A.blockWeeks??weeks,...(style?{strengthStyle:style}:{})};
-            }),anchors:[],excludedExerciseIds:draftExclusions(A.excludedExerciseIds)};
-        // Strength lifts step: our placement of the chosen main lifts, only where the
-        // engine hasn't seeded the family's own anchors.
-        const lifts=effectiveLifts({...builderDraft,state:S});
-        const withLifts=q=>!named&&lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,lifts).anchors}:q;
-        const goalBuilt=withLifts(editBuilderTopology(base,S.split,S.days));
-        // The family topology may seed its own method-specific anchors and phase.
-        // A rejected intent must reach review() unchanged, however: replacing a
-        // selected cycle/Auto Coach or goal with a fixed hypertrophy program
-        // would create a different program without an explicit user choice.
-        return goalBuilt;
-    }
+    // The shared engine's request for this draft (rewrite-engine/builder-request.mjs),
+    // so the Android builder builds exactly the same program from the same choices.
+    choices(){return builderRequest({...builderDraft,state:this.state});}
     async review(){
         if(!this.alive)return;const generation=++this.reviewGeneration;
-        const q=this.choices(),n=normalizeBuilderChoices(q);
-        if(methodPolicyForSplit(this.state.split).mode!=='pursuit_interpretation'){
-            const bad=placeLifts(this.state.split,this.state.days,effectiveLifts({...builderDraft,state:this.state})).refused[0];
-            if(bad){this.setState({review:null,msg:LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Strength lifts or change the split.'});return;}
-        }
-        if(n.status==='builder_ready'){
-            const conflict=n.input.days.find(d=>q.anchors.filter(a=>a.dayId===d.id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length>q.barbellCap);
-            if(conflict){this.setState({review:null,msg:'Day '+conflict.id.slice(1)+' needs more barbell movements than you allow. Edit workout rules or strength lifts.'});return;}
-        }
-        if(n.status!=='builder_ready'){const why={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Strength lifts to use a rotating strength or powerbuilding plan.',REQUIRED_LIFT_EXCLUDED:'A main lift is on your exclusion list. Open Advanced settings → Exclude exercises to remove the conflict.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
-            REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
-            FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'A flat weekly ramp works only for a fixed hypertrophy program. Change it in Advanced, or pick that program type.',
-            DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'Session caps work only for a fixed hypertrophy program with no automatic pairing or custom exercises. Change them in Advanced.',
-            DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED:'Direct reference minimums require an ordinary finite hypertrophy program or cycle with optional recovery weeks. Change the minimums in Advanced.',
-            PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'Per-block accessory caps require an ordinary finite cycle, hypertrophy blocks, and no automatic pairing or global accessory cap.',
-            INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS:'A direct minimum exceeds its reference ceiling. Lower the minimum or review the overall volume and muscle priority.',
-            ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'The accessory set cap works only for a fixed hypertrophy program with a standard split and no automatic pairing. Change it in Advanced.'}[n.reason];
-            this.setState({review:null,msg:why??'These choices don’t build · '+words(n.reason)});return;}
+        const checked=reviewBuilderRequest({...builderDraft,state:this.state});
+        if(checked.status!=='builder_request_ready'){this.setState({review:null,msg:checked.message});return;}
+        const q=checked.choices,n=checked.normalized;
         this.setState({review:'pending',msg:''});
         const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
         if(!this.alive||generation!==this.reviewGeneration)return;
-        if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':explain(r)+(q.minutes<40?' Try fewer main lifts, another training day or a longer cap. Your cap stays at '+q.minutes+' min.':'')});return;}
-        const selected=new Set(q.equipment),excluded=new Set(q.excludedExerciseIds);
-        const incompatible=r.proposal.plan.weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>{
-            const ex=EXERCISES.find(x=>x.id===e.exerciseId);
-            return ex&&!catalogExerciseEligible(ex,selected,q.allowBodyweight,excluded);
-        })));
-        if(incompatible){this.setState({review:null,msg:'This plan requires unavailable equipment. Check your gym or choose a different split.'});return;}
-        if(r.proposal.plan.weeks.some(w=>w.audit.days.some(d=>d.seconds>q.minutes*60))){
-            this.setState({review:null,msg:'A session exceeds your cap. Edit time, split or main lifts.'});return;
-        }
+        if(r?.status!=='operation_review'){this.setState({review:null,msg:explainBuilderFailure(r,q.minutes)});return;}
+        const problem=builderProposalProblem(q,r);
+        if(problem){this.setState({review:null,msg:problem.message});return;}
         this.setState({review:r});
     }
     async create(){

@@ -12,6 +12,7 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -920,6 +921,26 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
+        // The builder's draft as the engine request both apps send
+        // (rewrite-engine/builder-request.mjs), or why it can't be built.
+        builderRequest:draft=>{
+            const r=reviewBuilderRequest(draft);
+            return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
+        },
+        // Builds and selects the program for a builder draft, exactly as the web
+        // builder does: the same request, the same checks of the reviewed
+        // program (equipment, time cap) and the same words when it can't.
+        createPlanFromDraft:async draft=>{
+            const checked=reviewBuilderRequest(draft);
+            if(checked.status!=='builder_request_ready')return checked;
+            const q=checked.choices,n=checked.normalized,s=await session.read();
+            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+                preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+            if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
+            const problem=builderProposalProblem(q,r);
+            if(problem)return {status:'builder_request_refused',...problem};
+            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
         createPlanFromChoices:async choices=>{
             // The split's own defaults first, as the web builder applies them
             // (for example PHAT's power-day lifts). Authored lifts are kept.

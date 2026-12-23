@@ -12,14 +12,15 @@ import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
 import {LiftInfo} from '../layouts/LiftInfo.js';
-import {liftInfoModel,warmupStock} from '../models/lift-info.mjs';
+import {warmupStock} from '../models/lift-info.mjs';
+import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
 import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
 import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
-import {exactLoadScope,loggerWorkingScope,loggerScopedHistory,readCompleteScopedHistory,completeLiftStrengthEvidence} from '../models/discovery-trends.mjs';
+import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
 import {loggerClockValues} from '../models/logger-clock.mjs';
 import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models/logger-strength.mjs';
@@ -1092,26 +1093,11 @@ export class WorkoutAdapter extends Adapter{
         if(this.infoData?.key===key&&this.infoData.status!=='failed')return;
         this.infoData={key,status:'loading'};this.forceUpdate();
         const current=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===id&&this.infoData?.key===key;
-        const empty={status:'info_ready',dash:null,hist:null,points:[],sd:null};
-        let r=scope?null:empty;
-        if(!r)r=await this.fetch(async rev=>{
-            if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
-            const dash=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope});
-            if(dash?.reason==='PERFORMANCE_SCOPE_UNAVAILABLE')return empty;
-            if(dash?.status!=='performance_dashboard_ready')return dash;
-            const filter={exerciseId:ex.exerciseId,equipmentScope:scope};
-            const hist=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter}),
-                {isCurrent:current,workspaceRevision:rev,filter});
-            if(hist.status!=='training_history_ready')return hist;
-            const ev=completeLiftStrengthEvidence(hist,dash,scope);
-            const sd=await this.session.readStrengthDashboard({workspaceRevision:rev,displayUnit:ex.unit});
-            return {status:'info_ready',dash,hist,points:ev.status==='lift_strength_evidence_ready'?ev.points:dash.strengthEvidence??[],
-                sd:sd?.status==='strength_dashboard_ready'?sd:null};
-        });
+        const r=await this.fetch(rev=>readLiftInfoSources(this.session,{workspaceRevision:rev,exerciseId:ex.exerciseId,scope,displayUnit:ex.unit,isCurrent:current}));
         if(this.infoData?.key!==key)return;
-        this.infoData=r?.status==='info_ready'?{key,status:'ready',scope,model:liftInfoModel({workouts:r.hist?.workouts??[],scope,records:r.dash?.records??{},
-            strengthPoints:r.points,standards:r.sd?.standards??null,bodyWeight:r.sd?.profile?.bodyWeight??null}),hasRecords:!!r.dash,labels:r.dash?.selected?.equipmentLabels??null}:
-            {key,status:'failed',reason:r?.reason??'HISTORY_UNAVAILABLE'};
+        const info=liftInfoFromSources(r,scope);
+        this.infoData=info.status==='lift_info_ready'?{key,status:'ready',scope,model:info.model,hasRecords:info.hasRecords,labels:info.labels}:
+            {key,status:'failed',reason:info.reason};
         this.forceUpdate();
     }
     infoProps(ex){

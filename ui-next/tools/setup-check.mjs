@@ -58,6 +58,19 @@ try{
         ok('every lift can be done in this gym',ids.length>10&&!bad.length,ids.length+' lifts'+(bad.length?' · not possible: '+bad.join(', '):''));
         console.log('lifts: '+ids.join(', '));
     }
+    // The gym is asked for once: not in the next program, nor if setup opens again.
+    const list=()=>p.evaluate(()=>document.querySelectorAll('[data-gear]').length),go=(r,q={})=>p.evaluate((r,q)=>globalThis.__nx.go(r,q),r,q);
+    await go('Main');await wait(1500);await go('Builder',{fresh:'1'});
+    ok('the next program names the gym and asks nothing',await until(/Training gym · Home gym/)&&await list()===0);await p.screenshot({path:OUT+'/setup-next-'+WIDTH+'.png'});
+    await go('Onboarding');await until(/Start fresh|Resume saved/);await wait(2000);const again=await tap('^Continue$');
+    ok('setup again skips the saved gym',await until(/About you|Now, your program|Training gym/,10000)&&!/What does it have/.test(await text()),again);
+    // Without setup, the first program asks once and keeps the answer.
+    const c=await b.createBrowserContext(),q=await c.newPage();q.on('pageerror',e=>errs.push(String(e).slice(0,200)));await q.setBypassServiceWorker(true);await q.setViewport({width:WIDTH,height:852,isMobile:WIDTH<840,hasTouch:true});
+    await q.goto('http://127.0.0.1:'+PORT+'/');
+    const qt=()=>q.evaluate(()=>document.body.innerText.replace(/\s+/g,' ')).catch(()=>''),qu=async re=>{for(let i=0;i<60;i++){if(re.test(await qt()))return true;await wait(500);}return false;},qg=()=>q.evaluate(()=>globalThis.__nx.go('Builder',{fresh:'1'})),ql=()=>q.evaluate(()=>document.querySelectorAll('[data-gear]').length);
+    await qu(/Start fresh/);await qg();ok('a first program without a gym asks for it',await qu(/Set up your gym once/)&&await ql()>20);
+    await q.evaluate(()=>[...document.querySelectorAll('button')].find(e=>/^Next/.test(e.innerText.trim())).click());ok('and moves on',await qu(/2 of 6/),(await qt()).slice(0,160));
+    await q.evaluate(()=>globalThis.__nx.go('Plan'));await wait(1500);await qg();ok('the one after does not',await qu(/Training gym · My gym/)&&await ql()===0,(await qt()).match(/Training gym.{40}/)?.[0]);
     ok('no page errors',!errs.length,errs.join(' | '));
     await p.screenshot({path:OUT+'/setup-done-'+WIDTH+'.png'});
 }finally{await b.close();server.close();}

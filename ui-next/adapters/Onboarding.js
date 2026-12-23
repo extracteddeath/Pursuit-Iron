@@ -106,6 +106,9 @@ export class OnboardingAdapter extends Adapter{
     ownGym(){return !this.state.savedGym||this.state.savedGym.id===SETUP_GYM;}
     loads(){return this.state.loads??loadsFromGym(this.state.savedGym,this.state.unit);}
     unchanged(){const S=this.state;return !!S.savedGym&&hasGear(S.savedGym)&&!S.edited;}
+    // Setup opens again when the last program is deleted. What is already saved is
+    // not asked twice; Back still reaches it.
+    firstOpenStep(){const S=this.state;return !(S.savedGym&&hasGear(S.savedGym))?1:S.expSaved===undefined?2:3;}
     // Saves the gym as the default (what it has, and its weights), then moves on.
     async keepGym(){
         const S=this.state,gear=[...this.gear()];
@@ -162,7 +165,7 @@ export class OnboardingAdapter extends Adapter{
             doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
-            next:()=>{if(S.step===1){void this.keepGym();return;}if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
+            next:()=>{if(S.step===1){void this.keepGym();return;}if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:S.step===0?this.firstOpenStep():Math.min(2,S.step+1)});},
             nextLbl:S.step===0&&S.path===3?'View templates':S.step===0&&S.path>0?'Open Data and backup':S.step===1?(S.saving?'Saving…':this.unchanged()?'Continue':'Save gym and continue'):'Continue'
         };
     }

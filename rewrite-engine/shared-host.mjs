@@ -26,6 +26,8 @@ import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,strengthSelections} from './strength-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
+import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
+import {readRecap} from './recap-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
@@ -511,6 +513,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The next workout's time, lifts, and what fits in less time.
         sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
+        // The exercise info sheet, as the web logger shows it: records, e1RM line,
+        // strength level, rep ranges and sessions for one exact equipment scope.
+        // During a workout the scope is that lift's working sets; otherwise the
+        // scope last trained, or scope when given.
+        // The recap after Finish, as the web shows it: time, sets, volume, records,
+        // sets this week by muscle and the next session. Latest workout, or workoutId's.
+        recap:({workoutId=null}={})=>readRecap(session,{workoutId}),
+        liftInfo:async({exerciseId,slotId=null,scope=null,unit='lb'}={})=>{
+            const s=await session.read(),rev=s?.workspaceRevision;
+            const active=s?.freestyleView?.activeWorkout??s?.view?.activeWorkout;
+            const rows=!scope&&active?(active.rows??[]).filter(r=>r.kind==='working'&&r.identity?.exerciseId===exerciseId&&(!slotId||r.identity?.slotId===slotId)):null;
+            const pick=scope?{scope}:await liftInfoScope(session,{workspaceRevision:rev,exerciseId,rows:rows?.length?rows:null});
+            if(pick.failure)return liftInfoFromSources(pick.failure,null);
+            return liftInfoFromSources(await readLiftInfoSources(session,{workspaceRevision:rev,exerciseId,scope:pick.scope,displayUnit:unit}),pick.scope);
+        },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
         // Refresh, restart or duplicate one plan as the web Plan screen does, in

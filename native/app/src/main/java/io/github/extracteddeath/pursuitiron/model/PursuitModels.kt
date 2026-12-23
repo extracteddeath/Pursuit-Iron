@@ -330,6 +330,8 @@ data class WorkoutExercise(
     val defaultRestSeconds: Int = 120,
     val progressionType: ProgressionMethod? = null,
     val percentageScheme: PercentageSchemeConfig? = null,
+    /** The engine's id of this lift when it is done instead of a planned one. */
+    val swappedTo: String? = null,
 )
 
 data class PlateLoadResult(

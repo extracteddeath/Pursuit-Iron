@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.TextButton
@@ -107,6 +109,7 @@ fun TodayScreen(
     coachStatus: String?,
     onStartShorter: (Int) -> Unit,
     onDiscard: () -> Unit,
+    onSwap: (WorkoutExercise) -> Unit,
     onQuickWorkout: () -> Unit,
     onBuildProgram: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -123,6 +126,7 @@ fun TodayScreen(
         restDay = uiState.isRestDayPreview,
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
+        onSwap = onSwap,
         onDismiss = { previewOpen = false },
     )
     if (discarding) DiscardWorkoutDialog(uiState.loggedSetsCount, onDiscard = { discarding = false; onDiscard() }, onKeep = { discarding = false })
@@ -895,7 +899,7 @@ private fun SessionOutlineCard(
                                         fontWeight = FontWeight.Bold,
                                         color = if (exLogged > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     )
-                                    val planned = preview?.lifts?.find { it.slotId == ex.id }
+                                    val planned = preview?.lifts?.find { it.slotId == ex.slotId }
                                     if (planned != null && !isComplete) Text(
                                         text = "~${minutes(planned.seconds)} min · rest ${formatRestDuration(planned.restSeconds)}",
                                         style = MaterialTheme.typography.labelSmall,

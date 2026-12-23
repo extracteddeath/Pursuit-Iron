@@ -36,7 +36,7 @@ object EngineTargets {
         val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
         if (place == null) { extra++; null } else LoggedSet(set.load, set.reps, set.rir.takeIf { set.rirRated }, place)
       }
-      if (sets.isEmpty()) null else LoggedExercise(ex.id, sets)
+      if (sets.isEmpty()) null else LoggedExercise(ex.slotId, sets, ex.swappedTo)
     }
     return Logged(lifts, extra)
   }

@@ -7,6 +7,9 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import iron.shared.swapOptions
+import io.github.extracteddeath.pursuitiron.engine.slotId
+import io.github.extracteddeath.pursuitiron.engine.engineLiftId
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
 import iron.shared.registerHostGym
@@ -149,6 +152,8 @@ enum class SwapperMode {
     AddToEditorDay,
     SwapInLogger,
     AddToLogger,
+    /** Before the workout starts, for that workout only. */
+    SwapInPreview,
 }
 
 @Serializable
@@ -157,6 +162,8 @@ data class SwapperSheetState(
     val sourceExerciseId: String? = null,
     val sourceExerciseName: String? = null,
     val editorExerciseId: String? = null,
+    /** The lift of the workout to swap; null is the active one. */
+    val workoutExerciseId: String? = null,
     val query: String = "",
     val onlyInGym: Boolean = false,
     val selectedBenchAngles: Set<BenchAngle> = emptySet(),
@@ -215,6 +222,7 @@ data class PursuitUiState(
     val isRestDayPreview: Boolean = false,
     /** The time the workout under way was shortened to; null for all of it. */
     val workoutMinutes: Int? = null,
+    val todaySwaps: io.github.extracteddeath.pursuitiron.engine.TodaySwaps? = null,
     val selectedMood: ReadinessMood = ReadinessMood.Fresh,
     val outlineExpanded: Boolean = true,
     /** The engine's days for this week; empty means the logged workouts say (WorkoutHistory.weekStrip). */
@@ -651,7 +659,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             runCatching {
                 val state = _uiState.value
                 val engine = engineWithGym(state)
-                val id = exercise.id.substringAfter(':')
+                val id = exercise.engineLiftId
                 val lift = engine.catalog().let { all -> all.find { it.id == id } ?: all.find { it.name.equals(exercise.name, ignoreCase = true) } }
                 lift?.let { engine.warmups(it.id, load, preset.engineId, state.trainingPrefs.includeBarOnlyWarmup) }
             }.getOrNull()
@@ -667,6 +675,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (state.enginePlans[state.activeProgramId] != planId) return
         val (logged, extra) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
         if (logged.isEmpty()) return
+        _uiState.update { it.copy(todaySwaps = null) }
         viewModelScope.launch(Dispatchers.Default) {
             runCatching {
                 // A workout finished after midnight, or opened before its day, still counts today.
@@ -678,6 +687,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         _recapNext.value = runCatching { engine().sessionPreview() }.getOrNull()
                     }
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
+                    else if (r.refusedSwaps.isNotEmpty()) {
+                        val names = state.workoutExercises.filter { it.swappedTo in r.refusedSwaps }.joinToString(" and ") { it.name }
+                        postNotice("Your program couldn't take the swap to $names, so those sets are saved on this phone only")
+                    }
                     else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
                     else if (extra > 0) postNotice("$extra added set${if (extra == 1) " is" else "s are"} saved on this phone only; the engine records the planned sets")
                 }
@@ -691,13 +704,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         restJob?.cancel()
         amplifierRestJob?.cancel()
         clockJob?.cancel()
-        _uiState.update { it.fresh(it.workoutTitle, emptyList()).copy(activeOverlay = ActiveOverlay.None, showFinishEarlySheet = false) }
+        _uiState.update { it.fresh(it.workoutTitle, emptyList()).copy(activeOverlay = ActiveOverlay.None, showFinishEarlySheet = false, todaySwaps = null) }
         postNotice("Workout discarded", "Undo") {
             _uiState.update {
                 it.copy(
                     workoutTitle = before.workoutTitle, workoutExercises = before.workoutExercises, activeExerciseIndex = before.activeExerciseIndex,
                     activeSetIndex = before.activeSetIndex, workoutClockSeconds = before.workoutClockSeconds, activeSessionId = before.activeSessionId,
-                    engineWorkoutPlanId = before.engineWorkoutPlanId, workoutMinutes = before.workoutMinutes,
+                    engineWorkoutPlanId = before.engineWorkoutPlanId, workoutMinutes = before.workoutMinutes, todaySwaps = before.todaySwaps,
                 ).withRecords()
             }
             if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
@@ -736,7 +749,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         if (state.hasActiveWorkout) { openOverlay(ActiveOverlay.WorkoutLogger); return }
         if (!state.hasProgram) { startQuickWorkout(); return }
-        val shown = state.withEngineToday(today)
+        val shown = state.copy(todaySwaps = null).withEngineToday(today)
         if (shown === state) {
             val day = ProgramWorkout.nextDay(state.activeProgram)
             _uiState.update { it.fresh(day?.name ?: it.activeProgram.name, day?.let { d -> ProgramWorkout.exercises(d, it.workoutHistory) }.orEmpty()) }
@@ -766,10 +779,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             // A shorter workout leaves some lifts out entirely.
-            val exercises = shown.workoutExercises.filter { short == null || minutes == null || it.id in short }.mapNotNull { ex ->
+            val swaps = state.todaySwaps?.takeIf { it.isFor(today) }?.lifts.orEmpty()
+            val exercises = shown.workoutExercises.filter { short == null || minutes == null || it.slotId in short }.mapNotNull { ex ->
                 val lift = lifts[ex.id.substringAfter(':')]
                 io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lift), lift, state.activeGym.barWeights.barbellLbs)
                     .let { if (keep == null) it else it.keeping(keep[ex.id] ?: 0) }
+                    ?.let { planned -> swaps[ex.id]?.let { io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(planned, it, lifts[it.exerciseId]) } ?: planned }
             }
                 .map { WorkoutHistory.withLast(it, state.workoutHistory) }
             _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId, minutes) }
@@ -2121,7 +2136,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         sourceExerciseId: String? = null,
         sourceExerciseName: String? = null,
         editorExerciseId: String? = null,
+        workoutExerciseId: String? = null,
     ) {
+        val id = workoutExerciseId ?: _uiState.value.activeExercise.id
+        loadSwapOptions(if (mode == SwapperMode.SwapInPreview || mode == SwapperMode.SwapInLogger && _uiState.value.engineWorkoutPlanId != null && ':' in id) id.substringBefore('>') else null)
         _uiState.update {
             it.copy(
                 swapperState = SwapperSheetState(
@@ -2129,9 +2147,64 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     sourceExerciseId = sourceExerciseId,
                     sourceExerciseName = sourceExerciseName,
                     editorExerciseId = editorExerciseId,
+                    workoutExerciseId = workoutExerciseId,
                 ),
             )
         }
+    }
+
+    // What the engine takes instead of the lift being swapped: null when the
+    // engine didn't plan it, with a null list while it is still working it out.
+    data class EngineSwapChoices(val options: List<iron.shared.SwapOption>?)
+    private val _swapChoices = MutableStateFlow<EngineSwapChoices?>(null)
+    val swapChoices: StateFlow<EngineSwapChoices?> = _swapChoices.asStateFlow()
+    private var swapJob: Job? = null
+
+    private fun loadSwapOptions(slotId: String?) {
+        swapJob?.cancel()
+        _swapChoices.value = slotId?.let { EngineSwapChoices(null) }
+        if (slotId == null) return
+        swapJob = viewModelScope.launch {
+            val options = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).swapOptions(slotId) }.getOrDefault(emptyList()) }
+            _swapChoices.value = EngineSwapChoices(options)
+        }
+    }
+
+    /** Swaps to a lift the engine takes, so the program counts it. */
+    fun applyEngineSwap(option: iron.shared.SwapOption) {
+        val st = _uiState.value.swapperState ?: return
+        val today = _engineToday.value
+        if (st.mode == SwapperMode.SwapInPreview) {
+            val slot = st.workoutExerciseId ?: return
+            val program = today?.program ?: return
+            val before = _uiState.value.todaySwaps
+            _uiState.update { s ->
+                val kept = s.todaySwaps?.takeIf { it.isFor(today) }?.lifts.orEmpty()
+                s.copy(swapperState = null, todaySwaps = io.github.extracteddeath.pursuitiron.engine.TodaySwaps(program.planId.orEmpty(), program.week, today.title, kept + (slot to option)))
+            }
+            postNotice("${option.name} for this workout", "Undo") { _uiState.update { it.copy(todaySwaps = before) } }
+            return
+        }
+        viewModelScope.launch {
+            val lift = withContext(Dispatchers.Default) { runCatching { engine().catalog().find { it.id == option.exerciseId } }.getOrNull() }
+            swapInWorkout(st, option.name) { left -> io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(left, option, lift) }
+        }
+    }
+
+    private fun swapInWorkout(st: SwapperSheetState, name: String, note: String = " (today only)", make: (WorkoutExercise) -> WorkoutExercise) {
+        val before = _uiState.value.workoutExercises
+        val id = st.workoutExerciseId?.takeIf { want -> before.any { it.id == want } } ?: _uiState.value.activeExercise.id
+        val after = io.github.extracteddeath.pursuitiron.engine.EngineSwap.replace(before, id) { WorkoutHistory.withLast(make(it), _uiState.value.workoutHistory) }
+        if (after == before) {
+            _uiState.update { it.copy(swapperState = null) }
+            postNotice("Every set of this lift is done")
+            return
+        }
+        // The new lift is where the old one was, or right after its logged sets.
+        val at = after.indices.first { after[it] !in before }.let { i -> if (after[i].id == id) i + 1 else i }
+        _uiState.update { it.copy(swapperState = null, workoutExercises = after, activeExerciseIndex = at, activeSetIndex = 0) }
+        val index = before.indexOfFirst { it.id == id }
+        postNotice("Swapped to $name$note", "Undo") { _uiState.update { it.copy(workoutExercises = before, activeExerciseIndex = index, activeSetIndex = 0) } }
     }
 
     fun closeSwapper() = _uiState.update { it.copy(swapperState = null) }
@@ -2233,37 +2306,23 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             SwapperMode.SwapInLogger -> {
-                val activeIdx = _uiState.value.activeExerciseIndex
-                val replacement = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true), _uiState.value.workoutHistory)
-                _uiState.update { s ->
-                    val nextWorkout = s.workoutExercises.mapIndexed { idx, ex ->
-                        if (idx == activeIdx) replacement else ex
-                    }
-                    val nextDrafts = if (permanentInProgram) {
-                        val oldName = s.activeExercise.name
-                        s.programDayDrafts.map { day ->
-                            day.copy(
-                                exercises = day.exercises.map { ex ->
-                                    if (ex.name.equals(oldName, ignoreCase = true)) {
-                                        ex.copy(name = catalog.name, catalogId = catalog.id, isEdited = true)
-                                    } else ex
-                                },
-                            )
-                        }
-                    } else s.programDayDrafts
+                val oldName = _uiState.value.workoutExercises.find { it.id == st.workoutExerciseId }?.name ?: _uiState.value.activeExercise.name
+                val planned = _uiState.value.engineWorkoutPlanId != null && _swapChoices.value != null
+                if (permanentInProgram) _uiState.update { s ->
                     s.copy(
-                        swapperState = null,
-                        workoutExercises = nextWorkout,
-                        activeSetIndex = 0,
-                        programDayDrafts = nextDrafts,
-                        programDirty = s.programDirty || permanentInProgram,
+                        programDirty = true,
+                        programDayDrafts = s.programDayDrafts.map { day ->
+                            day.copy(exercises = day.exercises.map { ex ->
+                                if (ex.name.equals(oldName, ignoreCase = true)) ex.copy(name = catalog.name, catalogId = catalog.id, isEdited = true) else ex
+                            })
+                        },
                     )
                 }
-                val suffix = if (permanentInProgram) " (program & today)" else " (today only)"
-                postNotice("Swapped to ${catalog.name}$suffix", "Undo") {
-                    _uiState.update { it.copy(workoutExercises = prevWorkout, programDayDrafts = prevDrafts) }
+                swapInWorkout(st, catalog.name, if (permanentInProgram) " (program & today)" else if (planned) ". Its sets stay on this phone; your program won't count them" else " (today only)") {
+                    ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true)
                 }
             }
+            SwapperMode.SwapInPreview -> return
             SwapperMode.AddToLogger -> {
                 val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true), _uiState.value.workoutHistory)
                 _uiState.update { s ->

@@ -280,7 +280,7 @@ fun YouScreen(
                         icon = Icons.Filled.History,
                         title = "Workout history",
                         subtitle = stats.workouts.let { n ->
-                            if (n == 0) "No workouts yet" else "$n workouts · last ${uiState.workoutHistory.maxBy { it.epochDay }.dateLabel}"
+                            if (n == 0) "No workouts yet" else "$n workout${if (n == 1) "" else "s"} · last ${uiState.workoutHistory.maxBy { it.epochDay }.dateLabel}"
                         },
                         trailingText = "Open",
                         onClick = onOpenHistory,

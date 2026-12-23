@@ -66,7 +66,9 @@ unsigned. Nothing here publishes.
   program's own next day (`engine/EngineToday.kt`). Preview shows its time, each
   lift's time and the engine's 45, 30 and 20 minute versions
   (`rewrite-engine/session-preview.mjs`, `ui/screens/SessionPreviewSheet.kt`).
-  Swapping a lift from the preview is not there yet.
+- A lift of the engine's workout can be swapped from the preview or mid-workout
+  (`engine/EngineSwap.kt`). The swaps offered first are the engine's own; it records
+  the lift that was done. Any other lift stays on the phone, and the app says so.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

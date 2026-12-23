@@ -93,7 +93,6 @@ export class DataAdapter extends Adapter{
             csv:()=>void this.csv(),csvIn:()=>S.csvRev?void this.acceptCsv():this.pickCsv(),
             csvInSub:S.csvRev?S.csvRev.r.proposal.summary.newRows+' new sets from '+S.csvRev.r.proposal.summary.newWorkouts+' workouts in '+S.csvRev.name+' · tap again to add as reference history (doesn’t change coaching)':'Pursuit CSV exports · preview before anything is added',share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
             engTitle:'Pursuit training engine',engSub:'Stable · plans, progression and history run on this device',engPending:false,
-            rbSub:'Old app data stays read-only in backups',rbCta:'',rollback:()=>set({toast:'Your old app data is kept read-only. Restoring it isn’t offered in this version.'}),
             ...this.testVals(S.test),runTest:()=>void this.check(),
             deadOn:!!S.toast,deadMsg:S.toast,deadHide:()=>set({toast:''})
         };

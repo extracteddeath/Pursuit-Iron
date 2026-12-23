@@ -372,6 +372,8 @@ tap('Save workout', settle=8)  # sheets are their own window, without tags
 time.sleep(15)  # the engine records it
 shot('recap')
 print('-- finishing:', [l.split('live workout', 1)[1] for l in adb('logcat', '-d', '-s', 'PursuitEngine:I').splitlines() if 'live workout' in l], flush=True)
+if 'recorded as a whole' in adb('logcat', '-d', '-s', 'PursuitEngine:I'):
+    problems.append('the workout had to be recorded again')
 expect('recap', 'Effort not rated', 'No new records')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)

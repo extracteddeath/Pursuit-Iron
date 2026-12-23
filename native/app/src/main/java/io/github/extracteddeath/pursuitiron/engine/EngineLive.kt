@@ -56,6 +56,9 @@ class EngineLive {
   // Sets the engine turned down, so the same one isn't sent again after every tap.
   private val refused = mutableSetOf<String>()
 
+  // A shortened workout takes no added or swapped lift, so it carries on as the whole one.
+  private var whole = false
+
   private fun logged(s: ExerciseSet) = LoggedSet(s.load, s.reps, s.rir.takeIf { s.rirRated })
 
   suspend fun sync(engine: SharedEngine, exercises: List<WorkoutExercise>, minutes: Int?): LiveSync {
@@ -67,6 +70,7 @@ class EngineLive {
       // The only set was taken back: the program is free to change again.
       if (live != null) engine.discardLive()
       refused.clear()
+      whole = false
       return LiveSync(true, outside, emptyMap())
     }
     if (live == null) {
@@ -74,8 +78,8 @@ class EngineLive {
       engine.trainToday()
       val loads = wanted.filter { it.swap == null && it.added == null && it.done.isNotEmpty() }.associate { it.exercise.slotId to it.done.first().second.load }
       // A shorter workout can need a weight for a lift it leaves out. The whole one doesn't.
-      var start = engine.startLive(minutes, loads)
-      if (start.workout == null && minutes != null) start = engine.startLive(null, loads)
+      var start = engine.startLive(minutes.takeUnless { whole }, loads)
+      if (start.workout == null && minutes != null && !whole) start = engine.startLive(null, loads)
       live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
     var now: LiveWorkout = live
@@ -99,6 +103,11 @@ class EngineLive {
           w.swap != null -> engine.swapLive(w.exercise.slotId, w.swap, first)
           else -> LiveChange(null, "NOT_IN_WORKOUT")
         })
+        if (!made && minutes != null && !whole && key !in refused) {
+          whole = true
+          engine.discardLive()
+          return sync(engine, exercises, minutes)
+        }
         if (!made) { refused += key; missed += w.done.size; continue }
       }
       for ((place, s) in w.done) {

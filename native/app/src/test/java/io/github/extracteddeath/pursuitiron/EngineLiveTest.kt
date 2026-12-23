@@ -18,7 +18,10 @@ import iron.shared.HostGym
 import iron.shared.LoggedSet
 import iron.shared.MemoryStore
 import iron.shared.SharedEngine
+import iron.shared.catalog
+import iron.shared.createCustomLift
 import iron.shared.createProgram
+import iron.shared.discardLive
 import iron.shared.finishLive
 import iron.shared.liftInfo
 import iron.shared.liveSwapOptions
@@ -115,6 +118,17 @@ class EngineLiveTest {
       val swapped = live.sync(engine, now, null)
       assertTrue("$option $swapped", swapped.complete)
       assertEquals(LoggedSet(30.0, 8, 2), engine.liveWorkout()!!.lifts.first { it.exerciseId == option.exerciseId }.sets.first().done)
+
+      // A shortened workout with a lift added: the engine takes one only in the whole workout.
+      assertNull(engine.discardLive())
+      val short = EngineLive()
+      val two = opened.log(0, 0, 50.0).log(1, 0, 30.0)
+      assertTrue(short.sync(engine, two, 45).complete)
+      val base = engine.catalog().first { it.id == "hammer" }
+      val mine = EngineSwap.custom(engine.createCustomLift("My curl", base.id).lift!!, base)
+      val added = short.sync(engine, (two + mine).log(two.size, 0, 25.0), 45)
+      assertTrue(added.toString(), added.complete)
+      assertEquals(3, engine.liveWorkout()!!.lifts.sumOf { l -> l.sets.count { it.done != null } })
     }
   }
 }

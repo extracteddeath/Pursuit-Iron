@@ -102,7 +102,7 @@ function actualEntryStock(w,active){
         if(!ex||!switches)continue;
         let stock=switches.at(-1)?.review?.inventory;
         if(!switches.length){
-            stock=active.issuance.freestyle?.inventory.find(x=>x.slotId===slotId)?.inventory??(ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory);
+            stock=active.issuance.freestyle?.inventory.find(x=>x.slotId===slotId)?.inventory??(ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory??ex.firstExposureLoad?.inventory);
             if(!stock&&registry.status==='gym_registry_ready'){
                 const gym=registry.registry.gyms.find(g=>g.id===row.identity.gymId&&g.active);
                 const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);

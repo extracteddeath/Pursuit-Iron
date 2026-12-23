@@ -48,6 +48,24 @@ export class CoachAdapter extends Adapter{
             if(current()){this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.queuedKey=key;}
         }catch{if(current()){this.blockEvidence=null;this.loadedKey=key;}}finally{if(this.loadingKey===key)this.loadingKey=null;if(current())this.forceUpdate();}
     }
+    // The lifter's focus note for this program (engine profile event block_focus).
+    async loadFocus(planId){
+        this.focusFor=planId;
+        const d=await this.session.readProfileDashboard?.({workspaceRevision:this.screen.workspaceRevision});
+        if(this.focusFor!==planId||this.closed)return;
+        const f=d?.status==='profile_dashboard_ready'?d.profile:null;
+        this.focus={planId,note:f?.blockFocus?.find(x=>x.planId===planId)?.note??'',eventId:f?.blockFocusEventIds?.[planId]??null};
+        this.forceUpdate();
+    }
+    async saveFocus(){
+        const f=this.focus,draft=(this.state.focusDraft??f?.note??'').trim();
+        if(!f||draft===f.note)return;
+        const r=await this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'block_focus',value:{planId:f.planId,note:draft},previousEventId:f.eventId});
+        const a=r?.approvalFingerprint?await this.session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
+        if(['profile_event_ready','profile_already_applied'].includes(a?.status)){
+            this.focus={...f,note:draft,eventId:a.workspace?.profileEvents?.at(-1)?.id??f.eventId};this.setState({focusDraft:undefined,focusSaved:true});
+        }else this.setState({focusSaved:false,deadMsg:'Focus note not saved · '+String(a?.reason??'').toLowerCase().replace(/_/g,' ')});
+    }
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;
         if(s?.status!=='training_screen_ready')return {coachOver:'No program',coachWeek:'',phases:[],phaseCols:'1fr',changes:[],evidence:[],perms:[],nextTitle:'Choose a program first',nextText:'',nextOver:'',reviewLbl:'Open programs',review:()=>this.ctx.go('ProgramLibrary')};
@@ -101,6 +119,7 @@ export class CoachAdapter extends Adapter{
             if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.ctx.go('CoachProposal',{review:r});
             else this.setState({deadMsg:'Not ready yet · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
         };
+        if(this.focusFor!==plan.id)queueMicrotask(()=>void this.loadFocus(plan.id));
         const perms=plan.continuous?.permissions??null;
         const pickMode=m=>{if((m==='auto')!==auto)this.ctx.go('CoachModes',{want:m});};
         return {
@@ -125,6 +144,10 @@ export class CoachAdapter extends Adapter{
                 flip:()=>this.ctx.go('CoachManage')};}),
             queuedOn:!!(plan.futureBlockIntent?.proposed||(this.queuedKey===key&&this.queued)),
             queuedTxt:queuedText(plan.futureBlockIntent?.proposed??(this.queuedKey===key?this.queued?.queued:null),s)+' · applies only after you review the next block',
+            focusShow:true,focusDraft:st.focusDraft??this.focus?.note??'',
+            setFocus:e=>this.setState({focusDraft:e.target.value.slice(0,120),focusSaved:false}),saveFocus:()=>void this.saveFocus(),
+            focusKey:e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}},
+            focusHint:plan.continuous?(st.focusSaved?'Saved. It shows with the next block\'s draft.':'Your words, kept with this program and shown when the next block is drafted.'):(st.focusSaved?'Saved with this program.':'Your words, kept with this program.'),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachManage')
         };
     }

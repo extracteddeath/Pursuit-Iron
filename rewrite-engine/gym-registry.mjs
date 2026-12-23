@@ -158,11 +158,30 @@ export function historyEquipmentLabels(registry,identity){
     return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active,
         ...registeredSetupMetadata(variant)};
 }
+// During a workout the gyms are locked, with one exception: a custom lift made
+// mid-workout may be added to a gym on a copy of an existing lift's setups
+// there, so it can be added to the workout. Nothing already registered changes.
+function customLiftSetupsOnly(registry,gyms,defaultGymId){
+    if(!Array.isArray(gyms)||gyms.length!==registry.gyms.length||defaultGymId!==registry.defaultGymId)return false;
+    let added=0;
+    for(let i=0;i<gyms.length;i++){
+        const was=registry.gyms[i],now=gyms[i];
+        if(!now||!Array.isArray(now.movements)||now.id!==was.id)return false;
+        const kept=now.movements.slice(0,was.movements.length),extra=now.movements.slice(was.movements.length);
+        if(!same({...was},{...now,movements:was.movements})||!same(kept,was.movements))return false;
+        for(const m of extra){
+            if(typeof m?.exerciseId!=='string'||!m.exerciseId.startsWith('custom:')||was.movements.some(x=>x.exerciseId===m.exerciseId)||
+                !was.movements.some(x=>same({...x,exerciseId:m.exerciseId},m)))return false;
+            added++;
+        }
+    }
+    return added>0;
+}
 export async function reviewGymRegistryUpdate(workspace,request){
     try{
         const old=readGymRegistry(workspace);
         if(old.status!=='gym_registry_ready')return old;
-        if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_GYM_SETTINGS_LOCK');
+        if(workspace.activeWorkout&&!customLiftSetupsOnly(old.registry,request?.gyms,request?.defaultGymId))return fail('ACTIVE_WORKOUT_GYM_SETTINGS_LOCK');
         if(!int(workspace?.revision,0,Number.MAX_SAFE_INTEGER-1)||!key(request?.operationId)||
             request.expectedWorkspaceRevision!==workspace.revision||request.expectedRegistryRevision!==old.registry.revision)
             return fail('INVALID_OR_STALE_GYM_REQUEST');

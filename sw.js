@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1141-r8cd881ca867d6fda";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1142-rb7d32155f39dcff8";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -74,6 +74,7 @@ const SHELL=[
   "./modules/bundle/chunk-D5BSNIHU.js",
   "./modules/bundle/chunk-D6C6GT6J.js",
   "./modules/bundle/chunk-DAYCZNWE.js",
+  "./modules/bundle/chunk-DBFQQYKZ.js",
   "./modules/bundle/chunk-DI5FQKEU.js",
   "./modules/bundle/chunk-DQTMJ4AH.js",
   "./modules/bundle/chunk-E7QFNCR7.js",
@@ -115,12 +116,10 @@ const SHELL=[
   "./modules/bundle/chunk-LHQJXAYW.js",
   "./modules/bundle/chunk-LOOPI3NZ.js",
   "./modules/bundle/chunk-LU5ZVZHC.js",
-  "./modules/bundle/chunk-LZHYTK2J.js",
   "./modules/bundle/chunk-M6JVKYG6.js",
   "./modules/bundle/chunk-MCGNT7XP.js",
   "./modules/bundle/chunk-MHD7A5IJ.js",
   "./modules/bundle/chunk-MHEME5OV.js",
-  "./modules/bundle/chunk-MIDFZHLY.js",
   "./modules/bundle/chunk-MMH76S63.js",
   "./modules/bundle/chunk-N5H3SXJW.js",
   "./modules/bundle/chunk-N6IDNQ2K.js",
@@ -139,6 +138,7 @@ const SHELL=[
   "./modules/bundle/chunk-OYLWH2YM.js",
   "./modules/bundle/chunk-PI7XJ3VB.js",
   "./modules/bundle/chunk-PMVFQ3MN.js",
+  "./modules/bundle/chunk-POCA6YOE.js",
   "./modules/bundle/chunk-PWMFOVTX.js",
   "./modules/bundle/chunk-PYJGOT3I.js",
   "./modules/bundle/chunk-Q3BLA5I3.js",
@@ -185,12 +185,12 @@ const SHELL=[
   "./modules/bundle/chunk-VFADAEDE.js",
   "./modules/bundle/chunk-X5RTK625.js",
   "./modules/bundle/chunk-XBX2XF4K.js",
-  "./modules/bundle/chunk-XPD6UYIE.js",
   "./modules/bundle/chunk-XW5IRETG.js",
   "./modules/bundle/chunk-Y4RM7U6E.js",
   "./modules/bundle/chunk-YGSNWYKT.js",
   "./modules/bundle/chunk-YOEJP4J2.js",
   "./modules/bundle/chunk-YQBLWXOG.js",
+  "./modules/bundle/chunk-YWDVSYNI.js",
   "./modules/bundle/chunk-YZ77TIY4.js",
   "./modules/bundle/chunk-Z5BC6OP3.js",
   "./modules/bundle/chunk-Z5I5RLIR.js",

@@ -67,15 +67,21 @@ function pickSpread(fit,n,len,idx,load){
     };
     rec(0,[]);return best;
 }
+// Default lifts the athlete never picked: without those this gym can't do, and
+// no more barbell lifts on a day than allowed (the most important stay).
+export function fittingAnchors(anchors,barbellCap,catalog,eligible){
+    const byId=new Map(catalog.map(e=>[e.id,e])),bars={};
+    return anchors.filter(a=>{
+        const ex=byId.get(a.exerciseId);if(!ex||!eligible(ex))return false;
+        if(!ex.flags.barbell)return true;
+        if((bars[a.dayId]??0)>=barbellCap)return false;
+        bars[a.dayId]=(bars[a.dayId]??0)+1;return true;
+    });
+}
 // The default main lifts a host's builder gets for its goal, as anchors: only
 // lifts this gym can do, and no more barbell lifts on a day than allowed (the
 // most important stay). Empty for a hypertrophy goal.
 export function defaultMainLifts(q,catalog,eligible){
     if(!['strength','powerbuilding'].includes(q.mainLifts))return [];
-    const lifts=defaultLifts(1,q.split,q.count,q.minutes),byId=new Map(catalog.map(e=>[e.id,e])),bars={};
-    return placeLifts(q.split,q.count,lifts).anchors.filter(a=>{
-        const ex=byId.get(a.exerciseId);if(!ex||!eligible(ex))return false;
-        if(!ex.flags.barbell)return true;
-        bars[a.dayId]=(bars[a.dayId]??0)+1;return bars[a.dayId]<=q.barbellCap;
-    });
+    return fittingAnchors(placeLifts(q.split,q.count,defaultLifts(1,q.split,q.count,q.minutes)).anchors,q.barbellCap,catalog,eligible);
 }

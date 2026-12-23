@@ -8,6 +8,9 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {consistencyModel} from './consistency-view.mjs';
+import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
+import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
@@ -34,6 +37,7 @@ import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
+import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -195,14 +199,6 @@ export function hostGymDraft(g){
     }
     const id=typeof g?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/.test(g.id)?'host:'+g.id:'host:gym';
     return {id,label:String(g?.label??'Gym').trim().slice(0,80)||'Gym',active:true,equipment,stocks,movements};
-}
-// A custom lift is done on the same equipment as the lift it is based on.
-function withCustomMovements(gym,customs){
-    for(const c of customs){
-        const base=gym.movements.find(m=>m.exerciseId===c.baseExerciseId);
-        if(base&&!gym.movements.some(m=>m.exerciseId===c.exerciseId))gym.movements.push({...structuredClone(base),exerciseId:c.exerciseId});
-    }
-    return gym;
 }
 async function hostCustomLifts(session){
     const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision});
@@ -526,7 +522,33 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             // Readiness when the plan has it on, or for today after a low check-in.
             const readiness=s?.status==='training_screen_ready'&&!s.selectionLocked&&next?.id&&v.plan?
                 await session.readTodayReadiness({workspaceRevision:s.workspaceRevision,planId:s.selectedPlanId,planRevision:v.planRevision,sessionId:next.id}):null;
-            return todayView(s,readiness);
+            const c=(await profileNow())?.dailyCheckIns.find(x=>x.date===(today??civil()));
+            return {...todayView(s,readiness),feel:feelCard(c??null)};
+        },
+        // Progress › History's Consistency squares: ten weeks of days, as the web shows them.
+        consistency:async()=>{
+            const s=await session.read(),from=now()-71*86400000,done=[];
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s?.workspaceRevision,offset,limit:50});
+                if(page?.status!=='training_history_ready')return {status:'consistency_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE'};
+                done.push(...page.workouts.map(w=>w.finishedAt));
+                more=page.hasMore===true&&page.workouts.length>0&&page.workouts.every(w=>w.finishedAt>=from);
+            }
+            return {status:'consistency_ready',model:consistencyModel(done,now())};
+        },
+        // The logger's set card for one lift, as the web draws it: the loaded bar
+        // (the gym's plates, or a standard bar when none are registered), RIR 0-4
+        // with the planned one as the goal, and the e1RM of the weight and reps typed.
+        setCard:async({exerciseId,unit='lb',weight='',reps='',goalRir=null,pickedRir=null}={})=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
+            const reg=dash?.status==='gym_registry_ready'?dash.registry:null,gym=reg?.gyms.find(g=>g.id===reg.defaultGymId);
+            const m=gym?.movements.find(x=>x.exerciseId===exerciseId),v=m?.variants.find(x=>x.id===m.defaultId)??m?.variants.find(x=>x.active);
+            const stock=gym?.stocks.find(x=>x.id===v?.stockId)?.inventory,plates=['barbell','smith'].includes(stock?.kind)?stock:null;
+            const base=exerciseId?.startsWith('custom:')?(await profileNow())?.customExercises.find(x=>x.exerciseId===exerciseId)?.baseExerciseId:exerciseId;
+            const barbell=!!plates||!!EXERCISES.find(e=>e.id===base)?.flags?.barbell;
+            const text=x=>x===null||x===undefined?'':String(x);
+            return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
+                rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
         },
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{
@@ -578,7 +600,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The lifter's own report for today: energy, sleep and soreness, 1 to 5.
         // A 1 or 2 turns on readiness advice for today; the plan never changes
         // unless the lifter accepts an option. Saving again corrects today's.
-        checkIn:async({energy,sleep,soreness,note=''}={})=>{
+        // feel ('fresh', 'normal', 'beat_up') stands for the three scores, as Today asks it.
+        checkIn:async({energy,sleep,soreness,note='',feel=null}={})=>{
+            if(feel!==null){const v=feelCheckIn(feel,today??civil());if(!v)return {status:'checkin_not_saved',reason:'UNKNOWN_FEEL'};({energy,sleep,soreness}=v);}
             const p=await profileNow();if(!p)return {status:'checkin_not_saved',reason:'PROFILE_UNAVAILABLE'};
             const date=today??civil(),prior=p.dailyCheckIns.find(c=>c.date===date);
             const value={date,energy,sleep,soreness,note:typeof note==='string'?note.trim():note};

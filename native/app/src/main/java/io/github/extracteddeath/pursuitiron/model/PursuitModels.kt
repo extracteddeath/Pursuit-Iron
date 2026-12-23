@@ -332,6 +332,8 @@ data class WorkoutExercise(
     val percentageScheme: PercentageSchemeConfig? = null,
     /** The engine's id of this lift when it is done instead of a planned one. */
     val swappedTo: String? = null,
+    /** The engine's tip for this lift today; null for a lift it didn't plan. */
+    val tip: iron.shared.LoggerTip? = null,
 )
 
 data class PlateLoadResult(

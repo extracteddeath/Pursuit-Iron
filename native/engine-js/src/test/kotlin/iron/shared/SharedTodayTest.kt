@@ -159,4 +159,31 @@ class SharedTodayTest {
       assertEquals(a, engine.today().program!!.planId)
     }
   }
+
+  @Test
+  fun aLiftsTipAndProgressionAreTheEngines() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Tips", split = "upper_lower", count = 4, minutes = 60,
+        phases = listOf("hypertrophy_accumulation" to 4))))
+      val planId = engine.today().program!!.planId.orEmpty()
+      val lifts = engine.previewWorkout()!!
+      assertTrue(lifts.toString(), lifts.values.all { it.tip != null && it.tip!!.title.isNotBlank() && it.tip!!.text.isNotBlank() })
+      assertNull(engine.progressionOptions("d9:nothing"))
+      assertTrue(engine.progressionOptions(lifts.keys.first())!!.schemes.isNotEmpty())
+      assertEquals("LOG_LIFT_FIRST", engine.progressionOptions(lifts.keys.first())!!.needs)
+      engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 4, 25.0 to 1, 10.0 to 1, 5.0 to 1), null, 5.0, 80.0, 5.0))
+      assertTrue(engine.recordWorkout(engine.previewWorkout()!!.map { (slot, sets) -> LoggedExercise(slot, sets.map { LoggedSet(it.load ?: 50.0, it.reps ?: 8, 2) }) }).recorded)
+      val changed = lifts.keys.any { slot ->
+        val to = engine.progressionOptions(slot)!!.ways.find { it.editable && !it.active } ?: return@any false
+        if (engine.progressionOptions(slot)!!.needs != null) return@any false
+        val r = engine.changeProgression(ProgressionChange(planId, slot, to.title, method = to.id))
+        if (r.changed) assertEquals(to.id, engine.progressionOptions(slot)!!.ways.single { it.active }.id)
+        r.changed
+      }
+      assertTrue(changed)
+      val none = engine.changeProgression(ProgressionChange(planId, lifts.keys.first(), "cleared"))
+      assertEquals(false to "NOTHING_TO_CHANGE", none.changed to none.reason)
+    }
+  }
 }

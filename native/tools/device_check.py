@@ -233,6 +233,32 @@ shot('plan-program')
 tap('#floating_start_fab', settle=12)
 shot('logger')
 alive('start')
+expect('the engine\'s tip', r'(Chase reps|Set by set|Linear|Top set|Rep ladder|Wave|Today)\.')
+
+
+def change_progression(button):
+    """Picks the first other method the engine offers for this lift."""
+    tap('Next exercise: One-Arm Dumbbell Row')  # the main lift's method is the program's own
+    tap('#workout_progression_badge', settle=15)
+    shot('progression')
+    expect('progression', 'Progression engine', r' · Active')
+    said = [n.get('text') or '' for n in nodes()]
+    for name in ['Double progression', 'Dynamic double progression', 'Linear progression', 'Rep ladder']:
+        if name in said:
+            tap(name, settle=1)
+            if tap(button, scroll=6, settle=1) and find('Progression engine', wait=1) is None:
+                return name  # the sheet closed: this one could be applied
+    problems.append('no other progression to pick')
+    back()
+    return None
+
+
+# A lift never logged: the change waits for the workout that gives it a weight.
+if change_progression('Apply after this workout'):
+    tap('#workout_progression_badge', settle=10)
+    expect('a change that waits', r'Waiting for this workout to end: .* progression')
+    back()
+tap('Previous exercise')
 
 # A workout under way stays on Today, and can be dropped.
 def log_set():
@@ -268,6 +294,10 @@ else:
 log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
+# The lift whose change is waiting gets its first weight.
+tap('Next exercise: One-Arm Dumbbell Row')
+log_set()
+expect('both lifts logged', r'\b2/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
@@ -277,6 +307,14 @@ expect('recap', 'Effort not rated', 'No new records')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')
+# The waiting change goes to the program now.
+began, said = time.time(), None
+while said is None and time.time() - began < 420:
+    time.sleep(5)
+    said = next((x for x in reversed(adb('logcat', '-d', '-v', 'brief', '-s', 'PursuitEngine').splitlines()) if 'progression change' in x and 'LOG_LIFT_FIRST' not in x), None)
+print(f'-- after the workout ({time.time() - began:.0f} s): {said}', flush=True)
+if said is None or 'done, week' not in said:
+    problems.append(f'the waiting change: {said}')
 alive('finish')
 tap(TABS['you'])
 shot('you-after')

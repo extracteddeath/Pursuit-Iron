@@ -69,6 +69,11 @@ unsigned. Nothing here publishes.
 - A lift of the engine's workout can be swapped from the preview or mid-workout
   (`engine/EngineSwap.kt`). The swaps offered first are the engine's own; it records
   the lift that was done. Any other lift stays on the phone, and the app says so.
+- In a workout the engine planned, targets, the tip under the lift, shorter versions
+  and progression are the engine's (`engine/EngineTargets.kt`,
+  `ui/screens/EngineProgressionSheet.kt`, `iron/shared/SharedProgression.kt`). A
+  progression change goes to the program; with sets logged, or for a lift never logged, it waits for the workout
+  to end. The Kotlin rules advise only on workouts and lifts the engine didn't plan.
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

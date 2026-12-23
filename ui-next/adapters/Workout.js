@@ -10,6 +10,7 @@ import {createElement as h} from 'react';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
+import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
 import {LiftInfo} from '../layouts/LiftInfo.js';
 import {warmupStock} from '../models/lift-info.mjs';
 import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
@@ -638,11 +639,8 @@ export class WorkoutAdapter extends Adapter{
         }
         const t=cand?.target;
         if(!t||cand.kind!=='working')return null;
-        const range=ex.range&&['double','dynamic','ladder'].includes(ex.method)?ex.range[0]+'–'+ex.range[1]:String(t.reps);
-        const head={double:'Chase reps.',dynamic:'Set by set.',linear:'Linear.',ladder:'Rep ladder.',wave:'Wave.',percentage:'Percentage.',top_set:'Top set.',straight_curve:'Strength curve.',e1rm:'Estimated max.'}[ex.method]??'Today.';
-        const body={double:'Hit the top of '+range+' on every set and the load goes up next time.',dynamic:'Each set’s result sets the next. Aim '+range+' at RIR '+t.rir+'.',
-            linear:'Same load across sets; success adds load next time.'}[ex.method]??('Aim '+range+' @ '+num(t.load)+' at RIR '+t.rir+'.');
-        return {t:head,d:body,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
+        const tip=methodTip({method:ex.method,range:ex.range,target:t});
+        return {...tip,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
     }
     levelVals(ex,list,a){
         const st=this.state,pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending');

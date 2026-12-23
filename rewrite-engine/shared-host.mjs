@@ -29,9 +29,11 @@ import {readSessionPreview} from './session-preview.mjs';
 import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
 import {readRecap} from './recap-view.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
+import {methodTip} from './logger-tip.mjs';
+import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
-import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -243,6 +245,42 @@ function plannedSets(rows){
             rir:Number.isFinite(t.rir)?t.rir:null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null,done:row.status==='performed'});
     }
     return [...by].filter(([,x])=>x.sets.length).map(([slotId,x])=>({slotId,...x}));
+}
+// The lift's method and the logger's tip for it, as the web shows them.
+function withTip(x,session){
+    const p=session.exercises.find(e=>e.slotId===x.slotId)?.prescription,set=x.sets[0],method=methodKey(p);
+    const range=Array.isArray(p?.reps)&&p.reps[0]!==p.reps[1]?p.reps:null;
+    return {...x,method,tip:methodTip({method,range,target:{load:set.load,reps:set.reps,rir:set.rir}})};
+}
+// One lift of the plan by its slot: the day and lift its next planned week holds.
+function plannedLift(s,slotId){
+    const plan=s?.view?.plan;
+    for(const w of plan?.weeks??[])if(w.status==='planned')for(const d of w.sessions){
+        const e=d.exercises.find(x=>x.slotId===slotId);if(e)return {plan,dayId:d.dayId,exerciseId:e.exerciseId};}
+    return null;
+}
+// The percentage scheme with this key on that lift, or null to clear it.
+function schemeRequest(at,key){
+    const m=progressionSheetModel(at),to=m.schemes.find(x=>x.key===key);
+    if(key?!to||to.why||to.active:!m.activeScheme)return null;
+    return {kind:'edit_program_scheme',schemeEdit:{dayId:at.dayId,exerciseId:at.exerciseId,percentage:to?.spec??null},span:to?.span??''};
+}
+// The weight a scheme's percentages are taken from, for each block it runs in.
+// Null when set, otherwise why not.
+async function startScheme(session,slotId,load){
+    const done=new Set();let last='NO_SCHEME_START';
+    for(;;){
+        const s=await session.read(),o=await session.readInitialPercentageOptions({workspaceRevision:s.workspaceRevision});
+        const scope=(o?.scopes??[]).find(x=>x.slotId===slotId&&!done.has(x.id)),b=scope?.bindings?.[0];
+        if(!scope)return done.size?null:o?.reason??last;
+        if(!b||b.requiresStockConfirmation)return 'EXACT_PERCENTAGE_STOCK_REQUIRED';
+        const r=await session.reviewInitialPercentageBasis({workspaceRevision:s.workspaceRevision,scopeId:scope.id,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load});
+        if(r?.status!=='operation_review')return r?.reason??'REFUSED';
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return a?.reason??a?.status??'REFUSED';
+        done.add(scope.id);
+    }
 }
 async function selectPlan(session,planId){
     const s=await session.read();
@@ -697,7 +735,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
             const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
-            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
+            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows).map(x=>withTip(x,s.view.nextSession.session))};
         },
         // The next workout's time, lifts, and what fits in less time.
         sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
@@ -718,6 +756,46 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const pick=scope?{scope}:await liftInfoScope(session,{workspaceRevision:rev,exerciseId,rows:rows?.length?rows:null});
             if(pick.failure)return liftInfoFromSources(pick.failure,null);
             return liftInfoFromSources(await readLiftInfoSources(session,{workspaceRevision:rev,exerciseId,scope:pick.scope,displayUnit:unit}),pick.scope);
+        },
+        // The ways this lift can progress and the percentage schemes it can run,
+        // which one it uses now, and why a scheme doesn't fit.
+        progressionOptions:async({slotId}={})=>{
+            const at=plannedLift(await session.read(),slotId);
+            if(!at)return {status:'progression_unavailable',reason:'NO_PLANNED_SESSION',methods:[]};
+            const m=progressionSheetModel(at);
+            return {status:'progression_ready',slotId,note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable})),
+                schemes:m.schemes.map(({key,title,short,summary,basis,span,why,active,weeks})=>({key,title,short,summary,basis,span,why,active,rows:previewRows(weeks[0])}))};
+        },
+        // Changes it for the weeks still to come, reviewed and accepted in one
+        // call: the host's button is the lifter's acceptance. A week the engine
+        // won't change stays as planned, as in the web's sheet.
+        changeProgression:async({slotId,method,scheme,startingWeight}={})=>{
+            const skip=[],byScheme=scheme!==undefined;
+            if(scheme&&!(startingWeight>0))return {status:'progression_not_changed',reason:'STARTING_WEIGHT_REQUIRED'};
+            for(let i=0;i<6;i++){
+                const s=await session.read(),at=plannedLift(s,slotId),q=at&&(byScheme?schemeRequest(at,scheme):methodRequest(at,method,skip));
+                if(!q)return {status:'progression_not_changed',reason:at?'NOTHING_TO_CHANGE':'NO_PLANNED_SESSION'};
+                const {span,...req}=q,r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
+                if(r?.status==='operation_review'){
+                    const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+                    if(a?.status!=='transaction_committed')return {status:'progression_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+                    const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+                    if(scheme){
+                        // Without its starting weight the scheme's workouts can't open, so it goes back.
+                        const reason=await startScheme(session,slotId,startingWeight);
+                        if(reason){
+                            const now=await session.read(),back=undo?.status==='plan_undo_available'?await session.undoPlanSettings({workspaceRevision:now.workspaceRevision,accepted:true,operationId:undo.operationId}):null;
+                            return {status:'progression_not_changed',reason:/undone|committed/.test(back?.status??'')?reason:'SCHEME_NEEDS_STARTING_WEIGHT'};
+                        }
+                        return {status:'progression_changed',span,partly:false,operationId:null};
+                    }
+                    return {status:'progression_changed',span,partly:skip.length>0,operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
+                }
+                const week=r?.detail?.weekId??(r?.reason==='PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED'?req.prescriptionEdit?.weekId:null);
+                if(!week||byScheme)return {status:'progression_not_changed',reason:r?.reason??'REFUSED'};
+                skip.push(week);
+            }
+            return {status:'progression_not_changed',reason:'KEPT_AS_PLANNED'};
         },
         // What the engine takes in place of one lift of the next workout, best first.
         // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.

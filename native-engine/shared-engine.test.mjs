@@ -279,6 +279,44 @@ test('a shorter first workout at a gym with plates and dumbbells, before any lif
     console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
 });
 
+test('a lift\'s tip and its progression, for a native host',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('createPlanFromChoices',{...CHOICES,split:'upper_lower',count:4});
+    const lifts=(await ask('previewWorkout')).exercises;
+    assert.ok(lifts.every(x=>x.method&&x.tip?.t&&x.tip.d&&!/undefined|null|NaN/.test(x.tip.d)),JSON.stringify(lifts.map(x=>x.tip)));
+    assert.equal((await ask('progressionOptions',{slotId:'none'})).status,'progression_unavailable');
+    let done=false;
+    for(const x of lifts){
+        const o=await ask('progressionOptions',{slotId:x.slotId});
+        assert.equal(o.methods.filter(m=>m.active).length,1,x.slotId);
+        const to=o.methods.find(m=>m.editable&&!m.active);if(!to||done)continue;
+        const r=await ask('changeProgression',{slotId:x.slotId,method:to.id});
+        if(r.status!=='progression_changed'){console.log('SHARED_PROGRESSION kept',x.slotId,to.id,r.reason);continue;}
+        done=true;console.log('SHARED_PROGRESSION',x.slotId,x.method,'to',to.id,r.span);
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).methods.find(m=>m.active).id,to.id);
+        assert.equal((await ask('undoPlanChange',{operationId:r.operationId})).status,'plan_change_undone');
+    }
+    assert.ok(done,'one lift changed');
+    // A percentage scheme: chosen for a main lift of a strength program, with the weight it starts from.
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]})).status,'transaction_committed');
+    const shown=await ask('previewWorkout'),strength=shown.exercises;assert.ok(strength,JSON.stringify(shown));let set=false;
+    for(const x of strength){
+        const o=await ask('progressionOptions',{slotId:x.slotId}),to=o.schemes.find(k=>!k.why);
+        assert.ok(o.schemes.every(k=>k.why||k.rows.length),x.slotId);
+        if(!to)continue;
+        assert.equal((await ask('changeProgression',{slotId:x.slotId,scheme:to.key})).reason,'STARTING_WEIGHT_REQUIRED');
+        const r=await ask('changeProgression',{slotId:x.slotId,scheme:to.key,startingWeight:200});
+        assert.equal(r.status,'progression_changed',JSON.stringify(r));
+        const first=(await ask('previewWorkout')).exercises.find(y=>y.slotId===x.slotId).sets;
+        assert.ok(first.every(y=>y.load>0&&y.load<200),JSON.stringify(first));
+        assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
+        console.log('SHARED_PROGRESSION scheme',x.slotId,to.key);set=true;break;
+    }
+    assert.ok(set,JSON.stringify(strength.map(x=>x.slotId)));
+});
+
 test('a swapped lift is recorded as the lift that was done: one, two, part-way, and one the engine does not take',{timeout:900000},async()=>{
     for(const gym of [null,HOME_GYM])for(const which of ['one','two','part','unknown']){
         const host=bareEngine();await host.open(null);

@@ -260,10 +260,6 @@ tap('Save workout', settle=8)  # sheets are their own window, without tags
 time.sleep(15)  # the engine records it
 shot('recap')
 expect('recap', 'Effort not rated', 'No new records')
-for _ in range(2):
-    adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
-    time.sleep(1)
-shot('recap-next')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')

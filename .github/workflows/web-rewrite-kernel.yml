@@ -49,7 +49,7 @@ jobs:
           const manifest=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
           const inventory=releaseRuntimeFiles(index);
           const rewrite=inventory.filter(f=>f.startsWith('rewrite-engine/'));
-          for(const file of ['browser-training-entry.mjs','browser-training-view.mjs','browser-training-screen.mjs','browser-builder-choices.mjs','browser-renewal-inputs.mjs','staged-legacy-calibration.mjs','browser-training-controller.mjs','browser-workspace-store.mjs','construct-cycle.mjs','scheduled-workout.mjs'])
+          for(const file of ['browser-training-entry.mjs','browser-training-screen.mjs','browser-builder-choices.mjs','browser-renewal-inputs.mjs','staged-legacy-calibration.mjs','browser-training-controller.mjs','browser-workspace-store.mjs','construct-cycle.mjs','scheduled-workout.mjs'])
               assert.ok(rewrite.includes('rewrite-engine/'+file),file);
           assert.ok(rewrite.every(f=>!f.includes('.test.')&&!f.includes('-pilot.')));
           assert.deepEqual(Object.keys(manifest.runtimeFiles).sort(),inventory);

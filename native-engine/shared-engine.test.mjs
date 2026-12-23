@@ -240,6 +240,45 @@ test('strength for a native host: nothing invented, then levels from logged lift
     console.log('SHARED_STRENGTH',JSON.stringify({score:v.score,level:v.level,lifts:v.lifts.map(l=>l.name+' '+l.load+' '+l.level),related:v.levels.filter(l=>l.related).map(l=>l.name+' as '+l.related),club:v.club.estimated}));
 });
 
+test('session preview for a native host: time per lift, what fits in less, and a shorter workout recorded as one',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('sessionPreview')).status,'preview_unavailable');
+    await ask('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:90,phases:[{phase:'hypertrophy_accumulation',weeks:4}],musclePriorities:{forearms:'high',traps:'high'}});
+    const p=await ask('sessionPreview',{minutes:[150,60,45,30,10]});
+    console.log('SHARED_PREVIEW',JSON.stringify({t:p.title,min:Math.round(p.seconds/60),lifts:p.lifts.map(l=>l.name+' '+l.dose+' '+Math.round(l.seconds/60)+'m'),lengths:p.lengths.map(l=>l.minutes+':'+l.status+':'+(l.sets??l.reason))}));
+    assert.equal(p.status,'preview_ready');assert.ok(p.lifts.every(l=>l.seconds>0&&l.restSeconds>0));
+    assert.equal(p.lengths[0].status,'fits');
+    const short=p.lengths.find(l=>l.status==='shorter');
+    assert.ok(short.seconds<=short.minutes*60&&short.sets<p.sets&&Object.values(short.keep).some(n=>n===0||n<p.lifts[0].sets));
+    assert.equal(p.lengths.at(-1).status,'too_short',p.lengths.at(-1).reason);
+    // The shorter preview is what the shorter workout has, and it is recorded.
+    const w=await ask('previewWorkout',{maximumMinutes:short.minutes});
+    assert.equal(w.exercises.reduce((n,x)=>n+x.sets.length,0),short.sets);
+    const exercises=w.exercises.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??40,reps:y.reps,rir:2}))}));
+    const r=await ask('recordWorkout',{exercises,maximumMinutes:short.minutes});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r).slice(0,300));
+    assert.deepEqual([r.completed,r.refused.length],[short.sets,0]);
+    assert.equal((await ask('sessionPreview',{minutes:[45]})).status,'preview_ready','and the plan moves on');
+});
+
+test('a shorter first workout at a gym with plates and dumbbells, before any lift has a weight',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null);
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:60,equipment:['barbell','bench','rack','dumbbell','pullup_bar'],phases:[{phase:'hypertrophy_accumulation',weeks:4}],mainLifts:'powerbuilding',experience:'intermediate'})).status,'transaction_committed');
+    const refused=await ask('previewWorkout',{maximumMinutes:30});
+    assert.equal(refused.reason,'LOAD_REVIEW_REQUIRED','a shortened start needs weights first: '+JSON.stringify(refused).slice(0,300));
+    const p=await ask('sessionPreview',{minutes:[45,30]}),short=p.lengths.findLast(l=>l.status==='shorter');
+    assert.ok(short,JSON.stringify(p.lengths));
+    const out=Object.values(short.keep).filter(n=>n===0).length;
+    const exercises=p.lifts.filter(l=>short.keep[l.slotId]>0).map(l=>({slotId:l.slotId,sets:Array.from({length:short.keep[l.slotId]},()=>({load:50,reps:8,rir:2}))}));
+    const r=await ask('recordWorkout',{exercises,maximumMinutes:short.minutes});
+    assert.equal(r.status,'workout_recorded',JSON.stringify(r).slice(0,300));
+    assert.equal(r.completed,short.sets);
+    console.log('SHARED_SHORT_FIRST',short.minutes,short.sets,'left out',out);
+});
+
 test('warm-ups for a native host: presets on the gym\'s own weights, and the plan\'s own',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null);
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
@@ -274,7 +313,7 @@ test('schedule for a native host: fixed weekdays, training early and late, movin
     assert.equal(v.fixed,false);assert.equal(v.days.length,3);assert.equal(v.upcoming[0].date,null);
     assert.deepEqual(await ask('trainToday'),{status:'schedule_unchanged'});
     assert.equal((await ask('changeSchedule',{action:'weekdays',weekdays:[0,2]})).status,'schedule_not_changed','one weekday for each day');
-    const fixed=await ask('changeSchedule',{action:'weekdays',weekdays:[4,0,2]});
+    const built=saved,fixed=await ask('changeSchedule',{action:'weekdays',weekdays:[4,0,2]});
     assert.equal(fixed.status,'schedule_changed',JSON.stringify(fixed));assert.ok(fixed.operationId);
     v=await ask('schedule');
     assert.deepEqual(v.days.map(d=>d.weekday),[0,2,4]);assert.deepEqual(v.upcoming.slice(0,3).map(e=>e.date),['2026-12-21','2026-12-23','2026-12-25']);
@@ -286,6 +325,12 @@ test('schedule for a native host: fixed weekdays, training early and late, movin
     const early=await ask('trainToday');
     assert.deepEqual([early.status,early.from],['schedule_changed','2026-12-23'],JSON.stringify(early));
     assert.equal(await train(),'workout_recorded');
+
+    // Picked on a Tuesday that is one of the days: it starts today, not next Monday.
+    saved=built;await day('2026-12-22');
+    assert.equal((await ask('changeSchedule',{action:'weekdays',weekdays:[0,1,4]})).status,'schedule_changed');
+    v=await ask('schedule');
+    assert.deepEqual([v.canStart,v.days.map(d=>d.weekday),v.upcoming.slice(0,4).map(e=>e.date)],[true,[1,4,0],['2026-12-22','2026-12-25','2026-12-28','2026-12-29']]);
 
     saved=monday;await day('2026-12-24'); // Wednesday was missed
     v=await ask('schedule');assert.equal(v.upcoming[0].missed,true);

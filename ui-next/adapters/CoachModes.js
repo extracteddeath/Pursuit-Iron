@@ -22,14 +22,14 @@ export class CoachModesAdapter extends Adapter{
         const plan=this.screen.view.plan,st=this.state;
         if(st.pending?.preset===preset){
             const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.pending.review.approvalFingerprint}));
-            this.setState({pending:null,toast:/unresolved|refus/.test(r?.status??'')?'Not changed · '+words(r?.reason):preset==='guided'?'Auto Coach paused. This block runs as written.':'Auto Coach is on. It drafts the next block from your results.'});
+            this.setState({pending:null,toast:/unresolved|refus/.test(r?.status??'')?'Not changed · '+words(r?.reason):preset==='guided'?'Guided. Your program runs as written.':'Auto Coach is on. It drafts the next block from your results.'});
             return;
         }
         const permissions=plan.continuous?.permissions??undefined;
         const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'coaching',preset,
             ...(permissions?{permissions}:{})}),{refresh:false});
         if(r?.status!=='operation_review'){this.setState({toast:'Can’t change now · '+words(r?.reason??r?.status)});return;}
-        this.setState({pending:{preset,review:r},toast:(preset==='guided'?'Pause Auto Coach? No sessions change; it stops drafting blocks.':'Resume Auto Coach? It drafts the next block for your review; nothing changes without you.')+' Tap again to confirm.'});
+        this.setState({pending:{preset,review:r},toast:(preset==='guided'?'Switch to Guided? No sessions change; Coach stops drafting blocks.':'Switch to Auto Coach? It drafts the next block for your review; nothing changes without you.')+' Tap again to confirm.'});
     }
     async convert(goModes){
         const st=this.state,plan=this.screen.view.plan;

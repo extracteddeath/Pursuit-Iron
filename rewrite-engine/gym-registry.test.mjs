@@ -391,3 +391,16 @@ test('historical equipment labels indexed once retain collision semantics across
     assert.equal(JSON.stringify(peers),before);
     console.log('M3E_SETUP_SCOPE_INDEX',JSON.stringify({exactEquivalence:true,scopes:peers.length,unseenCollision:true,repeatedIdentityNotCollision:true,immutable:true}));
 });
+test('during a workout only a custom lift on a copy of a registered lift\'s setups may be added',async()=>{
+    let w={revision:0,plans:[]};w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','create'))).workspace;
+    const active={...w,activeWorkout:{workoutId:'w'}},base=gym('home');
+    const q=gyms=>({operationId:'add-custom',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:1,defaultGymId:'home',gyms});
+    const add=structuredClone(base);add.movements.push({...structuredClone(base.movements[0]),exerciseId:'custom:my-curl'});
+    assert.equal((await reviewGymRegistryUpdate(active,q([add]))).status,'gym_registry_review');
+    const catalog=structuredClone(base);catalog.movements.push({...structuredClone(base.movements[0]),exerciseId:'db_curl'});
+    assert.equal((await reviewGymRegistryUpdate(active,q([catalog]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','catalog lifts wait');
+    const changed=structuredClone(add);changed.movements.at(-1).variants[0].label='Other';
+    assert.equal((await reviewGymRegistryUpdate(active,q([changed]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','a copy, not a new setup');
+    const edit=structuredClone(add);edit.label='Renamed';
+    assert.equal((await reviewGymRegistryUpdate(active,q([edit]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','nothing else changes');
+});

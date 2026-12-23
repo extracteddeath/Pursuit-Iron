@@ -8,6 +8,7 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
@@ -194,14 +195,6 @@ export function hostGymDraft(g){
     }
     const id=typeof g?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/.test(g.id)?'host:'+g.id:'host:gym';
     return {id,label:String(g?.label??'Gym').trim().slice(0,80)||'Gym',active:true,equipment,stocks,movements};
-}
-// A custom lift is done on the same equipment as the lift it is based on.
-function withCustomMovements(gym,customs){
-    for(const c of customs){
-        const base=gym.movements.find(m=>m.exerciseId===c.baseExerciseId);
-        if(base&&!gym.movements.some(m=>m.exerciseId===c.exerciseId))gym.movements.push({...structuredClone(base),exerciseId:c.exerciseId});
-    }
-    return gym;
 }
 async function hostCustomLifts(session){
     const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision});

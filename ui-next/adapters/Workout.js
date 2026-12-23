@@ -6,6 +6,7 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {Adapter} from '../board.js';
@@ -921,8 +922,34 @@ export class WorkoutAdapter extends Adapter{
                 w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
             swRevT:w.mode==='amp'?'Reviewed':w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='amp'?(w.review?.status==='manual_amplifier_hold_review'?'Record straight sets':'Start'):w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
-            swapErrOn:!!w.err,swapErr:w.err??''
+            swapErrOn:!!w.err,swapErr:w.err??'',
+            ...this.customVals(w)
         };
+    }
+    // Add exercise › New custom lift: a lift of their own, based on one that can be
+    // added here, set up on that lift's equipment in this gym, then added (shared
+    // engine: rewrite-engine/custom-lift.mjs).
+    customVals(w){
+        const c=this.state.custom,bases=[...new Map((w.options??[]).filter(o=>!o.exerciseId.startsWith('custom:')).map(o=>[o.exerciseId,{v:o.exerciseId,n:o.name}])).values()];
+        const set=o=>this.setState({custom:{...this.state.custom,...o}});
+        return {customCan:w.mode==='add'&&!w.loading&&bases.length>0,customOn:!!c,customName:c?.name??'',customBase:c?.base??'',customBases:bases,
+            customHint:'Your own name for a lift. It moves and loads like the lift it’s based on and keeps its own history.',
+            customReady:!!c&&!c.busy&&c.name.trim().length>0&&!!c.base,
+            customOpen:()=>this.setState({custom:{name:'',base:'',busy:false}}),customCancel:()=>this.setState({custom:null}),
+            customSetName:e=>set({name:e.target.value}),customSetBase:e=>set({base:e.target.value}),
+            customMake:()=>void this.makeCustomLift()};
+    }
+    async makeCustomLift(){
+        const c=this.state.custom,gymId=this.state.swap?.options?.find(o=>o.exerciseId===c?.base)?.gymId;if(!c||!gymId)return;
+        this.setState({custom:{...c,busy:true}});
+        const r=await this.run(()=>createCustomLift(this.session,{name:c.name,baseExerciseId:c.base,gymFilter:g=>g.id===gymId}));
+        if(r?.status!=='custom_lift_created'){
+            this.setState({custom:{...c,busy:false},swap:{...this.state.swap,err:r?.reason==='DUPLICATE_CUSTOM_EXERCISE_NAME'||/CONFLICT/.test(r?.reason??'')?'That name is taken. Try another.':'Not made · '+words(r?.reason)}});return;
+        }
+        this.setState({custom:null});await this.openAddEx();
+        const i=this.state.swap?.options?.findIndex(o=>o.exerciseId===r.exerciseId)??-1;
+        if(i>=0){this.setState({swap:{...this.state.swap,sel:i,raw:{}}});setTimeout(()=>globalThis.document?.querySelector('[data-swap-field="swLoad"]')?.scrollIntoView({block:'center'}),60);}
+        else this.setState({swap:{...this.state.swap,err:r.name+' is saved. It can’t be added to this workout here; it’s in your exercises for next time.'}});
     }
     // A read/review that may need the clock recovered first (like ev()).
     async ev2(fn){

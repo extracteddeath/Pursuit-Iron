@@ -1126,6 +1126,9 @@ fun PursuitIronRoot(
             bannedIds = uiState.bannedExerciseIds,
             engineChoices = viewModel.swapChoices.collectAsStateWithLifecycle().value,
             onSelectEngineOption = viewModel::applyEngineSwap,
+            customLifts = viewModel.customLifts.collectAsStateWithLifecycle().value,
+            onAddCustom = viewModel::addCustomLift,
+            onCreateCustom = viewModel::createCustomLift,
         )
     }
 }

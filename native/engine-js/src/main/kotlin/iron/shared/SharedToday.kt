@@ -199,9 +199,10 @@ data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null, v
 
 /**
  * The sets logged for one lift, keyed by the engine slot it came from. swappedTo
- * is the engine's id of the lift done instead of the slot's own.
+ * is the engine's id of the lift done instead of the slot's own. A lift added for
+ * the day has no slot: [added] is its engine id.
  */
-data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>, val swappedTo: String? = null)
+data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>, val swappedTo: String? = null, val added: String? = null)
 
 /**
  * recorded, or not_recorded with the engine's reason (nothing is saved for
@@ -209,7 +210,7 @@ data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>, val swa
  * first load the registered gym can't make; the rest of the workout records.
  */
 data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int, val refused: Int = 0,
-  /** Lifts done instead of a planned one that the engine couldn't take, by its id. */
+  /** Lifts swapped in or added that the engine couldn't take, by its id. */
   val refusedSwaps: List<String> = emptyList())
 
 /**
@@ -224,7 +225,8 @@ suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>, maximumM
     put("exercises", buildJsonArray {
       exercises.forEach { e ->
         add(buildJsonObject {
-          put("slotId", e.slotId); e.swappedTo?.let { put("swappedTo", it) }
+          if (e.added != null) put("added", e.added) else put("slotId", e.slotId)
+          e.swappedTo?.let { put("swappedTo", it) }
           put("sets", buildJsonArray {
             e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) }; x.position?.let { put("position", it) } }) }
           })

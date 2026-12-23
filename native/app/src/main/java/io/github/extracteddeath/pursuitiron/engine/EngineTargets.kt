@@ -35,7 +35,11 @@ object EngineTargets {
   fun logged(exercises: List<WorkoutExercise>): Logged {
     var extra = 0
     val lifts = exercises.mapNotNull { ex ->
-      val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }.mapNotNull { set ->
+      val done = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }
+      // A lift added for the day has no plan to keep places in.
+      if (ex.addedAs != null) return@mapNotNull if (done.isEmpty()) null
+        else LoggedExercise("", done.mapIndexed { n, s -> LoggedSet(s.load, s.reps, s.rir.takeIf { s.rirRated }, n + 1) }, added = ex.addedAs)
+      val sets = done.mapNotNull { set ->
         val place = if (set.isUserAdded) null else set.id.removePrefix("${ex.id}_").toIntOrNull()?.plus(1)
         if (place == null) { extra++; null } else LoggedSet(set.load, set.reps, set.rir.takeIf { set.rirRated }, place)
       }

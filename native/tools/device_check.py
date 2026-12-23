@@ -311,6 +311,20 @@ expect('one set logged', r'\b1/\d+ sets')
 tap('Next exercise: One-Arm Dumbbell Row')
 log_set()
 expect('both lifts logged', r'\b2/\d+ sets')
+# A lift of the lifter's own, added for today.
+tap('Open workout lineup', settle=3)
+tap('Add exercise', scroll=3, settle=8)
+if tap('New custom lift', wait=40):
+    tap('Name'); adb('shell', 'input', 'text', 'My%scurl')
+    tap('Based on'); adb('shell', 'input', 'text', 'hammer'); time.sleep(3)
+    back()  # the keyboard
+    shot('custom-lift')
+    tap('Hammer Curl')
+    tap('Create and add', settle=10)
+    shot('custom-lift-added')
+    expect('the new lift', 'My curl')
+    log_set()
+    expect('its set counts', r'\b3/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags

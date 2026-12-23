@@ -8,6 +8,7 @@ package io.github.extracteddeath.pursuitiron.engine
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import iron.shared.CatalogLift
+import iron.shared.CustomLift
 import iron.shared.SwapOption
 import iron.shared.TodayView
 import kotlinx.serialization.Serializable
@@ -22,7 +23,7 @@ data class TodaySwaps(val planId: String, val week: Int, val title: String?, val
 val WorkoutExercise.slotId: String get() = id.substringBefore('>')
 
 /** The engine's name for this lift. */
-val WorkoutExercise.engineLiftId: String get() = swappedTo ?: id.substringAfter(':')
+val WorkoutExercise.engineLiftId: String get() = swappedTo ?: addedAs ?: id.substringAfter(':')
 
 object EngineSwap {
   /**
@@ -36,6 +37,23 @@ object EngineSwap {
       done.isEmpty() -> listOf(make(ex))
       else -> listOf(ex.copy(sets = done), make(ex.copy(sets = left)))
     }
+  }
+
+  /**
+   * A lift of the lifter's own, for today's workout: three sets, like the lift
+   * it is based on. Its id has no slot, because the program didn't plan it.
+   */
+  fun custom(lift: CustomLift, base: CatalogLift): WorkoutExercise {
+    val like = ExerciseCatalog.toWorkoutExercise(ExerciseCatalog.sameLift(base.name) ?: ExerciseCatalog.findByIdOrName(null, base.name) ?: ExerciseCatalog.all.first())
+    val words = { s: String -> s.replace('_', ' ').replaceFirstChar { it.uppercase() } }
+    val id = "added-" + lift.exerciseId.replace(':', '-')
+    return like.copy(
+      id = id, name = lift.name, catalogId = null, addedAs = lift.exerciseId, isToday = true, subtitle = "Based on ${base.name}",
+      initials = lift.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
+      equipment = base.setups.first().joinToString(", ") { words(it) }, usesBarbell = base.barbell,
+      primaryMuscles = base.primaryMuscles.map(words), secondaryMuscles = base.secondaryMuscles.map(words), coachingCue = "", techniqueCues = emptyList(),
+      sets = like.sets.mapIndexed { n, s -> s.copy(id = "${id}_$n") },
+    )
   }
 
   /** [option] in place of [planned], with its sets, reps and effort and no weight yet. */

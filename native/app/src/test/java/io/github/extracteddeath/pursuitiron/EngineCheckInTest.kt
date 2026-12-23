@@ -10,6 +10,13 @@ import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+import io.github.extracteddeath.pursuitiron.engine.EngineSwap
+import io.github.extracteddeath.pursuitiron.engine.EngineTargets
+import iron.shared.catalog
+import iron.shared.createCustomLift
+import iron.shared.customLifts
+import iron.shared.liftInfo
+import iron.shared.recordWorkout
 import iron.shared.BuilderChoices
 import iron.shared.GraalRuntime
 import iron.shared.HostGym
@@ -55,6 +62,25 @@ class EngineCheckInTest {
       assertEquals("", engine.coach()!!.focusNote)
       assertNull(engine.setBlockFocus("Bring up upper chest"))
       assertEquals("Bring up upper chest", engine.coach()!!.focusNote)
+    }
+  }
+
+  @Test
+  fun aCustomLiftDoneTodayCountsInTheProgram() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Custom", split = "upper_lower", count = 4, minutes = 60, phases = listOf("hypertrophy_accumulation" to 4), equipment = listOf("barbell", "rack", "bench", "dumbbell"))))
+      val base = engine.catalog().first { it.id == "db_calf_raise" }
+      val lift = engine.createCustomLift("Paused calf raise", base.id).lift!!
+      assertEquals("DUPLICATE_CUSTOM_EXERCISE_NAME", engine.createCustomLift("Paused calf raise", base.id).reason)
+      assertEquals(listOf(lift), engine.customLifts())
+      val mine = EngineSwap.custom(lift, base).let { ex -> ex.copy(sets = ex.sets.take(2).map { it.withLoad(25.0).copy(isLogged = true, reps = 12) }) }
+      val logged = EngineTargets.logged(listOf(mine))
+      assertEquals(listOf(lift.exerciseId to 2, 0), listOf(logged.exercises.single().let { it.added to it.sets.size }, logged.extra))
+      val r = engine.recordWorkout(logged.exercises)
+      assertEquals(r.toString(), listOf(true, 2, emptyList<String>()), listOf(r.recorded, r.completed, r.refusedSwaps))
+      assertEquals(1, engine.liftInfo(lift.exerciseId)!!.sessionCount)
     }
   }
 

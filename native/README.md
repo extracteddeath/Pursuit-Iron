@@ -82,6 +82,9 @@ unsigned. Nothing here publishes.
   advice under the workout. The block focus note on Coach is kept by the engine too
   (`iron/shared/SharedCheckIn.kt`). The logger's bar and live estimated max follow
   every tap, so they are worked out here and tested against the engine's `setCard`.
+- A lift added to the engine's workout goes to the program's history. The lifter can
+  make a lift of their own there, based on one the gym can do
+  (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
 - The recap judges effort only from sets the lifter rated, and shows the engine's
   next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets

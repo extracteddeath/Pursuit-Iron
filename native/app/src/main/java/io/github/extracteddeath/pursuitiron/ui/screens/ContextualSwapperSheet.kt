@@ -6,6 +6,8 @@
 package io.github.extracteddeath.pursuitiron.ui.screens
 
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
+import iron.shared.CatalogLift
+import iron.shared.CustomLift
 import iron.shared.SwapOption
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,10 @@ fun ContextualSwapperSheet(
     /** What the engine takes for a lift it planned; null for any other lift. */
     engineChoices: PursuitViewModel.EngineSwapChoices? = null,
     onSelectEngineOption: (SwapOption) -> Unit = {},
+    /** The lifter's own lifts, when adding to a workout the engine planned. */
+    customLifts: PursuitViewModel.CustomLifts? = null,
+    onAddCustom: (CustomLift, CatalogLift) -> Unit = { _, _ -> },
+    onCreateCustom: (String, CatalogLift) -> Unit = { _, _ -> },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = rememberPursuitHaptics()
@@ -157,6 +163,7 @@ fun ContextualSwapperSheet(
                 }
             }
 
+            if (state.mode == SwapperMode.AddToLogger && customLifts != null) CustomLiftSection(customLifts, onAddCustom, onCreateCustom)
             if (engineChoices != null) {
                 EngineOptions(engineChoices.options, Modifier.weight(1f, fill = state.mode == SwapperMode.SwapInPreview)) { haptics.confirm(); onSelectEngineOption(it) }
                 if (state.mode == SwapperMode.SwapInPreview) return@Column
@@ -499,6 +506,40 @@ private fun SwapExerciseRow(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The lifter's own lifts, and a form for a new one based on a lift this gym can do. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CustomLiftSection(custom: PursuitViewModel.CustomLifts, onAdd: (CustomLift, CatalogLift) -> Unit, onCreate: (String, CatalogLift) -> Unit) {
+    var making by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var base by remember { mutableStateOf<CatalogLift?>(null) }
+    if (!making) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            custom.lifts.forEach { lift ->
+                val like = custom.bases.find { it.id == lift.baseExerciseId }
+                if (like != null) androidx.compose.material3.AssistChip(onClick = { onAdd(lift, like) }, label = { Text(lift.name) })
+            }
+            androidx.compose.material3.AssistChip(onClick = { making = true }, label = { Text("New custom lift") }, modifier = Modifier.testTag("custom_lift_new"))
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("New custom lift", style = MaterialTheme.typography.titleMedium)
+        Text("Your own name for a lift. It moves and loads like the lift it's based on and keeps its own history.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = base?.name ?: search, onValueChange = { base = null; search = it }, label = { Text("Based on") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (base == null && search.isNotBlank()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val words = search.trim().lowercase().split(' ')
+            custom.bases.filter { b -> words.all { it in b.name.lowercase() } }.take(6).forEach { b -> androidx.compose.material3.AssistChip(onClick = { base = b }, label = { Text(b.name) }) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { making = false }) { Text("Cancel") }
+            androidx.compose.material3.Button(onClick = { base?.let { onCreate(name, it) } }, enabled = name.isNotBlank() && base != null) { Text("Create and add") }
         }
     }
 }

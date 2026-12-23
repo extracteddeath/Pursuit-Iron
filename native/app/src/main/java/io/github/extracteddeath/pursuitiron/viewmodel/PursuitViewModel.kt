@@ -9,6 +9,8 @@ package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
 import iron.shared.checkIn
+import iron.shared.createCustomLift
+import iron.shared.customLifts
 import iron.shared.setBlockFocus
 import iron.shared.liftInfo
 import iron.shared.recap
@@ -727,8 +729,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     }
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
                     else if (r.refusedSwaps.isNotEmpty()) {
-                        val names = state.workoutExercises.filter { it.swappedTo in r.refusedSwaps }.joinToString(" and ") { it.name }
-                        postNotice("Your program couldn't take the swap to $names, so those sets are saved on this phone only")
+                        val names = state.workoutExercises.filter { (it.swappedTo ?: it.addedAs) in r.refusedSwaps }.joinToString(" and ") { it.name }
+                        postNotice("Your program couldn't take $names, so those sets are saved on this phone only")
                     }
                     else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
                     else if (extra > 0) postNotice("$extra added set${if (extra == 1) " is" else "s are"} saved on this phone only; the engine records the planned sets")
@@ -2198,6 +2200,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         workoutExerciseId: String? = null,
     ) {
         val id = workoutExerciseId ?: _uiState.value.activeExercise.id
+        if (mode == SwapperMode.AddToLogger && _uiState.value.engineWorkoutPlanId != null) loadCustomLifts() else _customLifts.value = null
         loadSwapOptions(if (mode == SwapperMode.SwapInPreview || mode == SwapperMode.SwapInLogger && _uiState.value.engineWorkoutPlanId != null && ':' in id) id.substringBefore('>') else null)
         _uiState.update {
             it.copy(
@@ -2395,8 +2398,50 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 postNotice("Added ${catalog.name} to today's workout", "Undo") {
                     _uiState.update { it.copy(workoutExercises = prevWorkout) }
                 }
+                // The engine's own id for it, so the program's history gets these sets too.
+                if (_uiState.value.engineWorkoutPlanId != null) viewModelScope.launch(Dispatchers.Default) {
+                    val id = runCatching { engine().catalog().find { ExerciseCatalog.sameLift(it.name)?.id == catalog.id }?.id }.getOrNull() ?: return@launch
+                    _uiState.update { s -> s.copy(workoutExercises = s.workoutExercises.map { if (it.id == added.id) it.copy(addedAs = id) else it }) }
+                }
             }
         }
+    }
+
+    /** The lifter's own lifts, and the lifts of this gym a new one can be based on. */
+    data class CustomLifts(val lifts: List<iron.shared.CustomLift>, val bases: List<iron.shared.CatalogLift>)
+    private val _customLifts = MutableStateFlow<CustomLifts?>(null)
+    val customLifts: StateFlow<CustomLifts?> = _customLifts.asStateFlow()
+
+    private fun loadCustomLifts() {
+        _customLifts.value = null
+        viewModelScope.launch(Dispatchers.Default) {
+            _customLifts.value = runCatching {
+                val engine = engineWithGym(_uiState.value)
+                val gear = io.github.extracteddeath.pursuitiron.engine.EngineGym.from(_uiState.value.activeGym).equipment.toSet()
+                CustomLifts(engine.customLifts(), engine.catalog().filter { it.possibleWith(gear) }.sortedBy { it.name })
+            }.getOrNull()
+        }
+    }
+
+    /** Makes a lift of the lifter's own and adds it to the workout under way. */
+    fun createCustomLift(name: String, base: iron.shared.CatalogLift) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.Default) { runCatching { engine().createCustomLift(name.trim(), base.id) }.getOrNull() }
+            if (r?.lift != null) addCustomLift(r.lift!!, base)
+            else postNotice(when (r?.reason) {
+                "DUPLICATE_CUSTOM_EXERCISE_NAME" -> "You already have a lift called ${name.trim()}"
+                null -> "The engine couldn't make the lift right now"
+                else -> "The engine couldn't make this lift (${r.reason})"
+            })
+        }
+    }
+
+    fun addCustomLift(lift: iron.shared.CustomLift, base: iron.shared.CatalogLift) {
+        val before = _uiState.value.workoutExercises
+        if (before.any { it.addedAs == lift.exerciseId }) { postNotice("${lift.name} is already in this workout"); return }
+        val added = WorkoutHistory.withLast(io.github.extracteddeath.pursuitiron.engine.EngineSwap.custom(lift, base), _uiState.value.workoutHistory)
+        _uiState.update { it.copy(swapperState = null, workoutExercises = before + added, activeExerciseIndex = before.size, activeSetIndex = 0) }
+        postNotice("Added ${lift.name} to today's workout", "Undo") { _uiState.update { it.copy(workoutExercises = before, activeExerciseIndex = 0, activeSetIndex = 0) } }
     }
 
     fun toggleExerciseFavorite(exerciseId: String) {

@@ -878,3 +878,39 @@ test('a program with a changed progression method refreshes, duplicates and rest
         assert.ok((await methods()).every(m=>m===to.id),operation+' keeps the changed method');
     }
 });
+
+test('the live logger: start, log, edit, undo, skip and finish with the engine\'s own targets',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
+    assert.equal((await ask('workout')).status,'no_workout');
+    let w=await ask('startWorkout',{});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    const first=w.exercises.find(e=>e.sets.some(x=>x.kind==='working')),sets=first.sets.filter(x=>x.kind==='working');
+    assert.equal(sets[0].target.load,null,'a first exposure starts with no weight: the first set sets it');
+    assert.equal((await ask('finishWorkout')).status,'nothing_logged');
+    // Warm-ups before the first working set are skipped, as the lifter can.
+    for(const x of first.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+    w=await ask('logSet',{rowId:sets[0].rowId,load:100,reps:8,rir:2});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    const after=w.exercises.find(e=>e.slotId===first.slotId).sets.filter(x=>x.kind==='working');
+    assert.deepEqual(after[0].done,{load:100,unit:'lb',reps:8,rir:2});
+    assert.equal(after[1].target.load,null);
+    assert.deepEqual(after[1].start,{load:100,reps:after[1].target.reps,source:'today'},'the next set starts from the last weight logged, as on the web');
+    assert.equal(w.logged,1);
+    w=await ask('editSet',{rowId:sets[0].rowId,load:105,reps:8,rir:2});
+    assert.equal(w.exercises.find(e=>e.slotId===first.slotId).sets.find(x=>x.rowId===sets[0].rowId).done.load,105);
+    w=await ask('undoSet',{rowId:sets[0].rowId});
+    assert.equal(w.logged,0);
+    w=await ask('logSet',{rowId:sets[0].rowId,load:100,reps:8,rir:2});
+    assert.equal((await ask('logSet',{rowId:sets[1].rowId,load:-1,reps:8})).reason,'INVALID_SET');
+    const done=await ask('finishWorkout');
+    assert.equal(done.status,'workout_finished',JSON.stringify(done));
+    assert.equal((await ask('workout')).status,'no_workout');
+    const hist=(await host.call('readHistory',{workspaceRevision:(await ask('read')).workspaceRevision,limit:5})).result;
+    assert.equal(hist.workouts.length,1);
+    // A new workout can be discarded without saving anything.
+    assert.equal((await ask('startWorkout',{})).status,'workout_ready');
+    assert.equal((await ask('discardWorkout')).status,'workout_discarded');
+    assert.equal((await ask('workout')).status,'no_workout');
+});

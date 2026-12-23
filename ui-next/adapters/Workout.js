@@ -6,6 +6,7 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
@@ -272,17 +273,9 @@ export class WorkoutAdapter extends Adapter{
         // Editing one logged field starts from the actual values, not the
         // old planned target. Preserve the other fields and reported effort.
         if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
-        const t=row.target??row.issuedTarget;
-        // A first exposure may be issued with the load unset: the athlete enters
-        // the first set, and later sets of that lift start from the last load
-        // logged today. The engine still checks every load that is logged.
-        const prev=t.load==null&&row.kind==='working'?(this.active?.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&
-            r.identity?.slotId===row.identity?.slotId&&r.actual&&r.actual.unit===t.unit).sort((a,b)=>(a.completedAt??0)-(b.completedAt??0)).at(-1):null;
-        // With nothing logged today, start from what was lifted on this set
-        // last time (same row, same unit); the engine still checks the load.
-        const last=t.load==null&&row.kind==='working'&&!prev?this.wv?.previousActuals?.byRowId?.[row.id]?.actual:null;
-        const lastLoad=last&&last.unit===t.unit&&Number.isFinite(last.load)?last.load:null;
-        return {w:t.load==null?(prev?num(prev.actual.load):lastLoad!=null?num(lastLoad):''):num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+        // The shared prefill (rewrite-engine/logger-prefill.mjs), as Android's logger has it.
+        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals);
+        return {w:f.load==null?'':num(f.load),r:String(f.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
     loadable(ex,w){

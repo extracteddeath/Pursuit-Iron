@@ -88,7 +88,9 @@ unsigned. Nothing here publishes.
   (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
 - Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
   next one can be drafted again around chosen muscles (`focusNextBlock`).
-- The builder's last step shows the engine's program before it is created (`previewPlan`).
+- The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks
+  make the same program in both apps and a refusal uses the web's words. The last step shows the
+  engine's program before it is created (`previewProgram`).
 - A record badge in the engine's workout is the engine's answer (`setRecords`), by the recap's rules.
   Quick workouts, which the engine never sees, still use the phone's own records.
 - The recap judges effort only from sets the lifter rated, and shows the engine's

@@ -13,7 +13,6 @@ import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
 import io.github.extracteddeath.pursuitiron.model.StartingGyms
 import io.github.extracteddeath.pursuitiron.model.WeightStack
-import iron.shared.BuilderChoices
 import iron.shared.GraalRuntime
 import iron.shared.MemoryStore
 import iron.shared.SharedEngine
@@ -130,8 +129,7 @@ class EngineGymTest {
       assertEquals(options.presets.mapValues { it.value.toSet() }, GymGear.PRESETS.mapValues { it.value.toSet() })
 
       val catalog = engine.catalog()
-      val base = BuilderChoices("A", "ulppl", 5, 60, listOf("hypertrophy_accumulation" to 5))
-      suspend fun fit(gym: GymProfile) = EngineGym.fit(base, gym, engine.fitGymGear(GymGear.of(gym)), catalog)
+      suspend fun fit(gym: GymProfile) = EngineGym.fit(gym, engine.fitGymGear(GymGear.of(gym)), catalog)
       for (gym in StartingGyms.all + equipped) {
         assertEquals("${gym.name}: the gym and the builder name the same equipment", EngineGym.from(gym).equipment.toSet(), fit(gym).equipment.toSet())
       }

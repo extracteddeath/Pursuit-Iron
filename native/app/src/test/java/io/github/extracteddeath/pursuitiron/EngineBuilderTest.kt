@@ -27,7 +27,10 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.GraalRuntime
 import iron.shared.MemoryStore
 import iron.shared.SharedEngine
-import iron.shared.createPlan
+import iron.shared.BuilderRequest
+import iron.shared.createProgram
+import iron.shared.PlanPreview
+import iron.shared.previewProgram
 import iron.shared.today
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -48,11 +51,13 @@ class EngineBuilderTest {
 
   @Test
   fun splitsTheEngineDoesNotHaveStayOnThePreview() {
-    assertNull(EngineBuilder.choices(BuilderDraft(split = ProgramSplit.AnteriorPosterior), ExperienceLevel.Intermediate))
-    assertNull(EngineBuilder.choices(BuilderDraft(split = ProgramSplit.UpperFocused), ExperienceLevel.Intermediate))
+    assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.AnteriorPosterior), ExperienceLevel.Intermediate))
+    assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.UpperFocused), ExperienceLevel.Intermediate))
   }
 
-  private fun phasesOf(draft: BuilderDraft) = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!.phases
+  /** The blocks as the engine runs them, deload weeks included. */
+  private fun phasesOf(draft: BuilderDraft) = EngineBuilder.request(draft, ExperienceLevel.Intermediate)!!.blocks!!
+    .flatMap { listOfNotNull(it.phase to it.weeks, if (it.deload) "recovery" to 1 else null) }
 
   private fun custom(count: Int, deload: Boolean) = BuilderDraft(
     cyclePresetId = "custom_cycle",
@@ -72,8 +77,11 @@ class EngineBuilderTest {
     }
     assertEquals(listOf(hyp to 4, "recovery" to 2, hyp to 4, "recovery" to 1), phasesOf(own))
     // A fixed program with its deload week is two blocks, so a cycle.
-    val fixed = EngineBuilder.choices(BuilderDraft(mode = ProgramMode.CustomProgram), ExperienceLevel.Intermediate)!!
-    assertEquals("create_cycle" to 2, fixed.operation to fixed.phases.size)
+    val fixed = EngineBuilder.request(BuilderDraft(mode = ProgramMode.CustomProgram), ExperienceLevel.Intermediate)!!
+    assertEquals(BuilderRequest.Kind.Cycle to 1, fixed.kind to fixed.blocks!!.size)
+    assertTrue(fixed.blocks!!.single().deload)
+    val plain = EngineBuilder.request(BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(deloadAtEndOfBlock = false)), ExperienceLevel.Intermediate)!!
+    assertEquals(BuilderRequest.Kind.Fixed to null, plain.kind to plain.blocks)
   }
 
   @Test
@@ -81,7 +89,7 @@ class EngineBuilderTest {
     assertEquals(8, phasesOf(custom(8, deload = false)).size)
     assertNull(EngineBuilder.refusal(custom(4, deload = true)))
     for (draft in listOf(custom(9, deload = false), custom(5, deload = true))) {
-      assertNull(EngineBuilder.choices(draft, ExperienceLevel.Intermediate))
+      assertNull(EngineBuilder.request(draft, ExperienceLevel.Intermediate))
       assertTrue(EngineBuilder.refusal(draft)!!.contains("up to 8 blocks"))
     }
   }
@@ -96,14 +104,14 @@ class EngineBuilderTest {
       MuscleGroupOption.Back to MuscleFocusState.Normal,
     )
     val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(muscleFocus = focus, deloadAtEndOfBlock = false))
-    val choices = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!
-    assertEquals(mapOf("side_delts" to "high", "rear_delts" to "high", "traps" to "high", "forearms" to "high", "quads" to "maintenance"), choices.musclePriorities)
+    val choices = EngineBuilder.request(draft, ExperienceLevel.Intermediate)!!
+    assertEquals(mapOf("side_delts" to true, "rear_delts" to true, "traps" to true, "forearms" to true, "quads" to false), choices.muscles)
     // The engine accepts them and keeps them as sent.
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
-      val answer = engine.call("normalizeBuilderChoices", choices.toJson()).result.toString()
-      assertTrue(answer.take(300), answer.contains("builder_ready"))
-      choices.musclePriorities.forEach { (muscle, level) -> assertTrue("$muscle in ${answer.take(2000)}", answer.contains("\"$muscle\":\"$level\"")) }
+      val answer = engine.call("builderRequest", choices.toJson()).result.toString()
+      assertTrue(answer.take(300), answer.contains("builder_request_ready"))
+      choices.muscles.forEach { (muscle, more) -> assertTrue("$muscle in ${answer.take(2000)}", answer.contains("\"$muscle\":\"${if (more) "high" else "maintenance"}\"")) }
     }
   }
 
@@ -114,7 +122,8 @@ class EngineBuilderTest {
       BuilderDraft(mode = ProgramMode.CustomProgram) + custom(3, deload = true)
     for (draft in drafts) {
       val again = ProgramCatalog.draftOf(ProgramCatalog.generateProgram(draft, "p"))
-      assertEquals(draft.name, EngineBuilder.choices(draft, ExperienceLevel.Intermediate)?.phases, EngineBuilder.choices(again, ExperienceLevel.Intermediate)?.phases)
+      fun of(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)?.let { listOf(it.kind, it.goal, it.split, it.blocks, it.threeBlocks) }
+      assertEquals(draft.name, of(draft), of(again))
     }
   }
 
@@ -136,27 +145,42 @@ class EngineBuilderTest {
 
   @Test
   fun volumeAndGoalReachTheEngine() {
-    fun of(volume: TrainingVolume) = EngineBuilder.choices(BuilderDraft(constraints = ProgramConstraints(volumeStyle = volume)), ExperienceLevel.Intermediate)!!.volumeApproach
+    fun of(volume: TrainingVolume) = EngineBuilder.request(BuilderDraft(constraints = ProgramConstraints(volumeStyle = volume)), ExperienceLevel.Intermediate)!!.volumeApproach
     assertEquals(listOf("balanced", "minimalist", "high_volume"), TrainingVolume.entries.map(::of))
-    fun lifts(goal: TrainingGoal) = EngineBuilder.choices(BuilderDraft(goal = goal), ExperienceLevel.Intermediate)!!.mainLifts
-    assertEquals(listOf("strength", null, "powerbuilding", null), TrainingGoal.entries.map(::lifts))
+    fun lifts(goal: TrainingGoal) = EngineBuilder.request(BuilderDraft(goal = goal), ExperienceLevel.Intermediate)!!.goal.ordinal
+    assertEquals("the web builder's goal numbers", listOf(1, 0, 2, 0), TrainingGoal.entries.map(::lifts))
   }
 
   @Test
   fun autoCoachRunsThreeBlocksOnlyWhenPicked() = runBlocking {
     val draft = BuilderDraft(mode = ProgramMode.AutoCoach, goal = TrainingGoal.Strength)
-    val one = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!
-    assertEquals("manual" to 1, one.goal to one.phases.size)
+    val one = EngineBuilder.request(draft, ExperienceLevel.Intermediate)!!
+    assertEquals(BuilderRequest.Kind.AutoCoach to false, one.kind to one.threeBlocks)
     // A goal without blocks, and PHAT, ignore the choice.
     for (other in listOf(draft.copy(goal = TrainingGoal.Hypertrophy), draft.copy(split = ProgramSplit.PHAT))) {
-      assertEquals(1, EngineBuilder.choices(other.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!.phases.size)
+      assertEquals(false, EngineBuilder.request(other.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!.threeBlocks)
     }
-    val three = EngineBuilder.choices(draft.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!
-    assertEquals("strength", three.goal)
+    val three = EngineBuilder.request(draft.copy(coachThreeBlocks = true), ExperienceLevel.Intermediate)!!
+    assertTrue(three.threeBlocks)
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
-      assertEquals("transaction_committed", engine.createPlan(three))
+      assertNull(engine.createProgram(three))
       assertEquals(10, engine.today().program!!.weeks)
+    }
+  }
+
+  /** A gym without a barbell, or a cap of none, still gets a program: the goal's default lifts step aside. */
+  @Test
+  fun aDefaultLiftNeverBlocksTheProgram() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val base = EngineBuilder.request(BuilderDraft(mode = ProgramMode.CustomProgram, split = ProgramSplit.FullBody, constraints = ProgramConstraints(daysPerWeek = 3, blockWeeks = 2)), ExperienceLevel.Intermediate)!!
+      for (r in listOf(base.copy(equipment = listOf("dumbbell", "bench")), base.copy(barbellCap = 0))) {
+        val answer = engine.previewProgram(r)
+        assertTrue(answer.toString(), answer is PlanPreview.Ready)
+      }
+      val refused = engine.previewProgram(base.copy(equipment = emptyList(), allowBodyweight = false))
+      assertTrue(refused.toString(), (refused as PlanPreview.Refused).message.length > 10)
     }
   }
 
@@ -171,10 +195,10 @@ class EngineBuilderTest {
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       val results = drafts.map { (label, draft) ->
-        val choices = EngineBuilder.choices(draft, ExperienceLevel.Intermediate)
-        val status = choices?.let { engine.createPlan(it) } ?: "not_in_engine"
+        val choices = EngineBuilder.request(draft, ExperienceLevel.Intermediate)
+        val status = if (choices == null) "not_in_engine" else engine.createProgram(choices)?.message ?: "transaction_committed"
         val today = if (status == "transaction_committed") engine.today() else null
-        println("ENGINE_BUILD $label ${draft.split} ${draft.constraints.daysPerWeek}d ${choices?.operation} ${choices?.phases} -> $status" +
+        println("ENGINE_BUILD $label ${draft.split} ${draft.constraints.daysPerWeek}d ${choices?.kind} ${choices?.blocks} -> $status" +
           (today?.let { " | ${it.program?.name} ${it.program?.split} week ${it.program?.week}/${it.program?.weeks} | ${it.title} | ${it.dose}" } ?: ""))
         Triple(label, choices, status)
       }
@@ -189,7 +213,7 @@ class EngineBuilderTest {
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       val draft = BuilderDraft(name = "Linked ULPPL", mode = ProgramMode.TrainingCycle, split = ProgramSplit.ULPPL)
-      assertEquals("transaction_committed", engine.createPlan(EngineBuilder.choices(draft, ExperienceLevel.Intermediate)!!))
+      assertNull(engine.createProgram(EngineBuilder.request(draft, ExperienceLevel.Intermediate)!!))
       val today = engine.today()
       val planId = today.program!!.planId!!
 

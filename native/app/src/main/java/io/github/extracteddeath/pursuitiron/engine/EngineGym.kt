@@ -10,7 +10,6 @@ import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
 import io.github.extracteddeath.pursuitiron.model.GymGear
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymStations
-import iron.shared.BuilderChoices
 import iron.shared.CatalogLift
 import iron.shared.GearFit
 import iron.shared.HostGym
@@ -66,17 +65,17 @@ object EngineGym {
   private fun addedMachines(g: GymProfile) = g.machines.filter { it.enabled && GymGear.isCustom(it) && it.category == "Machines" && it.id !in GymStations.MACHINE_LIFTS }
 
   /**
-   * The same choices, for this gym: its equipment, without the lifts it can't
+   * What a program at this gym may use: its equipment, without the lifts it can't
    * do. [fit] is the engine's own answer for the gym's items. A machine added by
    * name brings back the lifts it is named after.
    */
-  fun fit(choices: BuilderChoices, g: GymProfile, fit: GearFit, catalog: List<CatalogLift>): BuilderChoices {
+  fun fit(g: GymProfile, fit: GearFit, catalog: List<CatalogLift>): GearFit {
     val added = addedMachines(g).map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }
-    if (added.isEmpty()) return choices.copy(equipment = fit.equipment, excludedExerciseIds = fit.excludedExerciseIds)
+    if (added.isEmpty()) return fit
     val equipment = (fit.equipment + "machine").distinct()
     val opened = catalog.filter { it.possibleWith(equipment.toSet()) && !it.possibleWith(fit.equipment.toSet()) }.map { it.id }
     val named = catalog.filter { lift -> lift.name.lowercase().let { name -> added.any { it in name || name in it } } }.map { it.id }.toSet()
-    return choices.copy(equipment = equipment, excludedExerciseIds = (fit.excludedExerciseIds + opened).distinct() - named)
+    return fit.copy(equipment = equipment, excludedExerciseIds = (fit.excludedExerciseIds + opened).distinct() - named)
   }
 
   private fun stations(g: GymProfile): List<HostStation> {

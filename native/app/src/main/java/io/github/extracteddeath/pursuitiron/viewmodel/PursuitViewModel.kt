@@ -26,7 +26,7 @@ import iron.shared.selectPlan
 import iron.shared.undoPlanChange
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.catalog
-import iron.shared.createPlan
+import iron.shared.createProgram
 import iron.shared.fitGymGear
 import iron.shared.answerDraft
 import iron.shared.changeSchedule
@@ -35,7 +35,7 @@ import iron.shared.draftNextBlock
 import iron.shared.focusNextBlock
 import iron.shared.logMeasurement
 import iron.shared.measurements
-import iron.shared.previewPlan
+import iron.shared.previewProgram
 import iron.shared.removeMeasurement
 import iron.shared.setRecords
 import iron.shared.planWeeks
@@ -638,23 +638,25 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String?, undo: (() -> Unit)? = null) {
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
         val state = _uiState.value
-        val choices = builder.choices(draft, state.userProfile.experience)
+        val request = builder.request(draft, state.userProfile.experience)
         val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
         val undoLabel = if (undo == null) null else "Undo"
         if (created != null) postNotice(if (note == null) created else "$created. $note", undoLabel, undo)
-        if (choices == null) return
+        if (request == null) return
         // The engine answers later: say so only while this is still the active program.
-        fun previewOnly() {
+        fun previewOnly(why: String = "The engine couldn't build this program.") {
             if (created != null && _uiState.value.activeProgramId == programId) {
-                postNotice("$created. Preview only: the engine didn't build it with these choices and ${state.activeGym.name}'s equipment", undoLabel, undo)
+                postNotice("$created. Preview only. $why", undoLabel, undo)
             }
         }
         _engineBuilding.value = programId
         viewModelScope.launch(Dispatchers.Default) {
+            var why: String? = null
             runCatching {
                 // Built for the gym that was active when the lifter pressed Create.
                 val engine = engineWithGym(state)
-                if (engine.createPlan(fitted(engine, choices, state)) != "transaction_committed") null
+                why = engine.createProgram(fitted(engine, request, state))?.message
+                if (why != null) null
                 else {
                     // The days picked in the builder. If the engine can't use them, sessions run in order.
                     val c = draft.constraints
@@ -665,7 +667,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 val planId = today?.program?.planId
                 if (planId == null) {
                     _uiState.update { it.copy(engineRefused = it.engineRefused + programId) }
-                    return@onSuccess previewOnly()
+                    return@onSuccess why?.let(::previewOnly) ?: previewOnly()
                 }
                 _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }
                 _engineToday.value = today
@@ -675,11 +677,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // The builder's choices with only the lifts and gear the gym has.
-    private suspend fun fitted(engine: iron.shared.SharedEngine, choices: iron.shared.BuilderChoices, state: PursuitUiState) =
+    private suspend fun fitted(engine: iron.shared.SharedEngine, request: iron.shared.BuilderRequest, state: PursuitUiState) =
         io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(
-            choices, state.activeGym,
-            engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
-        )
+            state.activeGym, engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
+        ).let { request.copy(equipment = it.equipment, excludedExerciseIds = it.excludedExerciseIds) }
 
     // The builder's last step: the engine's program for the choices as they stand.
     private val _planPreview = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState>(io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking)
@@ -689,21 +690,22 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun previewBuilder() {
         val state = _uiState.value
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
-        val choices = builder.choices(state.builderDraft, state.userProfile.experience)
+        val request = builder.request(state.builderDraft, state.userProfile.experience)
         previewJob?.cancel()
-        if (choices == null) {
-            _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.None(builder.refusal(state.builderDraft).orEmpty())
+        if (request == null) {
+            _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.None("${builder.refusal(state.builderDraft).orEmpty().replaceFirstChar { it.uppercase() }}. Go back and change it to get a full program.")
             return
         }
         _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking
         previewJob = viewModelScope.launch(Dispatchers.Default) {
             // The engine finishes what it starts, so wait for the last change.
             delay(400)
-            val result = runCatching { engineWithGym(state).let { it.previewPlan(fitted(it, choices, state)) } }.getOrNull()
+            val result = runCatching { engineWithGym(state).let { it.previewProgram(fitted(it, request, state)) } }.getOrNull()
             if (!isActive) return@launch
             _planPreview.value = when (result) {
                 is iron.shared.PlanPreview.Ready -> io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready(result.weeks)
-                else -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None("the engine can't build it with these choices and ${state.activeGym.name}'s equipment")
+                is iron.shared.PlanPreview.Refused -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None(result.message)
+                null -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None("The engine couldn't build this program.")
             }
         }
     }

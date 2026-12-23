@@ -97,6 +97,7 @@ import io.github.extracteddeath.pursuitiron.model.RolePrescription
 import io.github.extracteddeath.pursuitiron.model.SessionLengthPool
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingProgram
+import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.engine.PreviewState
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
@@ -831,9 +832,12 @@ fun ProgramBuilderScreen(
                                 }
                                 when (enginePreview) {
                                     PreviewState.Checking -> PreviewNote("Checking every week…")
-                                    is PreviewState.Ready -> EnginePreviewCard(enginePreview.weeks)
+                                    is PreviewState.Ready -> {
+                                        EngineBuilder.omission(draft)?.let { PreviewNote(it) }
+                                        EnginePreviewCard(enginePreview.weeks)
+                                    }
                                     is PreviewState.None -> {
-                                        PreviewNote("Example only: ${enginePreview.why}. Change the time, days, split or gym to get a full program.")
+                                        PreviewNote("Example only. ${enginePreview.why}")
                                         ProgramPreviewCard(program = preview, expandable = true)
                                     }
                                 }

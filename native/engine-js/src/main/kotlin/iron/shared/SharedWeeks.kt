@@ -15,21 +15,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 
-/** The program [choices] would create, or the engine's reason it can't. Nothing is saved. */
-sealed interface PlanPreview {
-  data class Ready(val weeks: PlanWeeks) : PlanPreview
-  data class Refused(val reason: String) : PlanPreview
-}
-
-suspend fun SharedEngine.previewPlan(choices: BuilderChoices): PlanPreview {
-  val answer = call("previewPlanFromChoices", choices.toJson())
-  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
-  val r = answer.result as? JsonObject
-  fun text(key: String) = (r?.get(key) as? JsonPrimitive)?.contentOrNull
-  return if (text("status") == "plan_preview_ready") PlanPreview.Ready(PlanWeeks.parse(r))
-  else PlanPreview.Refused(text("reason") ?: text("status") ?: "NO_PREVIEW")
-}
-
 /** Weekly sets for one muscle: direct, credited from other lifts, and the engine's minimum. */
 data class MuscleSets(val id: String, val name: String, val direct: Float, val credited: Float, val minimum: Float)
 

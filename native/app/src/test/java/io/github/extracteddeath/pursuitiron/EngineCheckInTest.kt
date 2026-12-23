@@ -23,7 +23,9 @@ import iron.shared.measurements
 import iron.shared.PlanPreview
 import iron.shared.PlanWeeks
 import iron.shared.planWeeks
-import iron.shared.previewPlan
+import iron.shared.previewProgram
+import iron.shared.BuilderRequest
+import iron.shared.createProgram
 import iron.shared.setRecords
 import iron.shared.removeMeasurement
 import iron.shared.previewWorkout
@@ -106,14 +108,14 @@ class EngineCheckInTest {
       engine.start(bundle)
       val gear = listOf("barbell", "rack", "bench", "dumbbell")
       engine.registerHostGym(HostGym("home", "Home", gear, 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2), null, 5.0, 80.0, 5.0))
-      val choices = BuilderChoices("Preview", split = "full_body", count = 2, minutes = 60, phases = listOf("hypertrophy_accumulation" to 3), operation = "create_program", equipment = gear)
-      val preview = engine.previewPlan(choices)
+      val choices = BuilderRequest("Preview", BuilderRequest.Kind.Fixed, BuilderRequest.Goal.Hypertrophy, "full_body", days = 2, minutes = 60, blockWeeks = 3, equipment = gear)
+      val preview = engine.previewProgram(choices)
       assertTrue(preview.toString(), preview is PlanPreview.Ready)
       assertTrue("a preview saves nothing", engine.planWeeks().weeks.isEmpty())
-      assertEquals("transaction_committed", engine.createPlan(choices))
+      assertNull(engine.createProgram(choices))
       fun PlanWeeks.days() = weeks.map { w -> w.days.map { listOf(it.title, it.sets, it.minutes, it.preview) } }
       assertEquals(engine.planWeeks().days(), (preview as PlanPreview.Ready).weeks.days())
-      assertTrue(engine.previewPlan(choices.copy(minutes = 1)) is PlanPreview.Refused)
+      assertTrue((engine.previewProgram(choices.copy(minutes = 1)) as PlanPreview.Refused).message.isNotEmpty())
 
       val slot = engine.previewWorkout()!!.keys.first { "db_" in it }
       val id = slot.substringAfter(':')

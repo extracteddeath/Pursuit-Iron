@@ -320,9 +320,16 @@ async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
 }
 // A lift added for today only (a catalog or custom lift), as the web logger
 // adds one: the engine's addition options, its review, then the lifter's yes.
-async function addDuring(session,s,{exerciseId,sets}){
+// When today's plan has no room for it (time, sets, phase, or a second lift of
+// a movement), the lift is logged as extra work outside the plan: it was done.
+async function addDuring(session,s,lift){
+    const first=await addOnce(session,s,lift,false);
+    if(first.slotId||!/DOSE_OR_TIME|NOT_OFFERED|AUDITED_PRODUCTIVE|EXACT_LIVE_ADDITION_REQUIRED|CATALOG_OR_SCOPE/.test(first.reason??''))return first;
+    return addOnce(session,await session.read(),lift,true);
+}
+async function addOnce(session,s,{exerciseId,sets},outsidePlan){
     const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
-    const o=await session.readLiveAdditionOptions(at);
+    const o=await session.readLiveAdditionOptions({...at,...(outsidePlan?{outsidePlan:true}:{})});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
     const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
     if(!option)return {reason:o?.status==='live_addition_options_ready'?'ADDITION_NOT_OFFERED':o?.reason??'ADDITION_REFUSED'};
@@ -330,7 +337,7 @@ async function addDuring(session,s,{exerciseId,sets}){
     const choice={exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,
         load:sets[0].load,sets:Math.min(sets.length,10),reps:sets[0].reps,rir,restSeconds:option.restSeconds??90,
         ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
-    const review=await session.reviewLiveExerciseAddition({...at,choice});
+    const review=await session.reviewLiveExerciseAddition({...at,choice,...(outsidePlan?{outsidePlan:true}:{})});
     if(review?.status!=='live_exercise_addition_review')return {reason:review?.reason??'ADDITION_REFUSED'};
     const r=await session.acceptLiveExerciseAddition({workspaceRevision:s.workspaceRevision,review,accepted:true});
     return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'ADDITION_REFUSED'};

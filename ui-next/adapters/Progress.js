@@ -7,8 +7,8 @@
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
 import {Adapter} from '../board.js';
 import {strengthClubValues} from '../models/strength-values.mjs';
-import {recordedScopeTrends,civilMonday,readCompleteScopedHistory} from '../models/discovery-trends.mjs';
-import {weeklyVolume,volumeWindow} from '../models/weekly-volume.mjs';
+import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
+import {readWeeklyVolume} from '../../rewrite-engine/weekly-volume.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -35,12 +35,7 @@ export class ProgressAdapter extends Adapter{
             this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})),
             this.fetch(async(rev,screen)=>{
                 const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
-                const today=screen.view?.calendar?.today??localToday;
-                const window=volumeWindow(today);
-                if(!window)return {status:'weekly_volume_unavailable',reason:'INVALID_VOLUME_WINDOW'};
-                const history=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter:{from:window.from,to:window.to}}),{isCurrent:current,workspaceRevision:rev,filter:{from:window.from,to:window.to}});
-                if(history.status!=='training_history_ready')return history;
-                return {...weeklyVolume({today,plan:screen.view?.plan??null,history}),workspaceRevision:rev,today,workouts:history.workouts};
+                return readWeeklyVolume(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current});
             })]);
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,

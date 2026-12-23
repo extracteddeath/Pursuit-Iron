@@ -8,6 +8,8 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {consistencyModel} from './consistency-view.mjs';
+import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
@@ -512,6 +514,31 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 await session.readTodayReadiness({workspaceRevision:s.workspaceRevision,planId:s.selectedPlanId,planRevision:v.planRevision,sessionId:next.id}):null;
             const c=(await profileNow())?.dailyCheckIns.find(x=>x.date===(today??civil()));
             return {...todayView(s,readiness),feel:feelCard(c??null)};
+        },
+        // Progress › History's Consistency squares: ten weeks of days, as the web shows them.
+        consistency:async()=>{
+            const s=await session.read(),from=now()-71*86400000,done=[];
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s?.workspaceRevision,offset,limit:50});
+                if(page?.status!=='training_history_ready')return {status:'consistency_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE'};
+                done.push(...page.workouts.map(w=>w.finishedAt));
+                more=page.hasMore===true&&page.workouts.length>0&&page.workouts.every(w=>w.finishedAt>=from);
+            }
+            return {status:'consistency_ready',model:consistencyModel(done,now())};
+        },
+        // The logger's set card for one lift, as the web draws it: the loaded bar
+        // (the gym's plates, or a standard bar when none are registered), RIR 0-4
+        // with the planned one as the goal, and the e1RM of the weight and reps typed.
+        setCard:async({exerciseId,unit='lb',weight='',reps='',goalRir=null,pickedRir=null}={})=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
+            const reg=dash?.status==='gym_registry_ready'?dash.registry:null,gym=reg?.gyms.find(g=>g.id===reg.defaultGymId);
+            const m=gym?.movements.find(x=>x.exerciseId===exerciseId),v=m?.variants.find(x=>x.id===m.defaultId)??m?.variants.find(x=>x.active);
+            const stock=gym?.stocks.find(x=>x.id===v?.stockId)?.inventory,plates=['barbell','smith'].includes(stock?.kind)?stock:null;
+            const base=exerciseId?.startsWith('custom:')?(await profileNow())?.customExercises.find(x=>x.exerciseId===exerciseId)?.baseExerciseId:exerciseId;
+            const barbell=!!plates||!!EXERCISES.find(e=>e.id===base)?.flags?.barbell;
+            const text=x=>x===null||x===undefined?'':String(x);
+            return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
+                rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
         },
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{

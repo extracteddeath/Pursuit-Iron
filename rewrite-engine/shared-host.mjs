@@ -30,6 +30,7 @@ import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info
 import {readRecap} from './recap-view.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
 import {methodTip} from './logger-tip.mjs';
+import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
@@ -258,6 +259,22 @@ function plannedLift(s,slotId){
     for(const w of plan?.weeks??[])if(w.status==='planned')for(const d of w.sessions){
         const e=d.exercises.find(x=>x.slotId===slotId);if(e)return {plan,dayId:d.dayId,exerciseId:e.exerciseId};}
     return null;
+}
+// Why a lift can't take another method yet, or null. The engine opens a lift
+// without a weight only while its method is the program's own, so one that was
+// changed first needs a logged set, on equipment whose weights are known.
+async function methodNeeds(session,slotId){
+    const s=await session.read(),at=plannedLift(s,slotId);let needs='LOG_LIFT_FIRST';
+    if(!at)return null;
+    for(let offset=0;;offset+=50){
+        const h=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId:at.plan.id,exerciseId:at.exerciseId}});
+        const page=h?.workouts??[];
+        for(const r of page.flatMap(w=>w.rows))if(r.kind==='working'&&r.status==='performed'&&r.identity?.slotId===slotId){
+            if(!isUnconfiguredWorkoutIdentity(r.identity))return null;
+            needs='EQUIPMENT_WEIGHTS_UNKNOWN';
+        }
+        if(page.length<50)return needs;
+    }
 }
 // The percentage scheme with this key on that lift, or null to clear it.
 function schemeRequest(at,key){
@@ -763,7 +780,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const at=plannedLift(await session.read(),slotId);
             if(!at)return {status:'progression_unavailable',reason:'NO_PLANNED_SESSION',methods:[]};
             const m=progressionSheetModel(at);
-            return {status:'progression_ready',slotId,note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable})),
+            return {status:'progression_ready',slotId,needs:await methodNeeds(session,slotId),note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable})),
                 schemes:m.schemes.map(({key,title,short,summary,basis,span,why,active,weeks})=>({key,title,short,summary,basis,span,why,active,rows:previewRows(weeks[0])}))};
         },
         // Changes it for the weeks still to come, reviewed and accepted in one
@@ -772,6 +789,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         changeProgression:async({slotId,method,scheme,startingWeight}={})=>{
             const skip=[],byScheme=scheme!==undefined;
             if(scheme&&!(startingWeight>0))return {status:'progression_not_changed',reason:'STARTING_WEIGHT_REQUIRED'};
+            const needs=byScheme?null:await methodNeeds(session,slotId);
+            if(needs)return {status:'progression_not_changed',reason:needs};
             for(let i=0;i<6;i++){
                 const s=await session.read(),at=plannedLift(s,slotId),q=at&&(byScheme?schemeRequest(at,scheme):methodRequest(at,method,skip));
                 if(!q)return {status:'progression_not_changed',reason:at?'NOTHING_TO_CHANGE':'NO_PLANNED_SESSION'};

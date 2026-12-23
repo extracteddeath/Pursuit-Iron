@@ -527,3 +527,30 @@ test('lift info for a native host: the web logger\'s info sheet, from the same e
     assert.deepEqual((await host.call('liftInfo',{exerciseId:first.exerciseId,scope:info.scope})).result,info,'the same sheet for that scope given');
     console.log('SHARED_LIFT_INFO',JSON.stringify({scope:info.scope,tiles:m.tiles,repMax:m.repMax,level:m.level}).slice(0,600));
 });
+
+test('recap for a native host: the web recap\'s values after a recorded workout',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    await host.call('registerHostGym',HOME_GYM);
+    assert.equal((await host.call('createPlanFromChoices',{...CHOICES,equipment:['barbell','bench','rack','dumbbell','pullup_bar']})).result.status,'transaction_committed');
+    assert.equal((await host.call('recap')).result.reason,'NO_FINISHED_WORKOUT','nothing finished yet');
+    // Train until a lift comes round again, then beat its first weight.
+    const seen=new Set();let ex,r;
+    for(let k=0;k<4;k++){
+        ex=(await host.call('read')).result.view.nextSession.session.exercises;
+        const again=ex.some(e=>seen.has(e.exerciseId));
+        r=await host.call('recordWorkout',{exercises:ex.map((e,i)=>({slotId:e.slotId,sets:Array.from({length:e.sets-(i?0:1)},()=>({load:again?55:50,reps:8,rir:2}))}))});
+        assert.equal(r.result.status,'workout_recorded',JSON.stringify(r.result));
+        if(again)break;ex.forEach(e=>seen.add(e.exerciseId));
+        if(k===0){const first=(await host.call('recap')).result;assert.equal(first.status,'recap_ready');assert.deepEqual(first.records,[],'a first workout sets no records');}
+    }
+    const m=(await host.call('recap')).result;
+    assert.equal(m.status,'recap_ready',JSON.stringify(m).slice(0,300));
+    const total=ex.reduce((n,e)=>n+e.sets,0);
+    assert.deepEqual(m.sets,{done:total-1,total},'a set left out counts against the total');
+    assert.equal(m.volume.detail.split(' · ').reduce((n,x)=>n+Number(x.split(' ')[0].replace(/,/g,'')),0),(total-1)*440,m.volume.detail);
+    assert.ok(m.records.length>0&&m.records.every(x=>x.name&&x.value&&x.up.startsWith('+')),JSON.stringify(m.records));
+    assert.ok(m.muscles.length>0&&m.muscles.every(x=>x.week>=x.today),JSON.stringify(m.muscles));
+    assert.ok(m.next?.exercises.length>0&&m.next.title,'the next session');
+    assert.deepEqual((await host.call('recap',{workoutId:m.workoutId})).result,m,'the same recap by id');
+    console.log('SHARED_RECAP',JSON.stringify({title:m.title,subtitle:m.subtitle,sets:m.sets,volume:m.volume,records:m.records.slice(0,2),next:m.next.title}).slice(0,800));
+});

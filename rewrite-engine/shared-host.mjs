@@ -27,6 +27,7 @@ import {strengthView,strengthSelections} from './strength-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
 import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
+import {readRecap} from './recap-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
@@ -516,6 +517,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // strength level, rep ranges and sessions for one exact equipment scope.
         // During a workout the scope is that lift's working sets; otherwise the
         // scope last trained, or scope when given.
+        // The recap after Finish, as the web shows it: time, sets, volume, records,
+        // sets this week by muscle and the next session. Latest workout, or workoutId's.
+        recap:({workoutId=null}={})=>readRecap(session,{workoutId}),
         liftInfo:async({exerciseId,slotId=null,scope=null,unit='lb'}={})=>{
             const s=await session.read(),rev=s?.workspaceRevision;
             const active=s?.freestyleView?.activeWorkout??s?.view?.activeWorkout;

@@ -92,7 +92,6 @@ import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.InjuryEntry
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
-import io.github.extracteddeath.pursuitiron.model.NextTimeCue
 import io.github.extracteddeath.pursuitiron.model.PercentageSchemeConfig
 import io.github.extracteddeath.pursuitiron.model.PinnedSetup
 import io.github.extracteddeath.pursuitiron.model.PlanDayItem
@@ -413,53 +412,20 @@ data class PursuitUiState(
             val logged = allSets.filter { it.isLogged }
             val volume = logged.sumOf { it.weightLbs * (it.reps + it.restPauseClusters.sum()) }
             val prs = logged.count { it.isPr }
-            val avgDrift = if (logged.isEmpty()) 0f else logged.map { it.rir - it.targetRir }.average().toFloat()
+            // Unrated sets still hold their goal, so they say nothing about effort.
+            val drifts = logged.mapNotNull { s -> s.shownRir?.let { it - it.coerceIn(s.targetRirLow, s.targetRirHigh) } }
             val ampReps = workoutExercises.sumOf { ex ->
                 val amp = ex.amplifier
                 if (amp != null && amp.status == AmplifierStatus.Completed) amp.stages.sumOf { it.actualReps } else 0
-            }
-            val cues = workoutExercises.take(4).map { ex ->
-                val exLogged = ex.sets.filter { it.isLogged }
-                val top = exLogged.firstOrNull() ?: ex.sets.firstOrNull()
-                if (top != null && exLogged.isNotEmpty()) {
-                    val drift = top.rir - top.targetRir
-                    when {
-                        drift >= 1 -> NextTimeCue(
-                            arrow = "↑",
-                            name = ex.name,
-                            note = "Beat goal RIR (${top.rir}/${top.targetRir}) at ${top.weightLbs} lb",
-                            target = "${top.weightLbs + 5} × ${top.reps}",
-                        )
-                        drift <= -1 || (top.rir == 0 && top.targetRir >= 1) -> NextTimeCue(
-                            arrow = "=",
-                            name = ex.name,
-                            note = "Harder than goal (${top.rir}/${top.targetRir}) · hold load",
-                            target = "${top.weightLbs} × ${top.reps}",
-                        )
-                        else -> NextTimeCue(
-                            arrow = "↑",
-                            name = ex.name,
-                            note = "On target (${top.rir}/${top.targetRir}) · steady progress",
-                            target = "${top.weightLbs + 5} × ${top.reps}",
-                        )
-                    }
-                } else {
-                    NextTimeCue(
-                        arrow = "=",
-                        name = ex.name,
-                        note = "Not logged today · stays queued",
-                        target = ex.setSummary,
-                    )
-                }
             }
             return SessionRecapSummary(
                 loggedSets = logged.size,
                 totalSets = allSets.size,
                 totalVolumeLbs = volume,
                 prCount = prs,
-                avgRirDrift = avgDrift,
+                avgRirDrift = if (drifts.isEmpty()) null else drifts.average().toFloat(),
+                ratedSets = drifts.size,
                 amplifierEffectiveReps = ampReps,
-                nextTimeCues = cues,
             )
         }
     val activeGym: GymProfile
@@ -582,6 +548,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _sessionPreview = MutableStateFlow<iron.shared.SessionPreview?>(null)
     val sessionPreview: StateFlow<iron.shared.SessionPreview?> = _sessionPreview.asStateFlow()
 
+    // What the program does next, once the engine has the finished workout. Null until then.
+    private val _recapNext = MutableStateFlow<iron.shared.SessionPreview?>(null)
+    val recapNext: StateFlow<iron.shared.SessionPreview?> = _recapNext.asStateFlow()
+
     // The program the engine is building right now, if any. A large one takes a while on a phone.
     private val _engineBuilding = MutableStateFlow<String?>(null)
     val engineBuilding: StateFlow<String?> = _engineBuilding.asStateFlow()
@@ -692,6 +662,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // session are the engine's. The phone's own history keeps the workout
     // either way; if the engine refuses, the lifter is told why.
     private fun recordInEngine(state: PursuitUiState) {
+        _recapNext.value = null
         val planId = state.engineWorkoutPlanId ?: return
         if (state.enginePlans[state.activeProgramId] != planId) return
         val (logged, extra) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
@@ -702,7 +673,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 engineWithGym(state).let { it.trainToday(); it.recordWorkout(logged, state.workoutMinutes) }
             }
                 .onSuccess { r ->
-                    if (r.recorded) refreshEngineToday()
+                    if (r.recorded) {
+                        refreshEngineToday()
+                        _recapNext.value = runCatching { engine().sessionPreview() }.getOrNull()
+                    }
                     if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
                     else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
                     else if (extra > 0) postNotice("$extra added set${if (extra == 1) " is" else "s are"} saved on this phone only; the engine records the planned sets")

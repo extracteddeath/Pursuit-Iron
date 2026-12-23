@@ -636,9 +636,9 @@ private fun FeelingReadinessCard(
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
     val coachingNote = when (selectedMood) {
-        ReadinessMood.Fresh -> "Full targets stay locked. Push top set if RIR drifts easy."
-        ReadinessMood.Normal -> "Standard double progression active across today's lifts."
-        ReadinessMood.BeatUp -> "Leave one more rep in reserve on secondary lifts today."
+        ReadinessMood.Fresh -> "Train as planned."
+        ReadinessMood.Normal -> "Train as planned."
+        ReadinessMood.BeatUp -> "The workout will offer to leave one more rep in reserve."
     }
     val noteColor = when (selectedMood) {
         ReadinessMood.Fresh -> extended.successAccent
@@ -677,7 +677,7 @@ private fun FeelingReadinessCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Your answer adjusts today's targets",
+                            text = "Your plan's targets stay as written",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

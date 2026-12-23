@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Share
@@ -53,6 +51,7 @@ import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import iron.shared.PlanWeek
+import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -62,6 +61,8 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 fun WorkoutRecapScreen(
     uiState: PursuitUiState,
     engineWeeks: List<PlanWeek>,
+    /** The program's next workout, from the engine; null while it is unknown. */
+    next: SessionPreview?,
     onSelectEffort: (WorkoutEffort) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
@@ -71,23 +72,21 @@ fun WorkoutRecapScreen(
     val recap = uiState.sessionRecapSummary
     val mins = uiState.workoutClockSeconds / 60
     val secs = uiState.workoutClockSeconds % 60
-    val absDrift = kotlin.math.abs(recap.avgRirDrift)
-    val nextDayLabel = rememberNextDayLabel(uiState)
-    val driftBg = when {
-        absDrift < 0.35f -> extended.successContainer
-        recap.avgRirDrift > 0f -> extended.amberContainer
-        else -> extended.dangerContainer
+    val drift = recap.avgRirDrift
+    val onGoal = drift != null && kotlin.math.abs(drift) < 0.35f
+    val (driftBg, driftFg) = when {
+        drift == null -> MaterialTheme.colorScheme.surface.copy(alpha = 0.7f) to MaterialTheme.colorScheme.onSurface
+        onGoal -> extended.successContainer to extended.onSuccessContainer
+        drift > 0f -> extended.amberContainer to extended.onAmberContainer
+        else -> extended.dangerContainer to extended.onDangerContainer
     }
-    val driftFg = when {
-        absDrift < 0.35f -> extended.onSuccessContainer
-        recap.avgRirDrift > 0f -> extended.onAmberContainer
-        else -> extended.onDangerContainer
-    }
+    val rated = "${recap.ratedSets} of ${recap.loggedSets} sets rated"
     val driftLabel = when {
-        recap.loggedSets == 0 -> "No sets logged yet"
-        absDrift < 0.35f -> "Avg RIR on goal (%.1f)".format(recap.avgRirDrift)
-        recap.avgRirDrift > 0f -> "Avg RIR +%.1f easier than goal".format(recap.avgRirDrift)
-        else -> "Avg RIR %.1f harder than goal".format(recap.avgRirDrift)
+        recap.loggedSets == 0 -> "No sets logged"
+        drift == null -> "Effort not rated"
+        onGoal -> "Effort on goal · $rated"
+        drift > 0f -> "%.1f RIR easier than goal · $rated".format(drift)
+        else -> "%.1f RIR harder than goal · $rated".format(-drift)
     }
 
     Scaffold(
@@ -169,7 +168,7 @@ fun WorkoutRecapScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
-                                        text = if (uiState.hasProgram) "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks} · ${uiState.activeProgram.name}" else "No program",
+                                        text = if (uiState.hasProgram) uiState.activeProgram.name else "No program",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                     )
@@ -232,10 +231,10 @@ fun WorkoutRecapScreen(
                         }
                         if (prSets.isEmpty()) {
                             RecapPrRow(
-                                name = "No new PRs logged",
-                                sub = "Keep stacking consistent exposures",
+                                name = "No new records",
+                                sub = "Records count from a lift's second workout",
                                 value = "—",
-                                delta = "Solid",
+                                delta = "",
                                 badgeShape = ExpressiveBadgeShape.Pill,
                                 shape = MaterialTheme.shapes.large,
                             )
@@ -254,7 +253,7 @@ fun WorkoutRecapScreen(
                                     }
                                     RecapPrRow(
                                         name = ex.name,
-                                        sub = "Set ${set.number} · ${set.weightLbs} × ${set.reps} at ${set.rir}/${set.targetRirText}",
+                                        sub = "Set ${set.number} · ${set.weightLbs} × ${set.reps}" + (set.shownRir?.let { " at $it RIR" } ?: ""),
                                         value = "$e1rm",
                                         delta = prLabel,
                                         badgeShape = prBadgeShape,
@@ -266,11 +265,11 @@ fun WorkoutRecapScreen(
                     }
                 }
 
-                item {
+                if (next != null) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Next time", style = MaterialTheme.typography.titleMedium)
-                            Text(nextDayLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Next workout", style = MaterialTheme.typography.titleMedium)
+                            Text("${next.title} · ~${minutes(next.seconds)} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(
                             shape = MaterialTheme.shapes.large,
@@ -278,9 +277,13 @@ fun WorkoutRecapScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                recap.nextTimeCues.forEach { cue ->
-                                    NextTimeRow(cue.arrow, cue.name, cue.note, cue.target)
+                                next.lifts.forEach { lift ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(lift.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(lift.dose, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    }
                                 }
+                                Text("Weights are set from what you logged when you start it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -412,40 +415,4 @@ private fun RecapPrRow(
             }
         }
     }
-}
-
-@Composable
-private fun NextTimeRow(arrow: String, name: String, note: String, target: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(28.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (arrow == "↑") {
-                    Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                } else {
-                    Text("=", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall)
-            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(target, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-    }
-}
-
-private fun rememberNextDayLabel(uiState: PursuitUiState): String {
-    val upcoming = uiState.planDays.firstOrNull { !it.isDone && !it.title.contains("Rest", ignoreCase = true) && it.title != uiState.workoutTitle }
-        ?: uiState.programDayDrafts.firstOrNull { !it.name.equals(uiState.workoutTitle, ignoreCase = true) }?.let {
-            return "${it.name} · Next"
-        }
-    return upcoming?.let { "${it.title} · Next" } ?: if (uiState.hasProgram) "Up next · ${uiState.activeProgram.name}" else "Nothing planned"
 }

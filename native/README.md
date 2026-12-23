@@ -67,6 +67,8 @@ unsigned. Nothing here publishes.
   lift's time and the engine's 45, 30 and 20 minute versions
   (`rewrite-engine/session-preview.mjs`, `ui/screens/SessionPreviewSheet.kt`).
   Swapping a lift from the preview is not there yet.
+- The recap judges effort only from sets the lifter rated, and shows the engine's
+  next workout once this one is recorded. It suggests no weights of its own.
 - Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets
   loads the same way in both. There is no Coach score: the engine doesn't have one.
 - Schedule is the engine's (`engine/EngineSchedule.kt`, `ui/screens/ScheduleScreen.kt`).

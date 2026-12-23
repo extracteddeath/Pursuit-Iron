@@ -5325,16 +5325,21 @@ test('scheduled reduced bodyweight ladder holds zero added load then earns a rep
     assert.equal(third.coachingReceipts.length,3);assert.deepEqual(third.coachingReceipts.slice(0,2),second.coachingReceipts);
     assert.deepEqual(third.finishedWorkouts.slice(0,2),second.finishedWorkouts);
     assert.deepEqual(restoreWorkout(third.finishedWorkouts[2]).state,third.finishedWorkouts[2]);
+    // Bodyweight has nothing lighter: a hard week, or a harder next target,
+    // holds bodyweight at the new reps instead of blocking the workout.
     const adverse=finish(startScheduledWorkout(w,request(w,'2026-12-01','bw-adverse')).workspace,12,0);
-    const bad=startScheduledWorkout(adverse,request(adverse,'2026-12-08','bw-refused'));
-    assert.equal(bad.status,'training_unresolved');assert.equal(bad.detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const hard=startScheduledWorkout(adverse,request(adverse,'2026-12-08','bw-hard'));
+    assert.equal(hard.status,'training_ready',JSON.stringify(hard));
+    assert.deepEqual(hard.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,10],[0,10]]);
     const harder=structuredClone(first);harder.plans[0].weeks[1].sessions[0].exercises[0].prescription.reps=[20,25];
-    assert.equal(startScheduledWorkout(harder,request(harder,'2026-12-08','bw-harder')).detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const harderStart=startScheduledWorkout(harder,request(harder,'2026-12-08','bw-harder'));
+    assert.equal(harderStart.status,'training_ready',JSON.stringify(harderStart));
+    assert.deepEqual(harderStart.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,20],[0,20]]);
     const mixed=structuredClone(q);mixed.equipment[0].inventory.loads=[0,5];
     assert.equal(startScheduledWorkout(first,mixed).status,'training_unresolved');
     assert.deepEqual(first,before);assert.deepEqual(w,original);
     console.log('M3E_BODYWEIGHT_REDUCED_DOSE_LADDER',JSON.stringify({actual:true,workouts:3,sets:8,receipts:3,zeroAddedLoad:true,
-        heldReps:10,earnedReps:13,exactReferences:2,adverseRefused:true,harderRefused:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
+        heldReps:10,earnedReps:13,exactReferences:2,adverseHeld:true,harderHeld:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
 });
 
 

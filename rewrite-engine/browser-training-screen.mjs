@@ -1113,10 +1113,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewLiveSetAddition:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
+        // outsidePlan: a set beyond what today's plan has room for, logged as extra work.
+        reviewLiveSetAddition:({workspaceRevision,workoutRevision,slotId,outsidePlan}={})=>exclusive(async()=>{
             supplementalReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
-            const reviewed=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId}});
+            const reviewed=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId},
+                ...(outsidePlan===true?{outsidePlan:true}:{})});
             if(reviewed.status==='live_set_addition_review')supplementalReview={review:structuredClone(reviewed),request:null};
             return reviewed;
         }),

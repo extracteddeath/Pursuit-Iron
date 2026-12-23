@@ -3481,8 +3481,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         changingProgression = true
         postNotice("Working out the new weeks…")
         val r = try {
-            withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.getOrNull() }
+            withContext(Dispatchers.Default) { runCatching { engineWithGym(state).changeProgression(change) }.onFailure { android.util.Log.w("PursuitEngine", "progression change", it) }.getOrNull() }
         } finally { changingProgression = false }
+        android.util.Log.i("PursuitEngine", "progression change: ${r?.let { if (it.changed) "done, ${it.span}" else it.reason } ?: "engine failed"}")
         if (r == null) { postNotice("The engine couldn't change this right now; it will try again when you next open the app"); return false }
         // Still never logged: it keeps waiting for the workout that logs it.
         if (r.reason == "LOG_LIFT_FIRST") { dismissSnackbar(); return false }

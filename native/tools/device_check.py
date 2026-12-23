@@ -307,12 +307,13 @@ expect('recap', 'Effort not rated', 'No new records')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')
-# The waiting change goes to the program now. Its message is brief, so watch for it.
+# The waiting change goes to the program now.
 began, said = time.time(), None
 while said is None and time.time() - began < 420:
-    said = next((t for n in nodes() if re.search(r'for weeks? \d|engine (kept|couldn)|Nothing to change', t := n.get('text') or '')), None)
+    time.sleep(5)
+    said = next((x for x in reversed(adb('logcat', '-d', '-v', 'brief', '-s', 'PursuitEngine').splitlines()) if 'progression change' in x and 'LOG_LIFT_FIRST' not in x), None)
 print(f'-- after the workout ({time.time() - began:.0f} s): {said}', flush=True)
-if said is None or ' for week' not in said:
+if said is None or 'done, week' not in said:
     problems.append(f'the waiting change: {said}')
 alive('finish')
 tap(TABS['you'])

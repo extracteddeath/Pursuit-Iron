@@ -463,6 +463,8 @@ fun PursuitIronRoot(
                         coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
                         state = viewModel.engineDraft.collectAsStateWithLifecycle().value,
                         onDraft = viewModel::draftNextBlock,
+                        focus = uiState.activeProgram.constraints.muscleFocus,
+                        onFocus = viewModel::focusNextBlock,
                         onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
                         onAnswer = viewModel::answerDraft,
                     )
@@ -1209,6 +1211,10 @@ private fun MainTabHost(
                 onSelectSubTab = viewModel::selectProgressSubTab,
                 onSelectPrFilter = viewModel::selectPrFilterType,
                 onOpenBodyweightSheet = { viewModel.openBodyweightSheet(true) },
+                measurements = viewModel.measurements.collectAsStateWithLifecycle().value,
+                onLoadMeasurements = viewModel::loadMeasurements,
+                onLogMeasurement = viewModel::logMeasurement,
+                onRemoveMeasurement = viewModel::removeMeasurement,
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onInspectExercise = { viewModel.openExerciseSheet(it, 1) },
             )

@@ -16,6 +16,9 @@ import iron.shared.catalog
 import iron.shared.createCustomLift
 import iron.shared.customLifts
 import iron.shared.liftInfo
+import iron.shared.logMeasurement
+import iron.shared.measurements
+import iron.shared.removeMeasurement
 import iron.shared.previewWorkout
 import iron.shared.LoggedExercise
 import iron.shared.LoggedSet
@@ -87,6 +90,23 @@ class EngineCheckInTest {
       val room = minutes == 120
       assertEquals(r.toString(), listOf(true, if (room) 3 else 1, if (room) emptyList() else listOf(lift.exerciseId)), listOf(r.recorded, r.completed, r.refusedSwaps))
       assertEquals(if (room) 1 else null, engine.liftInfo(lift.exerciseId)?.sessionCount)
+    }
+  }
+
+  @Test
+  fun measurementsAreKeptPerSite() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals(emptyList<Any>(), engine.measurements())
+      assertNull(engine.logMeasurement("waist", 33.5, "in"))
+      assertNull(engine.logMeasurement("body_fat", 18.0, "percent"))
+      assertTrue("a waist isn't a percentage", engine.logMeasurement("waist", 20.0, "percent") != null)
+      val sites = engine.measurements()
+      assertEquals(setOf("waist", "body_fat"), sites.map { it.site }.toSet())
+      val waist = sites.first { it.site == "waist" }
+      assertEquals(33.5, waist.rows.single().value.let { if (waist.unit == "cm") it / 2.54 else it }, 0.05)
+      assertNull(engine.removeMeasurement(waist.rows.single().id))
+      assertEquals(listOf("body_fat"), engine.measurements().map { it.site })
     }
   }
 

@@ -77,6 +77,8 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import iron.shared.CoachDraft
+import io.github.extracteddeath.pursuitiron.model.MuscleFocusState
+import io.github.extracteddeath.pursuitiron.model.MuscleGroupOption
 import iron.shared.CoachView
 import iron.shared.PlanWeek
 import java.text.DateFormat
@@ -130,6 +132,9 @@ fun CoachReviewScreen(
     coach: CoachView?,
     state: DraftState?,
     onDraft: (String?) -> Unit,
+    /** The program's muscle focus now, and drafting around another. */
+    focus: Map<MuscleGroupOption, MuscleFocusState>,
+    onFocus: (Map<MuscleGroupOption, MuscleFocusState>) -> Unit,
     onClose: () -> Unit,
     onAnswer: (CoachDraft.Ready, Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -145,7 +150,10 @@ fun CoachReviewScreen(
                     Text("Drafting from your logged workouts", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            draft is CoachDraft.Unavailable -> item { CoachNote("No draft yet", CoachText.reason(draft.reason).orEmpty()) }
+            draft is CoachDraft.Unavailable -> {
+                item { CoachNote("No draft yet", CoachText.unavailable(draft)) }
+                if (coach.blockDone) item { MuscleFocusCard(focus, onFocus) }
+            }
             draft is CoachDraft.Ready -> {
                 if (coach.focusNote.isNotBlank()) item { CoachNote("Your focus", coach.focusNote) }
                 item {
@@ -172,6 +180,7 @@ fun CoachReviewScreen(
                         if (draft.added.isEmpty() && draft.removed.isEmpty() && draft.changed.isEmpty()) ChangeRow("Exercises", "Unchanged")
                     }
                 }
+                if (draft.reconsiders == null) item { MuscleFocusCard(focus, onFocus) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { onAnswer(draft, true) }, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("coach_approve_button")) { Text("Approve block ${draft.block}") }
@@ -186,6 +195,25 @@ fun CoachReviewScreen(
             }
         }
     }
+}
+
+/** More or less for each muscle in the next block, on the same split and days. */
+@Composable
+private fun MuscleFocusCard(focus: Map<MuscleGroupOption, MuscleFocusState>, onFocus: (Map<MuscleGroupOption, MuscleFocusState>) -> Unit) = CoachCard {
+    var open by remember { mutableStateOf(false) }
+    var picks by remember(focus) { mutableStateOf(MuscleGroupOption.split(focus)) }
+    Text("Muscle focus", style = MaterialTheme.typography.titleMedium)
+    Text("Draft this block again with more or less for the muscles you choose. Same split and days.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!open) { OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("coach_change_focus")) { Text("Change muscle focus") }; return@CoachCard }
+    MuscleGroupOption.choices.forEach { muscle ->
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(muscle.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            listOf(MuscleFocusState.Reduce to "Less", MuscleFocusState.Normal to "Std", MuscleFocusState.Focus to "More").forEach { (state, label) ->
+                androidx.compose.material3.FilterChip(selected = (picks[muscle] ?: MuscleFocusState.Normal) == state, onClick = { picks = picks + (muscle to state) }, label = { Text(label) })
+            }
+        }
+    }
+    Button(onClick = { onFocus(picks.filterValues { it != MuscleFocusState.Normal }) }, modifier = Modifier.fillMaxWidth().testTag("coach_draft_focus")) { Text("Draft with this focus") }
 }
 
 @Composable

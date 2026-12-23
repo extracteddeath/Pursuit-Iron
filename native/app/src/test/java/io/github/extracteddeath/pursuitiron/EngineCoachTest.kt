@@ -19,6 +19,7 @@ import iron.shared.answerDraft
 import iron.shared.coach
 import iron.shared.createPlan
 import iron.shared.draftNextBlock
+import iron.shared.focusNextBlock
 import iron.shared.planWeeks
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
@@ -84,7 +85,12 @@ class EngineCoachTest {
       }
       assertTrue(engine.coach()!!.blockDone)
       val declined = engine.draftNextBlock() as CoachDraft.Ready
-      assertNull(engine.answerDraft(declined, false))
+      // Drafting around a muscle changes nothing until it is approved.
+      val focused = engine.focusNextBlock(io.github.extracteddeath.pursuitiron.engine.EngineBuilder.priorities(mapOf(
+        io.github.extracteddeath.pursuitiron.model.MuscleGroupOption.Biceps to io.github.extracteddeath.pursuitiron.model.MuscleFocusState.Focus)))
+      assertTrue(focused.toString(), focused is CoachDraft.Ready || CoachText.unavailable(focused as CoachDraft.Unavailable).contains("Too little for"))
+      assertEquals(2, engine.planWeeks().weeks.size)
+      assertNull(engine.answerDraft(engine.draftNextBlock() as CoachDraft.Ready, false))
       assertEquals(2, engine.planWeeks().weeks.size)
       val draft = engine.draftNextBlock(reopen = engine.coach()!!.declinedId!!) as CoachDraft.Ready
       assertEquals(declined.setsAfter, draft.setsAfter)

@@ -87,6 +87,10 @@ fun ProgressScreen(
     onSelectSubTab: (ProgressSubTab) -> Unit,
     onSelectPrFilter: (PrType?) -> Unit,
     onOpenBodyweightSheet: () -> Unit,
+    measurements: List<iron.shared.MeasuredSite>,
+    onLoadMeasurements: () -> Unit,
+    onLogMeasurement: (String, Double, String) -> Unit,
+    onRemoveMeasurement: (String) -> Unit,
     onOpenStrengthStandards: () -> Unit,
     onInspectExercise: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -275,6 +279,11 @@ fun ProgressScreen(
                     }
 
                     item {
+                        androidx.compose.runtime.LaunchedEffect(Unit) { onLoadMeasurements() }
+                        BodyMeasurementsCard(measurements, if (uiState.trainingPrefs.weightUnit == io.github.extracteddeath.pursuitiron.model.WeightUnit.Kg) "cm" else "in", onLogMeasurement, onRemoveMeasurement)
+                    }
+
+                    if (uiState.bodyweightHistory.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Recent weigh-ins", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
                             val recent = uiState.bodyweightHistory.reversed().take(4)

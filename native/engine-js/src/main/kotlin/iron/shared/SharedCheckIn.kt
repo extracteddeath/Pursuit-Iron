@@ -21,7 +21,8 @@ data class TodayFeel(val title: String, val options: List<FeelOption>, val chose
 /** One thing worth knowing before the workout: a headline and a sentence. */
 data class TodayInsight(val title: String, val text: String)
 
-private suspend fun SharedEngine.save(method: String, saved: String, arg: JsonObject): String? {
+/** Runs a call that saves one thing: null when saved, else the engine's reason. */
+internal suspend fun SharedEngine.save(method: String, saved: String, arg: JsonObject): String? {
   val answer = call(method, arg)
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   val r = answer.result as? JsonObject ?: return "REFUSED"

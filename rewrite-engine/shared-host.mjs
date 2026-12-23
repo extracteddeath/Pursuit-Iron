@@ -121,7 +121,16 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             current=await encodeWorkspace(EMPTY);onCommit(current.raw);return true;
         },
         compareAndSwap:(expected,next)=>swap(expected,next,false),
-        compareAndSwapRestore:(expected,next)=>swap(expected,next,true)
+        compareAndSwapRestore:(expected,next)=>swap(expected,next,true),
+        // The saved envelope as text, and taking over another store's state when
+        // that store began from exactly this one and every step it took went
+        // through these same write rules (a rehearsed workout, adopted once).
+        raw:()=>current?.raw??null,
+        adopt(fromRaw,other){
+            const to=other.raw();
+            if(!current||current.raw!==fromRaw||typeof to!=='string')return false;
+            return decodeWorkspace(to).then(next=>{if(current.raw!==fromRaw)return false;current=next;onCommit(next.raw);return true;});
+        }
     };
 }
 
@@ -378,9 +387,10 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         if(to.slotId)logged.set(to.slotId,add.sets.map((x,n)=>({...x,position:n+1})));
         else refused.push({key:null,slotId:null,exerciseId:add.exerciseId,sets:add.sets.length,reason:to.reason});
     }
-    let completed=0,skipped=0;
+    let completed=0,skipped=0,fresh=false;
     for(let guard=0;guard<500;guard++){
-        s=await session.read();
+        // An accepted event has just read the screen again.
+        s=fresh?session.lastRead():await session.read();fresh=false;
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
         const slotId=row.identity?.slotId;
@@ -405,6 +415,7 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         }
         if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,refused,active:true};
         if(set)completed++;else skipped++;
+        fresh=true;
     }
     s=await session.read();
     const fin=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
@@ -887,7 +898,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // active engine workout. Nothing is saved unless the rehearsal records.
         // maximumMinutes: the length the workout was started at, or null for all of it.
         recordWorkout:async({exercises=[],maximumMinutes=null}={})=>{
-            const rehearse=async swapAtStart=>({swapAtStart,...await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true,maximumMinutes,swapAtStart})});
+            // The workout is rehearsed on a copy first, so a refusal never leaves
+            // a half-recorded workout. The rehearsal that records it is then kept
+            // as the saved state: the same events, through the same write rules.
+            const from=current;
+            const rehearse=async swapAtStart=>{const copy=await createMemoryWorkspaceStore(from,()=>{});
+                return {swapAtStart,copy,...await recordWorkout(sessionOn(copy),exercises,{skipRefused:true,maximumMinutes,swapAtStart})};};
             let dry=await rehearse(true);
             // A swap can be made two ways, and which one takes these loads depends
             // on the gym: keep the way that records more of what was done.
@@ -895,8 +911,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const other=await rehearse(false);
                 if(other.status==='workout_recorded'&&(dry.status!=='workout_recorded'||other.completed>dry.completed))dry=other;
             }
-            if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
-            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart:dry.swapAtStart});
+            const {copy,swapAtStart,...result}=dry;
+            if(dry.status!=='workout_recorded'){const s=await session.read();return {...result,active:!!s?.view?.activeWorkout};}
+            if(await store.adopt(from,copy)){await session.read();return {...result,refused:dry.refused.map(({key,...x})=>x)};}
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
         },
         // The native builder's choices, reviewed and accepted in one call: the

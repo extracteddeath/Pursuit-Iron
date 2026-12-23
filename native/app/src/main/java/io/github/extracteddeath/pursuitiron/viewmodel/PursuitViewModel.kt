@@ -32,6 +32,10 @@ import iron.shared.answerDraft
 import iron.shared.changeSchedule
 import iron.shared.coach
 import iron.shared.draftNextBlock
+import iron.shared.focusNextBlock
+import iron.shared.logMeasurement
+import iron.shared.measurements
+import iron.shared.removeMeasurement
 import iron.shared.planWeeks
 import iron.shared.schedule
 import iron.shared.setAutoCoach
@@ -4147,14 +4151,55 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = true)
         viewModelScope.launch(Dispatchers.Default) {
             val draft = runCatching { engine().draftNextBlock(reopen) }.getOrElse { iron.shared.CoachDraft.Unavailable("ENGINE_UNAVAILABLE") }
+            draftFocus = null
             _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = false, draft = draft)
         }
     }
 
+    // The muscles the draft on screen was made around, kept with the program once it is approved.
+    private var draftFocus: Map<io.github.extracteddeath.pursuitiron.model.MuscleGroupOption, io.github.extracteddeath.pursuitiron.model.MuscleFocusState>? = null
+
+    /** Drafts the next block again, around the muscles the lifter picks. */
+    fun focusNextBlock(focus: Map<io.github.extracteddeath.pursuitiron.model.MuscleGroupOption, io.github.extracteddeath.pursuitiron.model.MuscleFocusState>) {
+        _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val draft = runCatching { engine().focusNextBlock(io.github.extracteddeath.pursuitiron.engine.EngineBuilder.priorities(focus)) }
+                .getOrElse { iron.shared.CoachDraft.Unavailable("ENGINE_UNAVAILABLE") }
+            draftFocus = focus
+            _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = false, draft = draft)
+        }
+    }
+
+    // Body measurements, kept by the engine.
+    private val _measurements = MutableStateFlow<List<iron.shared.MeasuredSite>>(emptyList())
+    val measurements: StateFlow<List<iron.shared.MeasuredSite>> = _measurements.asStateFlow()
+
+    fun loadMeasurements() {
+        viewModelScope.launch(Dispatchers.Default) { runCatching { engine().measurements() }.onSuccess { _measurements.value = it } }
+    }
+
+    private fun changeMeasurements(done: String, change: suspend iron.shared.SharedEngine.() -> String?) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val refused = runCatching { engine().change() }.getOrElse { "ENGINE_UNAVAILABLE" }
+            postNotice(if (refused == null) done else "Not saved. The engine couldn't take this measurement")
+            loadMeasurements()
+        }
+    }
+
+    fun logMeasurement(site: String, value: Double, unit: String) = changeMeasurements("Measurement added") { this.logMeasurement(site, value, unit) }
+
+    fun removeMeasurement(id: String) = changeMeasurements("Measurement removed") { this.removeMeasurement(id) }
+
     fun answerDraft(draft: iron.shared.CoachDraft.Ready, accepted: Boolean) = coachChange(
         done = { if (accepted) "Block ${draft.block} approved" else "Draft declined. Your program is unchanged" },
         undoable = accepted,
-        after = { openOverlay(ActiveOverlay.Coach) },
+        after = {
+            val focus = draftFocus
+            if (accepted && focus != null) _uiState.update { s ->
+                s.copy(savedPrograms = s.savedPrograms.map { p -> if (p.id != s.activeProgramId) p else p.copy(constraints = p.constraints.copy(muscleFocus = focus)) })
+            }
+            openOverlay(ActiveOverlay.Coach)
+        },
     ) { this.answerDraft(draft, accepted) }
 
     fun setCoachPermission(id: String, on: Boolean) = coachChange { this.setCoachPermission(id, on) }

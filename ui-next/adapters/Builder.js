@@ -14,9 +14,10 @@ import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/me
 import {exerciseName,doseText} from '../models/today.mjs';
 import {placeLifts,LIFTS,effectiveLifts} from '../models/strength-lifts.mjs';
 import {previewDayMuscles} from '../../rewrite-engine/automatic-intent.mjs';
-import {equipSummary,GymChecklist,gymEquipment} from '../screens/builder-equipment.js';
+import {equipSummary,GymChecklist,gymEquipment,gymChoice,draftEditableGear,draftExclusions} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
+import {gearChoice} from '../models/gear.mjs';
 
 const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
     ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
@@ -133,7 +134,7 @@ function explain(r){
 }
 function equipment(){return builderDraft.equip?.list??EQUIPMENT_PRESETS[builderDraft.adv?.equipment??'full'].list;}
 function rankSplits(keys,S){
- const A={...ADV_DEFAULTS,...builderDraft.adv},gear=new Set(equipment()),excluded=new Set(A.excludedExerciseIds??[]);
+ const A={...ADV_DEFAULTS,...builderDraft.adv},gear=new Set(equipment()),excluded=new Set(draftExclusions(A.excludedExerciseIds));
  const available=EXERCISES.filter(e=>(A.barbellCap||!e.flags.barbell)&&catalogExerciseEligible(e,gear,A.allowBodyweight,excluded));
  const focus=Object.keys(S.mus).filter(k=>S.mus[k]===1);
  const direct=new Set(available.flatMap(e=>Object.keys(e.muscles??{}).filter(m=>e.muscles[m].credit===1)));
@@ -164,8 +165,8 @@ function startOptions(a){
  options('Setup path',!!S.quick,[[true,'Quick setup'],[false,'Guided setup']],quick=>a.edit({quick})),
  h('small',null,S.quick?'Choose your goal and schedule. Review the suggested split and edit any setting before saving.':'Choose your goal, schedule, split and priorities. Every setting stays editable.'),
  h('button',{style:rowStyle,onClick:()=>a.ctx.go('BuilderEquipment')},h('strong',null,'Training gym · '+equipSummary()+' ›'),h('small',null,'Choose a saved gym or another preset')),
- h(GymChecklist,{session:a.session,list:equipment(),allowSave:true,onChange:(list,g)=>{
-    builderDraft.equip={source:g?'gym':'custom',key:g?.id??'custom',label:g?.label??'My equipment',list};a.edit({});
+ h(GymChecklist,{session:a.session,gear:draftEditableGear(),onChange:(gear,g)=>{
+    builderDraft.equip=g?gymChoice(g):gearChoice(gear,{source:'custom',key:'custom',label:'My equipment'});a.edit({});
  }}));
 }
 function suggestion(a,ranked){
@@ -195,9 +196,15 @@ export class BuilderAdapter extends Adapter{
             void this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).then(r=>{
                 if(!this.alive||builderDraft.equip!==before||this.state.step!==0)return;
                 const g=r?.registry?.gyms?.find(x=>x.active&&x.id===r.registry.defaultGymId);
-                if(g&&gymEquipment(g).length){builderDraft.equip={source:'gym',key:g.id,label:g.label,list:gymEquipment(g)};this.edit({});}
+                if(g&&gymEquipment(g).length){builderDraft.equip=gymChoice(g);this.edit({});}
             });
         }
+        // B1128: experience is the athlete's, set in onboarding and edited in
+        // the profile; program creation reads it and never asks.
+        void this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})).then(d=>{
+            const i=['novice','intermediate','advanced'].indexOf(d?.profile?.settings?.experience);
+            if(!this.alive)return;this.profileExp=i>=0;if(i>=0&&i!==this.state.exp)this.edit({exp:i});else this.forceUpdate();
+        });
         if(!this.state.splitPicked)this.edit({});
         if(this.state.step===5)void this.review();
     }
@@ -229,7 +236,7 @@ export class BuilderAdapter extends Adapter{
             split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:authored??phases.map(([phase,weeks])=>{
                 const style=rotate&&({strength_accumulation:A.strengthBlock,intensification:A.intenseBlock,peak:A.peakBlock})[phase];
                 return {phase,weeks:rotate?weeks:A.blockWeeks??weeks,...(style?{strengthStyle:style}:{})};
-            }),anchors:[],excludedExerciseIds:[...(A.excludedExerciseIds??[])]};
+            }),anchors:[],excludedExerciseIds:draftExclusions(A.excludedExerciseIds)};
         // Strength lifts step: our placement of the chosen main lifts, only where the
         // engine hasn't seeded the family's own anchors.
         const lifts=effectiveLifts({...builderDraft,state:S});
@@ -313,7 +320,7 @@ export class BuilderAdapter extends Adapter{
             next:()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},
             goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Build muscle and strength. A cycle finishes with a peak.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
-            hasExperience:S.fromSetup&&!this.editLevel,levelName:['New','Intermediate','Advanced'][S.exp],changeLevel:()=>{this.editLevel=true;this.forceUpdate()},
+            hasExperience:true,levelName:['New','Intermediate','Advanced'][S.exp]+(this.profileExp===false?' (set it in your profile)':''),changeLevel:()=>this.ctx.go('Onboarding',{profile:'1'}),
             exp:['New','Intermediate','Advanced'].map((t,i)=>({t,on:S.exp===i?'true':'false',bg:S.exp===i?'var(--s)':'transparent',pick:()=>set({exp:i})})),
             days:[2,3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
                 r:on?'16px':(i===0?'28px 8px 8px 28px':i===3?'8px 28px 28px 8px':'8px'),

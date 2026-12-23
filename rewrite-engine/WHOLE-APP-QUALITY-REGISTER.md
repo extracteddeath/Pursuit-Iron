@@ -473,3 +473,22 @@ Follow-up 2 (December 19): light days are raised toward two below the busiest da
 Follow-up 3 (December 19, owner decision): new Builder glute focus five-day plans add glute work to the fifth (core and hips) day: thrusts, bridges or kickbacks, never a second heavy hinge or squat. At 60 and 90 minutes the day is sumo adductor, hip thrust, glute kickback and crunch; saved recipes construct unchanged. The engine keeps its 45-second isolation changeover (owner decision).
 
 Follow-up 4 (December 19): verification of the glute focus change found that the extra glute exposure let the allocator cut glute sets on the glute days. Root cause: a glute focus split carried the same glute dose as any split unless glutes were prioritised. New Builder glute focus plans now prioritise glutes unless the athlete set glutes themselves, and the core and hips day keeps its glute work only when that costs the glute days at most half a set a week. Across 576 combinations per day count (four equipment sets, 40 to 120 minutes, three levels, three goals, four priority sets): weekly glute sets 3-day 9.5 → 10.3, 4-day 10.3 → 11.5, 5-day 11.3 → 12.6, no plan newly refused, no session over its time, no heavy hinge or squat on the core day, and the thrust or bridge on 364 of 528 five-day plans. Glute focus three days over 90 minutes, refused by both constructions while 90 minutes built, now takes the 90-minute plan (88 configurations fixed); replays take the same path. The Builder split preview counts glutes on that day.
+
+### Q13 — gym setup parity with the original web app (UI, 2026-12-21)
+Original `GymsSheet` (modules/App.js) against ui-next Gyms/GymEditor/Inventory and the Android `GymsAndEquipmentScreen`:
+
+| Original control | ui-next before | Now |
+|---|---|---|
+| Gym switcher, active gym | Chips on the Gyms board | Hand-built layout (layouts/Gyms.js): chips with default marker |
+| Add a gym (presets) | Missing (only Onboarding/Builder "save as new gym") | New gym sheet: name, preset or empty, no stock invented |
+| Rename gym | Missing (name display only) | Gym profile name field, duplicate names refused |
+| Delete gym (never the last) | Archive in GymEditor | Archive with confirmation; the default gym refuses |
+| Equipment by category, search, Select all / Clear all | Missing | Groups over BUILDER_EQUIPMENT tokens with search and per-group toggle |
+| No-rack notice | Missing | Shown when barbell is on and rack is off |
+| Bars, plates, rack lists | Inventory board | Unchanged; linked from the layout with a summary |
+| Per-gym unit (kg/lb) | Display only | Still display only: changing it converts every stock (engine gap) |
+| "Heaviest available" load limits | Missing | Engine gap: the registry refuses limits without exact stock (LIMIT_REQUIRES_EXACT_STOCK_REVIEW) |
+| Original per-machine equipment list (24 machines) | Missing | Not offered: the new engine reads BUILDER_EQUIPMENT and per-exercise registrations, not that list |
+
+Evidence: `node ui-next/tools/gyms-check.mjs` drives the real dev session in Chrome, 16/16 (rename, toggle, clear group, filter, new gym from preset, duplicate refusal, default, archive with confirmation, default not archivable, no page errors). Screenshots phone light/dark and 1280 wide. Gyms adapter results now reach the app snackbar (they were set in state and never shown).
+Open: engine ENGINE-PLAN — per-gym unit conversion review and load limits; Android-style bar-weight/dumbbell-range editors stay in Inventory.

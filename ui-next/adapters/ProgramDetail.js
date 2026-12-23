@@ -10,6 +10,7 @@ import {Adapter} from '../board.js';
 import {undoLatestPlanChange,UNDO_LABEL} from '../models/plan-undo.mjs';
 import {exerciseName,phaseTitle,METHODS,methodKey} from '../models/today.mjs';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
+import {muscleRows} from '../models/muscle-rows.mjs';
 
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'ULPPL',pplul:'PPLUL'};
@@ -119,9 +120,7 @@ export class ProgramDetailAdapter extends Adapter{
             return {id:w.id,v:top??(e?.sets??0),label:top!=null?top+'%':String(e?.sets??0),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id};}):[];
         const pct=main?.prescription?.percentageProtocol;
         // Muscles
-        const L=new Map((cur.audit?.ledgers??[]).map(l=>[l.id,l]));
-        const rows=MUS.map(([k,m])=>{const d=L.get('direct.'+k),f=L.get('fractional.'+k);if(!d&&!f)return null;
-            const dv=(d?.actual??0)/1000,fv=Math.max(0,((f?.actual??0)-(d?.actual??0))/1000);return {m,dv,fv};}).filter(r=>r&&r.dv+r.fv>0).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
+        const rows=muscleRows(cur.audit?.ledgers,MUS).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv))*1.1;
         const prio=Object.entries(p.musclePriorities??{}).filter(([,x])=>x==='high').map(([k])=>MUS.find(m=>m[0]===k)?.[1]??k);
         const tabs=['Overview','Lifts','Muscles'];

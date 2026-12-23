@@ -176,12 +176,8 @@ async function main(){
     }
     if(params.has('dumpstart')){const ex=dev.screen.view.nextSession.session.exercises;const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};const cal=ex.filter(e=>e.prescription.loadStatus==='calibration_or_verified_history_required').map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));dev.cal=cal;dev.start=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal});dev.short=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal,maximumMinutes:45});}
     const {NextApp}=await import('./app.js');
-    const {RewriteTrainingScreen}=await import('../rewrite-engine/browser-training-view.mjs');
-    const {openBuilderDraftStore}=await import('../rewrite-engine/browser-builder-draft.mjs');
-    const builderDraftStore=openBuilderDraftStore({scope:'ui-next-dev',committedPlanIds:dev.screen.library?.map(p=>p.id)??[]});
     const root=createRoot(document.getElementById('root'));
-    const render=()=>root.render(createElement(NextApp,{session:dev.session,initial:dev.screen,
-        renderClassic:()=>createElement(RewriteTrainingScreen,{session:dev.session,builderDraftStore})}));
+    const render=()=>root.render(createElement(NextApp,{session:dev.session,initial:dev.screen}));
     render();
     document.documentElement.dataset.devReady='1';
 }

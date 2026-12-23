@@ -25,6 +25,7 @@ import {planWeeks} from './plan-weeks.mjs';
 import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,strengthSelections} from './strength-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
+import {readSessionPreview} from './session-preview.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
@@ -215,7 +216,8 @@ async function registerHostGym(session,g){
 function plannedSets(rows){
     const by=new Map();
     for(const row of rows??[]){
-        if(!['working','warmup'].includes(row.kind))continue;
+        // Sets a shorter session leaves out are not part of it.
+        if(!['working','warmup'].includes(row.kind)||!['pending','performed'].includes(row.status))continue;
         const t=row.target??row.issuedTarget??{},id=row.identity?.slotId;
         if(!by.has(id))by.set(id,{sets:[],warmups:[]});
         if(row.kind==='warmup'){by.get(id).warmups.push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
@@ -243,7 +245,7 @@ const LB_PER_KG=2.20462262185;
 // the next logged set never slides into it (A1 done, A2 skipped, A3 done).
 // Effort the host didn't record stays unknown, never a reported target.
 // A load in the host's unit is recorded as entered when the unit matches.
-async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false}={}){
+async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null}={}){
     const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
         .map((x,n)=>({...x,position:Number.isSafeInteger(x?.position)&&x.position>0?x.position:n+1,key:e?.slotId+'#'+n}))
         .filter(x=>x.skipped!==true&&Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
@@ -256,12 +258,15 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
     if(!s.view.activeWorkout){
         const ex=s.view.nextSession?.session?.exercises??[];
         if(!ex.length)return {status:'workout_not_recorded',reason:'NO_NEXT_SESSION'};
-        const calibrations=[];let start;
+        let calibrations=[],limit=maximumMinutes,start;
         for(let k=0;k<=ex.length;k++){
-            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations});
+            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
             if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
             const slotId=start.detail.slotId,first=logged.get(slotId)?.[0];
+            // A shortened start wants a weight even for a lift it leaves out. The
+            // whole workout doesn't, and what wasn't logged is skipped below.
+            if(!first&&limit!==null){limit=null;calibrations=[];k=-1;continue;}
             if(!first||calibrations.some(c=>c.slotId===slotId))return {status:'workout_not_recorded',reason:'STARTING_LOAD_REQUIRED',slotId};
             const e=ex.find(x=>x.slotId===slotId);
             calibrations.push({slotId,load:first.load,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
@@ -494,15 +499,18 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // active workout's), per lift: target load, unit, reps, reps in reserve
         // and rest. Nothing starts and nothing is saved. A load is null where
         // the lift has no history yet and the lifter picks the first load.
-        previewWorkout:async()=>{
+        // maximumMinutes shortens the workout as the web's shorter session does.
+        previewWorkout:async({maximumMinutes=null}={})=>{
             const s=await session.read();
             if(s?.status!=='training_screen_ready')return {status:'preview_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
             if(s.view.activeWorkout)return {status:'preview_ready',active:true,exercises:plannedSets(s.view.activeWorkout.rows)};
             if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
-            const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[]});
+            const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
             return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
         },
+        // The next workout's time, lifts, and what fits in less time.
+        sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
@@ -552,10 +560,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // A rehearsal on a scratch copy finds the sets the engine refuses; the
         // real record then leaves them out, so a refusal never strands an
         // active engine workout. Nothing is saved unless the rehearsal records.
-        recordWorkout:async({exercises=[]}={})=>{
-            const dry=await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true});
+        // maximumMinutes: the length the workout was started at, or null for all of it.
+        recordWorkout:async({exercises=[],maximumMinutes=null}={})=>{
+            const dry=await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true,maximumMinutes});
             if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
-            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key))});
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
         },
         // The native builder's choices, reviewed and accepted in one call: the

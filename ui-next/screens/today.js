@@ -12,7 +12,15 @@ import {OutlineButton} from '../kit.js';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
-export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast}){
+// The engine takes one read at a time, and the gym notice, readiness and outlook all
+// ask when Today opens. A read that meets another is refused as pending, or as
+// "stale or active"; it waits and asks again, for up to 3 seconds.
+async function whenFree(read,live){
+    let r;for(let i=0;i<20&&live();i++){r=await read();if(!/PENDING|STALE_OR_ACTIVE/.test(String(r?.reason??'')))break;await new Promise(x=>setTimeout(x,150));}
+    return r;
+}
+
+export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast,notice}){
     // A progression change chosen during a workout waits here until it ends.
     const [pending,setPending]=useState(readPendingProgression),[prog,setProg]=useState(false);
     useEffect(()=>{const f=()=>setPending(readPendingProgression());addEventListener('pi:pending-progression',f);return ()=>removeEventListener('pi:pending-progression',f);},[]);
@@ -25,7 +33,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         let live=true;
         setReadiness(null);
         if(!locked&&pid&&sid&&['advisory','review'].includes(mode)&&session?.readTodayReadiness){
-            session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+            whenFree(()=>session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
                 .then(result=>{if(live)setReadiness(result);}).catch(()=>{});
         }
         return ()=>{live=false;};
@@ -36,7 +44,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         !screen?.view?.activeWorkout&&!screen?.freestyleView?.activeWorkout;
     useEffect(()=>{
         let live=true;
-        if(outlookEnabled)session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+        if(outlookEnabled)whenFree(()=>session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
             .then(result=>{if(live)setOutlook({key:outlookKey,result});})
             .catch(()=>{if(live)setOutlook({key:outlookKey,result:{status:'unavailable'}});});
         return ()=>{live=false;};
@@ -52,7 +60,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
             h('div',{className:'acts'},
                 h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
                 h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),screen?.view?.plan?.continuous?'Auto Coach':'Coach'))),
-        h(Scroll,null,
+        h(Scroll,null,notice,
             pendingReady&&h('div',{className:'nx-note','data-tone':'pc','data-pending-progression':''},
                 h('div',{className:'head'},h(Icon,{name:'trend',size:18}),h('span',{className:'emph t'},'Progression change ready')),
                 h('div',{className:'body'},pending.label+'. You chose this during your workout; review it to apply it to your upcoming sessions.'),
@@ -75,7 +83,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                             h('button',{type:'button',className:'go emph',onClick:()=>onStart(null),disabled:m.state!=='start','data-today-primary':'start'},
                                 h(Icon,{name:'play',size:22}),m.primary),
                             h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'down',size:22}))),
-                        h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
+                        h('div',{className:'foot'},'Use the arrow for a shorter session.')),
                     m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
                         h(Icon,{name:'play',size:22}),m.primary)),
                     m.state==='rest'&&h(Fragment,null,

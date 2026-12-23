@@ -5,6 +5,7 @@
 // engine's own audit ledgers (direct and fractional credit, minimum = MEV tick).
 import {Adapter} from '../board.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
+import {muscleRows} from '../models/muscle-rows.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -48,9 +49,7 @@ export class PlanAdapter extends Adapter{
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
-        const L=new Map((week?.audit?.ledgers??[]).map(l=>[l.id,l]));
-        const rows=MUS.map(([k,m])=>{const d=L.get('direct.'+k),f=L.get('fractional.'+k);if(!d&&!f)return null;
-            const dv=(d?.actual??0)/1000,fv=Math.max(0,((f?.actual??0)-(d?.actual??0))/1000),mev=(d?.min??0)/1000;return {m,dv,fv,mev};}).filter(r=>r&&(r.dv+r.fv)>0);
+        const rows=muscleRows(week?.audit?.ledgers,MUS);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
         const sel=days[selIdx]??days[0];
@@ -61,7 +60,7 @@ export class PlanAdapter extends Adapter{
             menu:st.menu,openMenu:()=>this.setState({menu:true}),closeMenu:()=>this.setState({menu:false}),
             acts:[['Program details','Block, weekly volume, main lifts and muscles at a glance','M4 5h16v14H4zM8 9h8M8 13h5','ProgramDetail.dc.html','var(--sch)'],
                 ['Edit program','Exercises, order, sets, reps, RIR, rest and progression','M4 20h4L19 9l-4-4L4 16zM14 6l4 4','Program.dc.html','var(--pc)'],
-                ['Optimize','Re-check this block against your history and goals','M4 17l6-6 4 4 6-8','Review.dc.html','var(--pc)'],
+                ['Optimize','Re-check this block against your history and goals','M4 17l6-6 4 4 6-8','OptimizeRefresh.dc.html?optimize=1','var(--pc)'],
                 ['Restart from week 1','Start this program again as a new copy · every workout you logged is kept','M4 12a8 8 0 1 0 3-6.2M4 4v4h4','OptimizeRefresh.dc.html?restart=1','var(--tc)'],
                 ['Compare blocks','Weekly sets, days and session length side by side','M4 6h16M4 12h10M4 18h6','BlockCompare.dc.html','var(--sch)'],
                 ['New program','Start from goal, schedule and split','M12 5v14M5 12h14','Builder.dc.html','var(--tc)'],

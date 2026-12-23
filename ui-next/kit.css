@@ -248,7 +248,7 @@
 .nx [class^="b-"] .pi{padding-bottom:0}
 .nx [data-shell-nav] [class^="b-"] main{padding-bottom:96px!important}
 @media (min-width:840px){.nx [data-shell-nav] [class^="b-"] main{padding-bottom:24px!important}}
-.nx [data-shell-nav] .nx-classic{padding-bottom:96px}@media (min-width:840px){.nx [data-shell-nav] .nx-classic{padding-bottom:0}}
+
 /* Progression engine sheet (Android ProgressionRulesSheet). */
 .nx-ptabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--sch)}
 .nx-ptabs button{height:42px;border-radius:10px;font-size:14px;font-weight:500;color:var(--osv)}
@@ -421,3 +421,83 @@
 .nx-expanes>.list>*{flex:none}
 .nx-exttl{margin:4px 0 0;font-size:42px;line-height:44px;letter-spacing:-.4px}
 .nx-ystd .top{width:100%}
+/* Gyms & equipment (layouts/Gyms.js) */
+.nx-gyms-switch{padding:0 2px}
+.nx-gyms-switch .nx-chip>span,.nx-gyms-new>span{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:inset 0 0 0 1px var(--ov);color:var(--osv)}
+.nx-gyms-switch .nx-chip[aria-checked="true"]>span{background:var(--sc,var(--pc));color:var(--osc,var(--opc));box-shadow:none}
+.nx-gyms-new>span{color:var(--p)}
+.nx-gyms-card{background:var(--scl);border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.nx-gyms-card .t{font-size:16px;font-weight:600;line-height:22px}
+.nx-gyms-card .s{font-size:12px;line-height:16px;color:var(--osv)}
+.nx-gyms-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--osv)}
+.nx-gyms-field input{height:52px;border-radius:12px;padding:0 14px;font:inherit;font-size:16px;color:var(--os);background:var(--sch);border:0;box-shadow:inset 0 0 0 1px var(--ov)}
+.nx-gyms-field input:focus{outline:none;box-shadow:inset 0 0 0 2px var(--p)}
+.nx-gyms-row{display:flex;align-items:center;gap:12px}
+.nx-gyms-row .b{flex:1;min-width:0}
+.nx-gyms-row .t,.nx-gyms-row .s{display:block}
+.nx-switch{width:52px;height:32px;flex:none;border-radius:999px;background:var(--schh);box-shadow:inset 0 0 0 2px var(--ol);position:relative}
+.nx-switch>span{position:absolute;top:50%;left:8px;width:16px;height:16px;border-radius:999px;background:var(--ol);transform:translateY(-50%);transition:all .15s}
+.nx-switch[aria-checked="true"]{background:var(--p);box-shadow:none}
+.nx-switch[aria-checked="true"]>span{left:24px;width:24px;height:24px;background:var(--op)}
+.nx-gyms-group{display:flex;flex-direction:column;gap:8px}
+.nx-gyms-group .hd{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:600}
+.nx-gyms-group .hd .nx-btn{height:36px;padding:0 10px}
+.nx-gyms-chips{display:flex;flex-wrap:wrap;gap:8px}
+.nx-gyms-eq{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600;background:var(--sch);color:var(--os)}
+.nx-gyms-eq[aria-pressed="true"]{border-radius:12px;background:var(--p);color:var(--op)}
+.nx-gyms-note{font-size:12px;line-height:16px;padding:10px 12px;border-radius:12px;background:var(--ambC,var(--sch));color:var(--oAmbC,var(--os))}
+.nx-gyms-acts{display:flex;gap:8px;justify-content:flex-end}
+.nx-btn[data-danger]{background:var(--danC,var(--err));color:var(--oDanC,#fff)}
+.nx-gyms-presets{display:flex;flex-direction:column;gap:2px}
+.nx-gyms-presets>button{display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;background:var(--sch);border-radius:6px;color:var(--os)}
+.nx-gyms-presets>button:first-child{border-top-left-radius:20px;border-top-right-radius:20px}
+.nx-gyms-presets>button:last-child{border-bottom-left-radius:20px;border-bottom-right-radius:20px}
+.nx-gyms-presets>button[aria-checked="true"]{background:var(--pc);color:var(--opc)}
+.nx-gyms-presets .t{font-size:15px;font-weight:600}.nx-gyms-presets .s{font-size:12px;opacity:.8}
+/* Exercise info sheet in the workout logger (layouts/LiftInfo.js) */
+.nx-lift{display:flex;flex-direction:column;gap:14px;min-width:0}
+.nx-lift>*,.nx-lift .card>*{min-width:0}
+.nx-lift .nx-chips{flex-wrap:wrap;overflow:visible}
+.nx-lift .sub,.nx-lift .s{font-size:12px;color:var(--osv);line-height:17px}
+.nx-lift .err{color:var(--err)}
+.nx-lift .card{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:28px;background:var(--sch)}
+.nx-lift .card>.hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.nx-lift .card>.hd .emph{font-size:16px}
+.nx-lift .rx .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.nx-lift .rx .big{font-size:20px;line-height:26px;font-weight:700}
+.nx-lift .rx .rest{font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;background:var(--pc);color:var(--opc);white-space:nowrap}
+.nx-lift .prog{display:flex;align-items:center;gap:12px}
+.nx-lift .prog .b,.nx-lift .lvl .b,.nx-lift .wrow .b,.nx-lift .act{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;text-align:left}
+.nx-lift .t{font-size:15px;font-weight:600;color:var(--os)}
+.nx-lift .why{display:flex;justify-content:space-between;align-items:center;min-height:44px;font-size:14px;font-weight:700;color:var(--p)}
+.nx-lift .why .chev{font-size:20px;transition:transform .15s}
+.nx-lift .kv{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.nx-lift .kv>div{display:flex;justify-content:space-between;gap:8px}
+.nx-lift .kv p{margin:0;font-size:13px;color:var(--osv);line-height:18px}
+.nx-lift .lvl .row{display:flex;align-items:center;gap:14px}
+.nx-lift .lvl .nxt{display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.nx-lift .lvl .foot{font-size:11px;color:var(--osv)}
+.nx-lift .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.nx-lift .tiles.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nx-lift .tile{padding:12px;border-radius:20px;background:var(--sch);display:flex;flex-direction:column;gap:2px;min-width:0}
+.nx-lift .tile .v{font-size:17px!important;font-weight:700!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-lift .tile .l{font-size:12px;color:var(--osv)}.nx-lift .tile .s{font-size:11px;color:var(--osv)}
+.nx-lift .warm .step{display:flex;align-items:center;justify-content:center;gap:16px}
+.nx-lift .warm .step button{width:48px;height:48px;border-radius:999px;background:var(--pc);color:var(--opc);font-size:22px;font-weight:700}
+.nx-lift .warm .step button:disabled{opacity:.4}
+.nx-lift .warm .step .mono{font-size:22px!important;font-weight:700!important;min-width:110px;text-align:center}
+.nx-lift .wrow,.nx-lift .rm,.nx-lift .hrow,.nx-lift .act{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--sch);text-align:left}
+.nx-lift .card .wrow{background:var(--scl)}
+.nx-lift .hrow{flex-direction:column;align-items:stretch;gap:4px}
+.nx-lift .hrow .r1{display:flex;justify-content:space-between;gap:8px}
+.nx-lift .wrow .k,.nx-lift .rm .k{min-width:46px;font-weight:700}
+.nx-lift .wrow .v,.nx-lift .rm .v{font-weight:700;white-space:nowrap}
+.nx-lift .rm .s{flex:1;text-align:right}
+.nx-lift .act{min-height:56px;align-items:flex-start;justify-content:center}
+.nx-lift .chart{width:100%;height:auto;display:block}
+.nx-lift .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--osv)}
+.nx-lift .bars{display:flex;align-items:flex-end;gap:10px;height:160px}
+.nx-lift .bars .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%}
+.nx-lift .bars .track{flex:1;width:100%;max-width:44px;display:flex;align-items:flex-end}
+.nx-lift .bars .track b{display:block;width:100%;border-radius:10px 10px 4px 4px;background:var(--p)}
+.nx-lift .bars .l{font-size:11px;color:var(--osv)}

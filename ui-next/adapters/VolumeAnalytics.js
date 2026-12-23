@@ -24,8 +24,8 @@ export class VolumeAnalyticsAdapter extends Adapter{
     renderVals(){
         const S=this.state,set=o=>this.setState(o),plan=this.screen.view?.plan;
         const weeks=(this.c?.weeks??[]).slice(-8);
-        const base={sub:'Weekly working sets',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),weeks:[],modes:[],rows:[],trend:[],noteOn:false,noteT:'',noteD:'',legend:'',trendT:'',trendNote:''};
-        if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:this.c?'Volume shows here once you finish a week of your program.':'This program doesn’t report weekly volume.'};
+        const base={sub:'Weekly working sets',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),weeks:[],modes:[],rows:[],trend:[],noteOn:false,noteT:'',noteD:'',legend:'',trendT:'',trendNote:'',dataDisp:false};
+        if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:'Volume shows here once you finish a week of your program.'};
         const wi=S.wk??weeks.length-1,w=weeks[wi],mode=S.mode;
         const led=Object.fromEntries((plan?.weeks?.find(x=>x.id===w.weekId)?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
         const df=w.directAndFractional??{};
@@ -45,7 +45,7 @@ export class VolumeAnalyticsAdapter extends Adapter{
         const tr=weeks.map(inRange),maxOf=Math.max(1,...tr.map(t=>t.of));
         const cmp=this.c.comparability?.weeks?.find(x=>x.weekId===w.weekId);
         const why=[...new Set([...(cmp?.reasons??[]),...(cmp?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??x.toLowerCase().replace(/_/g,' '));
-        return {...base,
+        return {...base,dataDisp:true,
             weeks:weeks.map((x,i)=>({t:'W'+(i+1+Math.max(0,(this.c.weeks.length-weeks.length))),on:wi===i?'true':'false',r:wi===i?'12px':'999px',bg:wi===i?'var(--p)':'var(--sch)',fg:wi===i?'var(--op)':'var(--os)',pick:()=>set({wk:i})})),
             modes:['Actual','Planned','Both'].map((t,i)=>({t,on:mode===i?'true':'false',bg:mode===i?'var(--s)':'transparent',pick:()=>set({mode:i})})),
             noteOn:w.comparable===false,noteT:'This week isn’t used to judge your volume',noteD:why.length?'Because '+why.slice(0,3).join('; ')+'. It still counts toward what you did.':'It still counts toward what you did.',

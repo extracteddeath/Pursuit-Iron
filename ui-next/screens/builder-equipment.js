@@ -6,6 +6,7 @@
 import {createElement as h,useEffect,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Button} from '../kit.js';
 import {builderDraft,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
+import {builderDraftGear,builderDraftExclusions} from '../../rewrite-engine/builder-request.mjs';
 import {BUILDER_EQUIPMENT} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {GEAR_GROUPS,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,gymGear,editableGear,gearFromCoarse,gearExclusions,coarseEquipment,storedEquipment,gearChoice} from '../models/gear.mjs';
 
@@ -18,10 +19,10 @@ export const gymEquipment=g=>gymGear(g)?coarseEquipment(gymGear(g)):[...new Set(
 // have no gear, and leave nothing out until their list is checked.
 export const gymChoice=g=>({source:'gym',key:g.id,label:g.label??'Gym',list:gymEquipment(g),...(gymGear(g)?{gear:gymGear(g)}:{})});
 // The detailed list the draft uses, or null for a gym saved without one.
-export const draftGear=()=>builderDraft.equip?builderDraft.equip.gear??null:GEAR_PRESETS[builderDraft.adv?.equipment??'full'];
+export const draftGear=()=>builderDraftGear(builderDraft);
 export const draftEditableGear=()=>draftGear()??gearFromCoarse(builderDraft.equip.list);
 // Lifts to leave out: the athlete's own exclusions and what the gym can't do.
-export const draftExclusions=own=>[...new Set([...(own??[]),...gearExclusions(draftGear())])];
+export const draftExclusions=own=>builderDraftExclusions(builderDraft,own);
 export function equipSummary(){
     const e=builderDraft.equip;if(e)return e.label+' · '+(e.gear??e.list).length+' items';
     const k=builderDraft.adv?.equipment??'full';return EQUIPMENT_PRESETS[k].label;

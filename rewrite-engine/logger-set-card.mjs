@@ -16,6 +16,12 @@ export function standardBarInventory(unit){
 const CLASS={lb:[[45,'pl45',.94,22],[35,'pl35',.85,19],[25,'pl25',.74,16],[10,'pl10',.56,13],[5,'pl10',.45,11],[0,'amb',.36,9]],
     kg:[[25,'pl45',.94,22],[20,'pl35',.90,19],[15,'pl25',.80,16],[10,'suc',.68,13],[5,'pl10',.52,11],[2.5,'amb',.42,9],[0,'amb',.34,8]]};
 const num=n=>String(Math.round(n*100)/100);
+// One plate's colour role (a palette token name), height (share of the
+// tallest) and width (px at full size), by its weight class.
+export function plateLook(weight,unit){
+    const [,color,height,width]=CLASS[unit==='kg'?'kg':'lb'].find(([min])=>weight>=min);
+    return {weight,color,height,width};
+}
 // weightText is what the lifter typed, '' when nothing yet.
 export function setCardBar(inventory,unit,weightText){
     const preset=!inventory;
@@ -23,7 +29,7 @@ export function setCardBar(inventory,unit,weightText){
     const empty=typeof weightText!=='string'||!weightText.trim();
     const preview=workoutPlatePreview(inv,unit,empty?inv.barWeight:weightText);
     const plates=preview.status==='exact'?preview.plates:[];
-    const rows=plates.map(w=>{const [,color,height,width]=CLASS[unit==='kg'?'kg':'lb'].find(([min])=>w>=min);return {weight:w,color,height,width};});
+    const rows=plates.map(w=>plateLook(w,unit));
     const text=empty?'Bar '+num(inv.barWeight)+' '+unit:preview.status==='exact'?
         (plates.length?plates.map(num).join(' · ')+' / side':'Bar only · '+num(inv.barWeight)+' '+unit):preview.text;
     return {status:preview.status,preset,barWeight:inv.barWeight,plates:rows,text};

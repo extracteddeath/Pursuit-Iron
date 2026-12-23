@@ -3,6 +3,7 @@
 // an RIR load table from the athlete's best logged e1RM (readHistory).
 import {Adapter} from '../board.js';
 import {exerciseName} from '../models/today.mjs';
+import {plateLook} from '../models/logger-set-card.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
 export class ToolsAdapter extends Adapter{
@@ -37,7 +38,8 @@ export class ToolsAdapter extends Adapter{
             tabs:['Plates','1RM','RIR loads'].map((x,i)=>({t:x,...seg(S.tab===i),pick:()=>set({tab:i})})),tPlates:S.tab===0,tMax:S.tab===1,tRir:S.tab===2,
             target:S.target,setTarget:e=>set({target:e.target.value.replace(/[^0-9.]/g,'')}),
             barOpts:barOpts.map(([b,x])=>({t:x+(b?' · '+num(b):''),...chip(bar===b),pick:()=>set({bar:b})})),
-            plateVis:used.map(v=>({w:v>=25?'16px':(v>=10?'12px':'8px'),h:v>=35?'88px':(v>=25?'72px':(v>=10?'52px':'34px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
+            // The same plates as the logger's set card (shared logger-set-card model).
+            plateVis:used.map(v=>plateLook(v,unit)).map(p=>({w:Math.round(p.width*0.75)+'px',h:Math.round(p.height*92)+'px',c:'var(--'+p.color+')'})),
             perSide:used.length?used.map(num).join(' · ')+' per side':'Empty bar',
             achTxt:Math.abs(ach-t)<1e-9?'Exactly '+num(ach)+' '+unit:'Closest you can load: '+num(ach)+' '+unit+' ('+(t-ach>0?'−':'+')+num(Math.abs(t-ach))+')',
             achFg:Math.abs(ach-t)<1e-9?'var(--osv)':'var(--err)',

@@ -945,3 +945,33 @@ test('the live logger swaps a lift and adds one during the workout',{timeout:900
     assert.ok(w.exercises.some(e=>e.exerciseId===to.exerciseId),'the swapped-in lift is in the workout');
     assert.equal((await ask('addToWorkout',{exerciseId:add.exerciseId,load:-5})).reason,'INVALID_ADDITION');
 });
+
+test('the live logger adds and removes sets and times rest as the web does',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:90,equipment:HOME_GYM.equipment})).status,'transaction_committed');
+    let w=await ask('startWorkout',{});
+    assert.equal(w.clock.rest,null,'no rest before the first set');
+    const lift=w.exercises.find(e=>e.sets.some(x=>x.kind==='working'));
+    const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
+    for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+    w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
+    assert.ok(w.clock?.rest&&w.clock.rest.leftSeconds>0,JSON.stringify(w).slice(0,300));
+    const left=w.clock.rest.leftSeconds;
+    w=await ask('adjustRest',{delta:-30});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.ok(w.clock.rest.leftSeconds<=left-29,JSON.stringify(w.clock));
+    w=await ask('adjustRest',{dismiss:true});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.ok(w.clock.rest===null||w.clock.rest.leftSeconds===0,JSON.stringify(w.clock));
+    // One more set once the lift's planned sets are done, as the web's Add set,
+    // and taken out again while it is still to do.
+    for(const x of working().filter(x=>x.status==='pending'))w=await ask('logSet',{rowId:x.rowId,load:50,reps:8,rir:2});
+    const before=working().length;
+    const other=w.exercises.find(e=>e.slotId!==lift.slotId);
+    assert.equal((await ask('addSet',{slotId:other.slotId})).reason,'SUPPLEMENTAL_SET_REQUIRES_CLEAN_COMPLETED_ORDINARY_SLOT','only a finished lift takes one');
+    w=await ask('addSet',{slotId:lift.slotId});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal(working().length,before+1);
+    assert.equal((await ask('removeSet',{rowId:working()[0].rowId})).reason,'ONLY_PENDING_SUPPLEMENTAL_SET_CAN_BE_REMOVED');
+    w=await ask('removeSet',{rowId:working().at(-1).rowId});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal(working().length,before);
+});

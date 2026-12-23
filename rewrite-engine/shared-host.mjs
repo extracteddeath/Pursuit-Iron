@@ -40,6 +40,7 @@ import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
+import {loggerClockValues} from './logger-clock-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -393,7 +394,16 @@ async function liveEvent(session,type,extra={}){
 }
 async function liveResult(session,r){
     if(r?.status!=='training_ready')return {status:'workout_not_changed',reason:r?.detail?.reason??r?.reason??r?.status??'EVENT_REFUSED'};
-    return liveWorkoutView(await session.read());
+    return liveWithRest(session,await session.read());
+}
+// workout()'s view with the rest countdown and the workout's time, from the
+// engine's clock as the web logger reads it (left and elapsed in seconds).
+async function liveWithRest(session,s){
+    const v=liveWorkoutView(s),w=s?.view?.activeWorkout;
+    if(v.status!=='workout_ready')return v;
+    const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+    return {...v,clock:{elapsedSeconds:Math.round(c.elapsedS),paused:c.paused,
+        rest:w.timer?{leftSeconds:Math.max(0,Math.round(c.left)),over:c.over,progress:c.progress}:null}};
 }
 async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null,swapAtStart=true}={}){
     const queue=(e,tag='')=>(Array.isArray(e?.sets)?e.sets:[])
@@ -1050,7 +1060,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The live logger, the same engine calls the web logger makes:
         // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
         // finishWorkout or discardWorkout. Each returns workout()'s view.
-        workout:async()=>liveWorkoutView(await session.read()),
+        workout:async()=>liveWithRest(session,await session.read()),
         // Starts the next session (maximumMinutes: a shorter one). Most lifts
         // start with no weight: the first set logged sets it. A lift whose
         // scheme needs a first top set answers starting_load_required, with
@@ -1058,7 +1068,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         startWorkout:async({maximumMinutes=null,loads={}}={})=>{
             const s=await session.read();
             if(s?.status!=='training_screen_ready')return {status:'workout_not_started',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
-            if(s.view.activeWorkout)return liveWorkoutView(s);
+            if(s.view.activeWorkout)return liveWithRest(session,s);
             const ex=s.view.nextSession?.session?.exercises??[];
             if(!ex.length)return {status:'workout_not_started',reason:'NO_NEXT_SESSION'};
             const calibrations=[];let start;
@@ -1076,7 +1086,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const rd=start.request?.readiness;
             const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
             if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_started',reason:st?.reason??'START_REFUSED'};
-            return liveWorkoutView(await session.read());
+            return liveWithRest(session,await session.read());
         },
         // A set done: load in unit (lb or kg), reps, and reps left (rir; null when not rated).
         logSet:async({rowId,load,unit='lb',reps,rir=null}={})=>{
@@ -1129,7 +1139,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read();
             if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const r=await swapDuring(session,s,slotId,{exerciseId,sets:[{load}]});
-            return r.slotId?liveWorkoutView(await session.read()):{status:'workout_not_changed',reason:r.reason};
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
         // Lifts that can be added today (the web logger's Add exercise). When
         // the plan has no room, extra work outside the plan (outsidePlan true).
@@ -1153,7 +1163,30 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read();
             if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const r=await addDuring(session,s,{exerciseId,sets:Array.from({length:sets},()=>({load,reps,rir}))});
-            return r.slotId?liveWorkoutView(await session.read()):{status:'workout_not_changed',reason:r.reason};
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // One more working set after a lift's last one, as the web's Add set.
+        addSet:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const rv=await session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId});
+            if(!rv?.status?.endsWith('review'))return {status:'workout_not_changed',reason:rv?.reason??'SET_ADDITION_REFUSED'};
+            return liveResult(session,await session.acceptLiveSetAddition({review:rv,accepted:true}));
+        },
+        // A set still to do taken out of today's workout.
+        removeSet:async({rowId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            return liveResult(session,await session.removeLiveSet({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,rowId,accepted:true}));
+        },
+        // The rest countdown: change it by delta seconds (0–900 s left), or dismiss it.
+        adjustRest:async({delta=0,dismiss=false}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w?.timer)return {status:'workout_not_changed',reason:'NO_REST_TIMER'};
+            const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+            if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
+            return liveResult(session,await session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,timer:w.timer,
+                ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,c.left)+delta)))})}));
         },
         discardWorkout:async()=>{
             const r=await liveEvent(session,'discard_workout',{approved:true});

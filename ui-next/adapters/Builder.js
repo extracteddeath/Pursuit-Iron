@@ -4,7 +4,7 @@
 // first session is the Day 1 preview. Create = acceptPlanSettings → Plan.
 // Equipment, session cap and strength style come from the current plan when
 // there is one (BuilderAdvanced edits them; not ported yet).
-import {createElement as h,useState} from 'react';
+import {createElement as h,Fragment,useState} from 'react';
 import {describeBuilderConstructionFailure,describeBuilderReviewRefusal} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
@@ -14,7 +14,7 @@ import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/me
 import {exerciseName,doseText} from '../models/today.mjs';
 import {placeLifts,LIFTS,effectiveLifts} from '../models/strength-lifts.mjs';
 import {previewDayMuscles} from '../../rewrite-engine/automatic-intent.mjs';
-import {equipSummary,GymChecklist,gymEquipment,gymChoice,draftEditableGear,draftExclusions} from '../screens/builder-equipment.js';
+import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear,draftExclusions} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {gearChoice} from '../models/gear.mjs';
@@ -164,10 +164,13 @@ function startOptions(a){
  return h('section',{style:{display:'grid',gap:10}},
  options('Setup path',!!S.quick,[[true,'Quick setup'],[false,'Guided setup']],quick=>a.edit({quick})),
  h('small',null,S.quick?'Choose your goal and schedule. Review the suggested split and edit any setting before saving.':'Choose your goal, schedule, split and priorities. Every setting stays editable.'),
- h('button',{style:rowStyle,onClick:()=>a.ctx.go('BuilderEquipment')},h('strong',null,'Training gym · '+equipSummary()+' ›'),h('small',null,'Choose a saved gym or another preset')),
+ // The gym is set up once. With one saved, a new program uses it and only names it.
+ !a.gyms?h('div',{style:rowStyle},h('strong',null,'Training gym'),h('small',null,'Loading…')):
+ a.gyms.length||a.gymsUnread?h('button',{style:rowStyle,onClick:()=>a.ctx.go('BuilderEquipment')},h('strong',null,'Training gym · '+equipSummary()+' ›'),h('small',null,'Tap to use another gym for this program')):
+ h(Fragment,null,h('small',null,'Set up your gym once. It\'s saved for every program after this one.'),
  h(GymChecklist,{session:a.session,gear:draftEditableGear(),onChange:(gear,g)=>{
-    builderDraft.equip=g?gymChoice(g):gearChoice(gear,{source:'custom',key:'custom',label:'My equipment'});a.edit({});
- }}));
+    builderDraft.equip=g?gymChoice(g):gearChoice(gear,{source:'custom',key:'custom',label:'My equipment'});if(g)a.gyms=[g];a.edit({});
+ }})));
 }
 function suggestion(a,ranked){
  const best=ranked[0],current=ranked.find(x=>x.k===a.state.split);
@@ -191,14 +194,16 @@ export class BuilderAdapter extends Adapter{
         this.alive=true;this.reviewGeneration=0;
     }
     mount(){
-        if(this.state.step===0&&!builderDraft.equip&&!builderDraft.adv.equipment){
-            const before=builderDraft.equip;
-            void this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).then(r=>{
-                if(!this.alive||builderDraft.equip!==before||this.state.step!==0)return;
-                const g=r?.registry?.gyms?.find(x=>x.active&&x.id===r.registry.defaultGymId);
-                if(g&&gymEquipment(g).length){builderDraft.equip=gymChoice(g);this.edit({});}
-            });
-        }
+        const before=builderDraft.equip,open=!before&&!builderDraft.adv?.equipment;
+        this.gymsLoaded=this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).catch(()=>null).then(r=>{
+            if(!this.alive)return;
+            // Gyms that can't be read are not "no gyms": nothing is asked or saved then.
+            this.gymsUnread=r?.status!=='gym_registry_ready';
+            this.gyms=(r?.registry?.gyms??[]).filter(g=>g.active&&gymEquipment(g).length);
+            const g=this.gyms.find(x=>x.id===r.registry.defaultGymId)??this.gyms[0];
+            if(g&&open&&builderDraft.equip===before)builderDraft.equip=gymChoice(g);
+            this.edit({});
+        });
         // B1128: experience is the athlete's, set in onboarding and edited in
         // the profile; program creation reads it and never asks.
         void this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})).then(d=>{
@@ -207,6 +212,20 @@ export class BuilderAdapter extends Adapter{
         });
         if(!this.state.splitPicked)this.edit({});
         if(this.state.step===5)void this.review();
+    }
+    // Leaving the first step: the saved gym is known, or the one just described is
+    // saved, so the next program doesn't ask. Not saved: this program still uses it.
+    async keepGym(){
+        if(this.leaving)return false;
+        this.leaving=true;
+        try{
+            await this.gymsLoaded;
+            if(this.alive&&!this.gyms.length&&!this.gymsUnread){
+                const g=await saveGearGym(this.session,{gear:draftEditableGear(),label:'My gym'}).catch(()=>null);
+                if(g){this.gyms=[g];builderDraft.equip=gymChoice(g);await this.ctx.refresh?.();}
+            }
+            return this.alive;
+        }finally{this.leaving=false;}
     }
     unmount(){this.alive=false;this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();
     }
@@ -317,7 +336,7 @@ export class BuilderAdapter extends Adapter{
                 return on.length?on.map(l=>l.name+' '+lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
             stepTxt:S.quick&&![3,4].includes(step)?(step===5?4:step+1)+' of 4':(step+1)+' of 6',bars:(S.quick&&![3,4].includes(step)?[0,1,2,5]:[0,1,2,3,4,5]).map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>{if(this.returning){this.returning=false;this.edit({step:5});void this.review()}else if(step>0)this.edit({step:S.quick&&step===5?2:step-1})},backFg:step>0?'var(--p)':'var(--ol)',
-            next:()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},
+            next:async()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}if(step===0&&!await this.keepGym())return;const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},
             goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Build muscle and strength. A cycle finishes with a peak.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
             hasExperience:true,levelName:['New','Intermediate','Advanced'][S.exp]+(this.profileExp===false?' (set it in your profile)':''),changeLevel:()=>this.ctx.go('Onboarding',{profile:'1'}),

@@ -298,7 +298,7 @@ test('a lift\'s tip and its progression, for a native host',{timeout:900000},asy
         assert.equal((await ask('undoPlanChange',{operationId:r.operationId})).status,'plan_change_undone');
     }
     assert.ok(done,'one lift changed');
-    // A percentage scheme: chosen for a main lift of a strength program, then cleared.
+    // A percentage scheme: chosen for a main lift of a strength program, with the weight it starts from.
     await ask('registerHostGym',HOME_GYM);
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,mainLifts:'strength',operation:'create_program',phases:[{phase:'strength_accumulation',weeks:4}]})).status,'transaction_committed');
     const shown=await ask('previewWorkout'),strength=shown.exercises;assert.ok(strength,JSON.stringify(shown));let set=false;
@@ -306,10 +306,12 @@ test('a lift\'s tip and its progression, for a native host',{timeout:900000},asy
         const o=await ask('progressionOptions',{slotId:x.slotId}),to=o.schemes.find(k=>!k.why);
         assert.ok(o.schemes.every(k=>k.why||k.rows.length),x.slotId);
         if(!to)continue;
-        const r=await ask('changeProgression',{slotId:x.slotId,scheme:to.key});
+        assert.equal((await ask('changeProgression',{slotId:x.slotId,scheme:to.key})).reason,'STARTING_WEIGHT_REQUIRED');
+        const r=await ask('changeProgression',{slotId:x.slotId,scheme:to.key,startingWeight:200});
         assert.equal(r.status,'progression_changed',JSON.stringify(r));
+        const first=(await ask('previewWorkout')).exercises.find(y=>y.slotId===x.slotId).sets;
+        assert.ok(first.every(y=>y.load>0&&y.load<200),JSON.stringify(first));
         assert.equal((await ask('progressionOptions',{slotId:x.slotId})).schemes.find(k=>k.active)?.key,to.key);
-        assert.equal((await ask('changeProgression',{slotId:x.slotId,scheme:null})).status,'progression_changed');
         console.log('SHARED_PROGRESSION scheme',x.slotId,to.key);set=true;break;
     }
     assert.ok(set,JSON.stringify(strength.map(x=>x.slotId)));

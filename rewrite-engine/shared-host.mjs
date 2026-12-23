@@ -249,6 +249,23 @@ function schemeRequest(at,key){
     if(key?!to||to.why||to.active:!m.activeScheme)return null;
     return {kind:'edit_program_scheme',schemeEdit:{dayId:at.dayId,exerciseId:at.exerciseId,percentage:to?.spec??null},span:to?.span??''};
 }
+// The weight a scheme's percentages are taken from, for each block it runs in.
+// Null when set, otherwise why not.
+async function startScheme(session,slotId,load){
+    const done=new Set();let last='NO_SCHEME_START';
+    for(;;){
+        const s=await session.read(),o=await session.readInitialPercentageOptions({workspaceRevision:s.workspaceRevision});
+        const scope=(o?.scopes??[]).find(x=>x.slotId===slotId&&!done.has(x.id)),b=scope?.bindings?.[0];
+        if(!scope)return done.size?null:o?.reason??last;
+        if(!b||b.requiresStockConfirmation)return 'EXACT_PERCENTAGE_STOCK_REQUIRED';
+        const r=await session.reviewInitialPercentageBasis({workspaceRevision:s.workspaceRevision,scopeId:scope.id,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load});
+        if(r?.status!=='operation_review')return r?.reason??'REFUSED';
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return a?.reason??a?.status??'REFUSED';
+        done.add(scope.id);
+    }
+}
 async function selectPlan(session,planId){
     const s=await session.read();
     if(s?.selectedPlanId===planId)return {status:'plan_selected',planId};
@@ -579,8 +596,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // Changes it for the weeks still to come, reviewed and accepted in one
         // call: the host's button is the lifter's acceptance. A week the engine
         // won't change stays as planned, as in the web's sheet.
-        changeProgression:async({slotId,method,scheme}={})=>{
+        changeProgression:async({slotId,method,scheme,startingWeight}={})=>{
             const skip=[],byScheme=scheme!==undefined;
+            if(scheme&&!(startingWeight>0))return {status:'progression_not_changed',reason:'STARTING_WEIGHT_REQUIRED'};
             for(let i=0;i<6;i++){
                 const s=await session.read(),at=plannedLift(s,slotId),q=at&&(byScheme?schemeRequest(at,scheme):methodRequest(at,method,skip));
                 if(!q)return {status:'progression_not_changed',reason:at?'NOTHING_TO_CHANGE':'NO_PLANNED_SESSION'};
@@ -589,6 +607,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                     const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
                     if(a?.status!=='transaction_committed')return {status:'progression_not_changed',reason:a?.reason??a?.status??'REFUSED'};
                     const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+                    if(scheme){
+                        // Without its starting weight the scheme's workouts can't open, so it goes back.
+                        const reason=await startScheme(session,slotId,startingWeight);
+                        if(reason){
+                            const now=await session.read(),back=undo?.status==='plan_undo_available'?await session.undoPlanSettings({workspaceRevision:now.workspaceRevision,accepted:true,operationId:undo.operationId}):null;
+                            return {status:'progression_not_changed',reason:/undone|committed/.test(back?.status??'')?reason:'SCHEME_NEEDS_STARTING_WEIGHT'};
+                        }
+                        return {status:'progression_changed',span,partly:false,operationId:null};
+                    }
                     return {status:'progression_changed',span,partly:skip.length>0,operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
                 }
                 const week=r?.detail?.weekId??(r?.reason==='PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED'?req.prescriptionEdit?.weekId:null);

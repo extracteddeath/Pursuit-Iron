@@ -2,7 +2,7 @@
 // Every declared split/frequency is run with the same focused athlete and
 // equipment across the supported duration buckets. Unresolved constraints
 // are recorded, never substituted with a different plan or reduced intent.
-import {BUILDER_SPLITS,BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices,describeBuilderConstructionFailure} from './browser-builder-choices.mjs';
+import {BUILDER_SPLITS,DEFAULT_BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices,describeBuilderConstructionFailure} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
@@ -11,6 +11,9 @@ import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+// The equipment the baselines were recorded with: every builder item except
+// the single-purpose small gear (ab wheel, roller, gripper, harness).
+const MATRIX_EQUIPMENT=[...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar'];
 const baseline=JSON.parse(readFileSync(new URL('./focused-prescription-baseline.json',import.meta.url),'utf8')).prescriptions;
 const [split,countText,mode]=process.argv.slice(2),count=Number(countText);
 const reviewedRelease=mode==='--reviewed-release';
@@ -40,7 +43,7 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
 let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0,reviewedMatches=0,dispositionRegressions=0;
 for(const minutes of durations){
     const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
-        musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
+        musclePriorities,equipment:[...MATRIX_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
         allowSupersets:false,includeWarmups:false,strengthStyle:'top_backoff',anchors,
         excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
     const normalized=normalizeBuilderChoices(choices);
@@ -122,7 +125,7 @@ if(split==='full_body'&&count===3){
     ];
     for(const variant of variations){
         const choices={name:'Short full-body lift placement review',operation:'create_cycle',split,count,minutes:40,
-            experience:'advanced',volumeApproach:'high_volume',musclePriorities,equipment:[...BUILDER_EQUIPMENT],
+            experience:'advanced',volumeApproach:'high_volume',musclePriorities,equipment:[...MATRIX_EQUIPMENT],
             barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:false,
             strengthStyle:'top_backoff',anchors:variant.anchors,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
         const n=normalizeBuilderChoices(choices);

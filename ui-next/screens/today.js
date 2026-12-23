@@ -13,7 +13,6 @@ import {SessionPreview,useSessionPreview,mins,restText,doneAround} from './sessi
 import {workoutProgress,PREVIEW_MINUTES} from '../../rewrite-engine/session-preview.mjs';
 import {discardWorkout} from '../models/discard-workout.mjs';
 
-const NO_LENGTHS=[];
 
 // The engine takes one read at a time, and the gym notice, readiness and outlook all
 // ask when Today opens. A read that meets another is refused as pending, or as
@@ -55,10 +54,9 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
     const currentOutlook=outlook?.key===outlookKey?outlook.result:null;
     const m=todayModel(screen,readiness,outlookEnabled?currentOutlook:undefined);
     const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[peek,setPeek]=useState(false),[drop,setDrop]=useState(false);
-    // The workout under way, or the next one's times. The shorter versions each
-    // cost the engine a start review, so they are read only for an open preview.
+    // The workout under way, or the next one's times.
     const progress=m.state==='resume'?workoutProgress(screen):null;
-    const preview=useSessionPreview(session,!progress&&m.outline&&!locked?JSON.stringify([rev,pid,pr,sid,date]):null,peek||menu?PREVIEW_MINUTES:NO_LENGTHS);
+    const preview=useSessionPreview(session,!progress&&m.outline&&!locked?JSON.stringify([rev,pid,pr,sid,date]):null,PREVIEW_MINUTES);
     const rows=progress?progress.lifts:m.outline,current=progress?.lifts.find(l=>l.slotId===progress.currentSlotId);
     const discard=async()=>{setDrop('busy');const r=await discardWorkout(session);setDrop(false);
         if(r.ok)onRefresh?.();toast?.(r.ok?'Workout discarded':'Couldn\'t discard. Open the workout and try again.');};
@@ -138,7 +136,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
             h('div',{className:'hint'},'Today only. Keeps your main lifts and focus muscles first.'),
             ...PREVIEW_MINUTES.map(x=>{const l=preview?.lengths.find(y=>y.minutes===x);
                 return h('button',{key:x,type:'button',className:'nx-btn','data-kind':'tonal',disabled:l?.status!=='shorter',onClick:()=>{setMenu(false);onStart(x);}},
-                    'Start '+x+' min',h('span',{style:{fontWeight:500,opacity:.8}},!l?'checking…':l.status==='shorter'?l.sets+' sets':l.status==='fits'?'all of it already fits':l.status==='too_short'?'too short':'not available'));})),
+                    'Start '+x+' min',h('span',{style:{fontWeight:500,opacity:.8}},!l?'':l.status==='shorter'?l.sets+' sets':l.status==='fits'?'all of it already fits':l.status==='too_short'?'too short':'not available'));})),
         menu&&progress&&h(Sheet,{title:'This workout',onClose:()=>setMenu(false)},
             h('button',{type:'button',className:'nx-btn','data-danger':'',onClick:()=>{setMenu(false);setDrop(true);}},'Discard workout')),
         drop&&progress&&h(Sheet,{title:'Discard this workout?',onClose:()=>drop!=='busy'&&setDrop(false)},

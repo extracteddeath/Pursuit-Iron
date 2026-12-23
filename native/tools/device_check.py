@@ -255,7 +255,9 @@ def change_progression(button):
 
 # A lift never logged: the change waits for the workout that gives it a weight.
 if change_progression('Apply after this workout'):
-    expect('a change that waits', 'after this workout')
+    tap('#workout_progression_badge', settle=10)
+    expect('a change that waits', r'Waiting for this workout to end: .* progression')
+    back()
 tap('Previous exercise')
 
 # A workout under way stays on Today, and can be dropped.
@@ -292,6 +294,10 @@ else:
 log_set()
 shot('set-logged')
 expect('one set logged', r'\b1/\d+ sets')
+# The lift whose change is waiting gets its first weight.
+tap('Next exercise: One-Arm Dumbbell Row')
+log_set()
+expect('both lifts logged', r'\b2/\d+ sets')
 tap('#workout_finish_early_button')
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
@@ -301,6 +307,13 @@ expect('recap', 'Effort not rated', 'No new records')
 expect('what comes next', 'Next workout', r'Lower · ~\d+ min')
 tap('#recap_done_button', scroll=6, settle=6)
 shot('today-after')
+# The waiting change goes to the program now. Its message is brief, so watch for it.
+began, said = time.time(), None
+while said is None and time.time() - began < 420:
+    said = next((t for n in nodes() if re.search(r'for weeks? \d|engine (kept|couldn)|Nothing to change', t := n.get('text') or '')), None)
+print(f'-- after the workout ({time.time() - began:.0f} s): {said}', flush=True)
+if said is None or ' for week' not in said:
+    problems.append(f'the waiting change: {said}')
 alive('finish')
 tap(TABS['you'])
 shot('you-after')

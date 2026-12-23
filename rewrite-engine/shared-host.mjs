@@ -26,6 +26,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
+import {programDetailView,doneByWeek} from './program-detail-view.mjs';
 import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,strengthSelections} from './strength-view.mjs';
 import {reviewWarmupPreset} from './warmup-policy.mjs';
@@ -665,6 +666,19 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
             return planWeeks(s,workouts);
+        },
+        // The selected program's detail (Overview, Lifts, Muscles), as the web
+        // Program detail screen shows it. lift: which main lift's weeks to show.
+        programDetail:async({lift=0}={})=>{
+            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
+            if(!planId)return programDetailView(s);
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
+                if(page?.status!=='training_history_ready')return {status:'program_detail_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId};
+                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+            }
+            return programDetailView(s,{done:doneByWeek(workouts),lift});
         },
         // Strength levels, score and the three-lift total, from logged workouts.
         strength:async({unit='lb'}={})=>{

@@ -32,6 +32,7 @@ import iron.shared.sessionPreview
 import iron.shared.warmups
 import iron.shared.syncProfile
 import io.github.extracteddeath.pursuitiron.engine.lifterDetails
+import io.github.extracteddeath.pursuitiron.engine.keeping
 import io.github.extracteddeath.pursuitiron.engine.engineCoach
 import io.github.extracteddeath.pursuitiron.engine.withCoachMode
 import kotlinx.coroutines.flow.first
@@ -577,20 +578,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _engineSchedule = MutableStateFlow<iron.shared.ScheduleView?>(null)
     val engineSchedule: StateFlow<iron.shared.ScheduleView?> = _engineSchedule.asStateFlow()
 
-    // The next workout's time and each lift's; its shorter versions are asked for when the preview opens.
+    // The next workout's time, each lift's, and its 45, 30 and 20 minute versions.
     private val _sessionPreview = MutableStateFlow<iron.shared.SessionPreview?>(null)
     val sessionPreview: StateFlow<iron.shared.SessionPreview?> = _sessionPreview.asStateFlow()
-
-    fun loadSessionLengths() {
-        val shown = _sessionPreview.value ?: return
-        if (shown.lengths.isNotEmpty() && shown.lengths.none { it.status == "unavailable" }) return
-        viewModelScope.launch(Dispatchers.Default) {
-            val full = runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull() ?: return@launch
-            full.lengths.filter { it.status == "unavailable" }.forEach { android.util.Log.w("PursuitEngine", "No ${it.minutes}-minute version: ${it.reason}") }
-            // Not over a newer answer: the schedule can change while this one is worked out.
-            _sessionPreview.update { if (it != null && it.lifts == full.lifts && full.revision >= it.revision) full else it }
-        }
-    }
 
     // The program the engine is building right now, if any. A large one takes a while on a phone.
     private val _engineBuilding = MutableStateFlow<String?>(null)
@@ -612,7 +602,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun followEngineToday() {
         _engineToday.collect { today ->
             if (today != null) _engineStrength.value = runCatching { engine().strength() }.getOrNull()
-            _sessionPreview.value = if (today?.program == null) null else runCatching { engine().sessionPreview() }.getOrNull()
+            _sessionPreview.value = if (today?.program == null) null else runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull()
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
             _uiState.update { it.withCoachMode(it.engineCoach(_engineCoach.value)) }
@@ -793,12 +783,14 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val (preview, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
                 runCatching { engineWithGym(state).let { it.previewWorkout(minutes) to it.catalog().associateBy { l -> l.id } } }.getOrNull()
             } ?: (null to emptyMap<String, iron.shared.CatalogLift>())
-            if (minutes != null && preview == null) {
+            // Until its lifts have weights the engine opens only the whole workout; its own shorter version still says what stays.
+            val keep = if (minutes == null || preview != null) null else _sessionPreview.value?.lengths?.find { it.minutes == minutes && it.status == "shorter" }?.keep
+            if (minutes != null && preview == null && keep == null) {
                 postNotice("The engine couldn't shorten this workout")
                 return@launch
             }
             // A shorter workout leaves some lifts out entirely.
-            val exercises = shown.workoutExercises.filter { minutes == null || it.id in preview.orEmpty() }.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')]), lifts[ex.id.substringAfter(':')], state.activeGym.barWeights.barbellLbs) }
+            val exercises = shown.workoutExercises.mapNotNull { ex -> if (keep == null) ex.takeIf { minutes == null || ex.id in preview.orEmpty() } else ex.keeping(keep[ex.id] ?: 0) }.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lifts[ex.id.substringAfter(':')]), lifts[ex.id.substringAfter(':')], state.activeGym.barWeights.barbellLbs) }
                 .map { WorkoutHistory.withLast(it, state.workoutHistory) }
             _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId, minutes) }
             openOverlay(ActiveOverlay.WorkoutLogger)

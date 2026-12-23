@@ -1154,7 +1154,6 @@ private fun MainTabHost(
                     preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && (!uiState.hasActiveWorkout || uiState.engineWorkoutPlanId != null && uiState.workoutMinutes == null) },
                     building = viewModel.engineBuilding.collectAsStateWithLifecycle().value == uiState.activeProgramId && uiState.hasProgram && !uiState.hasActiveWorkout,
                     coachStatus = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.status,
-                    onLoadLengths = viewModel::loadSessionLengths,
                     onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
                     onDiscard = viewModel::discardWorkout,
                     onQuickWorkout = viewModel::startQuickWorkout,

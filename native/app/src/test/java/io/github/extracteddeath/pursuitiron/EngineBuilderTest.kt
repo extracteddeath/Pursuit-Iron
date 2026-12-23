@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.engine.keeping
 import io.github.extracteddeath.pursuitiron.engine.forToday
 import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
@@ -125,6 +126,9 @@ class EngineBuilderTest {
     val shown = made.forToday(null)
     assertTrue(shown.workoutExercises.isNotEmpty() && shown.totalSetsCount > 0)
     val first = shown.workoutExercises.first()
+    // What a shorter workout leaves of a lift.
+    val lift = first.copy(setSummary = "3 × 8–12", sets = List(3) { first.sets[0] })
+    assertEquals(listOf(2, "2 × 8–12", null), listOf(lift.keeping(2)?.sets?.size, lift.keeping(2)?.setSummary, lift.keeping(0)))
     val started = made.copy(workoutTitle = "Under way", workoutExercises = listOf(first.copy(sets = first.sets.mapIndexed { i, s -> s.copy(isLogged = i == 0) })))
     val under = started.forToday(null)
     assertEquals(listOf("Under way", 1, 1), listOf(under.workoutTitle, under.workoutExercises.size, under.loggedSetsCount))

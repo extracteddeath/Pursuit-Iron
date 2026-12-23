@@ -30,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,13 +75,11 @@ fun SessionPreviewSheet(
     inProgress: Boolean,
     /** A rest day shows the next workout whole; the engine shortens one only on its own day. */
     restDay: Boolean,
-    onLoadLengths: () -> Unit,
     onStart: (Int?) -> Unit,
     onInspect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(preview?.revision) { if (preview != null && !inProgress && !restDay) onLoadLengths() }
     val length = preview?.lengths?.find { it.minutes == picked && it.status == "shorter" }
     val seconds = length?.seconds ?: preview?.seconds
     val sets = length?.sets ?: exercises.sumOf { it.sets.size }
@@ -136,7 +133,7 @@ private fun TimeChoices(preview: SessionPreview, picked: Int?, onPick: (Int?) ->
             TimeChoice("Full", "~${minutes(preview.seconds)} min", picked == null, true, Modifier.weight(1f)) { onPick(null) }
             listOf(45, 30, 20).forEach { m ->
                 val option = preview.lengths.find { it.minutes == m }
-                TimeChoice("$m min", option?.note() ?: "…", picked == m, option?.status == "shorter", Modifier.weight(1f)) { onPick(m) }
+                TimeChoice("$m min", option?.note().orEmpty(), picked == m, option?.status == "shorter", Modifier.weight(1f)) { onPick(m) }
             }
         }
     }

@@ -81,3 +81,7 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
     weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,
   )
 }
+
+/** The lift with its first [sets] sets, as a shorter workout leaves it; null when that leaves none. */
+fun WorkoutExercise.keeping(sets: Int): WorkoutExercise? =
+  if (sets <= 0) null else copy(sets = this.sets.take(sets), setSummary = setSummary.replaceFirst(Regex("^\\d+"), minOf(sets, this.sets.size).toString()))

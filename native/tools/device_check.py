@@ -199,9 +199,8 @@ if find('#rest_preview_button', wait=3):
     tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
-tap('#today_preview_button', settle=20)
+tap('#today_preview_button', settle=4)
 shot('preview')
-print('ENGINE LOG ' + ' / '.join(x[:200] for x in adb('logcat', '-d', '-s', 'PursuitEngine').splitlines()[-12:]), flush=True)
 expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
 tap('30 min')
 shot('preview-30')
@@ -241,7 +240,15 @@ tap('Discard', settle=1)
 expect('after discarding', 'Workout discarded')  # the message leaves by itself
 shot('today-discarded')
 expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b')
-tap('#today_start_workout_button', settle=12)
+# The shorter one, straight from the menu, is the one that gets finished.
+tap('#today_workout_more_button', settle=3)
+at = next((n for n in nodes() if re.match(r'Start 45 min · \d+ sets', n.get('text') or '')), None)
+if at is None:
+    problems.append('no 45 minute workout to start')
+else:
+    kept = re.search(r'(\d+) sets', at['text']).group(1)
+    tap(at['text'], settle=12)
+    expect('the shorter workout', rf'0/{kept} sets')
 
 # Log a set, finish, and see it kept.
 log_set()

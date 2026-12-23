@@ -105,7 +105,6 @@ fun TodayScreen(
     /** The engine is still building this program. */
     building: Boolean,
     coachStatus: String?,
-    onLoadLengths: () -> Unit,
     onStartShorter: (Int) -> Unit,
     onDiscard: () -> Unit,
     onQuickWorkout: () -> Unit,
@@ -122,7 +121,6 @@ fun TodayScreen(
     if (previewOpen) SessionPreviewSheet(
         title = uiState.workoutTitle, exercises = uiState.workoutExercises, preview = preview, inProgress = uiState.hasActiveWorkout,
         restDay = uiState.isRestDayPreview,
-        onLoadLengths = onLoadLengths,
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
         onDismiss = { previewOpen = false },
@@ -187,7 +185,6 @@ fun TodayScreen(
                                     preview = preview,
                                     building = building,
                                     onPreview = { previewOpen = true },
-                                    onLoadLengths = onLoadLengths,
                                     onStartShorter = onStartShorter,
                                     onDiscard = { discarding = true },
                                     sharedTransitionScope = sharedTransitionScope,
@@ -236,7 +233,6 @@ fun TodayScreen(
                             preview = preview,
                             building = building,
                             onPreview = { previewOpen = true },
-                            onLoadLengths = onLoadLengths,
                             onStartShorter = onStartShorter,
                             onDiscard = { discarding = true },
                             sharedTransitionScope = sharedTransitionScope,
@@ -382,7 +378,6 @@ private fun ActiveWorkoutHeroCard(
     onStartWorkout: () -> Unit,
     preview: SessionPreview?,
     building: Boolean,
-    onLoadLengths: () -> Unit,
     onStartShorter: (Int) -> Unit,
     onPreview: () -> Unit,
     onDiscard: () -> Unit,
@@ -515,7 +510,7 @@ private fun ActiveWorkoutHeroCard(
                     }
                 }
 
-                HeroActions(uiState.hasActiveWorkout, building, preview, onStartWorkout, onStartShorter, onLoadLengths, onPreview, onDiscard)
+                HeroActions(uiState.hasActiveWorkout, building, preview, onStartWorkout, onStartShorter, onPreview, onDiscard)
 
                 Text(
                     text = "Active gym: ${uiState.activeGym.name} · plates to ${uiState.activeGym.maxLoadLbs()} lb",
@@ -1062,7 +1057,7 @@ private fun ThisWeekStripCard(
 @Composable
 private fun HeroActions(
     inProgress: Boolean, building: Boolean, preview: SessionPreview?,
-    onStart: () -> Unit, onStartShorter: (Int) -> Unit, onLoadLengths: () -> Unit, onPreview: () -> Unit, onDiscard: () -> Unit,
+    onStart: () -> Unit, onStartShorter: (Int) -> Unit, onPreview: () -> Unit, onDiscard: () -> Unit,
 ) {
     val haptics = rememberPursuitHaptics()
     var menu by remember { mutableStateOf(false) }
@@ -1081,7 +1076,7 @@ private fun HeroActions(
             }
             Box {
                 Button(
-                    onClick = { haptics.tick(); menu = true; if (!inProgress) onLoadLengths() },
+                    onClick = { haptics.tick(); menu = true },
                     // A program the engine didn't build has no shorter version.
                     enabled = !building && (inProgress || preview != null),
                     shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 27.dp, bottomEnd = 27.dp),
@@ -1093,7 +1088,7 @@ private fun HeroActions(
                     else listOf(45, 30, 20).forEach { m ->
                         val option = preview?.lengths?.find { it.minutes == m }
                         DropdownMenuItem(
-                            text = { Text("Start $m min · ${option?.note() ?: "checking…"}") },
+                            text = { Text("Start $m min · ${option?.note().orEmpty()}") },
                             enabled = option?.status == "shorter",
                             onClick = { menu = false; onStartShorter(m) },
                         )

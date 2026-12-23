@@ -15,12 +15,11 @@ import kotlinx.serialization.json.put
 data class PreviewLift(val slotId: String, val name: String, val sets: Int, val dose: String, val rir: Int?, val restSeconds: Int, val seconds: Int)
 
 /** status is fits (all of it already does), shorter, too_short or unavailable. keep is sets per slot, 0 for a lift left out. */
-data class SessionLength(val minutes: Int, val status: String, val seconds: Int?, val sets: Int?, val keep: Map<String, Int>, val reason: String? = null)
+data class SessionLength(val minutes: Int, val status: String, val seconds: Int?, val sets: Int?, val keep: Map<String, Int>)
 
-/** revision grows with every saved change, so an older answer can be told from a newer one. */
-data class SessionPreview(val revision: Int, val title: String, val seconds: Int, val sets: Int, val lifts: List<PreviewLift>, val lengths: List<SessionLength>)
+data class SessionPreview(val title: String, val seconds: Int, val sets: Int, val lifts: List<PreviewLift>, val lengths: List<SessionLength>)
 
-/** Null when there is no next workout. Each length in [minutes] costs the engine a review. */
+/** The next workout, and what it keeps in each of [minutes]. Null when there is none. */
 suspend fun SharedEngine.sessionPreview(minutes: List<Int> = emptyList()): SessionPreview? {
   val answer = call("sessionPreview", buildJsonObject { put("minutes", JsonArray(minutes.map { JsonPrimitive(it) })) })
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
@@ -30,13 +29,13 @@ suspend fun SharedEngine.sessionPreview(minutes: List<Int> = emptyList()): Sessi
   fun JsonObject.int(key: String) = value(key)?.intOrNull
   if (r.str("status") != "preview_ready") return null
   return SessionPreview(
-    revision = r.int("workspaceRevision") ?: 0, title = r.str("title").orEmpty(), seconds = r.int("seconds") ?: 0, sets = r.int("sets") ?: 0,
+    title = r.str("title").orEmpty(), seconds = r.int("seconds") ?: 0, sets = r.int("sets") ?: 0,
     lifts = (r["lifts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map {
       PreviewLift(it.str("slotId").orEmpty(), it.str("name").orEmpty(), it.int("sets") ?: 0, it.str("dose").orEmpty(), it.int("rir"), it.int("restSeconds") ?: 0, it.int("seconds") ?: 0)
     },
     lengths = (r["lengths"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map {
       SessionLength(it.int("minutes") ?: 0, it.str("status").orEmpty(), it.int("seconds"), it.int("sets"),
-        (it["keep"] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.intOrNull ?: 0 }.orEmpty(), it.str("reason"))
+        (it["keep"] as? JsonObject)?.mapValues { (_, v) -> (v as? JsonPrimitive)?.intOrNull ?: 0 }.orEmpty())
     },
   )
 }

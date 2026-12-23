@@ -28,6 +28,7 @@ import {reviewWarmupPreset} from './warmup-policy.mjs';
 import {readSessionPreview} from './session-preview.mjs';
 import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
 import {readRecap} from './recap-view.mjs';
+import {readWeeklyVolume} from './weekly-volume.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
@@ -520,6 +521,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The recap after Finish, as the web shows it: time, sets, volume, records,
         // sets this week by muscle and the next session. Latest workout, or workoutId's.
         recap:({workoutId=null}={})=>readRecap(session,{workoutId}),
+        // Sets per muscle for the last eight weeks, logged against planned, as the
+        // web Progress screen shows them.
+        weeklyVolume:async()=>{const screen=await session.read();return readWeeklyVolume(session,{workspaceRevision:screen?.workspaceRevision,screen});},
         liftInfo:async({exerciseId,slotId=null,scope=null,unit='lb'}={})=>{
             const s=await session.read(),rev=s?.workspaceRevision;
             const active=s?.freestyleView?.activeWorkout??s?.view?.activeWorkout;

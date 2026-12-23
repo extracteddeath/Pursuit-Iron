@@ -54,6 +54,9 @@
   }
  },
  "Plan": {
+  "gate": {
+   "section:Routines": "routinesOn"
+  },
   "replace": {
    ">SekuFit Cycle<": ">{{planName}}<",
    "Full body patterns \u00b7 5 days \u00b7 Auto Coach": "{{planSub}}",

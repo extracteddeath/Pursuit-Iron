@@ -15,7 +15,7 @@ const PERMS=[['volume','Volume','Add or trim sets from repeated comparable expos
 // queue), in words. They never apply until the next block is reviewed.
 const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minute sessions',maxVisits:v=>'at most '+v+' exercises a session',barbellCap:v=>'at most '+v+' barbell lifts a session',allowSupersets:v=>v?'supersets allowed':'no supersets',
     allowBodyweight:v=>v?'bodyweight allowed':'no bodyweight',equipment:v=>v.length+' equipment types',split:v=>'split '+String(v).replace(/_/g,' '),
-    excludedExerciseIds:(v,s)=>'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
+    excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
 export class CoachAdapter extends Adapter{
@@ -116,10 +116,10 @@ export class CoachAdapter extends Adapter{
                 {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
-                flip:()=>this.ctx.go('CoachPermissions')};}),
+                flip:()=>this.ctx.go('CoachManage')};}),
             queuedOn:!!(plan.futureBlockIntent?.proposed||(this.queuedKey===key&&this.queued)),
             queuedTxt:queuedText(plan.futureBlockIntent?.proposed??(this.queuedKey===key?this.queued?.queued:null),s)+' · applies only after you review the next block',
-            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachManage')
         };
     }
 }

@@ -10,6 +10,7 @@
 import {createElement as h,Fragment,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
 import {TodayScreen} from './screens/today.js';
+import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
@@ -21,13 +22,13 @@ import {builderCycleDefaults} from './adapters/Builder.js';
 import {StrengthScreen} from './screens/strength.js';
 import {LibraryScreen} from './screens/library.js';
 import {BoardView} from './board.js';
+import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
 import {ThemesScreen} from './screens/themes.js';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
-const ALIAS={BuilderPath:'BuilderEquipment',Program:'ProgramEditor',DayEditor:'ProgramEditor',today:'Main',plan:'Plan',progress:'Progress',library:'Exercises',you:'You',prep:'WorkoutPrep'};
 // Which routes ui-next owns. Everything else falls back to classic.
 export const PORTED=new Set(['Main','WorkoutPrep','Themes',...Object.keys(ADAPTERS)]);
 
@@ -50,10 +51,35 @@ function useWide(){
     return w;
 }
 
-export function NextApp({session,initial,renderClassic,initialRoute}){
+// A downloaded release waits until the lifter restarts the app (index.html
+// announces it as wpb:update-ready). The classic screen showed this as a card;
+// ui-next shows it as a bar that stays until Restart. Restart is held during a
+// workout. The reload happens on controllerchange in index.html.
+function useAppUpdate(){
+    const [worker,setWorker]=useState(null),[applying,setApplying]=useState(false);
+    useEffect(()=>{
+        const sw=globalThis.navigator?.serviceWorker;if(!sw)return;
+        let live=true;
+        const check=()=>sw.getRegistration().then(reg=>{if(live&&sw.controller)setWorker(reg?.waiting??null);}).catch(()=>{});
+        const ready=e=>{if(live)setWorker(e.detail?.waiting??null);};
+        addEventListener('wpb:update-ready',ready);document.addEventListener('visibilitychange',check);sw.addEventListener('controllerchange',check);
+        void check();
+        return ()=>{live=false;removeEventListener('wpb:update-ready',ready);document.removeEventListener('visibilitychange',check);sw.removeEventListener('controllerchange',check);};
+    },[]);
+    const apply=useCallback(()=>{
+        if(!worker||applying)return;
+        if(worker.state!=='installed'){setWorker(null);return;}
+        setApplying(true);
+        try{globalThis.__pursuitUpdateRequested=true;worker.postMessage({type:'SKIP_WAITING'});}
+        catch{globalThis.__pursuitUpdateRequested=false;setApplying(false);}
+    },[worker,applying]);
+    return {ready:!!worker,applying,apply};
+}
+
+export function NextApp({session,initial,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
-    const theme=usePalette(),wide=useWide();
+    const theme=usePalette(),wide=useWide(),update=useAppUpdate();
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
     // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
@@ -61,26 +87,64 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     const refresh=useCallback(async()=>{let s;
         for(let i=0;i<40;i++){s=await session.read();if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
         screenRef.current=s;setScreen(s);return s;},[session]);
+    const quickStartRef=useRef(null);
     const go=useCallback((name,params={})=>{
-        // Tablet boards link to "<Name>Tablet"; routes are phone names.
-        name=String(name).replace(/Tablet$/,'');
-        name=ALIAS[name]??name;
+        const to=resolveRoute(name,params);
+        if(to.notice){setSnack(to.notice);return;}
+        name=to.name;params=to.params;
         // Boards link "Start workout" straight to Workout; without a workout in
-        // progress that means the start review first.
-        if(name==='Workout'&&!(screenRef.current?.freestyleView??screenRef.current?.view)?.activeWorkout)name='WorkoutPrep';
+        // progress that starts one (quickStart), and the start review opens
+        // only when the engine needs something first.
+        if(name==='Workout'&&!(screenRef.current?.freestyleView??screenRef.current?.view)?.activeWorkout){
+            if(quickStartRef.current){void quickStartRef.current(params?.minutes??null);return;}
+            name='WorkoutPrep';
+        }
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
         void refresh();
     },[refresh]);
-    useEffect(()=>{globalThis.__nx={go,refresh,screen};},[go,refresh,screen]);
+    // Start goes straight into the workout. A lift with no history has no
+    // weight yet: it is picked during the workout from the rep and RIR
+    // target. Only when the engine needs something first (a swap, a return
+    // after injury, a peak event, restored waves, equipment weights) does the
+    // review screen open.
+    const starting=useRef(false);
+    const quickStart=useCallback(async minutes=>{
+        if(starting.current)return;starting.current=true;
+        try{
+            // Another screen's read can invalidate a start review between the
+            // review and the accept; review again a few times before falling back.
+            for(let attempt=0;attempt<3;attempt++){
+                let r;
+                for(let i=0;i<40;i++){
+                    const s=await session.read();
+                    r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes:minutes??null});
+                    if(r?.reason!=='TRAINING_COMMAND_PENDING'&&r?.reason!=='WORKOUT_START_REVIEW_INVALIDATED')break;
+                    await new Promise(res=>setTimeout(res,150));
+                }
+                const rd=r?.request?.readiness;
+                const clean=r?.status==='workout_start_review'&&!r.waveRestorationReviews?.length&&!r.injuryReturnReviews?.length&&
+                    !r.request?.peakEvent&&!r.request?.sessionSubstitution;
+                if(!clean)break;
+                const a=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+                if(a?.status==='training_ready'||a?.status==='training_screen_ready'){await refresh();go('Workout');return;}
+                if(!['WORKOUT_START_REVIEW_INVALIDATED','WORKOUT_START_REVIEW_REQUIRED','WORKOUT_START_REVIEW_EXPIRED','TRAINING_COMMAND_PENDING'].includes(a?.reason))break;
+            }
+            go('WorkoutPrep',{minutes});
+        }finally{starting.current=false;}
+    },[session,refresh,go]);
+    quickStartRef.current=quickStart;
+    useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
     const {route,params}=nav;
     const ctx=useMemo(()=>({session,screen,go,refresh,wide,params,toast:setSnack}),[session,screen,go,refresh,wide,params]);
     let body,chrome=false;
     // First run: no saved program at all → onboarding instead of Today.
     const firstRun=screen?.status==='training_screen_selection_required'&&!(screen.library?.length)&&!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout;
     if(route==='Main'&&firstRun)body=h(BoardView,{key:'Onboarding',name:wide?'OnboardingTablet':'Onboarding',Adapter:ADAPTERS.Onboarding,ctx});
-    else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,onStart:m=>go('WorkoutPrep',{minutes:m}),onResume:()=>go('Workout'),
-        onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack});}
+    else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,onStart:m=>quickStart(m),onResume:()=>go('Workout'),
+        onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack,
+        notice:h(GymFitNotice,{session,screen,go})});}
+    else if(route==='GymFit')body=h(GymFitScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh,toast:setSnack});
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
@@ -101,15 +165,17 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         body=h(BoardView,{key:route+':'+board+workoutKey+exerciseKey,name:board,Adapter:ADAPTERS[route],ctx});
     }
     else{chrome=!route.startsWith('Workout');
-        body=renderClassic?h('div',{className:'nx-classic','data-classic-route':route},renderClassic(route)):
-        h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
-            h(Scroll,null,h(Note,null,'Not ported to ui-next yet. In the app this route shows the classic rewrite screen.')));}
+        body=h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
+            h(Scroll,null,h(Note,null,'This screen isn\'t available yet.')));}
     if(NAV.some(n=>n.id===route)&&!(route==='Main'&&firstRun))chrome=true;
     const active=!!(screen?.freestyleView??screen?.view)?.activeWorkout;
     const navEl=chrome?h(NavBar,{items:NAV,current:NAV.some(n=>n.id===route)?route:null,onGo:go,
-        fab:{active,onClick:()=>go(active?'Workout':'WorkoutPrep')}}):null;
+        fab:{active,onClick:()=>active?go('Workout'):quickStart(null)}}):null;
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
-        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}));
+        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}),
+        !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},
+            h(Snackbar,active?{text:'App update ready. Finish your workout to restart.'}:
+                {text:update.applying?'Restarting…':'App update ready.',action:update.applying?null:'Restart',onAction:update.apply})));
 }

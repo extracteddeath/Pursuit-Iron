@@ -129,8 +129,11 @@ export class ProgressAdapter extends Adapter{
         const vmx=Math.max(8,...mus.map(m=>m[1]+m[2]))*1.1;
         const words=x=>x.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
         // Body
-        const weights=(prof?.profile?.weights??[]).slice().sort((a,b)=>a.at-b.at);
+        // Weigh-ins are {observedAt, mass:{value, unit}}; show them in the display unit.
         const unit=prof?.displayUnit??'lb';
+        const weights=(prof?.profile?.weights??[]).filter(w=>Number.isFinite(w?.mass?.value)&&Number.isFinite(w?.observedAt))
+            .map(w=>({at:w.observedAt,value:w.mass.unit===unit?w.mass.value:Math.round(w.mass.value*(unit==='kg'?0.45359237:1/0.45359237)*10)/10}))
+            .sort((a,b)=>a.at-b.at);
         const bw=weights.at(-1),bw0=weights[0];
         const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
         const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));

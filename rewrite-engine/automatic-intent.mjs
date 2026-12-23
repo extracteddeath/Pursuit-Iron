@@ -1409,7 +1409,19 @@ function planAutomaticCycleBodyRest(input,options={}){
     const {visitBalance,...plain}=input;
     return planAutomaticCycleOnce(plain,options);
 }
-function planAutomaticCycleOnce(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false,personalPhaseSource=null}={}){
+// A plan edit proves each step by building the same cycle again, often the very
+// same one several times over. The build is a pure function of its input, so the
+// last few answers are kept. Callers get their own copy.
+const BUILT=new Map(),BUILT_LIMIT=8;
+function planAutomaticCycleOnce(input,options={}){
+    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true]);
+    let result=BUILT.get(key);
+    if(result)BUILT.delete(key);else result=structuredClone(buildAutomaticCycle(input,options));
+    BUILT.set(key,result);
+    if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);
+    return structuredClone(result);
+}
+function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false,personalPhaseSource=null}={}){
     if(personalPhaseSource!==null){
         // Dedicated strict destination compilation uses the ordinary
         // allocator, continuity limits and realization/audit. No fallback

@@ -97,6 +97,7 @@ import io.github.extracteddeath.pursuitiron.model.RolePrescription
 import io.github.extracteddeath.pursuitiron.model.SessionLengthPool
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingProgram
+import io.github.extracteddeath.pursuitiron.engine.PreviewState
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.weekdayFullNames
@@ -135,6 +136,9 @@ fun ProgramBuilderScreen(
     onBack: () -> Unit,
     onUpdateDraft: ((BuilderDraft) -> BuilderDraft) -> Unit,
     onSave: () -> Unit,
+    enginePreview: PreviewState,
+    /** Asks for the engine's program again; called on the last step and after each change there. */
+    onPreview: () -> Unit,
     finalCtaLabel: String = "Create & Activate",
     footerNote: String = "Cycle setup saves on this device",
     modifier: Modifier = Modifier,
@@ -153,6 +157,7 @@ fun ProgramBuilderScreen(
         editingFromReview = true
         step = target.coerceIn(0, reviewStep - 1)
     }
+    androidx.compose.runtime.LaunchedEffect(step == reviewStep, draft.copy(name = "")) { if (step == reviewStep) onPreview() }
     val returnToReview: () -> Unit = {
         haptics.confirm()
         editingFromReview = false
@@ -824,10 +829,14 @@ fun ProgramBuilderScreen(
                                         }
                                     }
                                 }
-                                ProgramPreviewCard(
-                                    program = preview,
-                                    expandable = true,
-                                )
+                                when (enginePreview) {
+                                    PreviewState.Checking -> PreviewNote("Checking every week…")
+                                    is PreviewState.Ready -> EnginePreviewCard(enginePreview.weeks)
+                                    is PreviewState.None -> {
+                                        PreviewNote("Example only: ${enginePreview.why}. Change the time, days, split or gym to get a full program.")
+                                        ProgramPreviewCard(program = preview, expandable = true)
+                                    }
+                                }
                             }
                         }
                     }

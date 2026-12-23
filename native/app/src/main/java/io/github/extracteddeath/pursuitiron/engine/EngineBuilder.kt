@@ -23,6 +23,13 @@ import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import iron.shared.BuilderChoices
 
+/** The builder's last step: the engine's program, still being built, or why there is none. */
+sealed interface PreviewState {
+  data object Checking : PreviewState
+  data class Ready(val weeks: iron.shared.PlanWeeks) : PreviewState
+  data class None(val why: String) : PreviewState
+}
+
 object EngineBuilder {
   /** Native split → engine split (rewrite-engine/automatic-topologies.mjs). */
   val SPLITS: Map<ProgramSplit, String> = mapOf(

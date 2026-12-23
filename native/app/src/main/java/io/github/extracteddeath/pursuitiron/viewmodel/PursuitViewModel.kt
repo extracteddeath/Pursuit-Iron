@@ -35,7 +35,9 @@ import iron.shared.draftNextBlock
 import iron.shared.focusNextBlock
 import iron.shared.logMeasurement
 import iron.shared.measurements
+import iron.shared.previewPlan
 import iron.shared.removeMeasurement
+import iron.shared.setRecords
 import iron.shared.planWeeks
 import iron.shared.schedule
 import iron.shared.setAutoCoach
@@ -150,6 +152,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Serializable
@@ -651,11 +654,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             runCatching {
                 // Built for the gym that was active when the lifter pressed Create.
                 val engine = engineWithGym(state)
-                val fitted = io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(
-                    choices, state.activeGym,
-                    engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
-                )
-                if (engine.createPlan(fitted) != "transaction_committed") null
+                if (engine.createPlan(fitted(engine, choices, state)) != "transaction_committed") null
                 else {
                     // The days picked in the builder. If the engine can't use them, sessions run in order.
                     val c = draft.constraints
@@ -672,6 +671,40 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 _engineToday.value = today
             }.onFailure { previewOnly() }
             _engineBuilding.update { if (it == programId) null else it }
+        }
+    }
+
+    // The builder's choices with only the lifts and gear the gym has.
+    private suspend fun fitted(engine: iron.shared.SharedEngine, choices: iron.shared.BuilderChoices, state: PursuitUiState) =
+        io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(
+            choices, state.activeGym,
+            engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
+        )
+
+    // The builder's last step: the engine's program for the choices as they stand.
+    private val _planPreview = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState>(io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking)
+    val planPreview: StateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState> = _planPreview.asStateFlow()
+    private var previewJob: Job? = null
+
+    fun previewBuilder() {
+        val state = _uiState.value
+        val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
+        val choices = builder.choices(state.builderDraft, state.userProfile.experience)
+        previewJob?.cancel()
+        if (choices == null) {
+            _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.None(builder.refusal(state.builderDraft).orEmpty())
+            return
+        }
+        _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking
+        previewJob = viewModelScope.launch(Dispatchers.Default) {
+            // The engine finishes what it starts, so wait for the last change.
+            delay(400)
+            val result = runCatching { engineWithGym(state).let { it.previewPlan(fitted(it, choices, state)) } }.getOrNull()
+            if (!isActive) return@launch
+            _planPreview.value = when (result) {
+                is iron.shared.PlanPreview.Ready -> io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready(result.weeks)
+                else -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None("the engine can't build it with these choices and ${state.activeGym.name}'s equipment")
+            }
         }
     }
 
@@ -695,6 +728,35 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 lift?.let { engine.warmups(it.id, load, preset.engineId, state.trainingPrefs.includeBarOnlyWarmup) }
             }.getOrNull()
         }
+
+    /** Marks a set just logged with the records the engine says it beats. Without an answer it stays unmarked. */
+    private fun markEngineRecords(exerciseId: String, setId: String) {
+        val exercise = _uiState.value.workoutExercises.find { it.id == exerciseId } ?: return
+        val done = exercise.sets.filter { it.isLogged && it.type != io.github.extracteddeath.pursuitiron.model.SetType.WarmUp && it.reps > 0 }
+        val set = done.find { it.id == setId } ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val records = runCatching {
+                val engine = engine()
+                val id = exercise.addedAs ?: exercise.engineLiftId
+                fun at(x: io.github.extracteddeath.pursuitiron.model.ExerciseSet) = iron.shared.LoggedSet(x.load, x.reps)
+                engine.setRecords(id, done.filter { it.id != setId }.map(::at), at(set))
+            }.getOrDefault(emptyList())
+            if (records.isEmpty()) return@launch
+            val types = records.mapNotNull { io.github.extracteddeath.pursuitiron.engine.EngineHistory.recordTypes[it.metric] }
+            _uiState.update { s ->
+                // Edited or taken back since: the answer is about another set.
+                val now = s.workoutExercises.find { it.id == exerciseId }?.sets?.find { it.id == setId }
+                if (now == null || !now.isLogged || now.load != set.load || now.reps != set.reps) return@update s
+                s.copy(
+                    workoutExercises = s.workoutExercises.map { e ->
+                        if (e.id != exerciseId) e else e.copy(sets = e.sets.map { if (it.id == setId) it.copy(isPr = true, prTypes = types) else it })
+                    },
+                    prEvents = io.github.extracteddeath.pursuitiron.engine.EngineHistory.events(exercise, set, records) + s.prEvents,
+                    prCelebrationEvent = PrCelebrationEvent(System.nanoTime(), exercise.name, types.joinToString(" · ") { it.shortBadge }, records.first().value),
+                )
+            }
+        }
+    }
 
     /** The engine's records and trend for a lift, or null when it has none of it. */
     suspend fun liftInfo(exercise: WorkoutExercise): iron.shared.LiftInfo? = withContext(Dispatchers.Default) {
@@ -2689,6 +2751,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         var driftHint = ""
         var autoStartAmplifier = false
         var prBadgeNote = ""
+        var askEngine: String? = null
 
         val prevActiveExercise = _uiState.value.activeExerciseIndex
         var autoAdvancePartner: SupersetPartnerInfo? = null
@@ -2700,6 +2763,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val catId = PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)
             // A record needs an earlier workout to beat: a lift's first workout only sets the mark.
             val hasPast = WorkoutHistory.hasLift(s.workoutHistory, catId)
+            // In the engine's workout the engine names the records, as its recap will.
+            val engineRecords = (s.isEngineLift(ex) || ex.addedAs != null) && s.enginePlans[s.activeProgramId] == s.engineWorkoutPlanId
             var nextProfiles = s.recordProfiles
             var reopened = false
             var nextEvents = s.prEvents
@@ -2728,7 +2793,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                             reps = set.reps + set.restPauseClusters.sum(),
                             sessionTotalVolumeLbs = sessionVol,
                         )
-                        val eval = if (hasPast) evaluated else evaluated.copy(achievedTypes = emptyList(), newEvents = emptyList())
+                        if (engineRecords) askEngine = ex.id
+                        val eval = if (hasPast && !engineRecords) evaluated else evaluated.copy(achievedTypes = emptyList(), newEvents = emptyList())
                         nextProfiles = s.recordProfiles + (catId to eval.updatedProfile)
                         if (eval.newEvents.isNotEmpty()) {
                             nextEvents = eval.newEvents + s.prEvents
@@ -2755,8 +2821,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         setNumberLabel = "Set ${set.number} · ${set.weightLbs}×${set.reps}$rpSuffix${if (driftHint.isEmpty()) "" else " ($driftHint)"}$prBadgeNote"
                         set.copy(
                             isLogged = true,
-                            isPr = set.isPr || eval.achievedTypes.isNotEmpty(),
-                            prTypes = (set.prTypes + eval.achievedTypes).distinct(),
+                            isPr = eval.achievedTypes.isNotEmpty(),
+                            prTypes = eval.achievedTypes,
                         )
                     } else {
                         reopened = true
@@ -2825,6 +2891,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             ).let { if (reopened) it.withRecords() else it }
         }
 
+        askEngine?.let { markEngineRecords(it, setId) }
         if (loggedNow) {
             restPauseJob?.cancel()
             if (autoStartAmplifier) {

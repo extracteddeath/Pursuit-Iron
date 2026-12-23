@@ -82,3 +82,15 @@ suspend fun SharedEngine.recap(): Recap? {
   return Recap(sets.int("done"), sets.int("total"), volume.str("heroValue"), volume.str("heroLabel"),
     r.items("records").map { RecapRecord(it.str("name"), it.str("detail"), it.str("value"), it.str("up")) })
 }
+
+/** A record a set beats: the engine's metric, its name, the value, and the gain ("+5"). */
+data class SetRecord(val metric: String, val label: String, val value: String, val up: String)
+
+/** The records a set just logged beats, by the recap's rules, before the workout is saved. [before] is the lift's earlier sets today. */
+suspend fun SharedEngine.setRecords(exerciseId: String, before: List<LoggedSet>, set: LoggedSet): List<SetRecord> {
+  fun json(s: LoggedSet) = buildJsonObject { put("load", s.loadLbs); put("reps", s.reps) }
+  val r = read("setRecords", buildJsonObject {
+    put("exerciseId", exerciseId); put("unit", "lb"); put("before", JsonArray(before.map(::json))); put("set", json(set))
+  })
+  return r.items("records").map { SetRecord(it.str("metric"), it.str("label"), it.str("value"), it.str("up")) }
+}

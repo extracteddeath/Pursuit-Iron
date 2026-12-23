@@ -37,6 +37,7 @@ const metrics=sets=>{
     return {...m,...Object.fromEntries(Object.entries(byLoad).map(([l,r])=>['repsAtLoad:'+l,r])),
         ...Object.fromEntries(Object.entries(byReps).map(([r,l])=>['loadAtReps:'+r,l]))};
 };
+export const performanceMetrics=metrics;
 // Session-only highlight for actual ordinary sets, using the record estimator.
 // Caller supplies current replay-verified workout rows. Never awards a PR.
 export function reviewWorkoutBestSets(rows){

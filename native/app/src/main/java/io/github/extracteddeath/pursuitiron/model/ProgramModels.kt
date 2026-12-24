@@ -401,8 +401,30 @@ data class ProgramTemplate(
     val goal: TrainingGoal,
     val experience: ExperienceLevel,
     val constraints: ProgramConstraints,
-    val highlights: List<String>,
-)
+    /** The blocks of a training cycle ([ProgramCatalog.cyclePresets]). */
+    val cyclePresetId: String = "powerbuilding",
+) {
+    /** The builder's choices this stands for, so using it and customizing it start from the same program. */
+    fun draft(name: String = this.name): BuilderDraft = BuilderDraft(
+        name = name, mode = mode, split = split, splitPicked = true, goal = goal, cyclePresetId = cyclePresetId, constraints = constraints, sourceTemplateId = id,
+    )
+
+    /** What the program will be, read from the choices themselves. */
+    val facts: List<String>
+        get() = buildList {
+            when {
+                mode == ProgramMode.AutoCoach -> add("One block at a time: Coach drafts the next from your results")
+                split.method -> add("A named method with its own block")
+                else -> {
+                    add(draft().activePhases.joinToString(" → ") { "${it.name} ${it.weeks} wk" })
+                    if (constraints.deloadAtEndOfBlock) add("A deload week after each block")
+                }
+            }
+            val more = constraints.muscleFocus.filterValues { it == MuscleFocusState.Focus }.keys
+            if (more.isNotEmpty()) add("More work for " + more.joinToString(" and ") { it.label.lowercase() })
+            if (constraints.volumeStyle == TrainingVolume.Minimalist) add("Fewer sets")
+        }
+}
 
 @Serializable
 data class BuilderDraft(
@@ -532,7 +554,7 @@ object ProgramCatalog {
         ProgramTemplate(
             id = "pursuit_cycle",
             name = "ULPPL Powerbuilding",
-            tagline = "Evidence-based Upper/Lower + Push/Pull/Legs with Auto Coach deloads.",
+            tagline = "Upper, lower, push, pull and legs. Heavy main lifts, with accessories for size.",
             mode = ProgramMode.AutoCoach,
             split = ProgramSplit.ULPPL,
             goal = TrainingGoal.Powerbuilding,
@@ -547,12 +569,11 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 2, 4, 5, 6),
             ),
-            highlights = listOf("Auto Coach deload week 6", "Strength + hypertrophy waves", "Paired arm/delt supersets"),
         ),
         ProgramTemplate(
             id = "phat_5d",
-            name = "PHAT 5-Day Hybrid",
-            tagline = "Two heavy compound power days paired with three high-volume hypertrophy days.",
+            name = "Power / Hypertrophy 5-Day",
+            tagline = "Two heavy days for the main lifts, then three days for size.",
             mode = ProgramMode.TrainingCycle,
             split = ProgramSplit.PHAT,
             goal = TrainingGoal.Powerbuilding,
@@ -567,16 +588,16 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 2, 4, 5, 6),
             ),
-            highlights = listOf("Power + hypertrophy split", "3–5 & 10–15 rep waves", "Optimal upper/lower spacing"),
         ),
         ProgramTemplate(
             id = "pplul_hypertrophy",
             name = "PPLUL Hypertrophy",
-            tagline = "Smooth Push/Pull/Legs into Upper/Lower fatigue sequencing across 5 days.",
+            tagline = "Push, pull, legs, upper and lower. Two blocks for size, one barbell lift a day.",
             mode = ProgramMode.TrainingCycle,
             split = ProgramSplit.PPLUL,
             goal = TrainingGoal.Hypertrophy,
             experience = ExperienceLevel.Intermediate,
+            cyclePresetId = "hypertrophy_spec",
             constraints = ProgramConstraints(
                 daysPerWeek = 5,
                 blockWeeks = 6,
@@ -587,16 +608,16 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 2, 3, 5, 6),
             ),
-            highlights = listOf("Max 1 barbell lift per day", "Double progression isolations", "2× weekly muscle frequency"),
         ),
         ProgramTemplate(
             id = "arnold_6d",
-            name = "Arnold Classic 6-Day",
-            tagline = "Chest/Back supersets, Shoulders/Arms specialization, and two heavy leg days.",
+            name = "Chest + Back / Shoulders + Arms / Legs",
+            tagline = "Three days, twice a week.",
             mode = ProgramMode.TrainingCycle,
             split = ProgramSplit.Arnold,
             goal = TrainingGoal.Hypertrophy,
             experience = ExperienceLevel.Advanced,
+            cyclePresetId = "hypertrophy_spec",
             constraints = ProgramConstraints(
                 daysPerWeek = 6,
                 blockWeeks = 6,
@@ -607,14 +628,13 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 2, 3, 4, 5, 6),
             ),
-            highlights = listOf("Antagonist chest/back work", "Dedicated arms & delts day", "High weekly volume dose"),
         ),
         ProgramTemplate(
-            id = "anterior_posterior_4d",
-            name = "Anterior / Posterior 4-Day",
-            tagline = "Clean front-chain vs back-chain pairing for balanced recovery & posture.",
+            id = "upper_lower_strength_4d",
+            name = "Upper / Lower Strength",
+            tagline = "Squat, bench and deadlift first, across two upper and two lower days.",
             mode = ProgramMode.AutoCoach,
-            split = ProgramSplit.AnteriorPosterior,
+            split = ProgramSplit.UpperLower,
             goal = TrainingGoal.Strength,
             experience = ExperienceLevel.Intermediate,
             constraints = ProgramConstraints(
@@ -627,16 +647,16 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 2, 4, 5),
             ),
-            highlights = listOf("Minimal joint overlap", "Strong posterior chain bias", "3 built-in recovery days"),
         ),
         ProgramTemplate(
             id = "glutes_lower_4d",
             name = "Glutes & Lower Dominant",
-            tagline = "Prioritizes hip thrusts, hinges, and split squats while maintaining upper shape.",
+            tagline = "Glutes and hamstrings first, with two days for the upper body.",
             mode = ProgramMode.TrainingCycle,
             split = ProgramSplit.GlutesLowerDominant,
             goal = TrainingGoal.Hypertrophy,
             experience = ExperienceLevel.Intermediate,
+            cyclePresetId = "hypertrophy_spec",
             constraints = ProgramConstraints(
                 daysPerWeek = 4,
                 blockWeeks = 6,
@@ -648,12 +668,11 @@ object ProgramCatalog {
                 trainingWeekdays = setOf(1, 2, 4, 6),
                 muscleFocus = mapOf(MuscleGroupOption.Glutes to MuscleFocusState.Focus, MuscleGroupOption.Hamstrings to MuscleFocusState.Focus),
             ),
-            highlights = listOf("3 lower/glute emphasis days", "Targeted hinge + thrust waves", "Upper tone maintenance"),
         ),
         ProgramTemplate(
             id = "express_40",
             name = "Full Body Minimalist",
-            tagline = "Tight, high-efficiency full-body sessions engineered to finish under 45 minutes.",
+            tagline = "Three full-body days, planned to fit in 40 minutes each.",
             mode = ProgramMode.AutoCoach,
             split = ProgramSplit.FullBody,
             goal = TrainingGoal.GeneralFitness,
@@ -669,7 +688,6 @@ object ProgramCatalog {
                 autoCoachEnabled = true,
                 trainingWeekdays = setOf(1, 3, 5),
             ),
-            highlights = listOf("3 quick 30–45m days", "Minimalist high-RIR dosing", "Low joint fatigue"),
         ),
     )
 

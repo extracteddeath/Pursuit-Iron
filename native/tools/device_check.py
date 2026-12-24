@@ -166,6 +166,20 @@ def expect(what, *texts):
             print(f'!! {what}: no "{t}"', flush=True)
 
 
+# Templates: ready-made programs, then every split of the engine's, opened in the builder.
+tap(TABS['today'])
+if tap('#no_program_templates', scroll=4):
+    shot('templates')
+    if tap('#split_filter_named', scroll=30):
+        shot('templates-named')
+        expect('the named methods', 'Main-Lift Waves', 'Named method')
+        tap('#split_filter_splits')
+        if tap('#template_split_ppl', scroll=6):
+            shot('template-split')
+            expect('the builder for that split', 'Create Cycle')
+            back()
+alive('templates')
+
 # Setup, to its first program: the way most people get one.
 adb('shell', 'pm', 'clear', APP); launch()
 for i in range(3):

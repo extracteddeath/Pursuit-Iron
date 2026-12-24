@@ -100,6 +100,8 @@ unsigned. Nothing here publishes.
 - The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks
   make the same program in both apps and a refusal uses the web's words. The last step shows the
   engine's program before it is created (`previewProgram`).
+- Templates are builder choices (`ProgramTemplate.draft`), so each card's facts are read from what will be built;
+  a test builds every one. Below them is the web's list of every split.
 - The exercise library is the engine's catalog: `native/tools/exercise-catalog.mjs` writes it into the app on
   every build. `LegacyLifts` maps the first library's ids and names; saves from before schema 2 are converted once.
 - The split step's ranking and the Strength lifts card are the engine's answers (`SharedBuilderGuide.kt`,

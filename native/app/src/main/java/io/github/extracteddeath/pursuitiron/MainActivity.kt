@@ -615,6 +615,7 @@ fun PursuitIronRoot(
                         onSelectFilter = viewModel::setTemplateFilter,
                         onActivateTemplate = viewModel::activateTemplate,
                         onCustomizeTemplate = viewModel::customizeTemplate,
+                        onBuildSplit = viewModel::buildSplit,
                         onCreateFromScratch = { viewModel.openNewProgramBuilder() },
                     )
 

@@ -1363,14 +1363,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val draft = if (templateId != null) {
             val tpl = ProgramCatalog.templates.find { it.id == templateId }
             if (tpl != null) {
-                BuilderDraft(
-                    name = tpl.name,
-                    mode = tpl.mode,
-                    split = tpl.split,
-                    goal = tpl.goal,
-                    constraints = tpl.constraints,
-                    sourceTemplateId = tpl.id,
-                )
+                tpl.draft()
             } else current.builderDraft
         } else if (startMode != null) {
             current.builderDraft.copy(
@@ -1537,14 +1530,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun activateTemplate(templateId: String) {
         if (programLocked()) return
         val tpl = ProgramCatalog.templates.find { it.id == templateId } ?: return
-        val draft = BuilderDraft(
-            name = tpl.name,
-            mode = tpl.mode,
-            split = tpl.split,
-            goal = tpl.goal,
-            constraints = tpl.constraints,
-            sourceTemplateId = tpl.id,
-        )
+        val draft = tpl.draft()
         val generated = ProgramCatalog.generateProgram(draft, id = "tpl_${tpl.id}_${System.currentTimeMillis()}")
         val prevPrograms = _uiState.value.savedPrograms
         val prevActiveId = _uiState.value.activeProgramId
@@ -1571,20 +1557,26 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** One of the engine's splits, opened in the builder with your goal and rules, as on the web. */
+    fun buildSplit(split: ProgramSplit) {
+        _uiState.update { s ->
+            val days = s.activeProgram.constraints.daysPerWeek.takeIf { s.hasProgram && it in split.days } ?: split.days.first
+            s.copy(
+                showProgramSwitcherSheet = false,
+                builderDraft = BuilderDraft(
+                    name = split.label, mode = ProgramMode.TrainingCycle, goal = s.userProfile.goal, constraints = s.activeProgram.constraints,
+                ).onDays(ProgramCatalog.defaultWeekdaysFor(days)).copy(split = split, splitPicked = true),
+                activeOverlay = ActiveOverlay.ProgramBuilder,
+            )
+        }
+    }
+
     fun customizeTemplate(templateId: String) {
         val tpl = ProgramCatalog.templates.find { it.id == templateId } ?: return
         _uiState.update { s ->
             s.copy(
                 showProgramSwitcherSheet = false,
-                builderDraft = BuilderDraft(
-                    name = "${tpl.name} Copy",
-                    mode = tpl.mode,
-                    split = tpl.split,
-                    goal = tpl.goal,
-                    constraints = tpl.constraints,
-                    sourceTemplateId = tpl.id,
-                    splitPicked = tpl.split.engineId != null,
-                ),
+                builderDraft = tpl.draft("${tpl.name} Copy"),
                 activeOverlay = ActiveOverlay.ProgramBuilder,
             )
         }

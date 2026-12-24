@@ -418,7 +418,11 @@ if said is None or 'done, week' not in said:
     problems.append(f'the waiting change: {said}')
 alive('finish')
 tap(TABS['exercises'])
-tap('Bench Press', settle=6)
+shot('library')
+expect('the engine\'s whole library', r'\b384\b')
+tap('#exercises_search_input'); adb('shell', 'input', 'text', 'barbell%sbench'); back()
+shot('library-search')
+tap('Barbell Bench Press', settle=6)
 tap('Charts', settle=3)
 began = time.time()
 # 45 × 5: the engine rounds the estimate to 53, the phone's own rule says 52.

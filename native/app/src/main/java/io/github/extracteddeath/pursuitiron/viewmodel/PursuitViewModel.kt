@@ -508,13 +508,9 @@ data class PursuitUiState(
                     equipmentType = ex.equipmentType ?: cat?.equipment,
                 )
             }
-            val extraFromCatalog = ExerciseCatalog.all
-                .filter { cat -> cat.name.lowercase() !in activeByKey }
-                .map { cat ->
-                    ExerciseCatalog.toWorkoutExercise(cat).copy(
-                        isFavorite = cat.id in favoriteExerciseIds,
-                    )
-                }
+            val extraFromCatalog = ExerciseCatalog.asLibrary
+                .filter { it.name.lowercase() !in activeByKey }
+                .map { if (it.id in favoriteExerciseIds) it.copy(isFavorite = true) else it }
             return activeList + extraFromCatalog
         }
 
@@ -564,7 +560,8 @@ data class PursuitUiState(
                     (ex.pattern?.label?.lowercase()?.contains(q) == true) ||
                     ex.primaryMuscles.any { it.lowercase().contains(q) }
                 matchesCat && matchesBench && matchesAttachment && matchesGym && matchesQuery
-            }
+                // As on the web: today's lifts, then favourites, then by name.
+            }.sortedWith(compareBy({ !it.isToday }, { !it.isFavorite }, { it.name }))
         }
 }
 
@@ -705,11 +702,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // The builder's choices with only the lifts and gear the gym has.
+    // The builder's choices with only the lifts and gear the gym has, and none the lifter banned.
     private suspend fun fitted(engine: iron.shared.SharedEngine, request: iron.shared.BuilderRequest, state: PursuitUiState) =
         io.github.extracteddeath.pursuitiron.engine.EngineGym.fit(
             state.activeGym, engine.fitGymGear(io.github.extracteddeath.pursuitiron.model.GymGear.of(state.activeGym)), engine.catalog(),
-        ).let { request.copy(equipment = it.equipment, excludedExerciseIds = it.excludedExerciseIds) }
+        ).let { request.copy(equipment = it.equipment, excludedExerciseIds = (it.excludedExerciseIds + state.bannedExerciseIds.mapNotNull { id -> ExerciseCatalog.findByIdOrName(id)?.id }).distinct()) }
 
     // The builder's last step: the engine's program for the choices as they stand.
     private val _planPreview = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState>(io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking)
@@ -2673,7 +2670,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }
             SwapperMode.SwapInPreview -> return
             SwapperMode.AddToLogger -> {
-                val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true), _uiState.value.workoutHistory)
+                // In the engine's workout the lift goes to the program's history under the same id.
+                val counted = catalog.id.takeIf { _uiState.value.engineWorkoutPlanId != null }
+                val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true, addedAs = counted), _uiState.value.workoutHistory)
                 _uiState.update { s ->
                     s.copy(
                         swapperState = null,
@@ -2684,11 +2683,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
                 postNotice("Added ${catalog.name} to today's workout", "Undo") {
                     _uiState.update { it.copy(workoutExercises = prevWorkout) }
-                }
-                // The engine's own id for it, so the program's history gets these sets too.
-                if (_uiState.value.engineWorkoutPlanId != null) viewModelScope.launch(Dispatchers.Default) {
-                    val id = runCatching { engine().catalog().find { ExerciseCatalog.sameLift(it.name)?.id == catalog.id }?.id }.getOrNull() ?: return@launch
-                    _uiState.update { s -> s.copy(workoutExercises = s.workoutExercises.map { if (it.id == added.id) it.copy(addedAs = id) else it }) }
                 }
             }
         }

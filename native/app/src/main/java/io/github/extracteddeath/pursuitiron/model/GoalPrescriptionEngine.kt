@@ -34,6 +34,8 @@ object GoalPrescriptionEngine {
         MovementPattern.CalfRaise,
         MovementPattern.Core,
         MovementPattern.ForearmTrap,
+        MovementPattern.HipAdduction,
+        MovementPattern.Neck,
     )
 
     private val isolationPatterns = setOf(
@@ -48,6 +50,8 @@ object GoalPrescriptionEngine {
         MovementPattern.CalfRaise,
         MovementPattern.Core,
         MovementPattern.ForearmTrap,
+        MovementPattern.HipAdduction,
+        MovementPattern.Neck,
     )
 
     private val primaryCompoundPatterns = setOf(

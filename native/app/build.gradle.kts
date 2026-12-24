@@ -29,14 +29,36 @@ abstract class BuildSharedEngine : DefaultTask() {
     }
   }
 }
+// The exercise library, written from the same engine's catalog.
+abstract class BuildExerciseCatalog : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+  @get:Internal abstract val repo: DirectoryProperty
+  @get:OutputDirectory abstract val outputDir: DirectoryProperty
+  @get:Inject abstract val exec: ExecOperations
+  @TaskAction fun run() {
+    val out = outputDir.file("exercise-catalog.json").get().asFile
+    exec.exec {
+      workingDir = repo.get().asFile
+      commandLine("node", "native/tools/exercise-catalog.mjs", out.absolutePath)
+    }
+  }
+}
 val repoRoot = rootDir.resolve("..")
+val buildExerciseCatalog = tasks.register<BuildExerciseCatalog>("buildExerciseCatalog") {
+  repo.set(repoRoot)
+  sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("native/tools/exercise-catalog.mjs"))
+  outputDir.set(layout.buildDirectory.dir("generated/exerciseCatalog"))
+}
 val buildSharedEngine = tasks.register<BuildSharedEngine>("buildSharedEngine") {
   repo.set(repoRoot)
   sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("scripts/build-shared-engine.mjs"))
   outputDir.set(layout.buildDirectory.dir("generated/sharedEngine"))
 }
 androidComponents {
-  onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir) }
+  onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir)
+    variant.sources.resources?.addGeneratedSourceDirectory(buildExerciseCatalog, BuildExerciseCatalog::outputDir)
+  }
 }
 tasks.withType<Test>().configureEach {
   dependsOn(buildSharedEngine)

@@ -14,6 +14,12 @@
 
 package io.github.extracteddeath.pursuitiron.data
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import io.github.extracteddeath.pursuitiron.model.LegacyLifts
 import android.content.Context
 import android.util.Log
 import androidx.core.util.AtomicFile
@@ -30,7 +36,7 @@ data class SavedState(
     val savedAtMillis: Long,
     val state: PursuitUiState,
 ) {
-    companion object { const val SCHEMA = 1 }
+    companion object { const val SCHEMA = 2 }
 }
 
 /** JSON settings for the save file. Shared with the round-trip test. */
@@ -51,7 +57,7 @@ class StateStore(context: Context) {
     fun load(nowMillis: Long = System.currentTimeMillis()): PursuitUiState? {
         if (!file.baseFile.exists()) return null
         return try {
-            val saved = json.decodeFromString(SavedState.serializer(), file.readFully().decodeToString())
+            val saved = decode(file.readFully().decodeToString())
             restore(saved, nowMillis)
         } catch (e: Exception) {
             Log.e(TAG, "Saved state unreadable; moved aside and starting fresh", e)
@@ -77,6 +83,27 @@ class StateStore(context: Context) {
         private const val TAG = "StateStore"
         private const val FILE_NAME = "pursuit-state.json"
 
+        private fun decode(text: String): SavedState {
+            val root = stateJson.parseToJsonElement(text)
+            val schema = ((root as? JsonObject)?.get("schema") as? JsonPrimitive)?.intOrNull ?: 1
+            return stateJson.decodeFromJsonElement(SavedState.serializer(), if (schema < 2) withSharedLibrary(root) else root)
+        }
+
+        /** Saves from before schema 2 name lifts by the first library's ids; they become the engine's. */
+        private fun withSharedLibrary(e: JsonElement, key: String = ""): JsonElement {
+            fun id(x: JsonElement) = if (x is JsonPrimitive && x.isString) LegacyLifts.ids[x.content]?.let { JsonPrimitive(it) } ?: x else x
+            return when (e) {
+                is JsonArray -> JsonArray(if (key in LIFT_LISTS) e.map(::id) else e.map { withSharedLibrary(it, if (key == "workoutExercises") "lift" else "") })
+                is JsonObject -> JsonObject(e.entries.associate { (k, v) ->
+                    val to = if (key in LIFT_MAPS) LegacyLifts.ids[k] ?: k else k
+                    to to if (k == "catalogId" || k == "exerciseId" || (k == "id" && key == "lift")) id(v) else withSharedLibrary(v, k)
+                })
+                else -> e
+            }
+        }
+        private val LIFT_LISTS = setOf("favoriteExerciseIds", "bannedExerciseIds")
+        private val LIFT_MAPS = setOf("pinnedSetupNotes", "recordProfiles")
+
         /** The save file format. A backup file is exactly this. */
         fun encode(state: PursuitUiState, nowMillis: Long): ByteArray =
             stateJson.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = nowMillis, state = state)).encodeToByteArray()
@@ -87,7 +114,7 @@ class StateStore(context: Context) {
          */
         fun decodeBackup(bytes: ByteArray, nowMillis: Long): PursuitUiState {
             val saved = try {
-                stateJson.decodeFromString(SavedState.serializer(), bytes.decodeToString())
+                decode(bytes.decodeToString())
             } catch (e: Exception) {
                 throw BackupException("That file isn't a Pursuit Iron backup")
             }

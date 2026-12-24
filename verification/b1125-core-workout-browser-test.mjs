@@ -72,12 +72,12 @@ try{
     assert.match(await text(),/Logged/,'the saved workout is in History');
 
     // A cycle and an Auto Coach plan from the same builder.
-    await tap(/^Plan$/);await until(/Edit program/);await tap(/^Program actions/);await tap(/^New program/);await build('Cycle');
+    await tap(/^Plan$/);await until(/Edit program/);await tap(/^Program actions/);await tap(/^Create a program/);await build('Cycle');
     assert.match(await text(),/Fixed cycle/);
-    await tap(/^Program actions/);await tap(/^New program/);await build('Auto Coach');
+    await tap(/^Program actions/);await tap(/^Create a program/);await build('Auto Coach');
     assert.match(await text(),/Auto Coach/);
-    await tap(/^Program actions/);await tap(/^All programs/);await until(/Programs/);
-    assert.equal((await text()).match(/SAVED|ACTIVE/g)?.length,3,'all three plans are in the library');
+    await tap(/^Program actions/);await tap(/^Your programs/);await until(/Current · /);
+    assert.equal(await page.$$eval('[aria-label^="Options for "]',x=>x.length),3,'all three programs are saved');
     assert.deepEqual(errors,[]);
     console.log('PASS b1125 core workout: onboarding → program, start, log, next set from last load, finish, save, History; cycle and Auto Coach created; no demo routines.');
 }catch(e){

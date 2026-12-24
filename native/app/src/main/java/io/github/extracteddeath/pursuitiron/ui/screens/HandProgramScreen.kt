@@ -350,9 +350,13 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
                         if (has) Icon(Icons.Filled.Check, contentDescription = "Added") else if (!one) Icon(Icons.Filled.Add, contentDescription = "Add")
                     }
                 }
-                if (shown.isEmpty()) item {
-                    val hidden = inPart.size
-                    Text("No exercise matches." + if (hidden > 0) " $hidden need equipment your gym doesn't have." else "", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp))
+                // A search never hides a match without saying so.
+                val hidden = inPart.size - shown.size
+                if (shown.isEmpty() || query.isNotBlank() && hidden > 0) item {
+                    Text(listOfNotNull(
+                        "No exercise matches.".takeIf { shown.isEmpty() },
+                        "${if (hidden == 1) "1 match needs" else "$hidden matches need"} equipment your gym doesn't have. Turn off “Only what my gym has” to see ${if (hidden == 1) "it" else "them"}.".takeIf { hidden > 0 },
+                    ).joinToString(" "), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp))
                 }
             }
         }

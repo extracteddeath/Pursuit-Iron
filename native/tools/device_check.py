@@ -514,16 +514,18 @@ if tap('#builder_by_hand', settle=5):
     # Sheets and dialogs have no test tags to find, only their words.
     tap('#hand_add_lifts', settle=4)
     tap('Search exercises'); adb('shell', 'input', 'text', 'leg%sextension'); time.sleep(3)
-    tap('Leg Extension', settle=6)
+    expect('a search says what the gym hides', "equipment your gym doesn't have")
+    adb('shell', 'input', 'keyevent', *['KEYCODE_DEL'] * 14); adb('shell', 'input', 'text', 'barbell%scurl'); time.sleep(3)
+    tap('Barbell Curl', settle=6)
     shot('by-hand-picker')
     tap('Done', settle=3)
-    if tap('#hand_lift_leg_extension', scroll=4, settle=3):
+    if tap('#hand_lift_.*', scroll=4, settle=3):
         tap('More Sets', settle=3)
         shot('by-hand-lift')
         tap('Done', scroll=4)
     tap('#hand_save_button', settle=30)
     shot('by-hand-saved')
-    expect('the program written by hand is current', 'SekuFit', 'Leg Extension', '4 × ')
+    expect('the program written by hand is current', 'SekuFit', 'Barbell Curl', '4 × ')
     tap('#plan_program_switcher_card', scroll=0, settle=4)
     shot('your-programs')
     tap('Delete SekuFit', settle=3)

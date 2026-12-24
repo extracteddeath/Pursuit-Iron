@@ -14,7 +14,8 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
-import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
+import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
+import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
@@ -1004,6 +1005,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
+        // Archive or delete a saved plan, as the web's Your programs does: the
+        // current one gives way to another first, and the only one stays.
+        // Workouts stay in history. planId is the plan selected afterwards.
+        removePlan:async({planId,action='delete'}={})=>{
+            if(!['archive','delete'].includes(action))return {status:'plan_not_removed',reason:'INVALID_REMOVAL'};
+            const r=await removeProgram(session,await session.read(),planId,action);
+            return r.ok?{status:'plan_removed',action,planId:(await session.read())?.selectedPlanId??null}:{status:'plan_not_removed',reason:'REMOVAL_REFUSED',message:r.text};
+        },
+        undoRemovePlan:async({planId}={})=>{const r=await undoProgramChange(session,planId);return r.ok?{status:'plan_restored',planId}:{status:'plan_not_restored',message:r.text};},
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
         // one call: select it, review the reconstruction, accept it. Restart and
         // duplicate make a new plan (planId), which is then selected, as on the
@@ -1081,7 +1091,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // A program written by hand (hand-program.mjs): what is wrong with a draft,
         // saving it as the active program, a saved program as a draft to change,
         // and what a lift starts with when it is added.
-        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft)}),
+        // supersets: for each day, whether each lift could alternate with the next.
+        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft),
+            supersets:(draft?.days??[]).map(d=>(d.lifts??[]).map((l,i,all)=>handSupersetAllowed(l,all[i+1])))}),
         saveHandProgram:async draft=>{
             const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision}),reg=dash?.registry;
             return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);

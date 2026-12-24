@@ -530,6 +530,7 @@ fun PursuitIronRoot(
                     ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
                         uiState = uiState,
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        programDetail = viewModel::programDetail,
                         onBack = viewModel::closeOverlay,
                         onSelectBlockTab = viewModel::selectProgramBlockTab,
                         onSelectDay = viewModel::selectEditorDay,
@@ -1258,6 +1259,7 @@ private fun MainTabHost(
             AppTab.You -> YouScreen(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                you = viewModel.engineYou.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },

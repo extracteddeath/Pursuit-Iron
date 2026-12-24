@@ -215,10 +215,10 @@ for i in range(12):
         expect('the advanced option on the last step', 'Advanced options')
         expect('the main lifts on the last step', r'Bench press 2× · Squat 1× · Deadlift 1×')
         # The last step: the engine's own program, before it is created.
-        if find('Your program', wait=60, scroll=8):
+        if find('Sets each week', wait=60, scroll=8):
             adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
-            expect('the program before it is created', 'Week 1', r'\d+ lifts · \d+ sets · about \d+ min')
+            expect('the program before it is created', r'Week 1 · \w+', r'\d+ lifts · \d+ sets · \d+ min')
         else:
             problems.append('no program on the last step')
 shot('today-building')
@@ -504,7 +504,7 @@ if on != 'false':
 back(); tap(TABS['plan'])
 tap('#plan_edit_split_menu_button')
 shot('plan-menu')
-tap('#plan_split_new', settle=6)
+tap('Create a program', settle=6)
 shot('create-a-program')
 if tap('#builder_by_hand', settle=5):
     shot('by-hand-empty')

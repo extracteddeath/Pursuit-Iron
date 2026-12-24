@@ -1532,8 +1532,13 @@ function planAutomaticCycleBodyRest(input,options={}){
     // built by the original construction when the Builder rules could not
     // build it. Replays of its weeks (Optimize, Refresh, renewals) use the
     // construction the fresh recipe reaches, so the kept weeks stay buildable.
+    // A replay that builds under the Builder rules stands (an edit's
+    // reconstruction keeps the Builder's own doses); otherwise the fresh
+    // recipe decides as above.
     if(input?.visitBalance==='session_budget_v1'&&!options.personalPhaseSource&&
         REPLAY_FIELDS.some(k=>Array.isArray(input[k])&&input[k].length)){
+        const kept=planAutomaticCycleOnce(input,options);
+        if(kept.status==='cycle_constructed_for_review')return kept;
         const fresh={...input};for(const k of REPLAY_FIELDS)delete fresh[k];
         if(planAutomaticCycleOnce(fresh,options).status!=='cycle_constructed_for_review'){const {visitBalance,coverageSharePermille,...rest}=input;input=rest;}
     }

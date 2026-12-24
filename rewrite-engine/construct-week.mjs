@@ -534,7 +534,8 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     function trial(o,n){
         // Last week's placement of a balance-only visit is the roster now.
         if(o.balanceOnly&&!o.requiredSets&&!(input.rosterFirst===true&&o.retained))return null;
-        if(o.fillOnly&&!filling&&!pairAll)return null;
+        // Fill-only work never opens a day, except a row the week must keep.
+        if(o.fillOnly&&!filling&&!pairAll&&!(o.requiredSets>0))return null;
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;

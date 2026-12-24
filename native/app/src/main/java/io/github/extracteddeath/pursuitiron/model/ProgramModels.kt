@@ -261,6 +261,21 @@ data class RankedSplitOption(
     val isRecommended: Boolean,
 )
 
+/** The builder's advanced options, as on the web. Muscle keys are the engine's ids. */
+@Serializable
+data class AdvancedOptions(
+    val balanceSessions: Boolean = true,
+    val forearmsOnLower: Boolean = true,
+    val tricepsOnLower: Boolean = true,
+    val straightSets: Boolean = false,
+    val warmups: Boolean = true,
+    val pairing: String = "none",
+    val flatRamp: Boolean = false,
+    val maxAccessorySets: Int? = null,
+    val sessionCaps: Map<String, Int> = emptyMap(),
+    val minimumSets: Map<String, Int> = emptyMap(),
+)
+
 @Serializable
 data class ProgramConstraints(
     val daysPerWeek: Int = 5,
@@ -272,8 +287,6 @@ data class ProgramConstraints(
     val autoCoachEnabled: Boolean = true,
     val volumeStyle: TrainingVolume = TrainingVolume.Standard,
     val deloadAtEndOfBlock: Boolean = true,
-    val adaptExercisesPerPhase: Boolean = true,
-    val adaptTrainingSplit: Boolean = false,
     val muscleFocus: Map<MuscleGroupOption, MuscleFocusState> = emptyMap(),
     val flexibleSchedule: Boolean = false,
     val trainingWeekdays: Set<Int> = setOf(1, 2, 4, 5, 6),
@@ -285,6 +298,7 @@ data class ProgramConstraints(
     val compoundRestSec: Int = 180,
     val isolationRestSec: Int = 75,
     val autoSetRepTargets: Boolean = true,
+    val advanced: AdvancedOptions = AdvancedOptions(),
     /** An explicit ceiling the lifter chose, in 5-minute steps from 20. Null = use the range. */
     val customMaxMinutes: Int? = null,
 ) {

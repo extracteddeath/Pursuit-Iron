@@ -12,6 +12,7 @@ import io.github.extracteddeath.pursuitiron.engine.keeping
 import io.github.extracteddeath.pursuitiron.engine.forToday
 import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import io.github.extracteddeath.pursuitiron.model.AdvancedOptions
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExperienceLevel
@@ -166,6 +167,36 @@ class EngineBuilderTest {
       engine.start(bundle)
       assertNull(engine.createProgram(three))
       assertEquals(10, engine.today().program!!.weeks)
+    }
+  }
+
+  /** Every advanced option changes the engine's request, and the ones that don't fit the program are left out. */
+  @Test
+  fun advancedOptionsReachTheEngine() = runBlocking {
+    val every = AdvancedOptions(balanceSessions = false, forearmsOnLower = false, tricepsOnLower = false, straightSets = true, warmups = false,
+      flatRamp = true, maxAccessorySets = 3, sessionCaps = mapOf("chest" to 6), minimumSets = mapOf("biceps" to 6))
+    fun fixed(goal: TrainingGoal, deload: Boolean = false, options: AdvancedOptions = every) = BuilderDraft(
+      mode = ProgramMode.CustomProgram, split = ProgramSplit.FullBody, goal = goal,
+      constraints = ProgramConstraints(daysPerWeek = 3, blockWeeks = 3, deloadAtEndOfBlock = deload, advanced = options))
+    fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      suspend fun choices(d: BuilderDraft) = engine.call("builderRequest", request(d).toJson()).toString()
+      val sent = choices(fixed(TrainingGoal.Hypertrophy))
+      for (x in listOf("\"spreadSessions\":false", "\"forearmsOnLower\":false", "\"allowTricepsOnLower\":false", "\"strengthStyle\":\"straight_curve\"", "\"includeWarmups\":false",
+        "\"weeklyVolumeRamp\":\"flat\"", "\"maximumAccessorySets\":3", "\"directSessionCaps\":{\"chest\":6}", "\"directMinimumSets\":{\"biceps\":6}"))
+        assertTrue("$x in ${sent.take(2500)}", sent.contains(x))
+      // Another goal, or a deload week: the program still builds, without the options that don't fit it.
+      for (d in listOf(fixed(TrainingGoal.Strength), fixed(TrainingGoal.Hypertrophy, deload = true))) {
+        val o = request(d).options
+        assertEquals(listOf(false, null, emptyMap<String, Int>()), listOf(o.flatRamp, o.maxAccessorySets, o.sessionCaps))
+        val answer = engine.previewProgram(request(d))
+        assertTrue(answer.toString(), answer is PlanPreview.Ready)
+      }
+      // The same sets every week, in the program itself.
+      val flat = engine.previewProgram(request(fixed(TrainingGoal.Hypertrophy, options = AdvancedOptions(flatRamp = true))))
+      assertTrue(flat.toString(), flat is PlanPreview.Ready)
+      assertEquals(1, (flat as PlanPreview.Ready).weeks.weeks.map { it.planned }.toSet().size)
     }
   }
 

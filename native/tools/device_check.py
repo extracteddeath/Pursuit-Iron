@@ -181,7 +181,12 @@ for i in range(12):
     if find('#floating_start_fab', wait=1):
         break
     shot(f'builder-{i + 2}')
+    if find('Constraints & deload', wait=1):
+        # Advanced options, opened: main lifts as straight sets.
+        if tap('#builder_advanced_toggle', scroll=8) and tap('#adv_loading_1', scroll=6):
+            shot('builder-advanced')
     if find('#review_edit_rules', wait=1):
+        expect('the advanced option on the last step', 'Advanced options')
         # The last step: the engine's own program, before it is created.
         if find('Your program', wait=60, scroll=8):
             shot('builder-program')

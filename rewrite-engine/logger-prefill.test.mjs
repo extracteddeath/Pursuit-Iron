@@ -22,4 +22,7 @@ test('more reps than last time start lighter; fewer keep the weight',()=>{
     assert.equal(load(was(150,5,2),[150]),150,'nothing lighter: the same weight');
     assert.equal(load(was(100,8,2)),100);
     assert.equal(load(was(100,15,2)),100);
+    assert.equal(load(was(95,8,null)),95,'a set logged without an effort rating keeps its weight');
+    assert.equal(load(was(95,8,1)),95,'the same reps keep the weight, harder or not');
+    assert.equal(load(was(150,5,null)),135);
 });

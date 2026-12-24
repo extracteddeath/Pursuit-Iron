@@ -50,7 +50,7 @@ function validFirstStrengthDiscovery(ex,input){
     const top=scheme!==undefined;
     if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
         scheme.sets!==work.length:
-        !validProgressionContext(context)||context.phase==='recovery'||
+        !validProgressionContext(context)||
         !['double','linear','dynamic'].includes(context.method)||
         context.sets!==work.length)return false;
     return work.every((t,i)=>{
@@ -72,7 +72,6 @@ function validUnsetLoadExercise(ex,input){
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         (['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||manual&&['primary_strength','secondary_strength'].includes(ex.role))&&
         validProgressionContext(context)&&(bodyweight?context.method==='ladder':['double','dynamic','linear'].includes(context.method))&&
-        context.phase!=='recovery'&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
         !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&
@@ -678,6 +677,8 @@ export function reviewManualWarmupChange(state,q){
     return refuse('ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
 }
 // Reorder whole, unstarted ordinary slots, not row identities or prescriptions.
+// Any straight-set lift can move, main lifts included: the lifter decides the
+// order of what's left. Schemes, techniques, groups and started lifts stay put.
 export function reviewLiveExerciseOrder(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='direction,slotId'||!key(q.slotId)||![-1,1].includes(q.direction)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
@@ -686,7 +687,7 @@ export function reviewLiveExerciseOrder(state,q){
     if(i<0||j<0||j>=slots.length)return refuse('LIVE_ORDER_ADJACENT_SLOT_REQUIRED');
     const eligible=slot=>{
         const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.freestyle?workoutExerciseBySlot(state,slot):state.issuance.exercises.find(e=>e.identity.slotId===slot);
-        return (ex?.role==='hypertrophy_isolation'||state.issuance.freestyle&&ex?.role==='hypertrophy_compound')&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
+        return ['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex?.role)&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
             !ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&!ex.strengthScheme&&!ex.manualEffort&&
             !ex.progressionContext?.straightCurve&&!state.executionGroups?.some(g=>g.optionIds.includes(slot))&&
             !state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slot)&&
@@ -1018,7 +1019,7 @@ function validateLiveSetAddition(state,r){
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
     if(state?.status!=='active'||r?.status!=='live_set_addition_review'||r.policyVersion!=='manual-supplemental-set-v1'||
         r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||!key(slot)||!ex||![undefined,true].includes(r.outsidePlan)||
-        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.amplifierHold||
         ex.amplifierReentry||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||
         ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||ex.progressionContext?.straightCurve||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||state.issuance.peakEvent||

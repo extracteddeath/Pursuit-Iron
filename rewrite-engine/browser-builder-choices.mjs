@@ -178,6 +178,9 @@ export function unresolvedBuilderAnchors(q){
 // exercise-count gap between days (construct-week visitBalance). Saved
 // recipes without this field keep their original construction.
 const SESSION_VISIT_BALANCE='session_budget_v1';
+// They also order each day by muscle (prescription-policy), focus muscles
+// first; without the field a day's accessories stay in catalog order.
+const EXERCISE_ORDER='by_muscle_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !BUILDER_OPERATIONS.includes(q.operation)||
@@ -192,7 +195,7 @@ export function normalizeBuilderChoices(q){
             !BUILDER_PRIORITY_LEVELS.includes(v))||
         !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
         (q.automaticPairing!==undefined&&!['none','ordered_sequence','superset'].includes(q.automaticPairing)||q.automaticPairing==='superset'&&!q.allowSupersets)||
-        !['liveAdjustmentEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
+        !['liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
         !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
@@ -321,8 +324,9 @@ export function normalizeBuilderChoices(q){
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
+        ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

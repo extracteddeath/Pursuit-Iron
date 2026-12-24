@@ -78,7 +78,9 @@ function NewGym(v){
 export function render(v){
     const back=h('button',{type:'button',className:'nx-round','aria-label':'Back',onClick:()=>v.$go('back')},
         h('svg',{width:22,height:22,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('path',{d:'M15 6l-6 6 6 6'})));
-    if(!v.activeGyms)return h(Fragment,null,h(Header,{title:'Gyms & equipment'},back),h(Scroll,null,h('div',{className:'nx-empty'},v.defTxt)));
+    if(!v.activeGyms)return h(Fragment,null,h(Header,{title:'Gyms & equipment'},back),h(Scroll,null,v.noGym?h('section',{className:'nx-gyms-card'},h('div',{className:'t'},'Set up your gym'),
+        h('div',{className:'s'},'Programs only use what your gym has. Start from a preset, then turn off what it lacks.'),
+        h('button',{type:'button',className:'nx-btn','data-full':'',onClick:v.openAdd},'Add your gym')):h('div',{className:'nx-empty'},v.defTxt)),NewGym(v));
     return h(Fragment,null,
         h(Header,{title:'Gyms & equipment'},back),
         h(Scroll,null,v.fitNotice,Switcher(v),Profile(v),Equipment(v),Stock(v),Archive(v)),

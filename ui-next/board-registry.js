@@ -139,6 +139,7 @@ export const LAYOUT_MODULES={
     Exercises:()=>import('./layouts/Exercises.js'),
     Gyms:()=>import('./layouts/Gyms.js'),
     LiftInfo:()=>import('./layouts/LiftInfo.js'),
+    Lineup:()=>import('./layouts/Lineup.js'),
     Progress:()=>import('./layouts/Progress.js'),
     You:()=>import('./layouts/You.js')
 };

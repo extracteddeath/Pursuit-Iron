@@ -20,7 +20,7 @@ import {GEAR_PRESETS,gearExclusions} from './gym-gear.mjs';
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
 export const ADV_DEFAULTS=Object.freeze({spreadSessions:true,forearmsOnLower:true,blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
     allowBodyweight:true,allowTricepsOnLower:true,strengthStyle:'top_backoff',includeWarmups:true,equipment:'full',
-    weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:false,adaptiveRestEnabled:false,readinessMode:'off'});
+    weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:true,lighterLoadsEnabled:false,adaptiveRestEnabled:false,readinessMode:'off'});
 export const EQUIPMENT_PRESETS=Object.freeze({
     full:{label:'Full gym',list:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','pullup_bar']},
     standard:{label:'Commercial basics',list:['barbell','bench','rack','dumbbell','machine','cable']},
@@ -67,7 +67,7 @@ export function builderRequest(draft){
         automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
         ...(A.weeklyVolumeRamp==='flat'?{weeklyVolumeRamp:'flat'}:{}),...(A.maximumAccessorySets!=null?{maximumAccessorySets:A.maximumAccessorySets}:{}),
         ...(A.directMinimumSets?{directMinimumSets:{...A.directMinimumSets}}:{}),...(A.readinessMode!=='off'?{readinessMode:A.readinessMode}:{}),
-        ...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),
+        ...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.liveAdjustmentEnabled&&A.lighterLoadsEnabled?{lighterLoadsEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),
         ...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
         split:null,count:S.days,phases:isNamed?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:authored??phases.map(([phase,weeks])=>{
             const style=rotate&&({strength_accumulation:A.strengthBlock,intensification:A.intenseBlock,peak:A.peakBlock})[phase];

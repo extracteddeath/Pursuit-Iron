@@ -188,3 +188,19 @@ test('focused ULPPL at 60–90 minutes trains each focus muscle beyond one visit
         assert.ok(shared*10>=Math.max(a.size,b.size)*9,`weeks ${i} and ${i+1} share ${shared} of ${Math.max(a.size,b.size)}`);
     }
 });
+// Haiden, Dec 24: "it's not creating good programs". Accessories were in
+// alphabetical order: crunches straight after squats, flies after triceps.
+test('new plans train big muscles first, core last, and focus muscles ahead of the rest',()=>{
+    const direct=id=>Object.entries(byId.get(id).muscles).filter(([,v])=>v.credit===1).map(([m])=>m);
+    const at=(s,m)=>s.exercises.map((e,i)=>e.prescription.role==='hypertrophy_isolation'&&direct(e.exerciseId).includes(m)?i:-1).filter(i=>i>=0);
+    for(const w of build(choices()))for(const s of w.sessions){
+        const core=at(s,'core'),legs=[...at(s,'quads'),...at(s,'hamstrings')],chest=at(s,'chest'),arms=[...at(s,'triceps'),...at(s,'biceps')];
+        if(core.length)assert.ok(core[0]>=s.exercises.length-core.length,'core closes '+s.dayId);
+        if(core.length&&legs.length)assert.ok(Math.max(...legs)<core[0]);
+        if(chest.length&&arms.length)assert.ok(Math.max(...chest)<Math.min(...arms),'chest before arms on '+s.dayId);
+    }
+    let checked=0;
+    for(const w of build(choices({musclePriorities:{biceps:'high'}})))for(const s of w.sessions){
+        const b=at(s,'biceps'),rear=at(s,'rear_delts');if(b.length&&rear.length){checked++;assert.ok(Math.max(...b)<Math.min(...rear));}}
+    assert.ok(checked>0);
+});

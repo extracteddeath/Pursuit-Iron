@@ -4,7 +4,7 @@
 // and settings. Values come from adapters/You.js (render(vals)).
 import {createElement as h,Fragment} from 'react';
 import {Scroll} from '../kit.js';
-import {Badge,Ring,Wavy,Group,ActionRow,Header,gear} from './parts.js';
+import {Badge,Ring,Wavy,Group,ActionRow,Header,Waiting,gear} from './parts.js';
 
 export function render(v){
     const L=v.layout??{};
@@ -15,6 +15,7 @@ export function render(v){
                 h(Badge,{shape:'cookie9',size:64,bg:'var(--p)',fg:'var(--op)'},h('span',{className:'ini'},v.initial)),
                 h('div',{className:'b'},h('div',{className:'n emph'},v.name),h('div',{className:'s'},v.youSub)),
                 h('button',{type:'button',className:'nx-obtn',onClick:L.editProfile},'Edit')),
+            v.loading?h(Waiting,{label:'Loading your numbers',heights:[68,68,96,120]}):h(Fragment,null,
             h('div',{className:'nx-tiles'},(L.tiles??[]).map(t=>h('div',{key:t.l,className:'nx-tile'},h('div',{className:'v mono'},t.v),h('div',{className:'l'},t.l)))),
             h('button',{type:'button',className:'nx-ystd',onClick:L.standards,'data-you-standards':''},
                 h('div',{className:'top'},
@@ -26,7 +27,7 @@ export function render(v){
             h('section',{className:'nx-ymile'},
                 h('div',{className:'hd'},h('span',{className:'emph'},'Next milestone'),h('span',{className:'s'},L.mile?.count)),
                 h(Wavy,{progress:L.mile?.progress??0,label:'Workouts toward the next milestone'}),
-                h('div',{className:'tiles'},(L.mile?.tiles??[]).map(t=>h('div',{key:t.l},h('div',{className:'v emph'},t.v),h('div',{className:'l'},t.l))))),
+                h('div',{className:'tiles'},(L.mile?.tiles??[]).map(t=>h('div',{key:t.l},h('div',{className:'v emph'},t.v),h('div',{className:'l'},t.l)))))),
             h(Group,{label:'You'},(L.rows??[]).map(r=>h(ActionRow,{key:r.t,badge:r.badge,title:r.t,sub:r.s,trail:r.trail,onClick:r.go,danger:r.danger}))),
             v.deadOn&&h('div',{className:'nx-note','data-tone':'pc'},h('div',{className:'body'},v.deadMsg))));
 }

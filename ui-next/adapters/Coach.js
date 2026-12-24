@@ -81,6 +81,8 @@ export class CoachAdapter extends Adapter{
             return {t:phaseTitle(g.phase),bg:done||now?'var(--p)':'var(--schh)',bd:done||now?'none':'inset 0 0 0 1.5px var(--ov)',fg:now?'var(--p)':'var(--osv)',w:now?800:600};});
         const key=this.evidenceKey(),evidence=this.loadedKey===key?this.blockEvidence:null;
         if(key&&this.loadedKey!==key&&this.loadingKey!==key&&!this.closed)queueMicrotask(()=>void this.load());
+        // A dash means "nothing to show"; while it is being read, say so.
+        const none=key&&this.loadedKey!==key?'…':'—';
         const blockWeekIds=new Set(block.map(w=>w.id));
         const outstanding=plan.calendar?.entries?.filter(e=>blockWeekIds.has(e.weekId)&&['planned','issued'].includes(e.status));
         const remaining=evidence?.remaining??outstanding?.length??null;
@@ -135,10 +137,10 @@ export class CoachAdapter extends Adapter{
             changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
             reviewLbl:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Continue':'Review changes'):'Preview next block'):'Coaching options',review:()=>void review(),
             laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),
-            evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:'—',l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
-                {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):'—',l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
-                {v:evidence?.recordGroups==null?'—':String(evidence.recordGroups),l:'record groups this block'},
-                {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
+            evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:none,l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
+                {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):none,l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
+                {v:evidence?.recordGroups==null?none:String(evidence.recordGroups),l:'record groups this block'},
+                {v:hardMisses===null?none:String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
                 flip:()=>this.ctx.go('CoachManage')};}),

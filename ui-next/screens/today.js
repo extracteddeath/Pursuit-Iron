@@ -22,10 +22,11 @@ function FeelCard({session,rev,date,toast,onRefresh}){
         if(rev!=null&&date)whenFree(()=>session.readProfileDashboard({workspaceRevision:rev}),()=>live).then(d=>{
             if(live)setSaved(d?.status==='profile_dashboard_ready'?d.profile.dailyCheckIns.find(c=>c.date===date)??null:null);}).catch(()=>{});
         return ()=>{live=false;};},[session,rev,date]);
-    if(saved===undefined||!session?.reviewProfileChange)return null;
-    const card=feelCard(saved);
+    if(!session?.reviewProfileChange)return null;
+    // The card is there from the start; it can be answered once today's answer is read.
+    const card=feelCard(saved??null);
     const pick=async id=>{
-        if(busy||id===card.chosen)return;setBusy(true);
+        if(busy||saved===undefined||id===card.chosen)return;setBusy(true);
         const r=await session.reviewProfileChange({workspaceRevision:rev,type:'daily_checkin',value:feelCheckIn(id,date),previousEventId:saved?.eventId??null});
         const a=r?.approvalFingerprint?await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
         setBusy(false);

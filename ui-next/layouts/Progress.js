@@ -4,7 +4,7 @@
 // columns on a wide screen). Values come from adapters/Progress.js.
 import {createElement as h,Fragment} from 'react';
 import {Scroll} from '../kit.js';
-import {Badge,Ring,Header} from './parts.js';
+import {Badge,Ring,Header,Waiting} from './parts.js';
 
 const chev=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('path',{d:'M9 6l6 6-6 6'}));
 const medal=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
@@ -112,7 +112,7 @@ export function render(v){
         h(Header,{title:'Progress'}),
         h(Scroll,null,
             h('div',{className:'nx-seg',role:'tablist','aria-label':'Progress view','data-wide':v.$wide?'true':'false'},v.tabs.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on,'aria-checked':t.on,onClick:t.pick},t.t))),
-            tab==='ov'?ov:tab==='vol'?h(Fragment,null,Weekly(v),Muscles(v),v.timeOn&&h('section',{className:'nx-sec'},
+            v.loading?h(Waiting,{label:'Loading your progress',heights:[170,64,64,64,180]}):tab==='ov'?ov:tab==='vol'?h(Fragment,null,Weekly(v),Muscles(v),v.timeOn&&h('section',{className:'nx-sec'},
                 h('div',{className:'hd'},h('span',{className:'emph'},'Planned vs actual time')),
                 h('div',{className:'nx-gr'},v.timeRows.map(r=>h('div',{key:r.d,className:'nx-kv'},h('span',null,r.d),h('span',{className:'mono',style:{color:r.fg}},r.v+' ('+r.diff+')')))),
                 h('div',{className:'nx-foot-note'},v.timeNote))):

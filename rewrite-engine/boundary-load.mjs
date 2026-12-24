@@ -100,7 +100,13 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const observed=source.sets.filter(s=>s.status==='performed').sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
-    const eligible=!incomplete&&source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
+    // Bodyweight work has no lighter load to fall back to. When the last
+    // exposure fell short of the new target's reps plus reserve, hold the
+    // prescription at bodyweight and earn nothing: the lifter's reported
+    // effort in the workout is the adjustment.
+    const bodyweightShort=loadingMode==='bodyweight'&&
+        rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir);
+    const eligible=!bodyweightShort&&!incomplete&&source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
     // A complete lift within a shortened or interrupted session is still
     // real performance, but not comparable evidence for increasing phase
     // intensity. Use the ordinary conservative capacity bounds instead.
@@ -134,7 +140,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
             destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):taper?Math.floor(base*950/1000):limit);
     });
     if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
-        observed.some(r=>r.load!==0)||rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir)))
+        observed.some(r=>r.load!==0)))
         return fail('BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
     let selected;
     if(scheme){
@@ -180,7 +186,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         reason='STRENGTH_CURVE_CAPACITY_REDUCTION';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
         evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
-            intensificationEligible:intensifying,...(intensityHold?{intensityHold}:{}),taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
+            intensificationEligible:intensifying,...(intensityHold?{intensityHold}:{}),...(bodyweightShort?{bodyweightBelowTarget:true}:{}),taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
             priorEstimated1RM:capacity(observed[0])/3000,
             targetEstimatedDemand:selected[0]*(30+targetReps[0]+rows[0].rir)/3000,
             targetReps:targetReps[0],

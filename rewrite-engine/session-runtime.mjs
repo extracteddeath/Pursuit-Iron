@@ -1017,7 +1017,7 @@ function validateLiveSetAddition(state,r){
     const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
     if(state?.status!=='active'||r?.status!=='live_set_addition_review'||r.policyVersion!=='manual-supplemental-set-v1'||
-        r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||!key(slot)||!ex||
+        r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||!key(slot)||!ex||![undefined,true].includes(r.outsidePlan)||
         !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||
         ex.amplifierReentry||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||
         ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||ex.progressionContext?.straightCurve||

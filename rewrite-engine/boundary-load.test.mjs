@@ -297,3 +297,19 @@ test('a finished workout with some sets of the lift skipped transfers the logged
     assert.equal(reviewBoundaryLoads(req(recovery,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
     assert.equal(reviewBoundaryLoads(req(strength,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
 });
+test('a bodyweight lift short of a changed target holds bodyweight at the new reps',()=>{
+    const plank=context('hypertrophy_accumulation',2,[20,20],2,'ladder');
+    const missed=receipt(plank,[0,0],17,0);
+    const bw={kind:'exact',unit:'lb',loads:[0]};
+    // One more set at less reserve: nothing lighter exists, so hold and earn nothing.
+    const r=reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[missed]),
+        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'});
+    assert.equal(r.status,'progression_review',JSON.stringify(r));
+    assert.deepEqual(r.targets.map(t=>[t.load,t.reps,t.rir]),[[0,20,1],[0,20,1],[0,20,1]]);
+    assert.equal(r.evidence.bodyweightBelowTarget,true);
+    assert.equal(r.evidence.intensificationEligible,false);
+    // Added load on a bodyweight lift is still refused.
+    const loaded=receipt(plank,[10,10],20,2);
+    assert.equal(reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[loaded]),
+        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'}).reason,'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
+});

@@ -1430,7 +1430,7 @@ async function reviewProgramScheme(workspace,request,source){
     // minimums then can't be met on that day alone, every day's accessories
     // go back so the displaced work moves to other days. Strength rows and
     // logged weeks always stay exactly as they are.
-    const tiers=option?['exact','day','week']:['day','week'];
+    const tiers=['exact','day','week'];
     let result;
     // Clearing a scheme gives back the session length an earlier scheme
     // added to that day (the program's own minutes), when it still fits.
@@ -1480,6 +1480,11 @@ async function programSchemeAttempt(workspace,request,source,{q,option,construct
     for(const w of exact.weeks.slice(first)){
         w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.filter(e=>!released(s.dayId,e)).map(e=>e.slotId))])].sort(order);
         for(const s of w.sessions)for(const e of s.exercises)if(released(s.dayId,e)){
+            // The rebuilt week is checked against this one for lost sets: the
+            // lift starts at the scheme's own set count (5/3/1 is three), so
+            // only other lifts' sets count as lost.
+            if(option&&target(s.dayId,e)&&e.sets!==option.sets&&w.audit&&Number.isInteger(w.audit.workingSets)){
+                w.audit={...w.audit,workingSets:w.audit.workingSets+option.sets-e.sets};e.sets=option.sets;}
             w.protectedSlotIds=w.protectedSlotIds.filter(id=>id!==e.slotId);
             if(e.prescription.role.endsWith('_strength'))e.prescription.role='hypertrophy_compound';
             if(e.prescription.progressionSelection?.source==='manual')e.prescription.progressionSelection={...e.prescription.progressionSelection,source:'auto'};
@@ -5710,6 +5715,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             }
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
         }
+        // A Builder plan built at a share of its minimums records that share,
+        // so every rebuild of it (commit, edits, renewals) builds the same doses.
+        const share=result?.assumptions?.coverageSharePermille;
+        if(Number.isInteger(share)&&request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined)
+            request={...request,construction:{...request.construction,input:{...request.construction.input,coverageSharePermille:share}}};
         if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
             // A new recipe must describe the entire original block.
             // A partial swap must not claim the original block-wide
@@ -5737,6 +5747,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 ...(generatedPairReview?{generatedPairReview}:{}),
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
+                ...(Number.isInteger(result.assumptions?.coverageSharePermille)?{coverageSharePermille:result.assumptions.coverageSharePermille}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
                 ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}

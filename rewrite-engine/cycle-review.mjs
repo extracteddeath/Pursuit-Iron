@@ -1,0 +1,100 @@
+// What a cycle will create, for the review screen both apps show before a
+// plan is saved: sets each week (peak and deload marked), sets by muscle for
+// a chosen week against its range (minimum, target, ceiling), the lifts
+// behind each number with how much each one counts, and the audit's notes.
+// One view model from the program audit; web and Android render it as is.
+import {auditProgram} from './program-audit.mjs';
+
+const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
+    shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
+    forearms:'Forearms',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',adductors:'Adductors',abductors:'Abductors',
+    core:'Abs',traps:'Traps',neck:'Neck'});
+// Groups show one row; heads show its parts. Back always shows as its parts
+// (lats, upper back, lower back), never as a whole.
+export const REVIEW_GROUPS=Object.freeze({shoulders:['front_delts','side_delts','rear_delts']});
+const ORDER=Object.freeze(['chest','lats','upper_back','lower_back','shoulders','front_delts','side_delts','rear_delts','biceps','triceps',
+    'forearms','quads','hamstrings','glutes','calves','adductors','abductors','core','traps','neck']);
+const PHASE=Object.freeze({hypertrophy_accumulation:'Hypertrophy',mixed_accumulation:'Mixed',strength_accumulation:'Strength',
+    foundation:'Foundation',intensification:'Intensification',peak:'Peak',maintenance:'Maintenance',recovery:'Deload'});
+const INTENT=Object.freeze({full:'Full body',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',chest:'Chest',back_day:'Back',
+    shoulders:'Shoulders',arms:'Arms',chest_back:'Chest + Back',shoulders_arms:'Shoulders + Arms',torso:'Torso',limbs:'Limbs',glute:'Glutes',core_day:'Core'});
+const r1=n=>Math.round(n*10)/10;
+const sum=(xs,f)=>xs.reduce((n,x)=>n+f(x),0);
+// Plain words for each audit rule, as the review lists them.
+const NOTE={
+    WEEK_MUSCLE_LOW:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets, below its ${v.min}-set minimum`,
+    WEEK_MUSCLE_UNFAIR_SHARE:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets, short of its share of the time`,
+    WEEK_MUSCLE_HIGH:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets, above its ${v.max}-set ceiling`,
+    WEEK_NO_DIRECT_WORK:v=>`Week ${v.week}: no direct ${(LABEL[v.muscle]??v.muscle).toLowerCase()} work`,
+    WEEK_ONCE_A_WEEK:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} trained ${v.days} day${v.days===1?'':'s'}`,
+    WEEK_DAY_BALANCE:v=>`Week ${v.week}: days run from ${v.fewest} to ${v.most} sets`,
+    WEEK_PUSH_PULL_BALANCE:v=>`Week ${v.week}: pushing ${v.push} sets against pulling ${v.pull}`,
+    WEEK_QUAD_HAM_BALANCE:v=>`Week ${v.week}: quads ${v.quads} sets against hamstrings ${v.hamstrings}`,
+    BLOCK_VOLUME_DROPS:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} drops from ${v.from} to ${v.to} sets`,
+    BLOCK_TOTAL_DROPS:v=>`Week ${v.week}: total drops from ${v.from} to ${v.to} sets`,
+    BLOCK_ROSTER_CHANGED:v=>`Week ${v.week}: day ${String(v.dayId).slice(1)} changes lifts mid-block`,
+    CYCLE_PHASE_VOLUME_ORDER:v=>`${PHASE[v.phase]??v.phase} block averages ${Math.round(v.mean)} sets, more than the ${(PHASE[v.previousPhase]??v.previousPhase).toLowerCase()} block before it`,
+    DAY_OVER_TIME:v=>`Week ${v.week}: day ${String(v.dayId).slice(1)} runs ${v.minutes} of ${v.cap} minutes`,
+    DAY_MUSCLE_OVERLOAD:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets on day ${String(v.dayId).slice(1)}`,
+    DAY_MISSING_PATTERN:v=>`Week ${v.week}: day ${String(v.dayId).slice(1)} has no ${String(v.pattern??'').replace(/_/g,' ')}`,
+};
+const noteText=v=>(NOTE[v.rule]??(x=>`Week ${x.week??''}: ${x.rule}`))(v);
+
+function status(sets,range){
+    if(!range)return 'none';
+    if(sets<range.min-.01)return 'low';
+    if(sets>range.max+.01)return 'high';
+    return 'ok';
+}
+function row(key,m,heads){
+    const sets=r1(m.sets),range=m.range??null;
+    return {key,label:LABEL[key]??key,sets,direct:m.direct??0,days:m.days??0,range,status:status(sets,range),
+        lifts:(m.lifts??[]).map(l=>({exerciseId:l.exerciseId,name:l.name,day:Number(String(l.dayId).slice(1)),sets:l.sets,
+            credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct===true})),
+        ...(heads?{heads}:{})};
+}
+// A group row (shoulders): its own dose where the audit has one,
+// otherwise the sum of its parts, with the parts as heads.
+function groupRow(key,muscles){
+    const parts=REVIEW_GROUPS[key].filter(k=>muscles[k]).map(k=>row(k,muscles[k]));
+    if(!parts.length&&!muscles[key])return null;
+    const own=muscles[key];
+    if(own)return row(key,own,parts);
+    const ranged=parts.filter(p=>p.range);
+    const range=ranged.length?{min:r1(sum(ranged,p=>p.range.min)),target:r1(sum(ranged,p=>p.range.target)),max:r1(sum(ranged,p=>p.range.max))}:null;
+    const lifts=new Map();
+    for(const p of parts)for(const l of p.lifts){const k=l.exerciseId+'@'+l.day,x=lifts.get(k);
+        if(x){x.counts=r1(x.counts+l.counts);x.credit=r1(x.credit+l.credit);x.direct=x.direct||l.direct;}else lifts.set(k,{...l});}
+    const sets=r1(sum(parts,p=>p.sets));
+    return {key,label:LABEL[key],sets,direct:sum(parts,p=>p.direct),days:Math.max(0,...parts.map(p=>p.days)),range,status:status(sets,range),
+        lifts:[...lifts.values()].sort((a,b)=>b.counts-a.counts),heads:parts};
+}
+
+// plan: a reviewed plan (weeks with sessions and audits); catalog: EXERCISES.
+// week: index of the week whose muscles to show; byHead: the delts instead of Shoulders.
+export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null}={}){
+    const audit=auditProgram(plan,catalog,{constrained});
+    const weeks=audit.weeks.map((w,i)=>({index:i,week:w.week,phase:w.phase,phaseLabel:PHASE[w.phase]??w.phase,total:w.total,
+        taper:w.phase==='peak',deload:w.phase==='recovery',blockStart:i===0||audit.weeks[i-1].blockId!==w.blockId,limited:w.limited??null}));
+    const index=Math.max(0,Math.min(weeks.length-1,week|0)),w=audit.weeks[index];
+    const muscles=w?.muscles??{},rows=[];
+    for(const key of ORDER){
+        if(REVIEW_GROUPS[key]){
+            if(byHead)continue;
+            const g=groupRow(key,muscles);if(g)rows.push(g);continue;
+        }
+        const parent=Object.keys(REVIEW_GROUPS).find(g=>REVIEW_GROUPS[g].includes(key));
+        if(parent&&!byHead)continue;
+        const m=muscles[key];if(!m)continue;
+        // Muscles with no range and no work (abductors on most plans) stay out.
+        if(!m.range&&!(m.sets>0))continue;
+        rows.push(row(key,m));
+    }
+    const top=Math.max(1,...rows.map(r=>Math.max(r.sets,r.range?.max??0)));
+    return {status:'cycle_review_ready',ok:audit.violations.length===0,
+        weeks,maxTotal:Math.max(1,...weeks.map(x=>x.total)),selected:index,byHead,
+        days:(w?.days??[]).map(d=>({day:Number(String(d.dayId).slice(1)),dayId:d.dayId,label:INTENT[d.intent]??d.intent,sets:d.sets,minutes:d.minutes,
+            lifts:d.lifts.map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,reps:l.reps,rir:l.rir,main:/_strength$/.test(l.role??'')}))})),
+        muscles:rows,scale:top,
+        notes:audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))};
+}

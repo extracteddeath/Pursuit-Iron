@@ -15,7 +15,7 @@ export const LIFTS=Object.freeze([
         fits:['full','upper','push','shoulders','torso','shoulders_arms']}
 ]);
 // Sets of the first exposure by importance; later exposures are lighter.
-export const IMPORTANCE=Object.freeze([['priority','Priority',4],['normal','Normal',3],['maintain','Maintain',2]]);
+export const IMPORTANCE=Object.freeze([['priority','Priority',5],['normal','Normal',4],['maintain','Maintain',2]]);
 export const defaultLift=()=>({on:false,imp:'normal',n:1,variant:0});
 // Strength and Powerbuilding goals start with squat, bench (twice where two
 // days fit) and deadlift switched on, as the original generator always

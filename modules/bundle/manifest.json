@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-ZXH6WLHG.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-AKHR2EBT.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-I6ZJIF6W.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-YKNSI35J.js"
   },
   "inputs": {
-    "files": 510,
-    "aggregate": "54a61fdc8e547ad260ee0d7b09d2097c702039494f47ab1e211d5a9756575b11"
+    "files": 512,
+    "aggregate": "79dd8d8ca087662dc083e88e11581a6e20900f827f6ac4ce83b090e646f7d716"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -155,6 +155,7 @@
     "rewrite-engine/csv-history-import.mjs",
     "rewrite-engine/custom-exercise-catalog.mjs",
     "rewrite-engine/custom-lift.mjs",
+    "rewrite-engine/cycle-review.mjs",
     "rewrite-engine/discovery-trends.mjs",
     "rewrite-engine/double-progression.mjs",
     "rewrite-engine/draft-set-effort.mjs",
@@ -231,6 +232,7 @@
     "rewrite-engine/plan-transactions.mjs",
     "rewrite-engine/plan-weeks.mjs",
     "rewrite-engine/prescription-policy.mjs",
+    "rewrite-engine/program-audit.mjs",
     "rewrite-engine/program-detail-view.mjs",
     "rewrite-engine/program-integrity.mjs",
     "rewrite-engine/program-scenario.mjs",

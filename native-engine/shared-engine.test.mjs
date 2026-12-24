@@ -1222,3 +1222,29 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     assert.equal(mid.status,'workout_reviews_changed',JSON.stringify(mid));
     assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
 });
+
+test('a program written by hand is saved as written, trained through its deload, and edited as a new version',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a={})=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const lift=(exerciseId,sets,reps,o={})=>({exerciseId,sets,reps,rir:2,rest:120,method:'double',withNext:false,...o});
+    const draft={name:'By hand',goal:'both',weeks:2,deload:true,days:[
+        {label:'Push',lifts:[lift('barbell_bench',4,[3,5],{rest:180}),lift('pec-deck',3,[10,15])]},
+        {label:'Pull',lifts:[lift('lat-pulldown',3,[8,12]),lift('leg_extension',2,[10,15])]}]};
+    assert.equal((await ask('handProgramReview',{...draft,days:[]})).ready,false);
+    const saved=await ask('saveHandProgram',draft);assert.equal(saved.status,'hand_program_saved',JSON.stringify(saved));
+    const back=(await ask('handProgramDraft')).draft;
+    assert.deepEqual(back.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]),
+        draft.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]));
+    // Two weeks and the deload, with no weights saved in the gym.
+    for(let i=0;i<6;i++){
+        let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready','workout '+(i+1)+' '+JSON.stringify(w).slice(0,300));
+        for(let g=0;g<30;g++){const x=w.exercises.flatMap(e=>e.sets).find(x=>x.status==='pending'&&!x.done);if(!x)break;
+            w=x.kind==='working'?await ask('logSet',{rowId:x.rowId,load:x.target.load??x.start?.load??100,reps:5,rir:3}):await ask('skipSet',{rowId:x.rowId});
+            assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));}
+        await ask('finishWorkout');
+    }
+    back.days[1].lifts[0].sets=5;back.days[0].lifts.pop();back.name='By hand 2';
+    const next=await ask('saveHandProgram',back);assert.equal(next.status,'hand_program_saved');assert.notEqual(next.planId,saved.planId);
+    const now=(await ask('handProgramDraft')).draft;
+    assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
+});

@@ -274,7 +274,8 @@ export class WorkoutAdapter extends Adapter{
         // old planned target. Preserve the other fields and reported effort.
         if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
         // The shared prefill (rewrite-engine/logger-prefill.mjs), as Android's logger has it.
-        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals);
+        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals,
+            (this.wv?.actualEntryStock?.bySlotId?.[row.identity?.slotId]?.loads??[]).map(x=>x/100));
         return {w:f.load==null?'':num(f.load),r:String(f.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}

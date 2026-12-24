@@ -12,6 +12,7 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
@@ -368,7 +369,7 @@ function liveWorkoutView(s){
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
             done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
             // What the logger fills in for a set to do (the web logger's own rule).
-            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals)}:{})});
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals,(s.view.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
     }
     const next=w.rows.find(r=>r.status==='pending');
     const working=w.rows.filter(r=>r.kind==='working');
@@ -1074,6 +1075,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=reviewBuilderRequest(draft);
             return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
         },
+        // A program written by hand (hand-program.mjs): what is wrong with a draft,
+        // saving it as the active program, a saved program as a draft to change,
+        // and what a lift starts with when it is added.
+        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft)}),
+        saveHandProgram:async draft=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision}),reg=dash?.registry;
+            return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);
+        },
+        handProgramDraft:async()=>{const d=handDraftFromPlan((await session.read())?.view?.plan);return d?{status:'hand_draft_ready',draft:d}:{status:'hand_draft_unavailable'};},
+        handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // Builds and selects the program for a builder draft, exactly as the web
         // builder does: the same request, the same checks of the reviewed
         // program (equipment, time cap) and the same words when it can't.

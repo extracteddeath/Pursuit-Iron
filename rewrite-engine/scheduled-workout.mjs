@@ -984,7 +984,7 @@ function startWorkout(workspace,request,shadow){
                 temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
                 p.legacyLoadingConvention||manualTargets(p)||
                 !straightStrength&&!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
-                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||context.phase==='recovery'||
+                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||
                 (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
             const problem=checkKnownEvidence(identity,b.inventory.unit);

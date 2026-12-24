@@ -108,6 +108,10 @@ test('bodyweight-only progression refuses positive explicit calibration without 
     }
     const past={...receipt(0,10,2),identity:{...q.identity}};
     assert.equal(reviewProgression({...q,history:[past],calibrationLoad:10}).reason,'BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');
+    // Weight the lifter added on their own reads as bodyweight: the ladder goes on at bodyweight.
+    const added=reviewProgression({...q,history:[{...receipt(10,10,2),identity:{...q.identity}}]});
+    assert.equal(added.status,'progression_review',JSON.stringify(added));
+    assert.deepEqual(added.targets,reviewProgression({...q,history:[past]}).targets);
     const band={...request(),history:[],inventory:{kind:'exact',unit:'lb',loads:[10,20,30]}};
     for(const load of [0,25])assert.equal(reviewProgression({...band,calibrationLoad:load}).reason,'CALIBRATION_REQUIRED');
     assert.equal(reviewProgression({...band,calibrationLoad:20}).targets[0].load,20);

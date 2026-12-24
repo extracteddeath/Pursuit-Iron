@@ -3594,12 +3594,14 @@ async function reviewWorkoutReviewPreferences(workspace,request,source){
         ['adaptiveRestEnabled','lighterLoadsEnabled','liveAdjustmentEnabled']:['adaptiveRestEnabled','liveAdjustmentEnabled'];
     const readinessOnly=q&&Object.keys(q).join(',')==='readinessMode';
     // A continuous plan at its completed boundary still has future issuance.
-    // Permit only readiness metadata here; never rewrite an issued week,
-    // change live-adjustment permissions, or authorize a renewal implicitly.
+    // Permit only readiness metadata there; never change live-adjustment
+    // permissions or authorize a renewal implicitly.
     const futureContinuousReadiness=readinessOnly&&validContinuous(source.continuous)&&
         source.weeks.length>0&&source.weeks.every(w=>w.status==='completed');
-    if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||
-        (!source.weeks.some(w=>w.status==='planned')&&!futureContinuousReadiness)||request.targetPolicyVersion!==source.policyVersion||
+    // Mid-week is fine with no workout running: each workout reads these
+    // when it starts, and the week's prescription stays as issued.
+    if(workspace.activeWorkout||
+        (!source.weeks.some(w=>['planned','issued'].includes(w.status))&&!futureContinuousReadiness)||request.targetPolicyVersion!==source.policyVersion||
         source.futureBlockIntent||source.legacyPercentageMigration||
         source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal||
         pendingLegacyQueue(workspace,source)&&!source.legacyQueuedRenewal)

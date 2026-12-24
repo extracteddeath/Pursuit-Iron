@@ -139,8 +139,10 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+targetReps[i]+r.rir)):limit,
             destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):taper?Math.floor(base*950/1000):limit);
     });
-    if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
-        observed.some(r=>r.load!==0)))
+    // A bodyweight prescription stays at bodyweight. Weight the lifter added
+    // on their own is extra effort, not a load the plan takes over: the next
+    // exposure holds at bodyweight, and its reported effort adjusts it.
+    if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0))
         return fail('BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
     let selected;
     if(scheme){
@@ -162,7 +164,8 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     }else{
         selected=rows.map(()=>loadAtOrBelow(stock.loads,Math.min(...caps)));
     }
-    const minimums=rows.map((_,i)=>Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
+    const minimums=rows.map((_,i)=>loadingMode==='bodyweight'?0:
+        Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
     const blocked=selected.findIndex((n,i)=>n===null||n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||n<minimums[i]);
     if(blocked!==-1){
         // A straight prescription requires one load that satisfies every

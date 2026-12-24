@@ -1114,7 +1114,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                         reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};
                 calibrations.push({slotId,load,...(e.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
             }
-            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED'};
+            // A refusal names the lift and the engine's own reason where it has them.
+            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED',
+                ...(start?.detail?.slotId?{slotId:start.detail.slotId}:{}),
+                ...((start?.detail?.reviewed?.reason??start?.detail?.review?.reason)?{why:start.detail.reviewed?.reason??start.detail.review?.reason}:{})};
             const rd=start.request?.readiness;
             const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
             if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_started',reason:st?.reason??'START_REFUSED'};

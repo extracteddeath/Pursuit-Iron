@@ -1584,9 +1584,9 @@ try{
             return {text:section.innerText,targets:[...section.querySelectorAll('[data-outlook-target]')].map(e=>[e.dataset.outlookTarget,e.innerText]),
                 writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
         });
-        assert.ok(outlook.text.includes('0 completed, 0 skipped, 1 outstanding calendar sessions'));
-        assert.ok(outlook.text.includes('Estimated session duration: 17 min'));
-        assert.equal(outlook.targets.length,2);assert.ok(outlook.targets.every(x=>x[1].includes('4 direct planned sets')));
+        assert.ok(outlook.text.includes('1 workout to go'));
+        assert.ok(outlook.text.includes('About 17 min'));
+        assert.equal(outlook.targets.length,2);assert.ok(outlook.targets.every(x=>x[1].includes('4 sets')));
         assert.deepEqual(outlook.targets.map(x=>x[0]).sort(),['direct.biceps','direct.triceps']);
         assert.equal(outlook.writes,0);assert.equal(outlook.unchanged,true);
         await page.evaluate(()=>{const d=globalThis.__premium;d.tamper();d.mount('Main');});

@@ -45,6 +45,25 @@ function weekStrip(view,titleOf){
     });
 }
 
+// The planned outlook as the lifter reads it: where the week stands, about how
+// long today's workout runs, and today's direct sets per muscle in plain names,
+// largest first. Muscles with no direct sets are left out, and so is back as a
+// whole where its regions (lats, upper back, lower back) are listed.
+export function outlookView(o){
+    if(!o)return null;
+    const w=o.week,parts=['Week '+w.absoluteWeek];
+    if(w.completedCalendarSessions)parts.push(w.completedCalendarSessions+' done');
+    if(w.explicitlySkippedSessions)parts.push(w.explicitlySkippedSessions+' skipped');
+    parts.push(w.outstandingCalendarSessions+(w.outstandingCalendarSessions===1?' workout':' workouts')+' to go');
+    const entries=Object.entries(o.session.directMilliSets??{}).map(([id,n])=>[id.replace(/^direct\./,''),n/1000]).filter(([,n])=>n>0);
+    const regions=entries.some(([k])=>['lats','upper_back','lower_back'].includes(k));
+    const muscles=entries.filter(([k])=>!(regions&&k==='back')).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+        .map(([key,sets])=>({key,name:key.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase()),sets,text:sets+(sets===1?' set':' sets')}));
+    return {title:'Today\'s plan',week:parts.join(' · '),minutes:Math.ceil(o.session.auditedPlannedSeconds/60),
+        time:'About '+Math.ceil(o.session.auditedPlannedSeconds/60)+' min',muscles,
+        next:o.nextPlannedBlock?'Next block: '+phaseTitle(o.nextPlannedBlock.phase)+' from week '+o.nextPlannedBlock.absoluteWeek:null};
+}
+
 // A planned outlook must match the currently visible plan, date and session.
 // It is not observed volume or a readiness score.
 export function exactTodayOutlook(screen,result){
@@ -129,7 +148,7 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
-        primary:'Start workout',outlook:audited,
+        primary:'Start workout',outlook:audited,outlookView:outlookView(audited),
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

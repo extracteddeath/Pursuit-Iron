@@ -36,6 +36,17 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
         value.then(r=>{if(!r||r.reason!==undefined)drop();},drop);
         return value;
     };
+    // Moving between screens: the remembered screen is shown at once, and this
+    // checks it after the new screen has asked for its numbers and got them.
+    let checking=null;
+    const check=()=>checking??=new Promise(r=>setTimeout(r,60)).then(()=>enqueue(2,async()=>{
+        checking=null;const at=epoch,before=screen,r=await session.read();
+        if(!r||r.reason!==undefined||at!==epoch)return r;
+        const known=before&&await before.value.catch(()=>null);
+        if(known&&known.workspaceRevision!==r.workspaceRevision)changed();
+        screen={epoch,day:today(),at:now(),value:Promise.resolve(r)};
+        return r;
+    }));
     const view=(name,args,lane=1)=>{
         // The selected program isn't part of the revision.
         const key=JSON.stringify([name,args[0]??null,today(),session.lastRead?.()?.selectedPlanId??null]),known=kept.get(key);
@@ -48,7 +59,7 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
     };
     const wrap=(name,fn,ahead)=>{
         // read({fresh:true}) is an outright refresh: never the remembered screen.
-        if(name==='read')return o=>{if(o?.fresh===true&&!ahead)screen=null;return read(ahead?2:1);};
+        if(name==='read')return o=>{if(o?.check===true&&!ahead)return check();if(o?.fresh===true&&!ahead)screen=null;return read(ahead?2:1);};
         if(DIRECT.test(name))return (...a)=>fn.apply(session,a);
         if(VIEWS.has(name))return (...a)=>view(name,a,ahead?2:1);
         if(ahead)return async()=>({status:'read_ahead_only',reason:'READ_AHEAD_ONLY'});

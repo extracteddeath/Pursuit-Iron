@@ -104,7 +104,7 @@ class EngineBuilderTest {
       assertEquals("Bench press 2× · Squat 1× · Overhead press 1×", after.summary)
       val week = (engine.previewProgram(request(own)) as PlanPreview.Ready).weeks.weeks.first()
       after.days.forEachIndexed { i, (day, lifts) ->
-        val names = week.days[i].lifts.map { it.name }
+        val names = week.days[i].preview.map { it.first }
         if ("Overhead press" in lifts) assertTrue("$day: $lifts in $names", "Barbell Overhead Press" in names)
       }
       val often = engine.liftChoices(request(with(before.chosen + ("squat" to BuilderLift(on = true, perWeek = 3)))))

@@ -417,10 +417,14 @@ tap(TABS['you'])
 # Next-set coaching belongs to the program, and is still on after a restart.
 def coaching():
     tap('#you_settings_icon_button', settle=3)
-    if find('#settings_next_set_switch', wait=5, scroll=6) is None:
+    # Slow, short drags: a fling runs past the switch, and the screen's bottom edge is Android's own.
+    for _ in range(16):
+        at = find('#settings_next_set_switch', wait=0)
+        if at and at[1] < 1900:
+            break
+        adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '1200'); time.sleep(1)
+    else:
         problems.append('no next-set coaching switch')
-    # Clear of the bottom edge, where Android's own gestures take the tap.
-    adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '400'); time.sleep(2)
     return next((n.get('checked') for n in nodes() if n.get('resource-id', '').endswith('settings_next_set_switch')), None)
 
 

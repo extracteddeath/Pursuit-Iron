@@ -792,6 +792,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // (then the ordinary choice decides).
             ...(p.rosterFirst===true?{rosterFirst:true}:focusRaised.size&&(PRODUCTIVE.includes(p.phase)||p.phase==='peak')?{rosterFirstSoft:true}:{}),
             ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
+            ...(input.exerciseOrder==='by_muscle_v1'?{exerciseOrder:{policyVersion:'by_muscle_v1',
+                first:Object.keys(input.athlete.musclePriorities??{}).filter(m=>priorities[input.athlete.musclePriorities[m]]?.[1]>=3).sort(order)}}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
             ...(p.phase==='peak'&&(athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'||focusRaised.size)?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,

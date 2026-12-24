@@ -49,3 +49,11 @@ test('data changed outside this window: the first stale answer clears what is re
     assert.equal((await q.readGymDashboard({workspaceRevision:1})).reason,'VIEW_STALE');
     assert.equal((await q.read()).workspaceRevision,3);assert.equal((await q.readHistory({workspaceRevision:3})).revision,3);
 });
+test('moving between screens checks the remembered screen last, and notices a change made elsewhere',async()=>{
+    const s=fake(),q=queueSession(s);await q.read();s.elsewhere();
+    const check=q.read({check:true}),same=q.read({check:true}),view=q.readPlanUndo({workspaceRevision:2});
+    assert.equal((await q.read()).workspaceRevision,1,'at once');await view;
+    assert.equal((await check).workspaceRevision,2);assert.equal((await same).workspaceRevision,2);
+    assert.deepEqual(s.log.slice(1),['readPlanUndo','read'],'the screen first, then one check');
+    assert.equal((await q.read()).workspaceRevision,2);assert.equal(s.log.length,3);
+});

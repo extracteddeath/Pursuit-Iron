@@ -104,9 +104,10 @@ export function NextApp({session:engine,initial,initialRoute}){
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
     // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
     // recovery in flight). Retry for a few seconds instead of rendering an empty screen.
-    // Moving between screens may use the screen just read; any other refresh reads again.
-    const refresh=useCallback(async remembered=>{let s;
-        for(let i=0;i<40;i++){s=await session.read({fresh:remembered!==true});if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
+    // Moving between screens shows the screen just read and checks it once the new one
+    // has its numbers; any other refresh reads again first.
+    const refresh=useCallback(async moved=>{let s;
+        for(let i=0;i<40;i++){s=await session.read(moved===true?{check:true}:{fresh:true});if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
         screenRef.current=s;setScreen(s);return s;},[session]);
     const quickStartRef=useRef(null);
     const go=useCallback((name,params={})=>{

@@ -44,7 +44,7 @@ object EngineSwap {
    * it is based on. Its id has no slot, because the program didn't plan it.
    */
   fun custom(lift: CustomLift, base: CatalogLift): WorkoutExercise {
-    val like = ExerciseCatalog.toWorkoutExercise(ExerciseCatalog.sameLift(base.name) ?: ExerciseCatalog.findByIdOrName(null, base.name) ?: ExerciseCatalog.all.first())
+    val like = ExerciseCatalog.toWorkoutExercise(ExerciseCatalog.findByIdOrName(base.id, base.name) ?: ExerciseCatalog.all.first())
     val words = { s: String -> s.replace('_', ' ').replaceFirstChar { it.uppercase() } }
     val id = "added-" + lift.exerciseId.replace(':', '-')
     return like.copy(
@@ -61,7 +61,7 @@ object EngineSwap {
     val id = "${planned.slotId}>${option.exerciseId}"
     val words = { s: String -> s.replace('_', ' ').replaceFirstChar { it.uppercase() } }
     return planned.copy(
-      id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.sameLift(option.name)?.id,
+      id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.findByIdOrName(option.exerciseId)?.id,
       initials = option.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       equipment = option.equipment.joinToString(", ") { words(it) }, usesBarbell = catalog?.barbell ?: ("barbell" in option.equipment),
       primaryMuscles = catalog?.primaryMuscles?.map(words) ?: planned.primaryMuscles, secondaryMuscles = catalog?.secondaryMuscles?.map(words) ?: planned.secondaryMuscles,

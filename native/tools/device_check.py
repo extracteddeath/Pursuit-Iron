@@ -202,6 +202,7 @@ for i in range(12):
         expect('the main lifts on the last step', r'Bench press 2× · Squat 1× · Deadlift 1×')
         # The last step: the engine's own program, before it is created.
         if find('Your program', wait=60, scroll=8):
+            adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
             expect('the program before it is created', 'Week 1', r'\d+ lifts · \d+ sets · about \d+ min')
         else:
@@ -418,7 +419,11 @@ if said is None or 'done, week' not in said:
     problems.append(f'the waiting change: {said}')
 alive('finish')
 tap(TABS['exercises'])
-tap('Bench Press', settle=6)
+shot('library')
+expect('the engine\'s whole library', r'\b384\b')
+tap('#exercises_search_input'); adb('shell', 'input', 'text', 'bb%sbench'); back()
+shot('library-search')
+tap('Barbell Bench Press', settle=6)
 tap('Charts', settle=3)
 began = time.time()
 # 45 × 5: the engine rounds the estimate to 53, the phone's own rule says 52.

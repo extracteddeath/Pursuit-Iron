@@ -92,7 +92,7 @@ class PersistenceTest {
         assertTrue(notBackup is io.github.extracteddeath.pursuitiron.data.BackupException)
         val garbage = runCatching { StateStore.decodeBackup(byteArrayOf(0x50, 0x4b, 3, 4), 0L) }.exceptionOrNull()
         assertTrue(garbage is io.github.extracteddeath.pursuitiron.data.BackupException)
-        val newer = String(StateStore.encode(PursuitUiState(), 0L)).replaceFirst("\"schema\":1", "\"schema\":99")
+        val newer = String(StateStore.encode(PursuitUiState(), 0L)).replaceFirst("\"schema\":2", "\"schema\":99")
         val refused = runCatching { StateStore.decodeBackup(newer.encodeToByteArray(), 0L) }.exceptionOrNull()
         assertEquals("That backup is from a newer version of the app", refused?.message)
     }

@@ -29,17 +29,43 @@ abstract class BuildSharedEngine : DefaultTask() {
     }
   }
 }
+// The exercise library, written from the same engine's catalog.
+abstract class BuildExerciseCatalog : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+  @get:Internal abstract val repo: DirectoryProperty
+  @get:OutputDirectory abstract val outputDir: DirectoryProperty
+  /** Searches and what the engine finds, for the tests; not in the app. */
+  @get:OutputFile abstract val searches: RegularFileProperty
+  @get:Inject abstract val exec: ExecOperations
+  @TaskAction fun run() {
+    val out = outputDir.file("exercise-catalog.json").get().asFile
+    exec.exec {
+      workingDir = repo.get().asFile
+      commandLine("node", "native/tools/exercise-catalog.mjs", out.absolutePath, searches.get().asFile.absolutePath)
+    }
+  }
+}
 val repoRoot = rootDir.resolve("..")
+val buildExerciseCatalog = tasks.register<BuildExerciseCatalog>("buildExerciseCatalog") {
+  repo.set(repoRoot)
+  sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("native/tools/exercise-catalog.mjs"))
+  outputDir.set(layout.buildDirectory.dir("generated/exerciseCatalog"))
+  searches.set(layout.buildDirectory.file("generated/exercise-searches.json"))
+}
 val buildSharedEngine = tasks.register<BuildSharedEngine>("buildSharedEngine") {
   repo.set(repoRoot)
   sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("scripts/build-shared-engine.mjs"))
   outputDir.set(layout.buildDirectory.dir("generated/sharedEngine"))
 }
 androidComponents {
-  onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir) }
+  onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir)
+    variant.sources.resources?.addGeneratedSourceDirectory(buildExerciseCatalog, BuildExerciseCatalog::outputDir)
+  }
 }
 tasks.withType<Test>().configureEach {
-  dependsOn(buildSharedEngine)
+  dependsOn(buildSharedEngine, buildExerciseCatalog)
+  systemProperty("pursuit.exercise.searches", layout.buildDirectory.file("generated/exercise-searches.json").get().asFile.absolutePath)
   systemProperty("pursuit.engine.bundle", layout.buildDirectory.file("generated/sharedEngine/pursuit-engine.js").get().asFile.absolutePath)
   maxHeapSize = "2g"
   // Each test class runs its own copy of the engine, so classes can share the cores.

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -327,6 +329,9 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
     var mine by remember { mutableStateOf(true) }
     val inPart = remember(query, part) { ExerciseCatalog.search(query).filter { part == ExerciseCategory.All || it.category == part } }
     val shown = remember(inPart, mine, gym) { if (mine) inPart.filter { ExerciseCatalog.isAvailableInGym(it, gym) } else inPart }
+    // New results start from the best match, not where the last list was.
+    val list = rememberLazyListState()
+    LaunchedEffect(shown) { list.scrollToItem(0) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -339,7 +344,7 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
                 ExerciseCategory.entries.filterNot { it == ExerciseCategory.Today || it == ExerciseCategory.Favorites }.forEach { c -> SelectablePill(c.label, part == c, { part = c }, "hand_part_${c.name.lowercase()}") }
             }
             SwitchRow("Only what my gym has", null, mine, "hand_only_gym") { mine = it }
-            LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 28.dp)) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 28.dp)) {
                 items(shown, key = { it.id }) { ex ->
                     val has = ex.id in used
                     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !has) { onPick(ex.id) }.padding(vertical = 8.dp).testTag("hand_pick_${ex.id}"), verticalAlignment = Alignment.CenterVertically) {

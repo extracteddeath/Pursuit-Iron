@@ -10,8 +10,10 @@ package io.github.extracteddeath.pursuitiron.engine
 import android.content.Context
 import iron.shared.SharedEngine
 import iron.shared.SharedEngineException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface EngineStatus {
   data object Starting : EngineStatus
@@ -29,7 +31,8 @@ object EngineHost {
    * died, or a save failed) is closed and replaced by a fresh one opened from
    * the saved envelope. Throws when the device can't run it.
    */
-  suspend fun get(context: Context): SharedEngine = lock.withLock {
+  // Starting takes seconds: a screen that closes meanwhile must not throw it away.
+  suspend fun get(context: Context): SharedEngine = lock.withLock { withContext(NonCancellable) {
     engine?.takeIf { it.broken != null }?.let { runCatching { it.close() }; engine = null }
     engine ?: run {
       val app = context.applicationContext
@@ -38,7 +41,7 @@ object EngineHost {
       try { started.start(bundle) } catch (e: Exception) { started.close(); throw e }
       started.also { engine = it }
     }
-  }
+  } }
 
   suspend fun start(context: Context): EngineStatus = try {
     EngineStatus.Ready(get(context).availableMethods.size)

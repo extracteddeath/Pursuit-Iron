@@ -1608,6 +1608,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private fun checkHandDraft() {
         handJob?.cancel()
         handJob = viewModelScope.launch(Dispatchers.Default) {
+            // Typing asks once, when it pauses.
+            kotlinx.coroutines.delay(200)
             val draft = _uiState.value.handDraft ?: return@launch
             runCatching {
                 val engine = engine()

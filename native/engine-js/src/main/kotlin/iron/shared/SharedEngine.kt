@@ -8,8 +8,10 @@
 package iron.shared
 
 import java.security.SecureRandom
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -58,7 +60,7 @@ class SharedEngine(
     private set
 
   /** Loads the bundle and opens the saved workspace (a new empty one when nothing is saved). */
-  suspend fun start(bundle: String) = mutex.withLock {
+  suspend fun start(bundle: String) = whole {
     evaluate("$bundle\n;'loaded'")
     val saved = store.read()
     val answer = parse(evaluate("PursuitEngine.open(${literal(saved)}, ${literal(entropy())}, ${literal(today)})"))
@@ -68,13 +70,18 @@ class SharedEngine(
   }
 
   /** Calls one engine method. A committed change is saved before this returns. */
-  suspend fun call(method: String, arg: JsonElement? = null): EngineResult = mutex.withLock {
+  suspend fun call(method: String, arg: JsonElement? = null): EngineResult = whole {
     broken?.let { throw SharedEngineException("ENGINE_RESTART_REQUIRED", it) }
     val answer = parse(evaluate(
       "PursuitEngine.call(${literal(method)}, ${literal(arg?.toString())}, ${literal(entropy())})"))
     answer["saved"]?.jsonPrimitive?.contentOrNull?.let { save(it) }
     EngineResult(answer["result"], answer.error(), answer.message())
   }
+
+  // One call at a time, and always to its end: a screen that asks again cancels
+  // its last question, and stopping halfway would leave a change the engine has
+  // made unsaved. A question still waiting its turn is dropped.
+  private suspend fun <T> whole(work: suspend () -> T): T = mutex.withLock { withContext(NonCancellable) { work() } }
 
   private suspend fun evaluate(script: String): String =
     try { runtime.evaluate(script) } catch (e: Exception) {

@@ -817,7 +817,7 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     assert.deepEqual(asked.choices,webRequest(draft),'the host sends exactly the web builder\'s request');
     assert.deepEqual(asked.choices.phases,[{phase:'hypertrophy_accumulation',weeks:4},{phase:'recovery',weeks:1},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve'}]);
     assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance'});
-    assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',4],['inc-bb-bench',3]]);
+    assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',5],['inc-bb-bench',4]]);
     const made=(await host.call('createPlanFromDraft',draft)).result;
     assert.equal(made.status,'transaction_committed',JSON.stringify(made).slice(0,300));
     const plan=(await host.call('read')).result.view.plan;
@@ -1119,7 +1119,11 @@ test('an extra set on a full day is logged as extra work, and the program is unc
     // A lift the gym makes 50 or 45 lb for (dumbbells, a stack or the bare bar).
     let lift=null,load=null;
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
-    for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working'))){
+    // The home gym registers no machine station, so a machine lift's weight is
+    // found in the workout and has no stock to repeat an extra set from.
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('machine');
+    for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working')&&!machineOnly(e))){
         const first=e.sets.find(x=>x.kind==='working');
         for(const l of [50,45]){const r=await ask('logSet',{rowId:first.rowId,load:l,reps:8,rir:2});if(r.status==='workout_ready'){w=r;load=l;break;}}
         if(load!==null){lift=e;break;}

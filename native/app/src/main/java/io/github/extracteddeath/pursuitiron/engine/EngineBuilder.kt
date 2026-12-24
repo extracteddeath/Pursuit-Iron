@@ -25,7 +25,11 @@ import iron.shared.BuilderRequest
 /** The builder's last step: the engine's program, still being built, or why there is none. */
 sealed interface PreviewState {
   data object Checking : PreviewState
-  data class Ready(val weeks: iron.shared.PlanWeeks) : PreviewState
+  /** [review]: the shared cycle review (null when the engine couldn't draw it); [raised]: muscle keys the lifter asked more for. */
+  data class Ready(
+    val weeks: iron.shared.PlanWeeks, val review: iron.shared.CycleReview? = null,
+    val raised: Set<String> = emptySet(), val note: String? = null,
+  ) : PreviewState
   data class None(val why: String) : PreviewState
 }
 

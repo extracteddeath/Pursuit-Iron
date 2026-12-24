@@ -259,6 +259,7 @@ fun PursuitIronRoot(
                 onSave = { viewModel.completeOnboarding(null, null) },
                 enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                 onPreview = viewModel::previewBuilder,
+                onReviewWeek = viewModel::reviewWeek,
                 guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
                 onGuide = viewModel::guideBuilder,
                 finalCtaLabel = "Launch Pursuit Iron",
@@ -605,6 +606,7 @@ fun PursuitIronRoot(
                         onSave = viewModel::saveBuiltProgram,
                         enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                         onPreview = viewModel::previewBuilder,
+                onReviewWeek = viewModel::reviewWeek,
                         guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
                         onGuide = viewModel::guideBuilder,
                     )

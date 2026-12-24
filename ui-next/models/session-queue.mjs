@@ -16,7 +16,9 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
     async function drain(){
         if(running)return;running=true;
         try{for(let job;(job=lanes[0].shift()??lanes[1].shift()??lanes[2].shift());){
-            try{job.done(await job.run());}catch(e){job.fail(e);}
+            // "Stale" means the data moved on without us (another tab, a restore):
+            // what is remembered is old, so the screen's next try reads afresh.
+            try{const r=await job.run();if(/STALE/.test(String(r?.reason??'')))changed();job.done(r);}catch(e){job.fail(e);}
         }}finally{running=false;}
     }
     const enqueue=(lane,run)=>new Promise((done,fail)=>{lanes[lane].push({run,done,fail});void drain();});
@@ -24,6 +26,8 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
     // read before it. Views carry their workspace revision, so one already
     // under way for the old revision can't answer for the new one.
     const changed=()=>{epoch++;screen=null;kept.clear();};
+    // Another tab may have saved while this one was away.
+    globalThis.document?.addEventListener?.('visibilitychange',changed);
     const read=(lane=1)=>{
         if(screen&&screen.epoch===epoch&&screen.day===today()&&now()-screen.at<READ_MS)return screen.value;
         const at=epoch,value=enqueue(lane,()=>session.read());

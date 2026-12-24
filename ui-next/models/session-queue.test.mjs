@@ -10,7 +10,7 @@ function fake(){
     return Object.freeze({log,read:one('read',()=>({status:'training_screen_ready',workspaceRevision:revision})),lastRead:()=>({selectedPlanId:'p'}),
         readHistory:view('readHistory'),readGymDashboard:view('readGymDashboard'),readProfileDashboard:view('readProfileDashboard'),
         readPlanUndo:view('readPlanUndo'),log_set:one('log_set',()=>{revision++;return {status:'training_ready'};}),
-        broken:one('broken',()=>{throw Error('x');}),invalidateStartReview:()=>'now',setting:3});
+        elsewhere:()=>{revision++;},broken:one('broken',()=>{throw Error('x');}),invalidateStartReview:()=>'now',setting:3});
 }
 test('calls made together all succeed, once each, with nothing refused',async()=>{
     const s=fake(),q=queueSession(s),a={workspaceRevision:1};
@@ -42,4 +42,10 @@ test('an error reaches its caller only, and the rest goes on',async()=>{
 test('the day changing asks again',async()=>{
     let day='a';const s=fake(),q=queueSession(s,{today:()=>day});await q.read();await q.readHistory({workspaceRevision:1});
     day='b';await q.read();await q.readHistory({workspaceRevision:1});assert.equal(s.log.length,4);
+});
+test('data changed outside this window: the first stale answer clears what is remembered',async()=>{
+    const s=fake(),q=queueSession(s);assert.equal((await q.read()).workspaceRevision,1);await q.readHistory({workspaceRevision:1});
+    s.elsewhere();
+    assert.equal((await q.readGymDashboard({workspaceRevision:1})).reason,'VIEW_STALE');
+    assert.equal((await q.read()).workspaceRevision,2);assert.equal((await q.readHistory({workspaceRevision:2})).revision,2);
 });

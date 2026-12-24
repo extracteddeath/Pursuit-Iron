@@ -1265,6 +1265,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
         E1RM_TIME_LIMITED_HOLD:'Keep the verified working weight after a shortened workout. No new estimated-strength increase was earned.',
+        TOP_BACKOFF_INCOMPLETE_HOLD:'Some back-off sets were skipped or done at another weight last time. Repeat the verified top set with planned back-offs; no increase this time.',
         TOP_BACKOFF_TIME_LIMITED_HOLD:'Keep the verified top set and back-off weights after a shortened workout. No new intensity increase was earned.',
         HOLD_REVIEWED_REP_BRIDGE:'Repeat the reviewed flexible rep target. The previous effort or set results did not support another progression step yet.',
         SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD:'The plan changed after a shortened workout. Keep the verified weight and follow the new reviewed set and rep targets; no increase was earned.',
@@ -3830,6 +3831,9 @@ function WorkoutAdvicePanel({review,active,busy,onAccept,onClose}){
     const explanations={
         suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort. A smaller available weight may help.',
         suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort. Keep the weight and use the reviewed rep count.',
+        LIGHTER_WEIGHTS_OFF:'Your last two matching sets missed the rep range. Lighter weights below double progression are off for this program.',
+        suggest_load_increase:'Your last set beat its reps with more in reserve than planned. A heavier weight keeps the next set at the planned effort.',
+        suggest_rep_increase:'Your last set beat its reps with more in reserve than planned, and no heavier weight fits. Aim for more reps at the same weight.',
         REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned. Try a longer rest before your next set.',
         COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED:'Log a comparable set with actual effort before reviewing a change.',
         COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED:'Two matching sets with actual effort are needed.',
@@ -4793,10 +4797,10 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
     const [availableTime,setAvailableTime]=useState(false),[muscle,setMuscle]=useState('biceps');
     const [consent,setConsent]=useState(false);
     const outcome=report?.outcome;
-    const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'].includes(outcome?.outcome);
     const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'].includes(outcome?.outcome);
     const resolved=!!report?.decision||report?.reversalPendingOrRecorded===true;
-    const reverse=canExperiment&&!resolved&&['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const reverse=canExperiment&&!resolved&&['no_sustained_matched_improvement','mixed_or_declining_performance','protected_lift_tradeoff'].includes(outcome?.outcome);
     const start=canExperiment&&(!hasExperiment||resolved);
     const currentCandidate=candidateReport?.selection;
     const currentIncrease=currentCandidate?.disposition==='increase'&&start&&currentCandidate.target==='direct.'+muscle&&
@@ -5428,7 +5432,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
         const abort=new AbortController();
         (async()=>{
             try{
-                const response=await fetch(new URL('../gallery.json',import.meta.url),{signal:abort.signal});
+                const response=await fetch(new URL('../gallery.json',globalThis.__pursuitRoot?new URL('rewrite-engine/',globalThis.__pursuitRoot):import.meta.url),{signal:abort.signal});
                 if(!response.ok)throw Error('gallery unavailable');
                 const data=await response.json();
                 if(data.version!==1||!Array.isArray(data.programs)||data.programs.length>300||
@@ -7098,6 +7102,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 }:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
+        // Classic screens are a device choice made in the new design's Settings.
+        // The way back stays on every classic screen, never only in a sub-page.
+        !uiNextEnabled()&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-ui-next-return':true},
+            h('p',null,'You’re on the classic screens. Some features are only in the new design.'),
+            action('Use the new design',()=>setUiNextEnabled(true),false,'primary')),
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
             h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),

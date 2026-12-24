@@ -12,7 +12,7 @@ import {dayNumber} from './training-calendar.mjs';
 export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom:CUSTOM_SPLIT_FREQUENCIES});
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
-export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar']);
+export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar','abwheel','wristroller','gripper','neckharness']);
 export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
 // The rest of the builder's choice space, one table each so the validator and
@@ -178,6 +178,9 @@ export function unresolvedBuilderAnchors(q){
 // exercise-count gap between days (construct-week visitBalance). Saved
 // recipes without this field keep their original construction.
 const SESSION_VISIT_BALANCE='session_budget_v1';
+// They also order each day by muscle (prescription-policy), focus muscles
+// first; without the field a day's accessories stay in catalog order.
+const EXERCISE_ORDER='by_muscle_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !BUILDER_OPERATIONS.includes(q.operation)||
@@ -192,7 +195,7 @@ export function normalizeBuilderChoices(q){
             !BUILDER_PRIORITY_LEVELS.includes(v))||
         !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
         (q.automaticPairing!==undefined&&!['none','ordered_sequence','superset'].includes(q.automaticPairing)||q.automaticPairing==='superset'&&!q.allowSupersets)||
-        !['liveAdjustmentEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
+        !['liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
         !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
@@ -222,13 +225,13 @@ export function normalizeBuilderChoices(q){
             q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined)))
             return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
         const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};
-        const reference=referenceAthleteBounds(athlete);
+        const reference=referenceAthleteBounds(athlete,{builder:true});
         if(reference.status!=='bounds_ready')return fail('DIRECT_MINIMUM_REFERENCE_UNAVAILABLE');
         reviewedDoseBounds=Object.entries(direct).sort(([a],[b])=>a.localeCompare(b)).map(([m,n])=>{
             const original=reference.bounds.find(t=>t.id==='direct.'+m),min=n*1000;
             return original?{id:original.id,min,preferred:Math.max(min,original.preferred),max:original.max}:null;
         });
-        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds});
+        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds},{builder:true});
         if(checked.status!=='bounds_ready')return fail(checked.reason);
     }
     const perPhaseCap=q.phases.some(p=>p.maximumAccessorySets!==undefined);
@@ -321,14 +324,17 @@ export function normalizeBuilderChoices(q){
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
+        ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
-            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
+            // Up to five sets of one accessory for higher volume or an
+            // advanced lifter, four otherwise (program audit DAY_LIFT_SETS).
+            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'||q.experience==='advanced'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{

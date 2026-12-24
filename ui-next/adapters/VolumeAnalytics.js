@@ -24,15 +24,18 @@ export class VolumeAnalyticsAdapter extends Adapter{
     renderVals(){
         const S=this.state,set=o=>this.setState(o),plan=this.screen.view?.plan;
         const weeks=(this.c?.weeks??[]).slice(-8);
-        const base={sub:'Weekly working sets',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),weeks:[],modes:[],rows:[],trend:[],noteOn:false,noteT:'',noteD:'',legend:'',trendT:'',trendNote:''};
-        if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:this.c?'Volume shows here once you finish a week of your program.':'This program doesn’t report weekly volume.'};
+        const base={sub:'Weekly working sets',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),weeks:[],modes:[],rows:[],trend:[],noteOn:false,noteT:'',noteD:'',legend:'',trendT:'',trendNote:'',dataDisp:false};
+        if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:'Volume shows here once you finish a week of your program.'};
         const wi=S.wk??weeks.length-1,w=weeks[wi],mode=S.mode;
         const led=Object.fromEntries((plan?.weeks?.find(x=>x.id===w.weekId)?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
         const df=w.directAndFractional??{};
-        const muscles=Object.keys(LABEL).filter(m=>(df['direct.'+m]??0)>0||(led[m]?.actual??0)>0||(df['fractional.'+m]??0)>0);
-        const top=Math.max(12,...muscles.map(m=>Math.max(k(df['fractional.'+m]),k(led[m]?.max),k(led[m]?.actual))));
+        // Back is shown as lats, upper back and lower back (as on the plan);
+        // regional credited work comes from the region ledgers.
+        const fr=m=>df[(m==='lats'||m==='upper_back')&&df['region.'+m]!==undefined?'region.'+m:'fractional.'+m];
+        const muscles=Object.keys(LABEL).filter(m=>m!=='back'&&((df['direct.'+m]??0)>0||(led[m]?.actual??0)>0||(fr(m)??0)>0));
+        const top=Math.max(12,...muscles.map(m=>Math.max(k(fr(m)),k(led[m]?.max),k(led[m]?.actual))));
         const pc=v=>(Math.min(v,top)/top*100).toFixed(1)+'%';
-        const rows=muscles.map(m=>{const d=k(df['direct.'+m]),f=k(df['fractional.'+m]),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
+        const rows=muscles.map(m=>{const d=k(df['direct.'+m]),f=k(fr(m)),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
             const lo=k(l?.min),hi=k(l?.max);
             return {m:LABEL[m],d:mode===1?(l?'plan '+n(p):'not planned'):mode===0?n(d)+' direct + '+n(c)+' credited':n(d)+' direct + '+n(c)+' credited'+(l?' · plan '+n(p):''),
                 bandL:pc(lo),bandW:(Math.max(0,parseFloat(pc(hi))-parseFloat(pc(lo)))).toFixed(1)+'%',dirW:mode===1?'0%':pc(d),credW:mode===1?'0%':pc(c),
@@ -42,7 +45,7 @@ export class VolumeAnalyticsAdapter extends Adapter{
         const tr=weeks.map(inRange),maxOf=Math.max(1,...tr.map(t=>t.of));
         const cmp=this.c.comparability?.weeks?.find(x=>x.weekId===w.weekId);
         const why=[...new Set([...(cmp?.reasons??[]),...(cmp?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??x.toLowerCase().replace(/_/g,' '));
-        return {...base,
+        return {...base,dataDisp:true,
             weeks:weeks.map((x,i)=>({t:'W'+(i+1+Math.max(0,(this.c.weeks.length-weeks.length))),on:wi===i?'true':'false',r:wi===i?'12px':'999px',bg:wi===i?'var(--p)':'var(--sch)',fg:wi===i?'var(--op)':'var(--os)',pick:()=>set({wk:i})})),
             modes:['Actual','Planned','Both'].map((t,i)=>({t,on:mode===i?'true':'false',bg:mode===i?'var(--s)':'transparent',pick:()=>set({mode:i})})),
             noteOn:w.comparable===false,noteT:'This week isn’t used to judge your volume',noteD:why.length?'Because '+why.slice(0,3).join('; ')+'. It still counts toward what you did.':'It still counts toward what you did.',

@@ -235,7 +235,10 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
     const chest=m=>m.weeks.map(w=>w.direct.chest??0);
     const a=chest(old),b=chest(candidate);
     const h=lengths[0];
-    assert.ok(b[h-1]>a[h-1],'productive direct chest improvement');
+    // The default now raises focus dose on long days too, so the reviewed
+    // chest policy may tie it in the last hypertrophy week; it must never
+    // give less, and it must give more across the block.
+    assert.ok(b[h-1]>=a[h-1],'productive direct chest improvement');
     assert.ok(b.slice(0,h).reduce((n,x)=>n+x,0)>a.slice(0,h).reduce((n,x)=>n+x,0));
     assert.ok(b[h]>=Math.ceil(b[h-1]*.7),'strength-entry chest continuity');
     assert.ok(b.at(-1)<=b.at(-2),'peak taper dose');
@@ -315,7 +318,10 @@ test('productive chest phase experiment remains scoped and never replaces author
     const experimental=compileAutomaticIntent(input,{focusedChestPhaseExperiment:true});
     assert.equal(experimental.status,'automatic_intent_compiled');
     const peak=experimental.contract.phases.find(p=>p.phase==='peak');
-    assert.equal(peak.targetCurves,undefined);
+    // The chest experiment adds no peak curve. Other focused muscles carry
+    // taper curves that only restore their pre-focus preferred dose.
+    assert.equal(peak.targetCurves?.['direct.chest'],undefined);
+    assert.ok(Object.values(peak.targetCurves??{}).every(c=>c.entryPermille<=peak.doseCurve.entryPermille&&c.exitPermille<=peak.doseCurve.exitPermille));
     assert.equal(peak.targetMinimumCurves,undefined);
     const bound=referenceAthleteBounds(input.athlete).bounds.find(b=>b.id==='direct.chest');
     const authored=structuredClone(input);

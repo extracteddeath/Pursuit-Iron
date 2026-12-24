@@ -45,6 +45,25 @@ function weekStrip(view,titleOf){
     });
 }
 
+// The planned outlook as the lifter reads it: where the week stands, about how
+// long today's workout runs, and today's direct sets per muscle in plain names,
+// largest first. Muscles with no direct sets are left out, and so is back as a
+// whole where its regions (lats, upper back, lower back) are listed.
+export function outlookView(o){
+    if(!o)return null;
+    const w=o.week,parts=['Week '+w.absoluteWeek];
+    if(w.completedCalendarSessions)parts.push(w.completedCalendarSessions+' done');
+    if(w.explicitlySkippedSessions)parts.push(w.explicitlySkippedSessions+' skipped');
+    parts.push(w.outstandingCalendarSessions+(w.outstandingCalendarSessions===1?' workout':' workouts')+' to go');
+    const entries=Object.entries(o.session.directMilliSets??{}).map(([id,n])=>[id.replace(/^direct\./,''),n/1000]).filter(([,n])=>n>0);
+    const regions=entries.some(([k])=>['lats','upper_back','lower_back'].includes(k));
+    const muscles=entries.filter(([k])=>!(regions&&k==='back')).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+        .map(([key,sets])=>({key,name:key.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase()),sets,text:sets+(sets===1?' set':' sets')}));
+    return {title:'Today\'s plan',week:parts.join(' · '),minutes:Math.ceil(o.session.auditedPlannedSeconds/60),
+        time:'About '+Math.ceil(o.session.auditedPlannedSeconds/60)+' min',muscles,
+        next:o.nextPlannedBlock?'Next block: '+phaseTitle(o.nextPlannedBlock.phase)+' from week '+o.nextPlannedBlock.absoluteWeek:null};
+}
+
 // A planned outlook must match the currently visible plan, date and session.
 // It is not observed volume or a readiness score.
 export function exactTodayOutlook(screen,result){
@@ -65,7 +84,9 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     const quick=screen.freestyleView?.activeWorkout,active=quick??view.activeWorkout;
     const planName=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??'Saved training';
     const titleOf=e=>{const w=plan?.weeks?.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId));};
-    const base={planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
+    // Who drives the program; "Review" when Auto Coach waits at a finished block.
+    const c=plan?.continuous,coach=!plan?null:c?.preset!=='auto_coach'?'Guided':plan.weeks.length&&plan.weeks.every(w=>w.status==='completed')?'Review':'Auto';
+    const base={coach,planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
     // An issued workout has priority over program selection and upcoming plans.
     if(active){
         const rows=(active.rows??[]).filter(r=>r.kind==='working');
@@ -106,9 +127,14 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         readiness.planId===screen.selectedPlanId&&readiness.planRevision===view.planRevision&&
         readiness.sessionId===view.calendar?.next?.id&&readiness.today===view.calendar?.today?readiness.review:null;
     const recent=evidence?.reviewedWorkoutIds?.length??0;
-    const readinessInsight=evidence?.reviewRequired?{t:evidence.historyComplete?'Review recent training before starting.':'Recent training evidence is incomplete.',
+    // The lifter's own check-in comes first: their words, then the options.
+    const said=evidence?.signals?.find(x=>x.kind==='self_reported_low_readiness');
+    const words={energy:'low energy',sleep:'poor sleep',soreness:'soreness'};
+    const checkInInsight=said?{t:'You said today is a hard day.',
+        d:'Your check-in shows '+said.low.map(k=>words[k]).join(' and ')+'. You can shorten the workout or lighten weights before starting. Nothing changes unless you choose it.'}:null;
+    const readinessInsight=checkInInsight??(evidence?.reviewRequired?{t:evidence.historyComplete?'Review recent training before starting.':'Recent training evidence is incomplete.',
         d:evidence.historyComplete?(recent+' recent '+(recent===1?'workout reviewed':'workouts reviewed')+'. Review recovery and session options before starting.'):
-            'Some recent records could not be replayed. Review your training before changing loads.'}:null;
+            'Some recent records could not be replayed. Review your training before changing loads.'}:null);
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     // Fixed weekdays: when the next workout is dated after today, today is a rest
     // day. Starting early stays possible (the engine decides via canStart).
@@ -120,9 +146,9 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
-        insight:schedulingInsight??readinessInsight??(reviewCount?{t:'Loads reviewed before training.',
-            d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
-        primary:'Review and start',outlook:audited,
+        insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
+            d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
+        primary:'Start workout',outlook:audited,outlookView:outlookView(audited),
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
+            tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

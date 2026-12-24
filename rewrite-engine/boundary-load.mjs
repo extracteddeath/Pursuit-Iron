@@ -20,6 +20,21 @@ function complete(r){
         loadHundredths(s.load)!==null&&int(s.reps,1,30)&&int(s.rir,0,10)&&s.reps+s.rir<=30&&
         (!r.strengthScheme||s.strengthSetKind===context.rows[s.position-1].kind));
 }
+// The athlete finished the workout but logged only some sets of this lift
+// (the rest skipped, none for pain or with a technique or comparability
+// flag). Those logged sets are real load evidence: a changed prescription
+// starts from them without an increase, instead of asking for a weight.
+function partial(r){
+    const context=r?.progressionContext;
+    if(!r||r.strengthScheme||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||r.temporaryLoad!==undefined||
+        !validProgressionContext(context)||r.plannedWorkingSets!==context.sets||!Array.isArray(r.sets)||r.sets.length!==context.sets||
+        new Set(r.sets.map(s=>s.position)).size!==context.sets||!r.sets.every(s=>int(s.position,1,context.sets)))return false;
+    const done=r.sets.filter(s=>s.status==='performed');
+    return done.length>0&&done.length<context.sets&&
+        r.sets.every(s=>s.status==='performed'||s.status==='skipped'&&!s.pain&&!s.techniqueBreakdown)&&
+        done.every(s=>!nonComparable(s)&&loadHundredths(s.load)!==null&&loadHundredths(s.load)>0&&
+            int(s.reps,1,30)&&int(s.rir,0,10)&&s.reps+s.rir<=30);
+}
 const capacity=s=>loadHundredths(s.load)*(30+s.reps+s.rir);
 const intensityRank={foundation:0,hypertrophy_accumulation:1,mixed_accumulation:2,
     strength_accumulation:3,intensification:4,peak:5};
@@ -60,10 +75,14 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     if(matches.some(r=>!int(r.completedAt,1,asOf)))return fail('INVALID_BOUNDARY_HISTORY_TIME');
     matches.sort((a,b)=>b.completedAt-a.completedAt);
     const latest=matches[0],destination=scheme?.phase??context.phase;
-    if(!latest||!complete(latest)||matches.some((r,i)=>i&&r.completedAt===matches[i-1].completedAt))
+    const incomplete=!!latest&&!scheme&&!complete(latest)&&partial(latest)&&
+        destination!=='recovery'&&phase(latest)!=='recovery';
+    if(!latest||!complete(latest)&&!incomplete||matches.some((r,i)=>i&&r.completedAt===matches[i-1].completedAt))
         return fail('COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
-    let source=latest,reason='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD';
-    if(destination==='recovery'){
+    let source=latest,reason=incomplete?'INCOMPLETE_EXPOSURE_HOLD':'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD';
+    if(incomplete){
+        if(JSON.stringify(latest.progressionContext)===JSON.stringify(context))return fail('UNCHANGED_PRESCRIPTION_USE_PROGRESSION');
+    }else if(destination==='recovery'){
         if(scheme||context.rir<4)return fail('RECOVERY_PRESCRIPTION_NOT_SUPPORTED');
         reason=phase(latest)==='recovery'?'RECOVERY_HOLD_VERIFIED_LOAD':'RECOVERY_TEMPORARY_LOAD';
     }else if(phase(latest)==='recovery'){
@@ -78,10 +97,16 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         if(JSON.stringify(prior)===JSON.stringify(scheme??context))
             return fail('UNCHANGED_PRESCRIPTION_USE_PROGRESSION');
     }
-    const observed=[...source.sets].sort((a,b)=>a.position-b.position);
+    const observed=source.sets.filter(s=>s.status==='performed').sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
-    const eligible=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
+    // Bodyweight work has no lighter load to fall back to. When the last
+    // exposure fell short of the new target's reps plus reserve, hold the
+    // prescription at bodyweight and earn nothing: the lifter's reported
+    // effort in the workout is the adjustment.
+    const bodyweightShort=loadingMode==='bodyweight'&&
+        rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir);
+    const eligible=!bodyweightShort&&!incomplete&&source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
     // A complete lift within a shortened or interrupted session is still
     // real performance, but not comparable evidence for increasing phase
     // intensity. Use the ordinary conservative capacity bounds instead.
@@ -114,8 +139,10 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+targetReps[i]+r.rir)):limit,
             destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):taper?Math.floor(base*950/1000):limit);
     });
-    if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
-        observed.some(r=>r.load!==0)||rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir)))
+    // A bodyweight prescription stays at bodyweight. Weight the lifter added
+    // on their own is extra effort, not a load the plan takes over: the next
+    // exposure holds at bodyweight, and its reported effort adjusts it.
+    if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0))
         return fail('BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
     let selected;
     if(scheme){
@@ -137,8 +164,16 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     }else{
         selected=rows.map(()=>loadAtOrBelow(stock.loads,Math.min(...caps)));
     }
-    const minimums=rows.map((_,i)=>Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
-    const blocked=selected.findIndex((n,i)=>n===null||n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||n<minimums[i]);
+    // An easy week never waits for a weight the gym doesn't have: with nothing
+    // light enough, it takes the lightest there is, never above the last one lifted.
+    const easy=destination==='recovery'&&loadingMode!=='bodyweight'&&!scheme;
+    if(easy){
+        const lightest=stock.loads.find(n=>n>0)??null;
+        selected=selected.map((n,i)=>n>0?n:lightest!==null&&lightest<=loadHundredths((observed[i]??weakest).load)?lightest:null);
+    }
+    const minimums=rows.map((_,i)=>loadingMode==='bodyweight'?0:
+        Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
+    const blocked=selected.findIndex((n,i)=>n===null||!easy&&n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||!easy&&n<minimums[i]);
     if(blocked!==-1){
         // A straight prescription requires one load that satisfies every
         // position, not merely the first failing position's capacity.
@@ -161,7 +196,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         reason='STRENGTH_CURVE_CAPACITY_REDUCTION';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
         evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
-            intensificationEligible:intensifying,...(intensityHold?{intensityHold}:{}),taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
+            intensificationEligible:intensifying,...(intensityHold?{intensityHold}:{}),...(bodyweightShort?{bodyweightBelowTarget:true}:{}),taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
             priorEstimated1RM:capacity(observed[0])/3000,
             targetEstimatedDemand:selected[0]*(30+targetReps[0]+rows[0].rir)/3000,
             targetReps:targetReps[0],

@@ -5,10 +5,11 @@
 // Volume: weekly working sets from history vs the plan's sets; muscle sets
 // from catalog credit. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
+import {consistencyModel} from '../models/consistency.mjs';
 import {Adapter} from '../board.js';
 import {strengthClubValues} from '../models/strength-values.mjs';
-import {recordedScopeTrends,civilMonday,readCompleteScopedHistory} from '../models/discovery-trends.mjs';
-import {weeklyVolume,volumeWindow} from '../models/weekly-volume.mjs';
+import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
+import {readWeeklyVolume} from '../../rewrite-engine/weekly-volume.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -35,12 +36,7 @@ export class ProgressAdapter extends Adapter{
             this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})),
             this.fetch(async(rev,screen)=>{
                 const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
-                const today=screen.view?.calendar?.today??localToday;
-                const window=volumeWindow(today);
-                if(!window)return {status:'weekly_volume_unavailable',reason:'INVALID_VOLUME_WINDOW'};
-                const history=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter:{from:window.from,to:window.to}}),{isCurrent:current,workspaceRevision:rev,filter:{from:window.from,to:window.to}});
-                if(history.status!=='training_history_ready')return history;
-                return {...weeklyVolume({today,plan:screen.view?.plan??null,history}),workspaceRevision:rev,today,workouts:history.workouts};
+                return readWeeklyVolume(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current});
             })]);
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
@@ -129,8 +125,11 @@ export class ProgressAdapter extends Adapter{
         const vmx=Math.max(8,...mus.map(m=>m[1]+m[2]))*1.1;
         const words=x=>x.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
         // Body
-        const weights=(prof?.profile?.weights??[]).slice().sort((a,b)=>a.at-b.at);
+        // Weigh-ins are {observedAt, mass:{value, unit}}; show them in the display unit.
         const unit=prof?.displayUnit??'lb';
+        const weights=(prof?.profile?.weights??[]).filter(w=>Number.isFinite(w?.mass?.value)&&Number.isFinite(w?.observedAt))
+            .map(w=>({at:w.observedAt,value:w.mass.unit===unit?w.mass.value:Math.round(w.mass.value*(unit==='kg'?0.45359237:1/0.45359237)*10)/10}))
+            .sort((a,b)=>a.at-b.at);
         const bw=weights.at(-1),bw0=weights[0];
         const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
         const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));
@@ -154,6 +153,7 @@ export class ProgressAdapter extends Adapter{
             weeksV,volumeScope,volumeNote,volumeEvidence:volume?{scope:volume.scope,rows:volume.rows,window:volume.window}:null,vol:mus.map(([m,d,c])=>({m:words(m),d:(d/vmx*100).toFixed(1)+'%',c:(c/vmx*100).toFixed(1)+'%',t:Math.round(d+c)})),
             bwV:bw?num(bw.value)+' '+unit:'No entries',bwD:bw&&bw0&&bw!==bw0?((bw.value-bw0.value>=0?'+':'−')+num(Math.abs(bw.value-bw0.value))+' since '+new Date(bw0.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})):'',bwPts,
             lenU:['in','cm'].map(t=>({t,on:st.len===t?'true':'false',bg:st.len===t?'var(--s)':'transparent',pick:()=>this.setState({len:t})})),meas,
+            consistency:consistencyModel(workouts.map(w=>w.finishedAt),Date.now()),
             hist:workouts.slice(0,20).map(w=>{const ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
                 const lifts=new Set(w.rows.map(r=>r.identity.slotId)).size,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;
                 const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;

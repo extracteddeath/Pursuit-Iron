@@ -93,8 +93,17 @@ export class CoachProposalAdapter extends Adapter{
         if(['transaction_undone','transaction_already_applied'].includes(r?.status))this.setState({s:4,msg:'Approval undone. The new block isn’t applied.',approvedReceipt:null});
         else this.setState({msg:'Couldn’t undo · '+words(r?.reason)});
     }
+    // The lifter's focus note for this program, shown with the draft.
+    async loadFocus(planId){
+        this.focusFor=planId;
+        const d=await this.session.readProfileDashboard?.({workspaceRevision:this.screen.workspaceRevision});
+        if(this.focusFor!==planId||!this.alive)return;
+        this.focusNote=d?.status==='profile_dashboard_ready'?d.profile.blockFocus?.find(x=>x.planId===planId)?.note??'':'';
+        this.forceUpdate();
+    }
     renderVals(){
         const S=this.state,set=o=>this.setState(o),scr=this.screen,plan=scr.view?.plan,r=S.r;
+        if(plan&&this.focusFor!==plan.id)queueMicrotask(()=>void this.loadFocus(plan.id));
         const rv=r?.review??r,p=rv?.proposal,t=p?.transition,a=r?.assessment,diff=p?.diff?.[0];
         const blocks=this.blocks,n=blocks+1;
         const rawVolume=r?.volumeEvidence;
@@ -109,8 +118,8 @@ export class CoachProposalAdapter extends Adapter{
         const muscles=led.map(x=>({m:LABEL[x.id.slice(7)]??x.id.slice(7),a:Math.round(x.before/1000),b:Math.round(x.after/1000)})).sort((x,y)=>y.b-x.b).slice(0,10);
         const perms=[...new Set((t?.changes??[]).map(c=>c.permission))];
         const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>['high','specialization','primary'].includes(v)).map(([k])=>(LABEL[k]??k)+' priority');
-        const excl=(p?.plan?.preferences?.excludedExerciseIds??[]).map(id=>'No '+exerciseName(scr,id));
-        const ev=a?.planId===p?.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
+        const out=p?.plan?.preferences?.excludedExerciseIds??[],excl=out.length>4?[out.length+' exercises left out']:out.map(id=>'No '+exerciseName(scr,id));
+        const ev=a&&p&&a.planId===p.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
         const total=k=>ev.length&&ev.every(e=>Number.isSafeInteger(e[k])&&e[k]>=0)?ev.reduce((n,e)=>n+e[k],0):null;
         const misses=total('hardMisses'),planned=total('planned'),done=total('performed'),comparable=total('comparable');
         const dc=r?.decisionContext;
@@ -140,7 +149,7 @@ export class CoachProposalAdapter extends Adapter{
                 {k:'Exercises',v:[diff.added?.length?diff.added.length+' added':'',diff.removed?.length?diff.removed.length+' removed':'',diff.changed?.length?diff.changed.length+' adjusted':''].filter(Boolean).join(', ')||'unchanged'},
                 ...(perms.length?[{k:'Changed with your permission',v:perms.map(x=>PERM[x]??x).join(', ')}]:[])]:[],
             keptOn:prio.length+excl.length>0,kept:[...prio,...excl],
-            why:[{k:'Assessment',v:a?.state?(REASON[a.reason]??words(a.reason??a.state)):'Reviewed assessment unavailable'},
+            why:[...(this.focusNote?[{k:'Your focus',v:this.focusNote}]:[]),{k:'Assessment',v:a?.state?(REASON[a.reason]??words(a.reason??a.state)):'Reviewed assessment unavailable'},
                 ...(ev.length?[{k:'Reviewed '+ev.length+' week'+(ev.length===1?'':'s'),v:done!==null&&planned!==null?done+' of '+planned+' sets done':'Set counts unavailable'},
                     {k:'Comparable work',v:comparable!==null&&done!==null?comparable+' of '+done+' performed sets comparable':'Comparable set counts unavailable'},
                     {k:'Hard misses',v:misses===null?'Evidence unavailable':misses+' observed'+(comparable!==null?' across '+comparable+' comparable sets':'')}]:[]),

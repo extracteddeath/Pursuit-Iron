@@ -470,3 +470,12 @@ test('seven direct lat sets plus indirect work cannot pass a higher direct minim
     assert.equal(ledger('region.lats').actual,10200);
     assert.equal(ledger('direct.upper_back').actual,8000);
 });
+test('building the same cycle again gives an equal answer that callers can change freely',()=>{
+    const first=planAutomaticCycle(input()),again=planAutomaticCycle(input());
+    assert.equal(first.status,'cycle_constructed_for_review');
+    assert.deepEqual(again,first);
+    first.proposal.weeks.length=0;
+    assert.deepEqual(planAutomaticCycle(input()),again);
+    const other=input();other.phases[0].weeks=9;
+    assert.notDeepEqual(planAutomaticCycle(other),again);
+});

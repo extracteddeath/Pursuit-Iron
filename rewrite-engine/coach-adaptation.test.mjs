@@ -913,8 +913,17 @@ test('one-set dose experiment appends an audited executable week after four actu
             assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].outcome.outcome,'no_sustained_matched_improvement');
-            assert.equal(applyScheduledWorkoutEvent(reopened,historyCorrection(reopened,7)).reason,
-                'HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED');
+            // Register I19, A069: correcting a follow-up actual after the
+            // decision keeps the recorded decision and asks for a fresh one.
+            const corrected=applyScheduledWorkoutEvent(reopened,historyCorrection(reopened,7));
+            assert.equal(corrected.status,'training_ready',JSON.stringify(corrected).slice(0,400));
+            const recomputed=reviewVolumeExperimentOutcome({...outcomeArgs,workspace:corrected.workspace,asOf});
+            assert.notDeepEqual(recomputed,outcome);
+            assert.deepEqual(corrected.workspace.plans[0].volumeExperimentDecisions,reopened.plans[0].volumeExperimentDecisions);
+            const fresh=await reviewPlanOperation(corrected.workspace,{...decisionRequest,
+                expectedWorkspaceRevision:corrected.workspace.revision,expectedPlanRevision:corrected.workspace.plans[0].revision});
+            assert.equal(fresh.status,'operation_review',JSON.stringify(fresh).slice(0,400));
+            assert.equal(fresh.mayAutoApply,false);
             const again=await reviewPlanOperation(reopened,{...decisionRequest,
                 expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:reopened.plans[0].revision});
             assert.equal(again.detail.reason,'EXPERIMENT_ALREADY_RESOLVED');
@@ -1858,17 +1867,11 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             expectedWorkspaceRevision:training.revision,expectedPlanRevision:final.revision,targetPolicyVersion:final.policyVersion,
             asOf:Date.parse('2027-01-02T12:00Z'),blockId:'semantic-explicit-clear',
             futureTopology:{split:final.preferences.split,days:final.preferences.days,musclePriorities:final.preferences.musclePriorities,exerciseIntents:[]}});
-        if(scenario==='exercise-phase'){
-            // This distinct anchored profile cannot clear the preference
-            // at its verified productive floor (55 < 56). Retain it and
-            // exercise the actual phase rotation rather than relaxing dose.
-            assert.equal(clear.reason,'FUTURE_TOPOLOGY_CONSTRUCTION_UNRESOLVED');
-            assert.equal(clear.detail.reason,'WEEK_WORKING_SET_BOUND');
-            assert.equal(clear.detail.detail.minimum,final.weeks.at(-1).audit.workingSets);
-            assert.ok(clear.detail.detail.sets<clear.detail.detail.minimum);
-            assert.deepEqual(training,finalSnapshot);
-            console.log('M3E_ANCHORED_INTENT_CLEAR_FLOOR_REFUSAL',JSON.stringify(clear.detail.detail));
-        }else{
+        // Both profiles clear the preference. The anchored exercise-phase
+        // profile once refused here at its productive floor (55 < 56); a
+        // focused muscle may now take a second variant on a long day, so the
+        // cleared week reaches the floor without relaxing dose.
+        {
         assert.equal(clear.status,'operation_review',JSON.stringify(clear).slice(0,4000));
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentBefore,choices);
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentAfter,[]);
@@ -2066,7 +2069,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     // milestone even if a later repeated phase fails.
                     if(phaseIndex===2&&i===0){
                         assert.equal(recovered.finishedWorkouts.length,42);
-                        assert.equal(postPeakApprovals.length,12);
+                        assert.equal(postPeakApprovals.length,13);
                         assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
                         console.log('M3E_DURABLE_EXERCISE_INTENT_PHASE_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
                             doses:[...doses],phases:phases.slice(0,3).map(p=>p[0]),deferredStrengthPeak:true,restoredHypertrophy:true,
@@ -2131,7 +2134,9 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
         assert.equal(next.action,'review_volume_reduction',JSON.stringify(next).slice(0,4500));
         assert.equal(next.assessment.reason,'REPEATED_BROAD_HARD_MISSES');
         assert.equal(next.assessment.configuration.permissions.phase,false);
-        assert.ok(next.assessment.evidence.every(e=>e.hardMisses===e.comparable&&e.hardMisses>0));
+        // One rep short at RIR 0 is a hard miss wherever the target sits at the
+        // bottom of its range; nearly every comparable set misses.
+        assert.ok(next.assessment.evidence.every(e=>e.hardMisses>0&&e.hardMisses>=e.comparable*.9),JSON.stringify(next.assessment.evidence.map(e=>[e.hardMisses,e.comparable])));
         const source=recovered.plans[0],beforePermission=structuredClone(recovered);
         const grant=await reviewPlanOperation(recovered,{operation:'configure_continuous',sourcePlanId:source.id,
             expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,

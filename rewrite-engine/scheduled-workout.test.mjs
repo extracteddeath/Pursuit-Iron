@@ -616,12 +616,13 @@ test('completed scheduled workouts emit new performance records once and expose 
 });
 
 test('opted-in scheduled workouts expose exact live adjustment advice and preserve issued targets',()=>{
-    const w=setup();w.plans[0].preferences.liveAdjustmentEnabled=true;
+    const w=setup();w.plans[0].preferences.liveAdjustmentEnabled=true;w.plans[0].preferences.lighterLoadsEnabled=true;
     const started=startScheduledWorkout(w,startReq(w));
     assert.equal(started.status,'training_ready',JSON.stringify(started));
     let a=started.workspace;
     const slot=a.activeWorkout.rows[0].identity.slotId;
     assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.enabled,true);
+    assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.lighterLoads,true);
     const first=a.activeWorkout.rows[0],load=first.target.load;
     const logged=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:first.id,
         actual:{load,reps:6,rir:0,unit:'lb'}}));
@@ -687,7 +688,7 @@ test('adaptive rest is independently opted in, replayable and changes only the e
 test('screen coaching review accepts exact clocked advice without changing issued targets or actuals',async()=>{
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
-    let current=setup();current.plans[0].preferences.liveAdjustmentEnabled=true;
+    let current=setup();current.plans[0].preferences.liveAdjustmentEnabled=true;current.plans[0].preferences.lighterLoadsEnabled=true;
     current.plans[0].preferences.adaptiveRestEnabled=true;
     const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
@@ -2917,7 +2918,12 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(active.issuance.exercises[0].progressionContext.method,method);
         assert.ok(active.rows.every(r=>r.target.load===(reverse?20:25)&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
         const other=issue(state,'2026-12-08','personal-method-other','B');delete other.equipment[0].calibrationLoad;
-        assert.notEqual(startScheduledWorkout(state,other).status,'training_ready');
+        // Another gym has no history for it: the lifter's own method still finds
+        // its weight in the workout, with nothing asked for before it starts.
+        const elsewhere=startScheduledWorkout(state,other);
+        assert.equal(elsewhere.status,'training_ready',JSON.stringify({reason:elsewhere.reason,detail:elsewhere.detail}));
+        assert.ok(elsewhere.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.target.load===null));
+        assert.equal(elsewhere.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,method);
         let actual=changed.workspace;
         for(const r of active.rows){const t=r.target,result=applyScheduledWorkoutEvent(actual,event(actual,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
             assert.equal(result.status,'training_ready');actual=result.workspace;}
@@ -5320,16 +5326,21 @@ test('scheduled reduced bodyweight ladder holds zero added load then earns a rep
     assert.equal(third.coachingReceipts.length,3);assert.deepEqual(third.coachingReceipts.slice(0,2),second.coachingReceipts);
     assert.deepEqual(third.finishedWorkouts.slice(0,2),second.finishedWorkouts);
     assert.deepEqual(restoreWorkout(third.finishedWorkouts[2]).state,third.finishedWorkouts[2]);
+    // Bodyweight has nothing lighter: a hard week, or a harder next target,
+    // holds bodyweight at the new reps instead of blocking the workout.
     const adverse=finish(startScheduledWorkout(w,request(w,'2026-12-01','bw-adverse')).workspace,12,0);
-    const bad=startScheduledWorkout(adverse,request(adverse,'2026-12-08','bw-refused'));
-    assert.equal(bad.status,'training_unresolved');assert.equal(bad.detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const hard=startScheduledWorkout(adverse,request(adverse,'2026-12-08','bw-hard'));
+    assert.equal(hard.status,'training_ready',JSON.stringify(hard));
+    assert.deepEqual(hard.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,10],[0,10]]);
     const harder=structuredClone(first);harder.plans[0].weeks[1].sessions[0].exercises[0].prescription.reps=[20,25];
-    assert.equal(startScheduledWorkout(harder,request(harder,'2026-12-08','bw-harder')).detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const harderStart=startScheduledWorkout(harder,request(harder,'2026-12-08','bw-harder'));
+    assert.equal(harderStart.status,'training_ready',JSON.stringify(harderStart));
+    assert.deepEqual(harderStart.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,20],[0,20]]);
     const mixed=structuredClone(q);mixed.equipment[0].inventory.loads=[0,5];
     assert.equal(startScheduledWorkout(first,mixed).status,'training_unresolved');
     assert.deepEqual(first,before);assert.deepEqual(w,original);
     console.log('M3E_BODYWEIGHT_REDUCED_DOSE_LADDER',JSON.stringify({actual:true,workouts:3,sets:8,receipts:3,zeroAddedLoad:true,
-        heldReps:10,earnedReps:13,exactReferences:2,adverseRefused:true,harderRefused:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
+        heldReps:10,earnedReps:13,exactReferences:2,adverseHeld:true,harderHeld:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
 });
 
 
@@ -5853,6 +5864,58 @@ test('session-only substitution audits and executes one replacement while retain
 });
 
 
+// Haiden, Dec 22: "Cable Curl can't replace Machine Curl today: session
+// substitution plan review required." An Auto Coach (continuous) plan may
+// swap one exercise for one session. The swapped sets are performed work
+// in the slot, never comparable evidence for the planned exercise.
+test('continuous plan allows a one-session swap and counts it as non-comparable work',async()=>{
+    const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+    const preferences={split:'full_body'},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
+        requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,
+        restSeconds:90,role:'hypertrophy_isolation'});
+    const phase=id=>({id,phase:'hypertrophy_accumulation',weeks:1,doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:3,maxBarbellVisits:0}],
+        visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
+        minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000});
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
+        catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
+        phases:[phase('h1'),phase('h2'),phase('h3')]}};
+    const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
+        operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
+        preferences,construction,calendar:{},recordConstructionRecipe:true});
+    let w=(await applyPlanOperation(initial,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    w.plans[0].continuous=continuousPreset('auto_coach').configuration;
+    const req=startReq(w,'2026-12-01','continuous-swap'),choice={slotId:'upper:curl',exerciseId:'cable_curl'};
+    const reviewed=reviewSessionOnlySubstitution(w,{...req,choice});
+    assert.equal(reviewed.status,'session_substitution_review',JSON.stringify(reviewed).slice(0,2000));
+    req.sessionSubstitution={choice,accepted:true,review:reviewed};
+    delete req.equipment.find(b=>b.slotId===choice.slotId).calibrationLoad;
+    const swapped=startScheduledWorkout(w,req);
+    assert.equal(swapped.status,'training_ready',JSON.stringify(swapped).slice(0,2000));w=swapped.workspace;
+    for(const row of w.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:row.identity.slotId===choice.slotId?30:row.target.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));w=logged.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));w=done.workspace;
+    const second=startScheduledWorkout(w,startReq(w,'2026-12-08','continuous-return'));
+    assert.equal(second.status,'training_ready',JSON.stringify(second).slice(0,2000));
+    assert.ok(second.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===choice.slotId).every(r=>r.identity.exerciseId==='db_curl'),'the planned curl returns');
+    w=complete(second.workspace).result.workspace;
+    const plan=w.plans[0],weekId=plan.weeks[0].id,asOf=Date.parse('2026-12-09T12:00:00Z');
+    const a=assessContinuousCoaching({plan,receipts:w.coachingReceipts,asOf,finishedWorkouts:w.finishedWorkouts});
+    const evidence=(a.evidence??[]).find(e=>e.weekId===weekId);
+    assert.ok(evidence,JSON.stringify(a).slice(0,1500));
+    assert.equal(evidence.performed,6,'both slots count as performed work');
+    assert.equal(evidence.comparable,3,'only the planned extension is comparable');
+    // A receipt that claims a swap from another exercise is still refused as evidence.
+    const forged=structuredClone(w.coachingReceipts);
+    forged.find(r=>r.identity.slotId===choice.slotId).sessionSubstitution.sourceExerciseId='hammer';
+    const b=assessContinuousCoaching({plan,receipts:forged,asOf,finishedWorkouts:w.finishedWorkouts});
+    assert.ok(!(b.evidence??[]).some(e=>e.weekId===weekId));
+});
+
 for(const topBackoff of [false,true])test('first strength discovery '+(topBackoff?'top backoff':'straight')+' preserves warmup actuals and cold replay',async()=>{
     const {compileTopBackoff}=await import('./strength-scheme.mjs');
     let w=setup(),p=w.plans[0];p.preferences.includeWarmups=true;
@@ -6044,7 +6107,7 @@ test('partial default gym starts with mixed exact stock and scoped manual actual
 });
 
 
-for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,false],[true,true],[true,true,true,false],[true,true,true,true]])test('actual live substitution preserves completed sets and original progression with atomic reviewed replacement '+(multi?(multiBlocked?'cumulative visit cap':'multiple partial substitutions'):firstExposure?'registered first exposure':partial?'partial':'full'),async()=>{
+for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,false],[true,true],[true,true,true,false],[true,true,true,true]])test('actual live substitution preserves completed sets and original progression with atomic reviewed replacement '+(multi?(multiBlocked?'split lifts stay one visit at the cap':'multiple partial substitutions'):firstExposure?'registered first exposure':partial?'partial':'full'),async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {reviewScheduledLiveSubstitution}=await import('./scheduled-workout.mjs');
@@ -6153,9 +6216,13 @@ for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,fal
         const secondChoice={sourceSlotId:secondSlot,exerciseId:opt.exerciseId,gymId:opt.gymId,equipmentInstanceId:opt.equipmentInstanceId,attachmentId:opt.attachmentId,unit:opt.unit,load:35};
         const second=await screen.reviewLiveSubstitution({...query(),choice:secondChoice});
         if(multiBlocked){
-            assert.equal(second.reason,'LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',JSON.stringify(second).slice(0,3000));
+            // B1133 (register I26): a lift split after logged sets is still one
+            // visit of the day, so a day already at its visit cap (2 lifts,
+            // cap 3) takes a second split. Session time is still audited.
+            assert.equal(second.status,'live_substitution_review',JSON.stringify(second).slice(0,3000));
+            assert.ok(second.audit.afterSeconds<=1800);
             assert.deepEqual(w,priorState);
-            console.log('M3E_CUMULATIVE_SUBSTITUTION_CAP_REFUSED',JSON.stringify({actualScreen:true,firstAccepted:true,secondRefused:true,unchanged:true}));
+            console.log('M3E_CUMULATIVE_SUBSTITUTION_SPLITS_ONE_VISIT',JSON.stringify({actualScreen:true,firstAccepted:true,secondReviewed:true,unchanged:true}));
         }else{
             assert.equal(second.status,'live_substitution_review',JSON.stringify(second).slice(0,3000));
             assert.equal(second.audit.beforeSets,reapplied.audit.afterSets);

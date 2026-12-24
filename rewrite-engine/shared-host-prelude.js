@@ -5,6 +5,10 @@
 // crypto.subtle.digest('SHA-256'), crypto.getRandomValues and
 // crypto.randomUUID. Randomness comes from entropy the host passes in with
 // each call (its secure random source), stretched with SHA-256.
+// findLast and findLastIndex (ES2023): missing from older on-device engines.
+for(const [name,pick] of [['findLastIndex',(a,i)=>i],['findLast',(a,i)=>i<0?undefined:a[i]]])
+    if(!Array.prototype[name])Object.defineProperty(Array.prototype,name,{writable:true,configurable:true,value:function(test,self){
+        let i=this.length-1;while(i>=0&&!test.call(self,this[i],i,this))i--;return pick(this,i);}});
 (function(g){
     'use strict';
     if(typeof g.structuredClone!=='function'){

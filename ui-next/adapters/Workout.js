@@ -6,11 +6,21 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
+import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
+import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
+import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
+import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
+import {LiftInfo} from '../layouts/LiftInfo.js';
+import {Lineup} from '../layouts/Lineup.js';
+import {warmupStock} from '../models/lift-info.mjs';
+import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
+import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
-import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
+import {setCardBar,setCardRir,setCardE1rm,standardBarInventory} from '../models/logger-set-card.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
@@ -34,8 +44,6 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
 const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials',rest_pause:'Rest-pause'};
-const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
-    REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
@@ -265,9 +273,10 @@ export class WorkoutAdapter extends Adapter{
         // Editing one logged field starts from the actual values, not the
         // old planned target. Preserve the other fields and reported effort.
         if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
-        const t=row.target??row.issuedTarget;
-        // A first exposure may be issued with the load unset: the athlete enters it.
-        return {w:t.load==null?'':num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+        // The shared prefill (rewrite-engine/logger-prefill.mjs), as Android's logger has it.
+        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals,
+            (this.wv?.actualEntryStock?.bySlotId?.[row.identity?.slotId]?.loads??[]).map(x=>x/100));
+        return {w:f.load==null?'':num(f.load),r:String(f.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
     loadable(ex,w){
@@ -420,7 +429,12 @@ export class WorkoutAdapter extends Adapter{
                 if(!this.fail(r,'Couldn\'t undo'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' un-logged');
                 return;
             }
-            if(row.status==='skipped')return;
+            if(row.status==='skipped'){
+                // B1127: a skipped set goes back to pending with a tap.
+                const r=await this.ev('undo',{rowId:row.id});
+                if(!this.fail(r,'Couldn\'t bring the set back'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' back to do');
+                return;
+            }
             const submittedDraft=this.drafts[row.id],d=this.draft(row),w=Number(d.w),reps=Number(d.r);
             if(d.w===''){this.snack('Enter the weight you used');return;}
             if(!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter the reps you did');return;}
@@ -450,20 +464,23 @@ export class WorkoutAdapter extends Adapter{
             const r=await this.ev('edit_actual',{rowId:row.id,actual});
             if(!this.fail(r,'Couldn\'t correct')){if(this.drafts[row.id]===submittedDraft)delete this.drafts[row.id];this.snack('Set corrected');}
         };
+        // The goal and live e1RM are on the RIR row; this line only speaks when the
+        // weight typed reads harder or easier than planned, or as a likely PR.
         const effortOf=(row,d)=>{
-            if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};
+            if(warm(row))return {hint:'',hintFg:'var(--osv)',hintW:500};
             if(row.kind==='extension')return {hint:row.techniqueType==='rest_pause'?'Rest-pause cluster · same weight after ~15 s · stop if technique breaks down':'Extends your last working set · stop if technique breaks down',hintFg:'var(--osv)',hintW:500};
             const t=row.target??row.issuedTarget,plan=t.rir,planTxt=Number.isInteger(plan)?' · plan '+plan:'';
             const w=Number(d.w),r=Number(d.r);
-            if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
-            if(!this.loadable(ex,d.w))return {hint:'No estimate · this load can’t be made'+planTxt,hintFg:'var(--osv)',hintW:500};
-            if(!best)return {hint:'No estimate yet · not enough comparable history'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!(w>0)||!(r>0))return {hint:'',hintFg:'var(--osv)',hintW:500};
+            if(!this.loadable(ex,d.w))return {hint:'',hintFg:'var(--osv)',hintW:500};
+            if(!best)return {hint:'',hintFg:'var(--osv)',hintW:500};
             const evidence=loggerDraftRir(best,w,r);
-            if(!evidence)return {hint:'No comparable effort estimate'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!evidence)return {hint:'',hintFg:'var(--osv)',hintW:500};
             const x=evidence.rir;
             if(evidence.possiblePR)return {hint:'★ Possible PR attempt · estimate above your best e1RM'+planTxt,hintFg:'var(--p)',hintW:700};
             const off=Number.isInteger(plan)&&Math.abs(x-plan)>=2;
-            return {hint:'Estimated ~'+x+' RIR'+planTxt+(off?(x>plan?' · lighter than planned':' · harder than planned'):''),hintFg:off?'var(--p)':'var(--osv)',hintW:off?700:500};
+            if(!off)return {hint:'',hintFg:'var(--osv)',hintW:500};
+            return {hint:'Estimated ~'+x+' RIR'+planTxt+(x>plan?' · lighter than planned':' · harder than planned'),hintFg:'var(--p)',hintW:700};
         };
         const sets=ex.rows.map((row,i)=>({row,i})).filter(({i})=>!st.focus||i===selIdx||i===ex.rows.findIndex((r,j)=>j>selIdx&&r.status==='pending'))
             .filter(({row})=>!(hideWarm&&warm(row))).map(({row,i})=>{
@@ -471,7 +488,8 @@ export class WorkoutAdapter extends Adapter{
             const done=doneRow(row),active=i===selIdx,label=labels[i],t=row.target??row.issuedTarget;
             const rating=active&&!done&&(!warm(row)||row===calR);
             const last=lastOf(row);
-            const plate=ex.bar?workoutPlatePreview(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
+            const plate=ex.bar?setCardBar(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
+            const live=setCardE1rm(d.w,d.r,unit);
             const estimate=row.status==='performed'?loggerActualEstimate(row):loggerDraftEstimate(d.w,d.r);
             const beat=working(row)&&best&&estimate!==null&&estimate>best;
             const skipped=row.status==='skipped';
@@ -492,7 +510,7 @@ export class WorkoutAdapter extends Adapter{
                 ref:st.last?(last?last.reps+' @ '+num(last.load):'—'):rangeTxt(row),sub,
                 subFg:done&&!warm(row)?'var(--opc)':((i===bestIdx||(beat&&!done))&&!st.last?'var(--p)':'var(--osv)'),
                 bg:skipped?'var(--sch)':done?(warm(row)?'var(--sch)':'var(--pc)'):(active?'var(--sc)':'var(--scl)'),
-                selRing:active&&done?'inset 0 0 0 2px var(--p)':'none',mar:active?'6px 0':'0',
+                selRing:active?'inset 0 0 0 2px var(--p)':'none',mar:active?'6px 0':'0',
                 logLbl:edited?'Save':done?'Logged':'Log',logBg:done&&!edited?'var(--pc)':'var(--p)',logFg:done&&!edited?'var(--opc)':'var(--op)',
                 nfg:warm(row)?'var(--osv)':(done?'var(--opc)':'var(--os)'),cell:done?'var(--veil)':'var(--sch)',cfg2:done?'var(--opc)':'var(--os)',active,rating,
                 pressed:done?'true':'false',cr:done?'16px':'999px',cbg:done?'var(--p)':'transparent',cfg:done?'var(--op)':'var(--osv)',ring:done?'none':'inset 0 0 0 1.5px var(--ov)',
@@ -503,7 +521,10 @@ export class WorkoutAdapter extends Adapter{
                 wDown:()=>this.setDraft(row,{w:this.loadable(ex,d.w)?this.snap(ex,Math.max(0,Number(d.w)-ex.step),-1):this.snap(ex,d.w,-1)}),
                 rUp:()=>this.setDraft(row,{r:String(Math.min(100,(Number(d.r)||0)+1))}),rDown:()=>this.setDraft(row,{r:String(Math.max(1,(Number(d.r)||1)-1))}),
                 delay:(i*40)+'ms',
-                plates:plate.plates.map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
+                plates:plate.plates.map(p=>({w:(p.width/2)+'px',h:Math.round(p.height*38)+'px',c:'var(--'+p.color+')'})),
+                e1rm:!warm(row)&&live?live.text:'',
+                // The sleeve shortens as plates go on, so the bar keeps its length.
+                sleeve:Math.max(16,110-plate.plates.reduce((n,p)=>n+p.width/2+3,0))+'px',
                 plateTxt:plate.text,
                 ...effortOf(row,d),
                 unload:!done&&d.w!==''&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
@@ -512,9 +533,12 @@ export class WorkoutAdapter extends Adapter{
                     .concat(d.w===''?[]:[{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
                 openType:()=>this.setState({sheet:'type',typeFor:row.id}),remLbl:row.manualSupplementalSet?' or remove':'',
                 pcls:over&&active&&!done?'pulse':'',compact:!active,rad:active?'24px':'18px',pad:active?'14px 14px 16px':'6px',
-                rate:['0','1','2','3','4+','?'].map(v=>{const on=v===d.rir||(v==='4+'&&Number(d.rir)>=4);
-                    return {t:st.scale==='rpe'?({'0':'10','1':'9','2':'8','3':'7','4+':'≤6','?':'?'})[v]:v,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
-                        pick:()=>this.setDraft(row,{rir:on?'':(v==='4+'?'4':v)})};})
+                // RIR 0 to 4 with the planned value marked as the goal; tap the chosen one again to clear it.
+                rate:setCardRir(warm(row)?null:t.rir,d.rir==='?'?'':d.rir).map(v=>{
+                    const t2=st.scale==='rpe'?String(10-v.value):v.label;
+                    return {t:t2,goal:v.goal?'true':'false',on:v.on?'true':'false',flex:v.goal?'1.35':'1',aria:(st.scale==='rpe'?'RPE ':'RIR ')+t2+(v.goal?', goal':''),
+                        bg:v.on?'var(--p)':v.goal?'var(--pc)':'var(--sch)',fg:v.on?'var(--op)':v.goal?'var(--opc)':'var(--os)',ring:v.goal?'inset 0 0 0 2px var(--p)':'none',
+                        pick:()=>this.setDraft(row,{rir:v.on?'':String(v.value)})};})
             };
         });
         // Session totals
@@ -566,14 +590,14 @@ export class WorkoutAdapter extends Adapter{
                 return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
-            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell · plate inventory unavailable':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
+            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
             coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
             openPin:()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''}),
             notFocus:!st.focus,focusOn:st.focus,exitFocus:()=>this.setState({focus:false}),
             tP:st.last?'false':'true',lP:st.last?'true':'false',tBg:st.last?'transparent':'var(--pc)',lBg:st.last?'var(--pc)':'transparent',
             showTarget:()=>this.setState({last:false}),showLast:()=>this.setState({last:true}),refLabel:st.last?'Last':'Target',
-            effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE (optional)':'Reps left (optional)',
+            effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE':'RIR',
             warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
             sets,exDone:exDone(ex),exWork:exWork(ex),
             liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
@@ -589,7 +613,8 @@ export class WorkoutAdapter extends Adapter{
             restPlus:()=>void adjust(15),restMinus:()=>void adjust(-15),skipRest:()=>void adjust(0,true),
             restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
             snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undoOn:!!(snackOn&&st.snack.fn),undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
-            lineup:st.lineup,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
+            // The lineup is drawn by layouts/Lineup.js (drag to reorder); see overlay().
+            lineup:false,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
             lineList:list.map((e,p)=>({i:p+1,n:e.n,cnt:exDone(e)+'/'+exWork(e),st:p===pos?'current':(exWork(e)&&exDone(e)===exWork(e)?'done':(exDone(e)?'started':'up next')),
                 bg:p===pos?'var(--pc)':'var(--s)',go:()=>{go(p);this.setState({lineup:false});},
                 up:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:-1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
@@ -620,11 +645,8 @@ export class WorkoutAdapter extends Adapter{
         }
         const t=cand?.target;
         if(!t||cand.kind!=='working')return null;
-        const range=ex.range&&['double','dynamic','ladder'].includes(ex.method)?ex.range[0]+'–'+ex.range[1]:String(t.reps);
-        const head={double:'Chase reps.',dynamic:'Set by set.',linear:'Linear.',ladder:'Rep ladder.',wave:'Wave.',percentage:'Percentage.',top_set:'Top set.',straight_curve:'Strength curve.',e1rm:'Estimated max.'}[ex.method]??'Today.';
-        const body={double:'Hit the top of '+range+' on every set and the load goes up next time.',dynamic:'Each set’s result sets the next. Aim '+range+' at RIR '+t.rir+'.',
-            linear:'Same load across sets; success adds load next time.'}[ex.method]??('Aim '+range+' @ '+num(t.load)+' at RIR '+t.rir+'.');
-        return {t:head,d:body,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
+        const tip=methodTip({method:ex.method,range:ex.range,target:t});
+        return {...tip,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
     }
     levelVals(ex,list,a){
         const st=this.state,pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending');
@@ -731,15 +753,18 @@ export class WorkoutAdapter extends Adapter{
             d:'Review the training max this set gives before your working sets.',btnOn:true,btn:'Review today’s max',
             go:async()=>{const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot,trainingMaxPercent:pctOf(st,slot)});this.setState({calRev:{...st.calRev,[slot]:r}});},...abandon};
     }
+    // Options this gym can do now; the program may have been made for another list.
+    async gymFits(){const d=await readDefaultGear(this.session,this.screen).catch(()=>null);return o=>fitsGear(o.exerciseId,d?.gear??null);}
     async openSwap(ex){
         const s=this.screen,a=this.active;
         if(ex.slotId.startsWith('live-replace:')||ex.rows.some(r=>r.liveSubstituted))return this.undoSwap(ex);
         this.setState({sheet:'swap',swap:{loading:true,source:ex.slotId,options:[],sel:null,raw:{},review:null,err:''}});
         const r=await this.run(()=>this.session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:ex.slotId}),{refresh:false});
+        const fits=await this.gymFits();
         const started=ex.rows.some(x=>x.status==='performed');
         const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
-        this.setState({swap:{...this.state.swap,loading:false,options:r?.options??[],sets:r?.sets,preserved:r?.preservedSets??0,
-            err:r?.status==='live_substitution_options_ready'?(r.options.length?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
+        this.setState({swap:{...this.state.swap,loading:false,options:(r?.options??[]).filter(fits),sets:r?.sets,preserved:r?.preservedSets??0,
+            err:r?.status==='live_substitution_options_ready'?(r.options.some(fits)?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
     }
     // Add an exercise for today only (readLiveAdditionOptions → reviewLiveExerciseAddition
     // → acceptLiveExerciseAddition). Reuses the swap sheet; defaults come from the
@@ -747,13 +772,20 @@ export class WorkoutAdapter extends Adapter{
     async openAddEx(){
         const s=this.screen,a=this.active;
         this.setState({sheet:'swap',swap:{mode:'add',loading:true,options:[],sel:null,raw:{},review:null,err:''}});
-        const r=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision}));
+        let r=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision}));
         const have=new Set(a.rows.map(x=>x.identity.exerciseId));
+        // No room in today's plan (its phase, or nothing new fits): the lift can
+        // still be logged as extra work outside the plan (shared engine outsidePlan).
+        let outside=false;
+        if(r?.reason==='LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION'||r?.status==='live_addition_options_ready'&&!(r.options??[]).some(o=>!have.has(o.exerciseId))){
+            const x=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,outsidePlan:true}));
+            if(x?.status==='live_addition_options_ready'){r=x;outside=true;}
+        }
         const why={LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION:'Extra exercises can be added in building weeks of a planned program.',
             LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT:'This workout has a special structure (supersets, techniques or percentages), so extra exercises can’t be added.',
             LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT:'Not while an injury report is active.',LIVE_ADDITION_EXACT_GYM_REQUIRED:'Set up this gym first; extra exercises need registered equipment.'}[r?.reason];
-        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).slice(0,30);
-        this.setState({swap:{...this.state.swap,loading:false,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
+        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(await this.gymFits()).slice(0,30);
+        this.setState({swap:{...this.state.swap,loading:false,outside,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
     // Switch equipment for the rest of this exercise today (readWorkoutEquipment →
     // reviewWorkoutEquipment → acceptWorkoutEquipment). Same movement, same gym,
@@ -786,7 +818,7 @@ export class WorkoutAdapter extends Adapter{
         if(w.mode==='equip'){if(o.undo)return {choice:{sourceEventId:o.undo}};const ld=String(w.raw.load??'').trim();
             if(ld!==''&&!(Number(ld)>0))return {bad:'Enter a starting weight, or leave it blank to use your history on that setup'};
             const started=this.active.rows.some(r=>r.identity.slotId===w.slot&&r.status==='performed');
-            return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{})}};}
+            return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{}),allowLiveCoaching:true}};}
         const load=Number(w.raw.load);
         if(o.requiresManualInventory){
             const a=Number(w.raw.from),b=Number(w.raw.to),d=Number(w.raw.step);
@@ -812,7 +844,13 @@ export class WorkoutAdapter extends Adapter{
             this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':(why??'Not allowed · '+words(r?.reason))}});return;
         }
         if(this.state.swap.mode==='add'){
-            const r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
+            const at={workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice};
+            let r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,...(this.state.swap.outside?{outsidePlan:true}:{})}));
+            // Past today's planned time or sets: offered as extra work outside the plan.
+            if(!this.state.swap.outside&&r?.reason==='LIVE_ADDITION_DOSE_OR_TIME_REFUSED'){
+                const x=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,outsidePlan:true}));
+                if(x?.status==='live_exercise_addition_review')r=x;
+            }
             const ok=r?.status==='live_exercise_addition_review';
             this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':'Not allowed · '+words(r?.reason)}});return;
         }
@@ -845,13 +883,13 @@ export class WorkoutAdapter extends Adapter{
             if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
                 const {slotId,...choice}=rv.choice;
                 const again=await this.run(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:{...choice,exerciseId:rv.identity.exerciseId,
-                    gymId:rv.identity.gymId,equipmentInstanceId:rv.identity.equipmentInstanceId,attachmentId:rv.identity.attachmentId}}),{refresh:false});
+                    gymId:rv.identity.gymId,equipmentInstanceId:rv.identity.equipmentInstanceId,attachmentId:rv.identity.attachmentId},...(rv.outsidePlan?{outsidePlan:true}:{})}),{refresh:false});
                 const same=again?.status==='live_exercise_addition_review'&&JSON.stringify([again.identity.exerciseId,again.choice.load,again.choice.sets,again.choice.reps])===JSON.stringify([rv.identity.exerciseId,rv.choice.load,rv.choice.sets,rv.choice.reps]);
                 if(!same){this.setState({swap:{...this.state.swap,review:again?.status==='live_exercise_addition_review'?again:null,err:'The workout changed. Check the addition again.'}});return;}
                 rv=again;r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             }
             if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:'Not added · '+words(r?.reason)}});return;}
-            this.setState({sheet:null,swap:null});this.snack('Added for today. Your program isn’t changed.');return;
+            this.setState({sheet:null,swap:null});this.snack(rv.outsidePlan?'Logged as extra work today. Your program isn’t changed.':'Added for today. Your program isn’t changed.');return;
         }
         let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
         // The clock reference changed: recover, then re-review the same choice.
@@ -895,15 +933,41 @@ export class WorkoutAdapter extends Adapter{
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
                 why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
             swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':
                 w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
             swRevT:w.mode==='amp'?'Reviewed':w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='amp'?(w.review?.status==='manual_amplifier_hold_review'?'Record straight sets':'Start'):w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
-            swapErrOn:!!w.err,swapErr:w.err??''
+            swapErrOn:!!w.err,swapErr:w.err??'',
+            ...this.customVals(w)
         };
+    }
+    // Add exercise › New custom lift: a lift of their own, based on one that can be
+    // added here, set up on that lift's equipment in this gym, then added (shared
+    // engine: rewrite-engine/custom-lift.mjs).
+    customVals(w){
+        const c=this.state.custom,bases=[...new Map((w.options??[]).filter(o=>!o.exerciseId.startsWith('custom:')).map(o=>[o.exerciseId,{v:o.exerciseId,n:o.name}])).values()];
+        const set=o=>this.setState({custom:{...this.state.custom,...o}});
+        return {customCan:w.mode==='add'&&!w.loading&&bases.length>0,customOn:!!c,customName:c?.name??'',customBase:c?.base??'',customBases:bases,
+            customHint:'Your own name for a lift. It moves and loads like the lift it’s based on and keeps its own history.',
+            customReady:!!c&&!c.busy&&c.name.trim().length>0&&!!c.base,
+            customOpen:()=>this.setState({custom:{name:'',base:'',busy:false}}),customCancel:()=>this.setState({custom:null}),
+            customSetName:e=>set({name:e.target.value}),customSetBase:e=>set({base:e.target.value}),
+            customMake:()=>void this.makeCustomLift()};
+    }
+    async makeCustomLift(){
+        const c=this.state.custom,gymId=this.state.swap?.options?.find(o=>o.exerciseId===c?.base)?.gymId;if(!c||!gymId)return;
+        this.setState({custom:{...c,busy:true}});
+        const r=await this.run(()=>createCustomLift(this.session,{name:c.name,baseExerciseId:c.base,gymFilter:g=>g.id===gymId}));
+        if(r?.status!=='custom_lift_created'){
+            this.setState({custom:{...c,busy:false},swap:{...this.state.swap,err:r?.reason==='DUPLICATE_CUSTOM_EXERCISE_NAME'||/CONFLICT/.test(r?.reason??'')?'That name is taken. Try another.':'Not made · '+words(r?.reason)}});return;
+        }
+        this.setState({custom:null});await this.openAddEx();
+        const i=this.state.swap?.options?.findIndex(o=>o.exerciseId===r.exerciseId)??-1;
+        if(i>=0){this.setState({swap:{...this.state.swap,sel:i,raw:{}}});setTimeout(()=>globalThis.document?.querySelector('[data-swap-field="swLoad"]')?.scrollIntoView({block:'center'}),60);}
+        else this.setState({swap:{...this.state.swap,err:r.name+' is saved. It can’t be added to this workout here; it’s in your exercises for next time.'}});
     }
     // A read/review that may need the clock recovered first (like ev()).
     async ev2(fn){
@@ -914,6 +978,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
+        this.exVals=null;
         const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='amp'?[st.swap.review?.status==='manual_amplifier_hold_review'?'Keep straight sets?':'Start '+(AMP_NAME[st.swap.ampType]??'extra work').toLowerCase()+'?',ex.n]:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
@@ -922,15 +987,22 @@ export class WorkoutAdapter extends Adapter{
         const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>loggerActualEstimate(r)??0));
             return {d:DAY(s.at),sets,e:e||'—',rad:radOf(k,sess.length),ampOn:false,amp:''};});
         const finish=async()=>{
+            // B1127: with no working set logged there is nothing to save, so
+            // finishing offers discard instead of skipping every set.
+            if(!this.active.rows.some(r=>r.kind==='working'&&r.status==='performed')){
+                this.setState({sheet:'leave',discardConfirm:false});this.snack('Nothing logged yet. Discard the workout, or log a set first.');return;}
             // Pending rows are recorded as skipped (omitted, not failed), then the workout finishes.
+            const skipped=[];
+            const putBack=async()=>{for(const id of skipped.reverse())await this.ev('undo',{rowId:id});};
             for(const r of this.active.rows.filter(x=>x.status==='pending')){
                 const res=await this.ev('skip',{rowId:r.id});
-                if(this.fail(res,'Couldn\'t finish'))return;
+                if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
+                skipped.push(r.id);
             }
             const workoutId=this.active.workoutId;
             const res=await this.ev('finish');
-            if(this.fail(res,'Couldn\'t finish'))return;
-            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'create',text:st.finNote.trim()}));
+            if(this.fail(res,'Couldn\'t finish')){await putBack();return;}
+            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'save',text:st.finNote.trim()}));
             this.setState({saved:true,sheet:null});
             this.ctx.go('Recap',{workoutId,performance:res.performance??null});
         };
@@ -945,15 +1017,22 @@ export class WorkoutAdapter extends Adapter{
                 trendDots:v.map((x,i)=>{const r=i===v.length-1?5.5:3;return 'M'+(Number(X(i))-r)+' '+y(x)+' a'+r+' '+r+' 0 1 0 '+2*r+' 0 a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';}).join(' '),
                 goalLine:'',trendDelta:(v.at(-1)-v[0]>=0?'+':'')+(v.at(-1)-v[0])+' '+unit+' over '+v.length+' sessions',trendAria:'Estimated 1RM '+v[0]+' to '+v.at(-1),trendSub:v.length+' sessions · e1RM'};})();
         const nextW=pend.find(r=>r.kind==='working');
-        return {
+        return this.exVals={exSlot:ex.slotId,
             sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
             closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.wv.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
+            discardLabel:st.discardConfirm?(doneAll?'Tap again to delete '+doneAll+(doneAll===1?' set':' sets'):'Tap again to discard'):'Discard workout',
+            discardGo:async()=>{
+                if(!st.discardConfirm){this.setState({discardConfirm:true});return;}
+                const r=await this.ev('discard_workout',{approved:true});
+                this.setState({discardConfirm:false});
+                if(this.fail(r,'Couldn\'t discard'))return;
+                this.setState({sheet:null});this.ctx.go('Main');this.ctx.toast?.('Workout discarded');},
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
             ...this.swapVals(ex),
             shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:sh==='hurt',shSwap:sh==='swap',shInfo:false,shHist:false,
-            openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
-            openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
+            openEx:()=>this.openInfo(ex,'overview'),openHistQ:()=>this.openInfo(ex,'history'),
+            openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave',{discardConfirm:false}),openAdd:()=>sk('add'),
             openSwap:()=>void this.openSwap(ex),openProg:()=>this.setState({sheet:null,prog:{slotId:ex.slotId}}),
             exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
             tabToday:(st.exTab||'today')==='today',tabHist:st.exTab==='hist',tabAbout:st.exTab==='about',
@@ -1004,7 +1083,7 @@ export class WorkoutAdapter extends Adapter{
             savePin:()=>this.savePin(ex),
             _unused:async()=>{const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
                 const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-                    ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+                    ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
                 if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
             finStats:[{v:doneAll+'/'+workAll,l:'working sets'},{v:Math.round(vol/100)/10+'k',l:unit+' moved'},{v:'—',l:'PRs'}],
             finEarly:!allDone,finEarlyTxt:(workAll-doneAll)+' sets not logged will be saved as omitted, not failed. Progression, volume and streaks ignore them.',
@@ -1018,9 +1097,14 @@ export class WorkoutAdapter extends Adapter{
                 const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
                 if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});},
             addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
-                pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
+                pick:async()=>{const s=this.screen,at={workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId};
+                    let rv=await this.run(()=>this.session.reviewLiveSetAddition(at),{refresh:false});
+                    // No room left in today's plan: the set is logged as extra work (shared engine outsidePlan), as on Android.
+                    if(['SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED','LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION','SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED'].includes(rv?.reason)){
+                        const x=await this.run(()=>this.session.reviewLiveSetAddition({...at,outsidePlan:true}),{refresh:false});if(x?.status?.endsWith('review'))rv=x;}
                     if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
-                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
+                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));
+                    if(!this.fail(r,'Set not added')){this.setState({sheet:null});if(rv.outsidePlan)this.snack('Logged as extra work today. Your program isn’t changed.');}}},
                 ...(()=>{const w=ex.rows.filter(r=>r.kind==='working'),first=w[0];
                     if(!first||ex.rows.some(r=>r.status==='performed')||!(first.target?.load>0))return [];
                     const added=ex.rows.filter(r=>r.manualWarmup).length;if(added>=5)return [];
@@ -1043,13 +1127,131 @@ export class WorkoutAdapter extends Adapter{
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
         const p=pins[0];if(!p&&!text)return;
         const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-            ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+            ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
         if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
     }
     // Android "Progression engine" sheet for the current lift. Plan edits are
     // locked during a workout, so a choice waits until it ends (Today).
+    // Exercise info sheet (AI Studio layout): Overview, Charts, History, About.
+    openInfo(ex,tab){
+        this.setState({sheet:null,prog:null,info:{slotId:ex.slotId,tab,chart:'e1rm',preset:'standard',w:null,why:false}});
+        void this.loadInfo(ex);
+    }
+    async loadInfo(ex){
+        const scope=loggerWorkingScope(ex.rows),id=this.active?.workoutId,gen=this.mountGeneration;
+        const key=JSON.stringify([id,ex.slotId,scope,this.screen?.workspaceRevision]);
+        if(this.infoData?.key===key&&this.infoData.status!=='failed')return;
+        this.infoData={key,status:'loading'};this.forceUpdate();
+        const current=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===id&&this.infoData?.key===key;
+        const r=await this.fetch(rev=>readLiftInfoSources(this.session,{workspaceRevision:rev,exerciseId:ex.exerciseId,scope,displayUnit:ex.unit,isCurrent:current}));
+        if(this.infoData?.key!==key)return;
+        const info=liftInfoFromSources(r,scope);
+        this.infoData=info.status==='lift_info_ready'?{key,status:'ready',scope,model:info.model,hasRecords:info.hasRecords,labels:info.labels}:
+            {key,status:'failed',reason:info.reason};
+        this.forceUpdate();
+    }
+    infoProps(ex){
+        const st=this.state,I=st.info,set=o=>this.setState({info:{...this.state.info,...o}}),V=this.exVals?.exSlot===ex.slotId?this.exVals:null;
+        const d=this.infoData,M=d?.status==='ready'?d.model:null,unit=ex.unit;
+        const close=()=>this.setState({info:null});
+        const leave=fn=>()=>{this.setState({info:null});fn?.();};
+        const n0=x=>x==null?'—':Math.round(x).toLocaleString('en-US');
+        const big=x=>x==null?'—':x>=100000?Math.round(x/1000)+'k':Math.round(x).toLocaleString('en-US');
+        const DT=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+        const w=ex.rows.filter(r=>r.kind==='working'),rirs=w.map(r=>(r.target??r.issuedTarget)?.rir).filter(Number.isInteger);
+        const lo=Math.min(...rirs),hi=Math.max(...rirs),t0=(w[0]?.target??w[0]?.issuedTarget);
+        const reps=ex.range?ex.range.join('–'):String(Array.isArray(t0?.reps)?t0.reps.join('–'):t0?.reps??'—');
+        const load=t0?.load!=null?' × '+num(t0.load)+' '+unit:'';
+        const rx=w.length+' × '+reps+load+(rirs.length?' @ '+(lo===hi?lo:lo+'–'+hi)+' RIR':'');
+        // Warm-up calculator: engine presets on this exercise's own stock.
+        const stock=warmupStock(ex);
+        let warm=null;
+        if(stock&&w.length){
+            const loads=stock.inventory.loads;
+            const first=w.find(r=>r.status==='pending')??w[0];
+            const lastTop=M?.history?.[0]?Math.max(...M.history[0].sets.map(r=>r.load)):null;
+            const guess=[first?.target?.load??first?.issuedTarget?.load,Number(this.draft(w[0]).w),lastTop].find(x=>Number.isFinite(x)&&x>0&&loads.includes(x));
+            const cur=I.w??guess??null;
+            const idx=cur==null?-1:loads.indexOf(cur);
+            const rv=cur==null?null:reviewWarmupPreset({preset:I.preset,target:cur,...stock});
+            const NAME={empty_bar:'Empty bar',ramp:'Ramp set',primer:'Primer set'};
+            warm={w:cur==null?'—':num(cur)+' '+unit,
+                gear:ex.bar&&stock.emptyBar!=null?'Barbell · '+num(stock.emptyBar)+' '+unit+' bar':ex.db?'Dumbbells · per hand':'Your loads at this gym',
+                down:cur==null?null:idx>0?()=>set({w:loads[idx-1]}):null,
+                up:cur==null?()=>set({w:loads[Math.min(loads.length-1,Math.floor(loads.length/4))]}):idx<loads.length-1?()=>set({w:loads[idx+1]}):null,
+                presets:[['minimal','Minimal'],['express','Express'],['standard','Standard'],['heavy_ramp','Heavy ramp']].map(([k,t])=>({t,on:I.preset===k,go:()=>set({preset:k})})),
+                rows:rv?.status==='warmup_preset_ready'?rv.targets.map(x=>({t:NAME[x.step],s:x.percent+'% · Rest '+fmt(x.restSeconds),v:num(x.load)+' '+unit+' × '+x.reps})):[],
+                none:cur==null?'Enter your first working weight, or tap + to pick one.':rv?.reason==='NO_LIGHTER_STOCK'?'No lighter weight here, so no warm-up sets.':'No warm-up for this weight.'};
+        }
+        const L=M?.level??{ready:false,reason:'LOADING'};
+        const levelWhy=d?.status==='loading'?'Loading…':!d?.hasRecords?'Your level shows once a workout with this lift is saved.':
+            L.reason==='NO_STANDARD_FOR_LIFT'?'Strength levels cover the main barbell lifts and their dumbbell versions. This lift has none.':
+            'Add your bodyweight and age in Strength standards to see your level for this lift.';
+        const ser=M?.series??{e1rm:[],volume:[],ranges:[]};
+        const chart=I.chart==='ranges'?{kind:'bars',bars:ser.ranges,aria:'Working sets by rep range'}:
+            {kind:'line',pts:I.chart==='volume'?ser.volume:ser.e1rm,aria:I.chart==='volume'?'Volume per session':'Estimated 1RM per session'};
+        chart.tabs=[['e1rm','e1RM'],['volume','Volume'],['ranges','Rep ranges']].map(([k,t])=>({t,on:I.chart===k,go:()=>set({chart:k})}));
+        chart.sub=I.chart==='e1rm'?(M?.trend?'Estimated 1RM '+(M.trend.delta>=0?'+':'')+num(M.trend.delta)+' '+unit+(M.trend.pct!=null?' · '+(M.trend.pct>=0?'+':'')+M.trend.pct+'%':''):'Estimated 1RM trend'):
+            I.chart==='volume'?unit+' × reps per session':'Working sets by reps';
+        if(chart.pts){chart.from=chart.pts.length?DT(chart.pts[0].t):'';chart.to=chart.pts.length?DT(chart.pts.at(-1).t):'';
+            chart.empty=chart.pts.length===1?'One session so far. The line starts with your second.':'No sessions on this equipment yet.';}
+        const T=M?.tiles??{};
+        const tl=(x,l,u)=>({v:x?num(Math.round(x.v*10)/10)+(u?' '+u:''):'—',l,s:x?DT(x.at):''});
+        const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
+        const custom=this.screen.personalExerciseLibrary?.find?.(x=>x.entry?.id===ex.exerciseId)?.entry;
+        return {title:ex.n,sub:[d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
+            tab:I.tab,tabs:[['overview','Overview'],['charts','Charts'],['history','History'],['about','About']].map(([k,t])=>({t,on:I.tab===k,go:()=>set({tab:k})})),
+            loading:d?.status==='loading'&&I.tab!=='overview'&&I.tab!=='about',err:d?.status==='failed'?'History unavailable right now. Close and open this sheet to try again.':'',
+            unit,n0,big,rx,rest:fmt(ex.rest),
+            progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',progDesc:PROGD[ex.method]??'',openProg:()=>this.setState({info:null,sheet:null,prog:{slotId:ex.slotId}}),
+            whyRows:V?.whyRows??[],whyText:V?.whyText??'',whyOpen:!!I.why,toggleWhy:()=>set({why:!I.why}),
+            level:L,levelWhy,refName:words(L.reference??''),
+            stats:M?.stats??{sets:null,tonnage:null,avgReps:null},warm,
+            acts:(V?.exActs??[]).map(a=>({...a,go:leave(a.go)})),
+            chart,tiles:[tl(T.heaviest,'Heaviest',unit),tl(T.bestE1rm,'Best e1RM',unit),tl(T.bestSet,'Best set volume',unit+' × reps'),tl(T.bestSession,'Best session',unit+' × reps')],
+            repMax:(M?.repMax??[]).map(r=>({label:r.label,v:num(r.load)+' '+unit,at:DT(r.at)})),
+            hist:(M?.history??[]).map(x=>({k:x.workoutId,d:DAY(x.t),e:x.e1rm!=null?'e1RM '+num(Math.round(x.e1rm*10)/10)+' '+unit:'',
+                sets:x.sets.map(r=>num(r.load)+' × '+r.reps).join(' · '),vol:Math.round(x.tonnage).toLocaleString('en-US')+' '+unit+' × reps · '+x.sets.length+(x.sets.length===1?' set':' sets')})),
+            mus:V?.infoMus??[],equip:V?.equipTxt||(custom?'Custom exercise':''),pin:pins[0]?.text??'',
+            openPin:leave(()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''})),openNotes:leave(()=>this.setState({sheet:'notes',ret:null}))};
+    }
+    // Today's lifts for the lineup sheet. A lift moves while none of its sets is
+    // done; the engine still has the last word on each step.
+    lineupProps(){
+        const list=this.model(),pos=this.state.pos??0;
+        const work=e=>e.rows.filter(r=>r.kind==='working'),done=e=>work(e).filter(r=>r.status!=='pending').length;
+        return {busy:!!this.state.moving,
+            items:list.map((e,i)=>({key:e.slotId,name:e.n,count:done(e)+'/'+work(e).length,
+                state:i===pos?'current':work(e).length&&done(e)===work(e).length?'done':done(e)?'started':'next',
+                status:i===pos?'Now':work(e).length&&done(e)===work(e).length?'Done':done(e)?'Started':'Up next',
+                movable:e.rows.every(r=>r.status==='pending'),pairable:i>0&&e.rows.every(r=>r.status==='pending')})),
+            onClose:()=>this.setState({lineup:false}),
+            onGo:i=>{this.setState({lineup:false,pos:i});},
+            onPair:i=>{const e=list[i];void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);});},
+            onMove:(from,to)=>void this.moveLift(list[from].slotId,to-from)};
+    }
+    // A drag of several places is that many one-step moves; it stops at the
+    // first the engine refuses and says so.
+    async moveLift(slotId,steps){
+        if(!steps||this.state.moving)return;
+        this.setState({moving:true});
+        try{
+            for(let k=0;k<Math.abs(steps);k++){
+                const r=await this.ev('reorder_live_exercises',{exerciseOrder:{slotId,direction:Math.sign(steps)}});
+                if(r?.status!=='training_ready'){
+                    if(r?.status!=='busy')this.snack(k?'Moved '+k+(k===1?' place':' places')+'. The next lift keeps its place.':'That lift keeps its place: it’s started, or part of a pair or scheme.');
+                    break;
+                }
+            }
+        }finally{this.setState({moving:false});}
+    }
     overlay(){
         const a=this.active,p=this.state.prog;if(!a)return null;
+        if(this.state.lineup&&!p)return h(Lineup,this.lineupProps());
+        if(this.state.info&&!p){
+            const ex=this.model().find(e=>e.slotId===this.state.info.slotId);
+            if(ex)return h(LiftInfo,this.infoProps(ex));
+        }
         if(!p){
             // Timed hold: the current lift is a hold, so its reps are seconds.
             const list=this.model(),ex=list[Math.min(list.length-1,Math.max(0,this.state.pos??0))];

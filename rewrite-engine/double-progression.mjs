@@ -144,7 +144,10 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             loadHundredths(row.load)===null||
             !(row.rir===null||int(row.rir,0,10))))
             return refused('INVALID_PERFORMED_SET');
-        positions.set(row.position,row);
+        // A bodyweight ladder progresses at bodyweight. Weight the lifter
+        // added on their own is extra effort; the ladder reads the set at
+        // bodyweight and the next rung holds there.
+        positions.set(row.position,bodyweight&&row.status==='performed'&&row.load!==0?{...row,load:0}:row);
     }
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
@@ -259,8 +262,9 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // not merely an incomplete session or absent RIR. One available
     // step down at most; do not jump to theoretical loads or max reps.
     const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<=p.rir&&!acceptedBelowRange(r,flexPolicy));
-    if(hardMisses.length>=Math.ceil(p.sets/2)){
-        if(bodyweight)return refused('BODYWEIGHT_REGRESSION_REVIEW_REQUIRED',h.receiptId);
+    // Bodyweight has no lighter step: its ladder below repeats the lowest
+    // rung in range, and the lifter's reported effort does the rest.
+    if(hardMisses.length>=Math.ceil(p.sets/2)&&!bodyweight){
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;
         if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
             rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);

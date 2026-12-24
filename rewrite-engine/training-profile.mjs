@@ -11,7 +11,11 @@ const iso=x=>{
     const d=new Date(x+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===x;
 };
 const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
-const profile=x=>fields(x,['reference','birthDate','birthEstimated','bodyWeightOverride'])&&
+// Training experience is the athlete's own, set once (onboarding) and edited
+// in the profile; program creation reads it instead of asking again.
+const PROFILE_KEYS=['reference','birthDate','birthEstimated','bodyWeightOverride'];
+export const PROFILE_EXPERIENCE=Object.freeze(['novice','intermediate','advanced']);
+const profile=x=>(fields(x,PROFILE_KEYS)||fields(x,[...PROFILE_KEYS,'experience'])&&PROFILE_EXPERIENCE.includes(x.experience))&&
     (x.reference===null||['male','female','unadjusted'].includes(x.reference))&&
     (x.birthDate===null||iso(x.birthDate))&&typeof x.birthEstimated==='boolean'&&
     (!x.birthEstimated||x.birthDate!==null)&&(x.bodyWeightOverride===null||mass(x.bodyWeightOverride));
@@ -38,6 +42,16 @@ const customNotes=x=>typeof x==='string'&&x.length<=2000&&!/[\u0000-\u0008\u000b
 const customDefinition=v=>customId(v?.exerciseId)&&customName(v.name)&&customNotes(v.notes)&&typeof v.archived==='boolean'&&(
     fields(v,['exerciseId','name','baseExerciseId','notes','archived'])&&key(v.baseExerciseId)&&!customId(v.baseExerciseId)||
     fields(v,['exerciseId','name','baseExerciseId','notes','archived','independentDefinition'])&&v.baseExerciseId===null&&validIndependentExerciseMetadata(v.independentDefinition));
+// A daily check-in is the lifter's own report for one local date. It is an
+// input to readiness advice only; it never changes a prescription.
+const dateKey=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const score=x=>Number.isSafeInteger(x)&&x>=1&&x<=5;
+const shortText=(x,n)=>typeof x==='string'&&x.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(x);
+const checkIn=v=>fields(v,['date','energy','sleep','soreness','note'])&&dateKey(v.date)&&
+    score(v.energy)&&score(v.sleep)&&score(v.soreness)&&shortText(v.note,280);
+// The lifter's focus note for one plan: their words, shown with the plan and
+// carried into its next-block drafts. Empty text clears it.
+const blockFocus=v=>fields(v,['planId','note'])&&key(v.planId)&&shortText(v.note,500)&&v.note===v.note.trim();
 // Exercise setup cues are athlete-authored text, NOT gym stock or equipment
 // calibration. Preserve original field keys, even if no longer recognized.
 export const validExerciseSetupFields=rows=>Array.isArray(rows)&&rows.length<=32&&
@@ -75,7 +89,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map();let settings=blank(),previous=null,unitPreference=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map(),checkIns=new Map(),focus=new Map();let settings=blank(),previous=null,unitPreference=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -151,6 +165,14 @@ export function trainingProfileIndex(events=[]){
                 (v.targetLoad===null?(!prior||prior.value.targetLoad===null):!goalLoad(v.targetLoad)))
                 return fail('INVALID_EXERCISE_GOAL');
             goals.set(v.scope,e);
+        }else if(e.type==='daily_checkin'){
+            const v=e.value,prior=checkIns.get(v?.date);
+            if(!checkIn(v)||e.previousEventId!==(prior?.id??null))return fail('INVALID_DAILY_CHECKIN');
+            checkIns.set(v.date,e);
+        }else if(e.type==='block_focus'){
+            const v=e.value,prior=focus.get(v?.planId);
+            if(!blockFocus(v)||e.previousEventId!==(prior?.id??null)||v.note===(prior?.value.note??''))return fail('INVALID_BLOCK_FOCUS');
+            focus.set(v.planId,e);
         }else return fail('INVALID_PROFILE_EVENT_TYPE');
         ids.add(e.id);at=e.at;
     }
@@ -165,7 +187,10 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,preferredUnit:unitPreference?.value.unit??'lb',preferredUnitEventId:unitPreference?.id??null,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,preferredUnit:unitPreference?.value.unit??'lb',preferredUnitEventId:unitPreference?.id??null,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),
+        dailyCheckIns:[...checkIns.values()].map(e=>({...clone(e.value),eventId:e.id,at:e.at})).sort((a,b)=>a.date.localeCompare(b.date)),
+        blockFocus:[...focus.values()].filter(e=>e.value.note).map(e=>({...clone(e.value),eventId:e.id,at:e.at})),
+        blockFocusEventIds:Object.fromEntries([...focus.values()].map(e=>[e.value.planId,e.id])),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -183,7 +208,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,preferredUnit:index.preferredUnit,preferredUnitEventId:index.preferredUnitEventId,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,dailyCheckIns:index.dailyCheckIns,blockFocus:index.blockFocus,blockFocusEventIds:index.blockFocusEventIds,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -242,6 +267,7 @@ export async function applyProfileEvent(workspace,request){
         if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
         if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        if(e.type==='block_focus'&&!(workspace.plans??[]).some(p=>p.id===e.value?.planId))return fail('BLOCK_FOCUS_PLAN_REQUIRED');
         if(e.type==='preferred_unit'&&workspace.activeWorkout)return fail('PREFERRED_UNIT_ACTIVE_WORKOUT_LOCK');
         if(e.type==='legacy_note_link'){
             if(workspace.activeWorkout)return fail('LEGACY_NOTE_LINK_ACTIVE_WORKOUT_LOCK');
@@ -272,10 +298,13 @@ export async function applyProfileEvent(workspace,request){
             if(!EXERCISES.some(x=>x.id===e.value.exerciseId)&&(!definition||definition.archived&&e.value.favorite))return fail('EXERCISE_FAVORITE_REFERENCE_REQUIRED');
         }
         if(e.type==='custom_exercise'){
-            if(workspace.activeWorkout)return fail('CUSTOM_EXERCISE_ACTIVE_WORKOUT_LOCK');
             if(!customDefinition(e.value))return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const prior=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
+            // During a workout a new custom lift may be made, so it can be added to that
+            // workout; editing or archiving one waits, since the workout holds its copy.
+            if(workspace.activeWorkout&&(prior||JSON.stringify(workspace.activeWorkout).includes(JSON.stringify(e.value.exerciseId))))
+                return fail('CUSTOM_EXERCISE_ACTIVE_WORKOUT_LOCK');
             if(!prior&&e.value.baseExerciseId!==null&&!EXERCISES.some(x=>x.id===e.value.baseExerciseId))return fail('CUSTOM_EXERCISE_REFERENCE_REQUIRED');
             if(!e.value.archived&&EXERCISES.some(x=>x.name.toLowerCase()===e.value.name.toLowerCase()))
                 return fail('CUSTOM_EXERCISE_CANONICAL_NAME_CONFLICT');

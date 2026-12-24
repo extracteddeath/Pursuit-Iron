@@ -7,6 +7,7 @@
 // Bodyweight / sex / age edits are reviewed profile events (weigh_in, profile).
 import {Adapter} from '../board.js';
 import {strengthClubValues,exactStandardSingle} from '../models/strength-values.mjs';
+import {readStrengthSelected as readSelected} from '../../rewrite-engine/strength-view.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const LV=['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
@@ -20,15 +21,8 @@ const TIERS=[600,800,1000,1200,1500];
 
 // The dashboard with each standard and lift pinned to its first equipment choice
 // (the same selection the You page summarises, so both show one score).
-export async function readStrengthSelected(a){
-    let d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev}));
-    if(d?.status==='strength_dashboard_ready'){
-        const ss=Object.fromEntries(Object.entries(d.standards?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
-        const ls=Object.fromEntries(Object.entries(d.lifts?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
-        d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev,standardSelections:ss,liftSelections:ls}));
-    }
-    return d;
-}
+// One owner: the shared engine's read (rewrite-engine/strength-view.mjs), which Android uses too.
+export const readStrengthSelected=a=>readSelected(extra=>a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev,...extra})));
 
 export class StrengthStandardsAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={basis:'e1',editing:false,draft:null,toast:''};this.d=null;this.p=null;}

@@ -49,9 +49,9 @@ function validFirstStrengthDiscovery(ex,input){
         ex.targets.length!==warmups.length+work.length)return false;
     const top=scheme!==undefined;
     if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
-        scheme.phase!=='strength_accumulation'||scheme.curve&&scheme.curve.week!==1||scheme.sets!==work.length:
-        !validProgressionContext(context)||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
-        !['double','linear','dynamic'].includes(context.method)||context.straightCurve&&context.straightCurve.week!==1||
+        scheme.sets!==work.length:
+        !validProgressionContext(context)||
+        !['double','linear','dynamic'].includes(context.method)||
         context.sets!==work.length)return false;
     return work.every((t,i)=>{
         const expected=top?scheme.rows[i]:context;
@@ -72,7 +72,6 @@ function validUnsetLoadExercise(ex,input){
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         (['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||manual&&['primary_strength','secondary_strength'].includes(ex.role))&&
         validProgressionContext(context)&&(bodyweight?context.method==='ladder':['double','dynamic','linear'].includes(context.method))&&
-        ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
         !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&
@@ -518,7 +517,7 @@ function advanceRestMaximum(before,after,event,maximum){
     if(t.control)return t.control.maximumMs;
     if(!p||t.sourceRowId!==p.sourceRowId||event.type==='complete'||
         (t.startedAt!==p.startedAt&&event.type!=='recover_clock')||
-        (['stop_extensions','start_manual_amplifier'].includes(event.type)&&t.deadline!==p.deadline))
+        (['stop_extensions','start_manual_amplifier','edit_live_sequence'].includes(event.type)&&t.deadline!==p.deadline))
         return t.deadline-t.startedAt;
     if(event.type==='undo_rest_advice')return t.deadline-t.startedAt;
     if(event.type==='adjust_rest'||event.type==='accept_rest_advice')
@@ -678,6 +677,8 @@ export function reviewManualWarmupChange(state,q){
     return refuse('ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
 }
 // Reorder whole, unstarted ordinary slots, not row identities or prescriptions.
+// Any straight-set lift can move, main lifts included: the lifter decides the
+// order of what's left. Schemes, techniques, groups and started lifts stay put.
 export function reviewLiveExerciseOrder(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='direction,slotId'||!key(q.slotId)||![-1,1].includes(q.direction)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
@@ -686,7 +687,7 @@ export function reviewLiveExerciseOrder(state,q){
     if(i<0||j<0||j>=slots.length)return refuse('LIVE_ORDER_ADJACENT_SLOT_REQUIRED');
     const eligible=slot=>{
         const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.freestyle?workoutExerciseBySlot(state,slot):state.issuance.exercises.find(e=>e.identity.slotId===slot);
-        return (ex?.role==='hypertrophy_isolation'||state.issuance.freestyle&&ex?.role==='hypertrophy_compound')&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
+        return ['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex?.role)&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
             !ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&!ex.strengthScheme&&!ex.manualEffort&&
             !ex.progressionContext?.straightCurve&&!state.executionGroups?.some(g=>g.optionIds.includes(slot))&&
             !state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slot)&&
@@ -704,6 +705,23 @@ export function reviewLiveExerciseOrder(state,q){
 // A live group never overwrites issuance, and only an untouched live-created
 // group can be removed. Issued groups remain protected.
 export function reviewLiveSequence(state,q,catalog){return reviewLiveSequenceInternal(state,q,catalog);}
+// After unpairing, the next pending row of the two members (issued order)
+// needs its own recovery: the same lift's full rest from its last set, and
+// at least the pair's station transition after the other lift.
+function unpairedRestTimer(state,group,timer,at){
+    const source=state.rows.find(r=>r.id===timer.sourceRowId);
+    const pending=state.rows.find(r=>group.optionIds.includes(r.identity.slotId)&&r.status==='pending');
+    if(!source)return null;
+    const recovery=state.events?.findLast(e=>e.type==='recover_clock');
+    const ref=r=>Math.max(r.completedAt,recovery?.at??0),rest=r=>Math.max(r.issuedTarget.restSeconds,r.target.restSeconds)*1000;
+    let deadline=ref(source)+source.target.restSeconds*1000;
+    if(group.kind==='superset'&&pending&&pending.identity.slotId!==source.identity.slotId){
+        const same=state.rows.filter(r=>r.identity.slotId===pending.identity.slotId&&r.status==='performed')
+            .sort((a,b)=>a.completedAt-b.completedAt).at(-1);
+        deadline=Math.max(ref(source)+(group.schedule?.transitionSeconds??0)*1000,same?ref(same)+rest(same):0);
+    }else if(group.kind==='superset'&&pending)deadline=ref(source)+rest(source);
+    return deadline>at?{sourceRowId:source.id,startedAt:ref(source),deadline}:null;
+}
 function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
     if(state?.issuance?.freestyle?.pairedRoutine&&state.issuance.freestyle.progression)return refuse('REVIEWED_PAIRED_PROGRESSION_TOPOLOGY_PROTECTED');
     if(state?.status!=='active'||!q||!key(q.slotId)||state.issuance.shortSession||
@@ -792,6 +810,30 @@ function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
         return {status:'live_sequence_review',action:'undo_change',optionIds,
             restoredGroups:structuredClone(previous.executionGroups),sourceEventId:prior.id};
     }
+    // Unpair a pair that has started (planner L106): performed rows keep
+    // their IDs, the remaining rows run straight in issued order, and the
+    // running rest keeps the recovery already earned. Not undoable: the
+    // pair can't be rebuilt once its order has been used.
+    if(q.action==='unpair_started'){
+        if(Object.keys(q).sort().join(',')!=='action,groupId,slotId'||!key(q.groupId))return refuse('INVALID_STARTED_PAIR_REMOVAL');
+        const group=state.executionGroups.find(g=>g.id===q.groupId&&g.optionIds.includes(q.slotId));
+        const rows=group?.rowIds.map(id=>state.rows.find(r=>r.id===id))??[];
+        if(!group||!rows.some(r=>r.status!=='pending')||!rows.some(r=>r.status==='pending'))return refuse('PAIR_NOT_IN_PROGRESS');
+        const live=state.events.some(e=>e.type==='edit_live_sequence'&&group.id==='live-sequence:'+e.id);
+        if(state.issuance.freestyle||state.issuance.peakEvent||state.issuance.legacyPercentageShadow||
+            (!live&&!state.issuance.executionGroups?.some(g=>g.id===group.id)))return refuse('STARTED_PAIR_SPECIALIZED_SCOPE_PROTECTED');
+        if(!live){
+            const members=group.optionIds.map(id=>state.issuance.exercises.find(e=>e.identity.slotId===id));
+            if(members.some(e=>!e||!['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)||e.technique||e.amplifierHold||e.amplifierReentry||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.strengthScheme||e.manualEffort||e.temporaryLoad||e.interruptionReturn)||
+                rows.some(r=>!['warmup','working'].includes(r.kind)||r.manualSupplementalSet||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.percentage||r.issuedTarget.failure))
+                return refuse('STARTED_PAIR_SPECIALIZED_SCOPE_PROTECTED');
+        }
+        const without={...state,executionGroups:state.executionGroups.filter(g=>g.id!==group.id)};
+        const timer=state.timer?.executionGroupId===group.id?unpairedRestTimer(without,group,state.timer,state.lastEventAt):state.timer;
+        return {status:'live_sequence_review',action:'unpair_started',group:structuredClone(group),optionIds:[...group.optionIds],
+            pendingRowIds:state.rows.filter(r=>group.optionIds.includes(r.identity.slotId)&&r.status==='pending').map(r=>r.id),
+            timer:timer?structuredClone(timer):null,reversible:false};
+    }
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
         if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset','convert','select'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
@@ -861,6 +903,7 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision,includePart
     const choices=group?[{slotId,action:'remove'},{slotId,action:'convert',groupId:group.id,kind:group.kind==='superset'?'ordered_sequence':'superset'}]:
         [{slotId,action:'add'},{slotId,action:'add_superset'}];
     if(group&&state.issuance.executionGroups?.some(g=>g.id===group.id)&&!state.issuance.freestyle)choices.push({slotId,action:'unpair_issued',groupId:group.id});
+    if(group&&group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending'))choices.push({slotId,action:'unpair_started',groupId:group.id});
     const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))],prior=state.events.at(-1);
     if(group&&prior?.sequenceChange?.action==='select'&&group.id==='live-sequence:'+prior.id)
         choices.push({slotId,action:'undo_selection',sourceEventId:prior.id});
@@ -922,8 +965,10 @@ export function reviewLiveExerciseAddition(state,r){
         !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
         !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||
         workoutExercises(state).length>=30||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
-        !['hypertrophy_isolation','hypertrophy_compound'].includes(r.role)||!int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
-        !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(r.role)||![undefined,true].includes(r.outsidePlan)||
+        (r.outsidePlan?!int(q.sets,1,10)||!int(q.reps,1,30)||!int(q.rir,0,5)||!int(q.restSeconds,0,600):
+            !int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
+            !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300))||
         !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0)
         return refuse('INVALID_LIVE_EXERCISE_ADDITION');
     if(i.exerciseId.startsWith('custom:')?!validLiveCustomSnapshot(r.customCatalog,i.exerciseId):r.customCatalog!==undefined)
@@ -973,8 +1018,8 @@ function validateLiveSetAddition(state,r){
     const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
     if(state?.status!=='active'||r?.status!=='live_set_addition_review'||r.policyVersion!=='manual-supplemental-set-v1'||
-        r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||!key(slot)||!ex||
-        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||
+        r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||!key(slot)||!ex||![undefined,true].includes(r.outsidePlan)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.amplifierHold||
         ex.amplifierReentry||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||
         ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||ex.progressionContext?.straightCurve||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||state.issuance.peakEvent||
@@ -1079,7 +1124,7 @@ export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&state?.issuance?.exercises?.find(e=>e.identity.slotId===q.sourceSlotId),i=r?.identity;
     const prior=activeLiveSubstitutionReviews(state);
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
-        !prior||prior.some(p=>p.choice.sourceSlotId===q?.sourceSlotId)||state.rows.some(x=>x.manualSupplementalSet)||state.events.some(e=>e.type==='edit_live_roster')||
+        !prior||prior.some(p=>p.choice.sourceSlotId===q?.sourceSlotId)||state.rows.some(x=>x.manualSupplementalSet||x.manualRosterOmission&&!x.liveSubstituted)||
         state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
@@ -1566,6 +1611,10 @@ function reduceWorkoutInternal(state,event,replay){
             if(review.orderedRowIds){const byId=new Map(next.rows.map(r=>[r.id,r]));next.rows=review.orderedRowIds.map(id=>byId.get(id));}
             if(review.action==='undo_change')next.executionGroups=review.restoredGroups;
             else if(['remove','undo_selection','unpair_issued'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+            else if(review.action==='unpair_started'){
+                next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+                if(state.timer?.executionGroupId===review.group.id)next.timer=unpairedRestTimer(next,review.group,state.timer,event.at);
+            }
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');

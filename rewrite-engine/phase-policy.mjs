@@ -74,6 +74,11 @@ export function compileCyclePolicy(input){
         if(!minimumCurves||typeof minimumCurves!=='object'||Array.isArray(minimumCurves)||
             Object.entries(minimumCurves).some(([id,c])=>!bounds.some(t=>t.id===id)||!validCurve(c)))
             return invalid('INVALID_TARGET_MINIMUM_CURVE',phase.id);
+        // A phase-wide minimum curve: building blocks hold every muscle at
+        // the block's full minimum from the first week while the preferred
+        // dose ramps (start at the minimum effective dose, then add).
+        if(phase.minimumDoseCurve!==undefined&&!validCurve(phase.minimumDoseCurve))
+            return invalid('INVALID_MINIMUM_DOSE_CURVE',phase.id);
         // One-week blocks cannot claim two different endpoint values.
         if(phase.weeks===1&&[phase.doseCurve,...Object.values(overrides),...Object.values(minimumCurves)]
             .some(c=>c.entryPermille!==c.exitPermille))
@@ -96,7 +101,7 @@ export function compileCyclePolicy(input){
             for(const t of bounds){
                 const c=Object.hasOwn(overrides,t.id)?overrides[t.id]:phase.doseCurve;
                 const scale=deload?Math.round(lerp(c.entryPermille,c.exitPermille,index,phase.weeks)*.55):lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
-                const minimum=minimumCurves[t.id]??c;
+                const minimum=minimumCurves[t.id]??(Object.hasOwn(overrides,t.id)?c:phase.minimumDoseCurve??c);
                 const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)*(deload?.5:1)/1000);
                 // A provisional 6.054-set floor is six executable sets,
                 // not seven. Leave explicit target curves, positive floor
@@ -114,7 +119,10 @@ export function compileCyclePolicy(input){
                 const preferred=Math.max(observed?rawMin:min,Math.round(t.preferred*scale/1000));
                 if(preferred>t.max)return invalid('PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM',
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});
-                targets.push({...t,min,preferred});
+                // A focus-raised target also carries its ordinary dose, scaled
+                // the same way, for construct-week's floor-first fallback.
+                const basePreferred=Number.isInteger(t.basePreferred)?Math.min(preferred,Math.max(min,Math.round(t.basePreferred*scale/1000))):undefined;
+                targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{})});
             }
             weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:structuredClone(alternate&&index%2?alternate.visits:phase.visits),
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
@@ -129,7 +137,9 @@ export function compileCyclePolicy(input){
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.varyExercises===true?{varyExercises:true}:{}),
+                ...(phase.exerciseOrder?{exerciseOrder:structuredClone(phase.exerciseOrder)}:{}),
                 ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
+                ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
                 ...(phase.semanticPeakSlotRetry===true?{semanticPeakSlotRetry:true}:{}),
                 minimumWorkingSets:phase.minimumWorkingSets,

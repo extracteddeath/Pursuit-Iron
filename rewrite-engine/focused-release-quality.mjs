@@ -2,7 +2,7 @@
 // Every declared split/frequency is run with the same focused athlete and
 // equipment across the supported duration buckets. Unresolved constraints
 // are recorded, never substituted with a different plan or reduced intent.
-import {BUILDER_SPLITS,BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices,describeBuilderConstructionFailure} from './browser-builder-choices.mjs';
+import {BUILDER_SPLITS,DEFAULT_BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices,describeBuilderConstructionFailure} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
@@ -11,6 +11,9 @@ import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+// The equipment the baselines were recorded with: every builder item except
+// the single-purpose small gear (ab wheel, roller, gripper, harness).
+const MATRIX_EQUIPMENT=[...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar'];
 const baseline=JSON.parse(readFileSync(new URL('./focused-prescription-baseline.json',import.meta.url),'utf8')).prescriptions;
 const [split,countText,mode]=process.argv.slice(2),count=Number(countText);
 const reviewedRelease=mode==='--reviewed-release';
@@ -18,14 +21,20 @@ if(mode!==undefined&&!reviewedRelease)throw Error('Unknown acceptance mode');
 const disposition=JSON.parse(readFileSync(new URL('./focused-review-disposition.json',import.meta.url),'utf8'));
 const exceptions=disposition.exceptions;
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-if(disposition.schemaVersion!==1||Object.keys(baseline).length!==43||Object.keys(exceptions).length!==27||
+if(disposition.schemaVersion!==1||Object.keys(baseline).length!==63||Object.keys(exceptions).length!==7||
     Object.keys(exceptions).some(k=>Object.hasOwn(baseline,k))||
-    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==26||
+    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==6||
     Object.values(exceptions).filter(e=>e.status==='cycle_unresolved').length!==1)
     throw Error('Invalid reviewed outcome inventory');
 function refusalSignature(r){return {reason:r.reason,primary:{week:r.detail?.absoluteWeek,reason:r.detail?.result?.reason,unmet:r.detail?.result?.evidence?.unmet},
     alternative:{reason:r.constrainedSessionAttempt?.reason,week:r.constrainedSessionAttempt?.detail?.absoluteWeek,
         resultReason:r.constrainedSessionAttempt?.detail?.result?.reason,unmet:r.constrainedSessionAttempt?.detail?.result?.evidence?.unmet}};}
+// Two builds that differ only in where a day's lifts sit.
+function dayOrderOnly(a,b){
+    const shape=weeks=>JSON.stringify(weeks.map(w=>{const {exerciseOrder,...limits}=w.constructionLimits;
+        return [w.phase,limits,w.sessions.map(s=>({...s,exercises:[...s.exercises].sort((x,y)=>x.slotId<y.slotId?-1:1)}))];}));
+    return shape(a)===shape(b);
+}
 if(!BUILDER_SPLITS[split]?.includes(count))throw Error('Unsupported audit split/frequency');
 const durations=[40,60,90,120,150];
 const phases=['hypertrophy_accumulation','strength_accumulation','peak'].map((phase,i)=>({phase,weeks:[4,3,3][i]}));
@@ -40,16 +49,23 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
 let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0,reviewedMatches=0,dispositionRegressions=0;
 for(const minutes of durations){
     const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
-        musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
+        musclePriorities,equipment:[...MATRIX_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
         allowSupersets:false,includeWarmups:false,strengthStyle:'top_backoff',anchors,
         excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
     const normalized=normalizeBuilderChoices(choices);
     const start=performance.now();
-    const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
+    // Outcomes are pinned on the catalog-order build. The day order new
+    // programs get (exerciseOrder) is then held to it below: same status,
+    // same lifts, same prescriptions, only their place in the day differs.
+    const {exerciseOrder,...pinnedInput}=normalized.input??{};
+    const r=normalized.status==='builder_ready'?planAutomaticCycle({...pinnedInput,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
+    const ordered=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
+    const inOrder=exerciseOrder==='by_muscle_v1'&&ordered.status===r.status&&(r.status!=='cycle_constructed_for_review'||dayOrderOnly(r.proposal.weeks,ordered.proposal.weeks));
     const ms=Math.round(performance.now()-start);
     const caseKey=`${split}:${count}:${minutes}`,expected=baseline[caseKey],reviewed=exceptions[caseKey];
     if(r.status!=='cycle_constructed_for_review'){
         if(expected)baselineRegressions++;
+        if(!inOrder)violations++;
         unresolved++;
         const actionable=describeBuilderConstructionFailure({reason:'CONSTRUCTION_UNRESOLVED',detail:r});
         if(reviewed?.status===r.status&&reviewed.status==='cycle_unresolved'&&
@@ -61,12 +77,12 @@ for(const minutes of durations){
     const weeks=r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({intent:s.intent,
         minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
         exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role,prescription:e.prescription}))}))}));
-    const input=normalized.input;
+    const input=pinnedInput;
     const q=measureProgramming(weeks,{catalog:EXERCISES,focus:focused,intents:days.map(d=>d.intent),
         maximumMinutes:minutes,barbellCap:2,excluded:input.excludedExerciseIds,equipment:input.equipment,
         eligible:catalogExerciseEligible,anchorsByPhase:Object.fromEntries(input.phases.map(p=>[p.phase,p.anchors.map(a=>({
             day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))});
-    const prescriptions=measurePrescriptions(weeks,EXERCISES),issues=[];
+    const prescriptions=measurePrescriptions(weeks,EXERCISES),issues=inOrder?[]:[{kind:'dayOrderChangedProgramming'}];
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
         'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])
         if(q.summary[k])issues.push({kind:k,count:q.summary[k]});
@@ -86,7 +102,7 @@ for(const minutes of durations){
         const enabled=normalizeBuilderChoices({...choices,allowSupersets:true});
         const paired=planAutomaticCycle({...enabled.input,catalog:EXERCISES},{allowConstrainedReview:true});
         const advisory=paired.status==='cycle_constructed_for_review'?reviewSupersetOpportunities(paired.proposal.weeks,EXERCISES,{allowSupersets:true}):null;
-        const sameSessions=advisory&&JSON.stringify(paired.proposal.weeks.map(w=>w.sessions))===JSON.stringify(r.proposal.weeks.map(w=>w.sessions));
+        const sameSessions=advisory&&JSON.stringify(paired.proposal.weeks.map(w=>w.sessions))===JSON.stringify(ordered.proposal.weeks.map(w=>w.sessions));
         const sameAudit=advisory&&JSON.stringify(paired.proposal.weeks.map(w=>w.audit))===JSON.stringify(r.proposal.weeks.map(w=>w.audit));
         console.log('AUTHORIZED_PAIR_COMPARISON',JSON.stringify({split,count,minutes,status:paired.status,sameSessions,sameAudit,
             auditedTimeCreditSeconds:advisory?.auditedTimeCreditSeconds,
@@ -122,7 +138,7 @@ if(split==='full_body'&&count===3){
     ];
     for(const variant of variations){
         const choices={name:'Short full-body lift placement review',operation:'create_cycle',split,count,minutes:40,
-            experience:'advanced',volumeApproach:'high_volume',musclePriorities,equipment:[...BUILDER_EQUIPMENT],
+            experience:'advanced',volumeApproach:'high_volume',musclePriorities,equipment:[...MATRIX_EQUIPMENT],
             barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:false,
             strengthStyle:'top_backoff',anchors:variant.anchors,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
         const n=normalizeBuilderChoices(choices);

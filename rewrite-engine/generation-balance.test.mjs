@@ -158,3 +158,49 @@ test('light days are raised toward the busiest day and short glute focus keeps c
     // Glute focus three days at 120 minutes was refused while 90 built.
     assert.ok(build(choices({split:'glute_focus',days:3,minutes:120})).length>0);
 });
+
+// Reported Dec 22 (#1336 owner feedback): an advanced ULPPL, 60–90 minutes,
+// chest, triceps, biceps, traps and forearms focused, still built arms at
+// about 8 direct sets (one curl, one shrug, one wrist movement a day), Push
+// at 5 exercises against Upper at 9, and triceps work moved to leg days.
+// Limits below are coaching limits for a focused advanced lifter with an
+// hour and a half, not values read back from the generator.
+test('focused ULPPL at 60–90 minutes trains each focus muscle beyond one visit a day',()=>{
+    const q={...choices({...reported,minutes:90,operation:'create_cycle',phases:[{phase:'hypertrophy_accumulation',weeks:4}]}),allowTricepsOnLower:true};
+    const weeks=build(q),last=weeks.at(-1),defs=byId;
+    const direct=w=>Object.fromEntries(w.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id.slice(7),t.actual/1000]));
+    for(const m of ['chest','triceps','biceps','traps','forearms'])
+        assert.ok(direct(last)[m]>=11,`${m} ${direct(last)[m]} direct sets in the last accumulation week`);
+    for(const w of weeks){
+        const c=counts(w);
+        assert.ok(Math.max(...c)-Math.min(...c)<=3,`week ${w.absoluteWeek} exercise counts ${c}`);
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400&&d.seconds>=3300),`week ${w.absoluteWeek} minutes ${w.audit.days.map(d=>Math.round(d.seconds/60))}`);
+        // Triceps belong on Push and Upper; a leg day takes at most one
+        // visit, moved there to even out time.
+        const legTriceps=w.sessions.filter(s=>['lower','legs'].includes(s.intent)).flatMap(s=>s.exercises)
+            .filter(e=>defs.get(e.exerciseId).muscles.triceps?.credit===1).reduce((n,e)=>n+e.sets,0);
+        assert.ok(legTriceps*3<=direct(w).triceps,`week ${w.absoluteWeek} ${legTriceps} triceps sets on leg days`);
+    }
+    // The ramp adds sets to the chosen exercises rather than swapping them.
+    const ids=w=>new Set(w.sessions.flatMap(s=>s.exercises.map(e=>s.dayId+':'+e.exerciseId)));
+    for(let i=2;i<weeks.length;i++){
+        const a=ids(weeks[i-1]),b=ids(weeks[i]),shared=[...a].filter(x=>b.has(x)).length;
+        assert.ok(shared*10>=Math.max(a.size,b.size)*9,`weeks ${i} and ${i+1} share ${shared} of ${Math.max(a.size,b.size)}`);
+    }
+});
+// Haiden, Dec 24: "it's not creating good programs". Accessories were in
+// alphabetical order: crunches straight after squats, flies after triceps.
+test('new plans train big muscles first, core last, and focus muscles ahead of the rest',()=>{
+    const direct=id=>Object.entries(byId.get(id).muscles).filter(([,v])=>v.credit===1).map(([m])=>m);
+    const at=(s,m)=>s.exercises.map((e,i)=>e.prescription.role==='hypertrophy_isolation'&&direct(e.exerciseId).includes(m)?i:-1).filter(i=>i>=0);
+    for(const w of build(choices()))for(const s of w.sessions){
+        const core=at(s,'core'),legs=[...at(s,'quads'),...at(s,'hamstrings')],chest=at(s,'chest'),arms=[...at(s,'triceps'),...at(s,'biceps')];
+        if(core.length)assert.ok(core[0]>=s.exercises.length-core.length,'core closes '+s.dayId);
+        if(core.length&&legs.length)assert.ok(Math.max(...legs)<core[0]);
+        if(chest.length&&arms.length)assert.ok(Math.max(...chest)<Math.min(...arms),'chest before arms on '+s.dayId);
+    }
+    let checked=0;
+    for(const w of build(choices({musclePriorities:{biceps:'high'}})))for(const s of w.sessions){
+        const b=at(s,'biceps'),rear=at(s,'rear_delts');if(b.length&&rear.length){checked++;assert.ok(Math.max(...b)<Math.min(...rear));}}
+    assert.ok(checked>0);
+});

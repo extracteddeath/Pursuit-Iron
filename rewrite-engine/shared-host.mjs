@@ -8,6 +8,17 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {auditProgram} from './program-audit.mjs';
+import {cycleReview} from './cycle-review.mjs';
+import {consistencyModel} from './consistency-view.mjs';
+import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
+import {withCustomMovements} from './custom-lift.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
+import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
+import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
+import {defaultMainLifts} from './main-lifts.mjs';
+import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -18,7 +29,26 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
-import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {planWeeks} from './plan-weeks.mjs';
+import {programDetailView,doneByWeek} from './program-detail-view.mjs';
+import {coachView,draftView} from './coach-view.mjs';
+import {strengthView,readStrengthSelected} from './strength-view.mjs';
+import {youStats} from './you-stats-view.mjs';
+import {reviewWarmupPreset} from './warmup-policy.mjs';
+import {readSessionPreview} from './session-preview.mjs';
+import {liftInfoScope,readLiftInfoSources,liftInfoFromSources} from './lift-info-view.mjs';
+import {readRecap} from './recap-view.mjs';
+import {setRecords} from './set-record.mjs';
+import {readWeeklyVolume} from './weekly-volume.mjs';
+import {methodTip} from './logger-tip.mjs';
+import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
+import {resolveLoadInventory} from './load-inventory.mjs';
+import {scheduleView,scheduleRequest} from './schedule-view.mjs';
+import {feelCard,feelCheckIn} from './feel-view.mjs';
+import {loggerPrefill} from './logger-prefill.mjs';
+import {workoutAdviceView} from './workout-advice-view.mjs';
+import {loggerClockValues} from './logger-clock-view.mjs';
+import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -26,8 +56,8 @@ const fail=code=>{throw Object.assign(new Error(code),{code});};
 // Today for a native host: the web Today model (rewrite-engine/today-view.mjs) plus
 // the plan facts a native screen lays out itself — where the program stands
 // and the sessions of the current week. Plain values only.
-export function todayView(screen){
-    const model=todayModel(screen);
+export function todayView(screen,readiness=null){
+    const model=todayModel(screen,readiness);
     const v=screen?.view,plan=v?.plan,next=v?.nextSession;
     if(!plan||screen?.status!=='training_screen_ready')return {model,workspaceRevision:screen?.workspaceRevision??null,program:null,days:[]};
     const entries=plan.calendar?.entries??[];
@@ -102,7 +132,16 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             current=await encodeWorkspace(EMPTY);onCommit(current.raw);return true;
         },
         compareAndSwap:(expected,next)=>swap(expected,next,false),
-        compareAndSwapRestore:(expected,next)=>swap(expected,next,true)
+        compareAndSwapRestore:(expected,next)=>swap(expected,next,true),
+        // The saved envelope as text, and taking over another store's state when
+        // that store began from exactly this one and every step it took went
+        // through these same write rules (a rehearsed workout, adopted once).
+        raw:()=>current?.raw??null,
+        adopt(fromRaw,other){
+            const to=other.raw();
+            if(!current||current.raw!==fromRaw||typeof to!=='string')return false;
+            return decodeWorkspace(to).then(next=>{if(current.raw!==fromRaw)return false;current=next;onCommit(next.raw);return true;});
+        }
     };
 }
 
@@ -121,6 +160,15 @@ const USUAL=[[/tri-kickback|single|one-arm|cross-body/,'single_handle'],[/ez/,'e
     [/pushdown|cable_curl|cable-curl$|shrug|upright-row|wrist-curl|behind-back-curl/,'straight_bar'],
     [/kickback|abduction|adduction/,'ankle_strap'],[/bayesian|lateral|lat-raise|y-raise|front-raise|rear/,'single_handle']];
 function usualAttachment(id){for(const [re,a] of USUAL)if(re.test(id))return a;return 'd_handle';}
+// Attachments that do the same job for a lift. A station without the usual
+// attachment or one of these is not offered for that lift (register I23):
+// a rope-only station never becomes a kickback station.
+const SAME_JOB={single_handle:['d_handle'],d_handle:['single_handle'],v_bar:['neutral_grip'],neutral_grip:['v_bar'],
+    straight_bar:['ez_bar'],ez_bar:['straight_bar']};
+function stationAttachment(attachments,want){
+    if(attachments.length===1&&attachments[0]==='none')return 'none';
+    return [want,...(SAME_JOB[want]??[])].find(a=>attachments.includes(a))??null;
+}
 export function hostGymDraft(g){
     const unit=g?.unit==='kg'?'kg':'lb',equipment=[...new Set((g?.equipment??[]).filter(k=>typeof k==='string'))];
     const pairs=p=>(Array.isArray(p)?p:[]).filter(x=>Number.isFinite(x?.weight)&&x.weight>0&&Number.isSafeInteger(x?.pairs)&&x.pairs>0)
@@ -150,12 +198,11 @@ export function hostGymDraft(g){
         // A cable lift on each cable station, with that station's attachments;
         // the lift's usual attachment is the default.
         if(mode==='cable_stack'){
-            if(!cables.length)continue;
-            movements.push({exerciseId:e.id,defaultId:cables[0].id,variants:cables.map(t=>{
-                const attachments=hostAttachments(t.attachments),want=usualAttachment(e.id);
-                return {id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,
-                    defaultAttachmentId:attachments.includes(want)?want:attachments[0]};
-            })});
+            const want=usualAttachment(e.id);
+            const variants=cables.map(t=>{const attachments=hostAttachments(t.attachments),fit=stationAttachment(attachments,want);
+                return fit===null?null:{id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,defaultAttachmentId:fit};
+            }).filter(Boolean);
+            if(variants.length)movements.push({exerciseId:e.id,defaultId:variants[0].id,variants});
             continue;
         }
         // A machine lift only on the stations the host says it is done on.
@@ -172,11 +219,16 @@ export function hostGymDraft(g){
     const id=typeof g?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/.test(g.id)?'host:'+g.id:'host:gym';
     return {id,label:String(g?.label??'Gym').trim().slice(0,80)||'Gym',active:true,equipment,stocks,movements};
 }
+async function hostCustomLifts(session){
+    const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision});
+    return d?.status==='profile_dashboard_ready'?d.profile.customExercises.filter(x=>!x.archived&&x.baseExerciseId):[];
+}
 async function registerHostGym(session,g){
+    const customs=await hostCustomLifts(session);
     const s=await session.read();
     const dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});
     if(dash?.status!=='gym_registry_ready')return {status:'gym_not_registered',reason:dash?.reason??'GYM_REGISTRY_UNAVAILABLE'};
-    const gym=hostGymDraft(g),reg=dash.registry;
+    const gym=withCustomMovements(hostGymDraft(g),customs),reg=dash.registry;
     const gyms=[...reg.gyms.filter(x=>x.id!==gym.id),gym];
     const prior=reg.gyms.find(x=>x.id===gym.id);
     // Keep every identity the gym already registered: a stock or movement
@@ -193,17 +245,58 @@ async function registerHostGym(session,g){
     if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))return {status:'gym_not_registered',reason:a?.reason??'GYM_ACCEPT_REFUSED'};
     return {status:'gym_registered',gymId:gym.id,movements:gym.movements.length};
 }
+// Working sets per slot, and the warm-ups the engine issues before them (main
+// strength lifts; load is null until the lift has a weight).
 function plannedSets(rows){
     const by=new Map();
     for(const row of rows??[]){
-        if(row.kind!=='working')continue;
+        // Sets a shorter session leaves out are not part of it.
+        if(!['working','warmup'].includes(row.kind)||!['pending','performed'].includes(row.status))continue;
         const t=row.target??row.issuedTarget??{},id=row.identity?.slotId;
-        if(!by.has(id))by.set(id,[]);
-        by.get(id).push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
+        if(!by.has(id))by.set(id,{sets:[],warmups:[]});
+        if(row.kind==='warmup'){by.get(id).warmups.push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
+            reps:t.reps??null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null});continue;}
+        by.get(id).sets.push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
             reps:Array.isArray(t.reps)?t.reps[0]:t.reps??null,repsHigh:Array.isArray(t.reps)?t.reps[1]:t.reps??null,
             rir:Number.isFinite(t.rir)?t.rir:null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null,done:row.status==='performed'});
     }
-    return [...by].map(([slotId,sets])=>({slotId,sets}));
+    return [...by].filter(([,x])=>x.sets.length).map(([slotId,x])=>({slotId,...x}));
+}
+// The lift's method and the logger's tip for it, as the web shows them.
+function withTip(x,session){
+    const p=session.exercises.find(e=>e.slotId===x.slotId)?.prescription,set=x.sets[0],method=methodKey(p);
+    const range=Array.isArray(p?.reps)&&p.reps[0]!==p.reps[1]?p.reps:null;
+    return {...x,method,tip:methodTip({method,range,target:{load:set.load,reps:set.reps,rir:set.rir}})};
+}
+// One lift of the plan by its slot: the day and lift its next planned week holds.
+function plannedLift(s,slotId){
+    const plan=s?.view?.plan;
+    for(const w of plan?.weeks??[])if(w.status==='planned')for(const d of w.sessions){
+        const e=d.exercises.find(x=>x.slotId===slotId);if(e)return {plan,dayId:d.dayId,exerciseId:e.exerciseId};}
+    return null;
+}
+// The percentage scheme with this key on that lift, or null to clear it.
+function schemeRequest(at,key){
+    const m=progressionSheetModel(at),to=m.schemes.find(x=>x.key===key);
+    if(key?!to||to.why||to.active:!m.activeScheme)return null;
+    return {kind:'edit_program_scheme',schemeEdit:{dayId:at.dayId,exerciseId:at.exerciseId,percentage:to?.spec??null},span:to?.span??''};
+}
+// The weight a scheme's percentages are taken from, for each block it runs in.
+// Null when set, otherwise why not.
+async function startScheme(session,slotId,load){
+    const done=new Set();let last='NO_SCHEME_START';
+    for(;;){
+        const s=await session.read(),o=await session.readInitialPercentageOptions({workspaceRevision:s.workspaceRevision});
+        const scope=(o?.scopes??[]).find(x=>x.slotId===slotId&&!done.has(x.id)),b=scope?.bindings?.[0];
+        if(!scope)return done.size?null:o?.reason??last;
+        if(!b||b.requiresStockConfirmation)return 'EXACT_PERCENTAGE_STOCK_REQUIRED';
+        const r=await session.reviewInitialPercentageBasis({workspaceRevision:s.workspaceRevision,scopeId:scope.id,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load});
+        if(r?.status!=='operation_review')return r?.reason??'REFUSED';
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return a?.reason??a?.status??'REFUSED';
+        done.add(scope.id);
+    }
 }
 async function selectPlan(session,planId){
     const s=await session.read();
@@ -217,42 +310,183 @@ const LB_PER_KG=2.20462262185;
 // drop: "slotId#n" keys of logged sets to leave out. With skipRefused a set
 // the engine refuses (for example a first load the registered gym can't
 // make) is skipped and listed in refused, so the rest still records.
-async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false}={}){
-    const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
-        .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
-        .map((x,n)=>({...x,key:e?.slotId+'#'+n})).filter(x=>!drop.has(x.key))]));
+// Each set keeps its issued position: a set's place in the host's list (1-based),
+// or its own position. A skipped or unlogged set leaves its position empty, so
+// the next logged set never slides into it (A1 done, A2 skipped, A3 done).
+// Effort the host didn't record stays unknown, never a reported target.
+// A load in the host's unit is recorded as entered when the unit matches.
+// Makes one swap in the workout under way; its sets still to do become the new lift's.
+async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
+    const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
+    const o=await session.readLiveSubstitutionOptions({...at,sourceSlotId});
+    const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
+    const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads.includes(sets[0].load)));
+    if(!option)return {reason:o?.status==='live_substitution_options_ready'?'SWAP_NOT_OFFERED':o?.reason??'SWAP_REFUSED'};
+    const choice={sourceSlotId,exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,load:sets[0].load,
+        ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
+    const review=await session.reviewLiveSubstitution({...at,choice});
+    if(review?.status!=='live_substitution_review')return {reason:review?.reason??'SWAP_REFUSED'};
+    const r=await session.acceptLiveSubstitution({workspaceRevision:s.workspaceRevision,review,accepted:true});
+    return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'SWAP_REFUSED'};
+}
+// A lift added for today only (a catalog or custom lift), as the web logger
+// adds one: the engine's addition options, its review, then the lifter's yes.
+// When today's plan has no room for it (time, sets, phase, or a second lift of
+// a movement), the lift is logged as extra work outside the plan: it was done.
+async function addDuring(session,s,lift){
+    const first=await addOnce(session,s,lift,false);
+    if(first.slotId||!/DOSE_OR_TIME|NOT_OFFERED|AUDITED_PRODUCTIVE|EXACT_LIVE_ADDITION_REQUIRED|CATALOG_OR_SCOPE/.test(first.reason??''))return first;
+    return addOnce(session,await session.read(),lift,true);
+}
+async function addOnce(session,s,{exerciseId,sets},outsidePlan){
+    const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
+    const o=await session.readLiveAdditionOptions({...at,...(outsidePlan?{outsidePlan:true}:{})});
+    const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
+    const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
+    if(!option)return {reason:o?.status==='live_addition_options_ready'?'ADDITION_NOT_OFFERED':o?.reason??'ADDITION_REFUSED'};
+    const rir=Number.isSafeInteger(sets[0].rir)?sets[0].rir:option.rir??2;
+    const choice={exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,
+        load:sets[0].load,sets:Math.min(sets.length,10),reps:sets[0].reps,rir,restSeconds:option.restSeconds??90,
+        ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
+    const review=await session.reviewLiveExerciseAddition({...at,choice,...(outsidePlan?{outsidePlan:true}:{})});
+    if(review?.status!=='live_exercise_addition_review')return {reason:review?.reason??'ADDITION_REFUSED'};
+    const r=await session.acceptLiveExerciseAddition({workspaceRevision:s.workspaceRevision,review,accepted:true});
+    return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'ADDITION_REFUSED'};
+}
+// The workout under way as both loggers draw it: each lift's sets in the
+// engine's order, with the engine's own target for every set (it moves as
+// sets are logged), what was done, and the next set to do.
+function liveWorkoutView(s){
+    const w=s?.view?.activeWorkout;
+    if(s?.status!=='training_screen_ready')return {status:'workout_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+    if(!w)return {status:'no_workout'};
+    const lifts=[],by=new Map();
+    for(const row of w.rows){
+        const slotId=row.identity?.slotId,exerciseId=row.identity?.exerciseId;
+        if(!by.has(slotId)){
+            // The lift's pinned note, shown each time it comes up (the web's pin).
+            const pin=(s.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===exerciseId);
+            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pin?.text??null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
+        const t=row.target??row.issuedTarget??{},a=row.actual;
+        by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
+            target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
+            done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
+            // What the logger fills in for a set to do (the web logger's own rule).
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals,(s.view.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
+    }
+    const next=w.rows.find(r=>r.status==='pending');
+    const working=w.rows.filter(r=>r.kind==='working');
+    return {status:'workout_ready',workoutId:w.workoutId,revision:w.revision,issuedAt:w.issuedAt??null,
+        exercises:lifts,next:next?{rowId:next.id,slotId:next.identity?.slotId}:null,
+        logged:working.filter(r=>r.status==='performed').length,total:working.length};
+}
+// Live swap and addition options as both loggers list them.
+const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
+    loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{})}));
+// One logger event on the workout under way; a clock that needs recovering
+// (the app was closed for a while) is recovered once and the event retried,
+// as the web logger does.
+async function liveEvent(session,type,extra={}){
+    const attempt=async()=>{
+        const s=await session.read(),w=s?.view?.activeWorkout;
+        if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+        return session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type,...extra});
+    };
+    let r=await attempt();
+    if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'){
+        const s=await session.read(),w=s?.view?.activeWorkout;
+        const rec=w&&await session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,
+            choice:w.timer?'restart_remaining':'dismiss_countdown',accepted:true});
+        if(rec?.status==='training_ready')r=await attempt();
+    }
+    return r;
+}
+async function liveResult(session,r){
+    if(r?.status!=='training_ready')return {status:'workout_not_changed',reason:r?.detail?.reason??r?.reason??r?.status??'EVENT_REFUSED'};
+    return liveWithRest(session,await session.read());
+}
+// workout()'s view with the rest countdown and the workout's time, from the
+// engine's clock as the web logger reads it (left and elapsed in seconds).
+async function liveWithRest(session,s){
+    const v=liveWorkoutView(s),w=s?.view?.activeWorkout;
+    if(v.status!=='workout_ready')return v;
+    const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+    return {...v,clock:{elapsedSeconds:Math.round(c.elapsedS),paused:c.paused,
+        rest:w.timer?{leftSeconds:Math.max(0,Math.round(c.left)),over:c.over,progress:c.progress}:null}};
+}
+async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false,maximumMinutes=null,swapAtStart=true}={}){
+    const queue=(e,tag='')=>(Array.isArray(e?.sets)?e.sets:[])
+        .map((x,n)=>({...x,position:Number.isSafeInteger(x?.position)&&x.position>0?x.position:n+1,key:e?.slotId+tag+'#'+n}))
+        .filter(x=>x.skipped!==true&&Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
+        .filter(x=>!drop.has(x.key));
+    const list=Array.isArray(exercises)?exercises:[];
+    const logged=new Map(list.filter(e=>!e?.swappedTo&&!e?.added).map(e=>[e?.slotId,queue(e)]));
+    // Lifts added for today ({added:exerciseId, sets}): added once the workout runs.
+    const additions=list.filter(e=>typeof e?.added==='string').map(e=>({exerciseId:e.added,sets:queue({...e,slotId:'+'+e.added})})).filter(x=>x.sets.length);
+    // Lifts done in place of a planned one: slot → the lift and its sets. Sets
+    // logged on the planned lift before the swap stay that lift's own.
+    const swaps=new Map(list.filter(e=>e?.swappedTo).map(e=>[e.slotId,{exerciseId:e.swappedTo,sets:queue(e,'>'+e.swappedTo)}]).filter(([,x])=>x.sets.length));
     const refused=[];
     // Nothing logged is not a workout: start nothing.
-    if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
+    if(!swaps.size&&!additions.length&&![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
     let s=await session.read();
     if(s?.status!=='training_screen_ready')return {status:'workout_not_recorded',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     if(!s.view.activeWorkout){
         const ex=s.view.nextSession?.session?.exercises??[];
         if(!ex.length)return {status:'workout_not_recorded',reason:'NO_NEXT_SESSION'};
-        const calibrations=[];let start;
-        for(let k=0;k<=ex.length;k++){
-            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations});
+        // One swap from the start is the plan's own session substitution. The
+        // engine takes only one that way; others are made during the workout.
+        const [only]=swapAtStart&&swaps.size===1?swaps:[];
+        let calibrations=[],limit=maximumMinutes,start,choice=only&&!logged.get(only[0])?.length?{slotId:only[0],exerciseId:only[1].exerciseId}:null;
+        const firstLoad=slotId=>(choice?.slotId===slotId?swaps.get(slotId).sets:logged.get(slotId))?.[0];
+        for(let k=0;k<=ex.length+1;k++){
+            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit,...(choice?{substitutionChoice:choice}:{})});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
-            if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
-            const slotId=start.detail.slotId,first=logged.get(slotId)?.[0];
+            if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED')){
+                if(!choice||start?.status==='workout_start_review')break;
+                choice=null;calibrations=[];k=-1;continue; // not as a substitution; try it during the workout
+            }
+            const slotId=start.detail.slotId,first=firstLoad(slotId);
+            // A shortened start wants a weight even for a lift it leaves out. The
+            // whole workout doesn't, and what wasn't logged is skipped below.
+            if(!first&&limit!==null){limit=null;calibrations=[];k=-1;continue;}
             if(!first||calibrations.some(c=>c.slotId===slotId))return {status:'workout_not_recorded',reason:'STARTING_LOAD_REQUIRED',slotId};
             const e=ex.find(x=>x.slotId===slotId);
             calibrations.push({slotId,load:first.load,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
         }
         if(start?.status!=='workout_start_review')return {status:'workout_not_recorded',reason:start?.reason??'START_REFUSED'};
         const rd=start.request?.readiness;
-        const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+        const st=await session.acceptStart({...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
+            ...(choice?{sessionSubstitutionAccepted:true,sessionSubstitutionReview:start.request.sessionSubstitution.review}:{})});
         if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_recorded',reason:st?.reason??'START_REFUSED'};
+        if(choice){logged.set(choice.slotId,swaps.get(choice.slotId).sets);swaps.delete(choice.slotId);}
     }
-    let completed=0,skipped=0;
+    for(const add of additions){
+        const to=await addDuring(session,await session.read(),add);
+        if(to.slotId)logged.set(to.slotId,add.sets.map((x,n)=>({...x,position:n+1})));
+        else refused.push({key:null,slotId:null,exerciseId:add.exerciseId,sets:add.sets.length,reason:to.reason});
+    }
+    let completed=0,skipped=0,fresh=false;
     for(let guard=0;guard<500;guard++){
-        s=await session.read();
+        // An accepted event has just read the screen again.
+        s=fresh?session.lastRead():await session.read();fresh=false;
         const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
         if(!row)break;
-        const queue=row.kind==='working'?logged.get(row.identity?.slotId):null,set=queue?.shift();
-        const t=row.target??row.issuedTarget??{};
-        const event=set?{type:'complete',rowId:row.id,actual:{load:t.unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:set.load,unit:t.unit??'lb',reps:set.reps,
-            rir:Number.isSafeInteger(set.rir)?set.rir:(t.rir??2),rirSource:'reported'}}:{type:'skip',rowId:row.id};
+        const slotId=row.identity?.slotId;
+        if(swaps.has(slotId)&&row.kind==='working'&&!logged.get(slotId)?.length){
+            const swap=swaps.get(slotId),to=await swapDuring(session,s,slotId,swap);
+            swaps.delete(slotId);
+            if(to.slotId){logged.set(to.slotId,swap.sets.map((x,n)=>({...x,position:n+1})));continue;}
+            refused.push({key:null,slotId,exerciseId:swap.exerciseId,sets:swap.sets.length,reason:to.reason});
+        }
+        const queue=row.kind==='working'?logged.get(slotId):null;
+        const position=row.kind==='working'?w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).indexOf(row)+1:0;
+        const at=queue?queue.findIndex(x=>x.position===position):-1,set=at>=0?queue.splice(at,1)[0]:null;
+        const t=row.target??row.issuedTarget??{},unit=t.unit??'lb',from=['lb','kg'].includes(set?.unit)?set.unit:'lb';
+        const load=!set?null:from===unit?set.load:unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:Math.round(set.load*LB_PER_KG*4)/4;
+        const effort=set&&Number.isSafeInteger(set.rir)&&set.rir>=0&&set.rir<=10?{rir:set.rir,rirSource:'reported'}:{rir:null};
+        const event=set?{type:'complete',rowId:row.id,actual:{load,unit,reps:set.reps,...effort}}:{type:'skip',rowId:row.id};
         let r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
         if(set&&r?.status!=='training_ready'&&skipRefused){
             refused.push({key:set.key,slotId:row.identity?.slotId,load:set.load,reps:set.reps,reason:r?.reason??'EVENT_REFUSED'});
@@ -261,6 +495,7 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         }
         if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,refused,active:true};
         if(set)completed++;else skipped++;
+        fresh=true;
     }
     s=await session.read();
     const fin=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
@@ -275,12 +510,87 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     if(raw===null||raw===undefined)await store.initializeEmpty({accepted:true});
     // A new empty workspace is saved by the host like any other commit.
     const created=saved;
+    const topologyConsent=new Map();
+    const profileNow=async()=>{
+        const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision});
+        return d?.status==='profile_dashboard_ready'?d.profile:null;
+    };
+    // One reviewed profile change, accepted by the host's own call. Returns
+    // null when saved (or, with detail, the saved custom lift), else the reason.
+    const profileChange=async(type,value,previousEventId,detail=false)=>{
+        const s=await session.read(),r=await session.reviewProfileChange({workspaceRevision:s.workspaceRevision,type,value,previousEventId});
+        if(!r?.approvalFingerprint)return detail?{reason:r?.reason??r?.status??'REFUSED'}:r?.reason??r?.status??'REFUSED';
+        const a=await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true});
+        if(!['profile_event_ready','profile_already_applied'].includes(a?.status))return detail?{reason:a?.reason??a?.status??'REFUSED'}:a?.reason??a?.status??'REFUSED';
+        return detail?r.proposal.after.customExercise:null;
+    };
     const civil=()=>{const d=new Date(now());return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
     const timebaseId='shared-'+newId();
-    const sessionOn=st=>createTrainingScreenSession(createBrowserTrainingController(st),{
+    const controllerOn=createBrowserTrainingController;
+    const sessionOn=st=>createTrainingScreenSession(controllerOn(st),{
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
     const session=sessionOn(store);
+    // One schedule choice, reviewed and accepted in one call. operationId undoes
+    // it (undoPlanChange) while nothing else has changed the plan.
+    const changeSchedule=async choice=>{
+        const s=await session.read(),calendar=scheduleRequest(s,choice);
+        if(!calendar)return {status:'schedule_not_changed',reason:'SCHEDULE_CHOICE_REQUIRED'};
+        const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'calendar',calendar});
+        if(r?.status!=='operation_review')return {status:'schedule_not_changed',reason:r?.detail?.reason??r?.reason??r?.status??'REFUSED'};
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return {status:'schedule_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+        const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+        return {status:'schedule_changed',operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
+    };
+    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,lighter:plan.preferences?.lighterLoadsEnabled===true,
+        rest:plan.preferences?.adaptiveRestEnabled===true}:null;
+    // One Coach setting, reviewed and accepted in one call: the host's control
+    // is the lifter's acceptance.
+    const coachSetting=async(s,args)=>{
+        const review=await session.reviewPlanSettings({workspaceRevision:s?.workspaceRevision,...args});
+        if(review?.status!=='operation_review')return {ok:false,reason:review?.reason??review?.status??'REFUSED'};
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+        return a?.status==='transaction_committed'?{ok:true,review}:{ok:false,reason:a?.reason??a?.status??'REFUSED'};
+    };
+    // The builder's choices as a reviewed plan: checked in full, not yet saved.
+    const reviewChoices=async choices=>{
+        // The split's own defaults first, as the web builder applies them
+        // (for example PHAT's power-day lifts). Authored lifts are kept.
+        // Next-set coaching is on unless the choices turn it off, as in the
+        // web builder; lighter weights under double progression stay off.
+        const {mainLifts,...raw}=choices??{};
+        const given=raw&&typeof raw==='object'&&raw.liveAdjustmentEnabled===undefined?{...raw,liveAdjustmentEnabled:true}:raw;
+        const seeded=typeof given.split==='string'?
+            editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
+        const q=seeded?.split?seeded:given;
+        // A strength or powerbuilding goal without lifts of its own gets the
+        // default main lifts (mainLifts names the goal).
+        if(mainLifts&&seeded?.split&&!q.anchors.length&&Array.isArray(q.equipment)){
+            const gear=new Set(q.equipment),out=new Set(q.excludedExerciseIds??[]);
+            q.anchors=defaultMainLifts({...q,mainLifts},EXERCISES,ex=>catalogExerciseEligible(ex,gear,q.allowBodyweight!==false,out));
+        }
+        const n=normalizeBuilderChoices(q);
+        if(n?.status!=='builder_ready')return n;
+        const s=await session.read();
+        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        return r?.status==='operation_review'?{...r,screen:s}:r;
+    };
+    // A builder draft as a reviewed plan, exactly as the web builder reviews it:
+    // the same request, the same checks of the reviewed program (equipment,
+    // time cap) and the same words when it can't. Not yet saved.
+    const reviewDraft=async draft=>{
+        const checked=reviewBuilderRequest(draft);
+        if(checked.status!=='builder_request_ready')return checked;
+        const q=checked.choices,n=checked.normalized,s=await session.read();
+        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
+        const problem=builderProposalProblem(q,r);
+        if(problem)return {status:'builder_request_refused',...problem};
+        return {...r,screen:s};
+    };
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -295,8 +605,294 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
         catalog:()=>EXERCISES,
+        // A gym item by item: the list to pick from with its starting points, and
+        // what a picked list means to the builder (its coarse equipment, and the
+        // lifts that gym can't do). Read-only; both apps use these rules.
+        gymGear:()=>({groups:GEAR_GROUPS.map(([label,items])=>({label,items:items.map(([id,name])=>({id,label:name}))})),
+            presets:Object.fromEntries(Object.entries(GEAR_PRESETS).map(([k,v])=>[k,[...v]]))}),
+        fitGymGear:({gear=[]}={})=>{const known=ALL_GEAR.filter(k=>gear.includes(k));
+            return {equipment:coarseEquipment(known),excludedExerciseIds:gearExclusions(known)};},
         version:()=>({host:SHARED_HOST_VERSION}),
-        today:async()=>todayView(await session.read()),
+        // Warm-up calculator for one lift at the default gym: a preset ramp to
+        // load, rounded down to weights the gym can make. A load it can't make
+        // becomes the next one below (the lightest, when none is). loads is
+        // every weight to step through. Read-only.
+        warmups:async({exerciseId,load=null,preset='standard',openWithBar=true}={})=>{
+            const b=await controllerOn(store).reviewGymBinding({slotId:'warmup-calculator',exerciseId});
+            if(b?.status!=='gym_binding_ready')return {status:'warmups_unavailable',reason:b?.reason??'WEIGHTS_NOT_SET_UP'};
+            const inventory=b.binding.inventory,stock=resolveLoadInventory(inventory);
+            const loads=stock.status==='inventory_ready'?stock.loads.filter(n=>n>0).map(n=>n/100):[];
+            if(!loads.length)return {status:'warmups_unavailable',reason:stock.reason??'NO_ADDED_WEIGHT'};
+            const bar=loads.includes(inventory.barWeight)?inventory.barWeight:null;
+            const base={status:'warmups_ready',unit:stock.unit,bar,loads,working:null,sets:[]};
+            if(!(load>0))return base;
+            const working=loads.findLast(n=>n<=load)??loads[0];
+            const r=reviewWarmupPreset({preset,target:working,inventory,emptyBar:openWithBar?bar:null});
+            return r.status==='warmup_preset_ready'?{...base,working,sets:r.targets.map(({load,reps,restSeconds,percent,step})=>({load,reps,restSeconds,percent,step}))}:
+                {status:'warmups_unavailable',reason:r.reason};
+        },
+        today:async()=>{
+            const s=await session.read(),v=s?.view,next=v?.calendar?.next;
+            // Readiness when the plan has it on, or for today after a low check-in.
+            const readiness=s?.status==='training_screen_ready'&&!s.selectionLocked&&next?.id&&v.plan?
+                await session.readTodayReadiness({workspaceRevision:s.workspaceRevision,planId:s.selectedPlanId,planRevision:v.planRevision,sessionId:next.id}):null;
+            const c=(await profileNow())?.dailyCheckIns.find(x=>x.date===(today??civil()));
+            return {...todayView(s,readiness),feel:feelCard(c??null)};
+        },
+        // Progress › History's Consistency squares: ten weeks of days, as the web shows them.
+        consistency:async()=>{
+            const s=await session.read(),from=now()-71*86400000,done=[];
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s?.workspaceRevision,offset,limit:50});
+                if(page?.status!=='training_history_ready')return {status:'consistency_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE'};
+                done.push(...page.workouts.map(w=>w.finishedAt));
+                more=page.hasMore===true&&page.workouts.length>0&&page.workouts.every(w=>w.finishedAt>=from);
+            }
+            return {status:'consistency_ready',model:consistencyModel(done,now())};
+        },
+        // The logger's set card for one lift, as the web draws it: the loaded bar
+        // (the gym's plates, or a standard bar when none are registered), RIR 0-4
+        // with the planned one as the goal, and the e1RM of the weight and reps typed.
+        setCard:async({exerciseId,unit='lb',weight='',reps='',goalRir=null,pickedRir=null}={})=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
+            const reg=dash?.status==='gym_registry_ready'?dash.registry:null,gym=reg?.gyms.find(g=>g.id===reg.defaultGymId);
+            const m=gym?.movements.find(x=>x.exerciseId===exerciseId),v=m?.variants.find(x=>x.id===m.defaultId)??m?.variants.find(x=>x.active);
+            const stock=gym?.stocks.find(x=>x.id===v?.stockId)?.inventory,plates=['barbell','smith'].includes(stock?.kind)?stock:null;
+            const base=exerciseId?.startsWith('custom:')?(await profileNow())?.customExercises.find(x=>x.exerciseId===exerciseId)?.baseExerciseId:exerciseId;
+            const barbell=!!plates||!!EXERCISES.find(e=>e.id===base)?.flags?.barbell;
+            const text=x=>x===null||x===undefined?'':String(x);
+            return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
+                rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
+        },
+        // Every week of the selected program, with sets planned, done and per muscle.
+        planWeeks:async()=>{
+            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
+            if(!planId)return planWeeks(s);
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                // A program with no finished workout yet has no history: nothing done.
+                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
+                if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
+                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+            }
+            return planWeeks(s,workouts);
+        },
+        // The selected program's detail (Overview, Lifts, Muscles), as the web
+        // Program detail screen shows it. lift: which main lift's weeks to show.
+        programDetail:async({lift=0}={})=>{
+            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
+            if(!planId)return programDetailView(s);
+            for(let offset=0,more=true;more;offset+=50){
+                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
+                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
+                if(page?.status!=='training_history_ready')return {status:'program_detail_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId};
+                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+            }
+            return programDetailView(s,{done:doneByWeek(workouts),lift});
+        },
+        // Strength levels, score and the three-lift total, from logged workouts.
+        strength:async({unit='lb'}={})=>{
+            const {workspaceRevision}=await session.read(),read=extra=>session.readStrengthDashboard({workspaceRevision,displayUnit:unit,...extra});
+            const profile=(await session.readProfileDashboard({workspaceRevision}))?.profile;
+            return strengthView(await readStrengthSelected(read),profile);
+        },
+        // The You screen's numbers: workouts, working sets, records, streaks,
+        // the next milestone and the best estimated 1RM, as the web shows them.
+        youStats:async({unit='lb'}={})=>{
+            const {workspaceRevision}=await session.read();
+            const str=await readStrengthSelected(extra=>session.readStrengthDashboard({workspaceRevision,displayUnit:unit,...extra}));
+            const perf=await session.readPerformanceDashboard({workspaceRevision}),hist=await session.readHistory({workspaceRevision,limit:1});
+            const finished=(hist?.status==='training_history_ready'?hist.workouts:[]).map(w=>w.finishedAt).filter(Number.isFinite);
+            return youStats({achievements:str?.achievements,overview:perf?.overview,estimated:str?.estimated,lastFinishedAt:finished.length?Math.max(...finished):null});
+        },
+        // The lifter's own details as the host holds them: sex for the
+        // benchmark, age (saved as an estimated birth date), experience and
+        // bodyweight in pounds. Only what differs is saved; null leaves a value alone.
+        syncProfile:async({reference=null,age=null,experience=null,bodyWeightLbs=null}={})=>{
+            const change=async(type,value,previousEventId)=>{
+                const s=await session.read(),r=await session.reviewProfileChange({workspaceRevision:s.workspaceRevision,type,value,previousEventId});
+                if(!r?.approvalFingerprint)return r?.reason??r?.status??'REFUSED';
+                const a=await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true});
+                return ['profile_event_ready','profile_already_applied'].includes(a?.status)?null:a?.reason??a?.status??'REFUSED';
+            };
+            const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision,displayUnit:'lb'}),p=d?.profile;
+            if(d?.status!=='profile_dashboard_ready')return {status:'profile_not_synced',reason:d?.reason??'PROFILE_UNAVAILABLE'};
+            const was=p.settings,next={...was};
+            if(reference!==null)next.reference=reference;
+            if(experience!==null)next.experience=experience;
+            if(age!==null&&age!==p.age){next.birthDate=(Number(civil().slice(0,4))-age)+'-01-01';next.birthEstimated=true;}
+            let saved=0;
+            if(JSON.stringify(next)!==JSON.stringify(was)){
+                const refused=await change('profile',next,p.profileEventId??null);if(refused)return {status:'profile_not_synced',reason:refused};saved++;
+            }
+            const mass=p.bodyWeight,lbs=mass?(mass.unit==='kg'?mass.value*LB_PER_KG:mass.value):null;
+            if(bodyWeightLbs!==null&&(lbs===null||Math.abs(lbs-bodyWeightLbs)>=0.05)){
+                const refused=await change('weigh_in',{measurementId:'host-'+newId(),observedAt:now()-1000,mass:{value:bodyWeightLbs,unit:'lb'}},null);
+                if(refused)return {status:'profile_not_synced',reason:refused};saved++;
+            }
+            return {status:'profile_synced',saved};
+        },
+        // The lifter's own report for today: energy, sleep and soreness, 1 to 5.
+        // A 1 or 2 turns on readiness advice for today; the plan never changes
+        // unless the lifter accepts an option. Saving again corrects today's.
+        // feel ('fresh', 'normal', 'beat_up') stands for the three scores, as Today asks it.
+        checkIn:async({energy,sleep,soreness,note='',feel=null}={})=>{
+            if(feel!==null){const v=feelCheckIn(feel,today??civil());if(!v)return {status:'checkin_not_saved',reason:'UNKNOWN_FEEL'};({energy,sleep,soreness}=v);}
+            const p=await profileNow();if(!p)return {status:'checkin_not_saved',reason:'PROFILE_UNAVAILABLE'};
+            const date=today??civil(),prior=p.dailyCheckIns.find(c=>c.date===date);
+            const value={date,energy,sleep,soreness,note:typeof note==='string'?note.trim():note};
+            const r=await profileChange('daily_checkin',value,prior?.eventId??null);
+            if(r)return {status:'checkin_not_saved',reason:r};
+            return {status:'checkin_saved',checkIn:{date,energy,sleep,soreness,note:value.note},
+                readinessAdvice:[energy,sleep,soreness].some(n=>n<=2)};
+        },
+        todayCheckIn:async()=>{
+            const p=await profileNow(),c=p?.dailyCheckIns.find(x=>x.date===(today??civil()));
+            return {status:'checkin_read',checkIn:c?{date:c.date,energy:c.energy,sleep:c.sleep,soreness:c.soreness,note:c.note}:null};
+        },
+        // The lifter's focus note for the current program, in their words. It is
+        // shown with the program and with its next-block drafts. '' clears it.
+        setBlockFocus:async({note=''}={})=>{
+            const s=await session.read(),planId=s?.selectedPlanId,p=await profileNow();
+            if(!planId||!p)return {status:'block_focus_not_saved',reason:'PROGRAM_REQUIRED'};
+            const text=typeof note==='string'?note.trim():note;
+            if(text===(p.blockFocus.find(f=>f.planId===planId)?.note??''))return {status:'block_focus_saved',note:text,changed:false};
+            const r=await profileChange('block_focus',{planId,note:text},p.blockFocusEventIds[planId]??null);
+            return r?{status:'block_focus_not_saved',reason:r}:{status:'block_focus_saved',note:text,changed:true};
+        },
+        blockFocus:async()=>{
+            const s=await session.read(),p=await profileNow();
+            return {status:'block_focus_read',note:p?.blockFocus.find(f=>f.planId===s?.selectedPlanId)?.note??''};
+        },
+        // A personal lift based on a catalog lift, which it moves and loads like.
+        // It can be made during a workout and then added to it with addOptions.
+        createCustomLift:async({name,baseExerciseId,notes=''}={})=>{
+            const r=await profileChange('custom_exercise',{name:typeof name==='string'?name.trim():name,baseExerciseId,notes,archived:false},null,true);
+            if(r?.reason)return {status:'custom_lift_not_created',reason:r.reason};
+            // Each host gym with the base lift gets the custom lift on the same setups.
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});
+            let gyms=0;
+            if(dash?.status==='gym_registry_ready'){
+                const reg=dash.registry,next=reg.gyms.map(g=>g.id.startsWith('host:')?withCustomMovements(structuredClone(g),[r]):g);
+                gyms=next.filter((g,i)=>g.movements.length!==reg.gyms[i].movements.length).length;
+                if(gyms){
+                    const rv=await session.reviewGymChange({workspaceRevision:s.workspaceRevision,registryRevision:reg.revision,gyms:next,defaultGymId:reg.defaultGymId});
+                    const a=rv?.status==='gym_registry_review'?await session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true}):null;
+                    if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))gyms=0;
+                }
+            }
+            return {status:'custom_lift_created',exerciseId:r.exerciseId,name:r.name,gyms};
+        },
+        customLifts:async()=>{
+            const p=await profileNow();
+            return {status:'custom_lifts_read',lifts:(p?.customExercises??[]).filter(x=>!x.archived).map(x=>({exerciseId:x.exerciseId,name:x.name,baseExerciseId:x.baseExerciseId,notes:x.notes}))};
+        },
+        // Body measurements by site (waist, arm...), in cm, in or percent.
+        measurements:async()=>{
+            const s=await session.read(),d=await session.readProfileDashboard({workspaceRevision:s?.workspaceRevision});
+            if(d?.status!=='profile_dashboard_ready')return {status:'measurements_unavailable',reason:d?.reason??'PROFILE_UNAVAILABLE'};
+            return {status:'measurements_read',sites:d.measurements.map(m=>({site:m.site,unit:m.displayUnit,
+                rows:m.rows.map(r=>({measurementId:r.measurementId,observedAt:r.observedAt,value:r.value})),
+                change:m.summary?.change??null}))};
+        },
+        logMeasurement:async({site,value,unit,observedAt=null}={})=>{
+            const r=await profileChange('body_measurement',{measurementId:'host-'+newId(),observedAt:observedAt??now()-1000,site,measurement:{value,unit}},null);
+            return r?{status:'measurement_not_saved',reason:r}:{status:'measurement_saved'};
+        },
+        removeMeasurement:async({measurementId}={})=>{
+            const p=await profileNow(),row=p?.bodyMeasurements.find(x=>x.measurementId===measurementId);
+            if(!row)return {status:'measurement_not_removed',reason:'MEASUREMENT_NOT_FOUND'};
+            const r=await profileChange('remove_body_measurement',{measurementId},row.eventId);
+            return r?{status:'measurement_not_removed',reason:r}:{status:'measurement_removed'};
+        },
+        schedule:async()=>scheduleView(await session.read()),
+        changeSchedule:async(choice={})=>changeSchedule(choice),
+        // Fixed weekdays start a workout only on its own date. Training on
+        // another day moves the next workout to today; if spacing refuses that,
+        // the ones after it move too. Nothing changes when it can already start.
+        trainToday:async()=>{
+            const v=scheduleView(await session.read()),next=v.upcoming?.[0];
+            if(v.status!=='schedule_ready'||!v.fixed||v.canStart||!next||next.date===v.today)return {status:'schedule_unchanged'};
+            const one=await changeSchedule({action:'move',sessionId:next.id,date:v.today});
+            const r=one.status==='schedule_changed'?one:await changeSchedule({action:'move',sessionId:next.id,date:v.today,rest:true});
+            return {...r,title:next.title,from:next.date,rest:r!==one};
+        },
+        // Coach: the current block's evidence, permissions and decisions.
+        coach:async()=>{
+            const s=await session.read(),plan=s?.view?.plan;
+            if(s?.status!=='training_screen_ready'||!plan)return coachView(s);
+            const week=plan.weeks.find(w=>w.id===s.view.nextSession?.weekId)??plan.weeks.at(-1),workspaceRevision=s.workspaceRevision;
+            const evidence=await session.readCoachBlockEvidence({workspaceRevision,planId:plan.id,planRevision:plan.revision,blockId:week?.blockId});
+            const history=await session.readCoachingDecisionHistory({workspaceRevision,offset:0,limit:20});
+            const limits=plan.continuous?await session.readCoachProposalLimits({workspaceRevision}):null;
+            const focus=(await profileNow())?.blockFocus.find(f=>f.planId===plan.id)?.note??'';
+            return {...coachView(s,evidence,history,limits),focusNote:focus};
+        },
+        // The next block as a draft to approve (answerDraft) or decline.
+        // Drafting changes nothing. reopen names a declined draft (coach().declined)
+        // to bring back exactly as it was.
+        draftNextBlock:async({reopen=null}={})=>{
+            const s=await session.read();
+            const focus=(await profileNow())?.blockFocus.find(f=>f.planId===s?.selectedPlanId)?.note??'';
+            const d=draftView(s,await session.reviewNextBlock({workspaceRevision:s.workspaceRevision,...(reopen?{reconsideredDeclineId:reopen}:{})}),reopen);
+            return d.status==='draft_ready'?{...d,focusNote:focus}:d;
+        },
+        // At a finished block: the next block with the lifter's muscle priorities
+        // ({chest:'high',...}: maintenance, normal, high, specialization,
+        // primary), on the same split and days. A draft like draftNextBlock's,
+        // answered with answerDraft; the engine says when it can't be done.
+        focusNextBlock:async({musclePriorities={}}={})=>{
+            const s=await session.read(),q=s?.view?.plan?.preferences;
+            if(!q?.split||!Number.isSafeInteger(q.days))return {status:'draft_unavailable',reason:'AUTOMATIC_PROGRAM_REQUIRED'};
+            const r=await session.reviewFutureTopology({workspaceRevision:s.workspaceRevision,futureTopology:{split:q.split,days:q.days,
+                musclePriorities,...(q.anchors?.length?{anchorDayIds:q.anchors.map(a=>a.dayId)}:{})}});
+            const d=draftView(s,r);
+            if(d.status!=='draft_ready'){
+                // When the days and time can't hold the minimum work, say which muscles fall short.
+                const found=r?.detail?.detail?.result;
+                return found?.reason==='MINIMUM_DOSE_UNRESOLVED'?{status:'draft_unavailable',reason:'MINIMUM_DOSE_UNRESOLVED',
+                    shortMuscles:[...new Set((found.evidence?.unmet??[]).map(x=>String(x.id).split('.').slice(1).join('.')))]}:d;
+            }
+            topologyConsent.set(d.fingerprint,r.proposal.transition.futureTopologyConsentFingerprint);
+            const focus=(await profileNow())?.blockFocus.find(f=>f.planId===s.selectedPlanId)?.note??'';
+            return {...d,focusNote:focus,musclePriorities:structuredClone(musclePriorities)};
+        },
+        // The lifter's own answer to the draft fingerprint names. A changed plan refuses it.
+        answerDraft:async({fingerprint,accepted,reconsiders=null}={})=>{
+            if(typeof accepted!=='boolean')return {status:'draft_not_answered',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            const r=accepted?await session.acceptPlanSettings({accepted:true,fingerprint,...(reconsiders?{reconsideredDeclineId:reconsiders}:{}),
+                ...(topologyConsent.has(fingerprint)?{futureTopologyConsentFingerprint:topologyConsent.get(fingerprint)}:{})}):await session.declineCoachingReview({fingerprint,declined:true});
+            const ok=accepted?['transaction_committed','transaction_already_applied']:['coaching_decline_recorded','coaching_decline_already_recorded'];
+            return ok.includes(r?.status)?{status:accepted?'draft_approved':'draft_declined'}:{status:'draft_not_answered',reason:r?.reason??r?.status??'REFUSED'};
+        },
+        undoCoachDecision:async({operationId}={})=>{
+            const s=await session.read(),r=await session.undoCoachingDecision({workspaceRevision:s.workspaceRevision,operationId,accepted:true});
+            return {status:['transaction_undone','transaction_already_applied'].includes(r?.status)?'decision_undone':'decision_not_undone',reason:r?.reason??null};
+        },
+        // One permission on or off, reviewed and accepted in one call: the
+        // host's switch is the lifter's acceptance.
+        setCoachPermission:async({id,on}={})=>{
+            const s=await session.read(),c=s?.view?.plan?.continuous;
+            if(!c||!Object.hasOwn(c.permissions??{},id)||typeof on!=='boolean')return {status:'permission_not_changed',reason:'COACH_PERMISSION_REQUIRED'};
+            const r=await coachSetting(s,{kind:'coaching',preset:c.preset,permissions:{...c.permissions,[id]:on}});
+            return r.ok?{status:'permission_changed'}:{status:'permission_not_changed',reason:r.reason};
+        },
+        // Auto Coach on or off. Off pauses it: the block runs as written. On
+        // resumes it, or converts a fixed program, whose weeks stay as they are;
+        // afterWeek is then the last of them. Undo is undoCoachDecision.
+        setAutoCoach:async({on}={})=>{
+            const s=await session.read(),plan=s?.view?.plan,c=plan?.continuous;
+            if(!plan||typeof on!=='boolean')return {status:'auto_coach_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            const r=await coachSetting(s,{kind:'coaching',preset:on?'auto_coach':'guided',...(c?{permissions:c.permissions}:{})});
+            if(!r.ok)return {status:'auto_coach_not_changed',reason:r.reason};
+            const last=c?null:plan.weeks.findIndex(w=>w.id===r.review.proposal?.transition?.boundaryWeekId);
+            return {status:'auto_coach_changed',converted:!c,afterWeek:last===null||last<0?null:last+1};
+        },
+        // How far one draft may change the block: small, medium, large, or null for no limit.
+        setCoachProposalSize:async({size=null}={})=>{
+            const r=await coachSetting(await session.read(),{kind:'coach_proposal_size',proposalSize:size});
+            return r.ok?{status:'proposal_size_changed'}:{status:'proposal_size_not_changed',reason:r.reason};
+        },
         // A host's gym, registered as the engine's default gym so it can set
         // loads: exact barbell and smith plates and a dumbbell range. Machines
         // and cables stay unregistered (no assumed stack): their loads are
@@ -307,14 +903,104 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // active workout's), per lift: target load, unit, reps, reps in reserve
         // and rest. Nothing starts and nothing is saved. A load is null where
         // the lift has no history yet and the lifter picks the first load.
-        previewWorkout:async()=>{
+        // maximumMinutes shortens the workout as the web's shorter session does.
+        previewWorkout:async({maximumMinutes=null}={})=>{
             const s=await session.read();
             if(s?.status!=='training_screen_ready')return {status:'preview_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
             if(s.view.activeWorkout)return {status:'preview_ready',active:true,exercises:plannedSets(s.view.activeWorkout.rows)};
             if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
-            const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[]});
+            const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
-            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
+            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows).map(x=>withTip(x,s.view.nextSession.session))};
+        },
+        // The next workout's time, lifts, and what fits in less time.
+        sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),
+        // The recap after Finish, as the web shows it: time, sets, volume, records,
+        // sets this week by muscle and the next session. Latest workout, or workoutId's.
+        recap:({workoutId=null}={})=>readRecap(session,{workoutId}),
+        // Sets per muscle for the last eight weeks, logged against planned, as the
+        // web Progress screen shows them.
+        weeklyVolume:async()=>{const screen=await session.read();return readWeeklyVolume(session,{workspaceRevision:screen?.workspaceRevision,screen});},
+        // The exercise info sheet, as the web logger shows it: records, e1RM line,
+        // strength level, rep ranges and sessions for one exact equipment scope.
+        // During a workout the scope is that lift's working sets; otherwise the
+        // scope last trained, or scope when given.
+        liftInfo:async({exerciseId,slotId=null,scope=null,unit='lb'}={})=>{
+            const s=await session.read(),rev=s?.workspaceRevision;
+            const active=s?.freestyleView?.activeWorkout??s?.view?.activeWorkout;
+            const rows=!scope&&active?(active.rows??[]).filter(r=>r.kind==='working'&&r.identity?.exerciseId===exerciseId&&(!slotId||r.identity?.slotId===slotId)):null;
+            const pick=scope?{scope}:await liftInfoScope(session,{workspaceRevision:rev,exerciseId,rows:rows?.length?rows:null});
+            if(pick.failure)return liftInfoFromSources(pick.failure,null);
+            return liftInfoFromSources(await readLiftInfoSources(session,{workspaceRevision:rev,exerciseId,scope:pick.scope,displayUnit:unit}),pick.scope);
+        },
+        // The records a set just logged beats, for a badge before the workout is
+        // saved. before: the lift's earlier sets today. Loads in unit.
+        setRecords:async({exerciseId,before=[],set,unit='lb'}={})=>{
+            const s=await session.read(),rev=s?.workspaceRevision;
+            const all=await session.readPerformanceDashboard({workspaceRevision:rev});
+            if(all?.status!=='performance_dashboard_ready')return {status:'set_records_unavailable',reason:all?.reason??'HISTORY_UNAVAILABLE'};
+            const reg=(await session.readGymDashboard({workspaceRevision:rev}))?.registry;
+            const mine=(all.scopes??[]).filter(x=>x.exerciseId===exerciseId&&x.gymId===reg?.defaultGymId)
+                .sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0))[0];
+            if(!mine)return {status:'set_records_ready',records:[]};
+            const d=await session.readPerformanceDashboard({workspaceRevision:rev,scope:mine.id});
+            const f=mine.unit===unit?1:unit==='kg'?1/0.45359237:0.45359237,to=x=>({...x,load:x?.load*f});
+            return {status:'set_records_ready',records:setRecords(d?.records,before.map(to),set?to(set):null,mine.unit)};
+        },
+        // The ways this lift can progress and the percentage schemes it can run,
+        // which one it uses now, and why a scheme doesn't fit.
+        progressionOptions:async({slotId}={})=>{
+            const at=plannedLift(await session.read(),slotId);
+            if(!at)return {status:'progression_unavailable',reason:'NO_PLANNED_SESSION',methods:[]};
+            const m=progressionSheetModel(at);
+            return {status:'progression_ready',slotId,note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable})),
+                schemes:m.schemes.map(({key,title,short,summary,basis,span,why,active,weeks})=>({key,title,short,summary,basis,span,why,active,rows:previewRows(weeks[0])}))};
+        },
+        // Changes it for the weeks still to come, reviewed and accepted in one
+        // call: the host's button is the lifter's acceptance. A week the engine
+        // won't change stays as planned, as in the web's sheet.
+        changeProgression:async({slotId,method,scheme,startingWeight}={})=>{
+            const skip=[],byScheme=scheme!==undefined;
+            if(scheme&&!(startingWeight>0))return {status:'progression_not_changed',reason:'STARTING_WEIGHT_REQUIRED'};
+            for(let i=0;i<6;i++){
+                const s=await session.read(),at=plannedLift(s,slotId),q=at&&(byScheme?schemeRequest(at,scheme):methodRequest(at,method,skip));
+                if(!q)return {status:'progression_not_changed',reason:at?'NOTHING_TO_CHANGE':'NO_PLANNED_SESSION'};
+                const {span,...req}=q,r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
+                if(r?.status==='operation_review'){
+                    const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+                    if(a?.status!=='transaction_committed')return {status:'progression_not_changed',reason:a?.reason??a?.status??'REFUSED'};
+                    const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
+                    if(scheme){
+                        // Without its starting weight the scheme's workouts can't open, so it goes back.
+                        const reason=await startScheme(session,slotId,startingWeight);
+                        if(reason){
+                            const now=await session.read(),back=undo?.status==='plan_undo_available'?await session.undoPlanSettings({workspaceRevision:now.workspaceRevision,accepted:true,operationId:undo.operationId}):null;
+                            return {status:'progression_not_changed',reason:/undone|committed/.test(back?.status??'')?reason:'SCHEME_NEEDS_STARTING_WEIGHT'};
+                        }
+                        return {status:'progression_changed',span,partly:false,operationId:null};
+                    }
+                    return {status:'progression_changed',span,partly:skip.length>0,operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
+                }
+                const week=r?.detail?.weekId??(r?.reason==='PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED'?req.prescriptionEdit?.weekId:null);
+                if(!week||byScheme)return {status:'progression_not_changed',reason:r?.reason??'REFUSED'};
+                skip.push(week);
+            }
+            return {status:'progression_not_changed',reason:'KEPT_AS_PLANNED'};
+        },
+        // What the engine takes in place of one lift of the next workout, best first.
+        // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
+        swapOptions:async({slotId}={})=>{
+            const s=await session.read(),n=s?.view?.nextSession;
+            if(s?.status!=='training_screen_ready'||!n)return {status:'swap_options_unavailable',reason:s?.reason??'NO_NEXT_SESSION',options:[]};
+            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId});
+            if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',options:[]};
+            const options=[];
+            for(const c of r.candidates.slice(0,20)){
+                const v=await session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}});
+                if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
+                    equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
+            }
+            return {status:'swap_options_ready',slotId,options};
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
@@ -365,28 +1051,282 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // A rehearsal on a scratch copy finds the sets the engine refuses; the
         // real record then leaves them out, so a refusal never strands an
         // active engine workout. Nothing is saved unless the rehearsal records.
-        recordWorkout:async({exercises=[]}={})=>{
-            const dry=await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true});
-            if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
-            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key))});
+        // maximumMinutes: the length the workout was started at, or null for all of it.
+        recordWorkout:async({exercises=[],maximumMinutes=null}={})=>{
+            // The workout is rehearsed on a copy first, so a refusal never leaves
+            // a half-recorded workout. The rehearsal that records it is then kept
+            // as the saved state: the same events, through the same write rules.
+            const from=current;
+            const rehearse=async swapAtStart=>{const copy=await createMemoryWorkspaceStore(from,()=>{});
+                return {swapAtStart,copy,...await recordWorkout(sessionOn(copy),exercises,{skipRefused:true,maximumMinutes,swapAtStart})};};
+            let dry=await rehearse(true);
+            // A swap can be made two ways, and which one takes these loads depends
+            // on the gym: keep the way that records more of what was done.
+            if(exercises.some(e=>e?.swappedTo)&&(dry.status!=='workout_recorded'||dry.refused.length)){
+                const other=await rehearse(false);
+                if(other.status==='workout_recorded'&&(dry.status!=='workout_recorded'||other.completed>dry.completed))dry=other;
+            }
+            const {copy,swapAtStart,...result}=dry;
+            if(dry.status!=='workout_recorded'){const s=await session.read();return {...result,active:!!s?.view?.activeWorkout};}
+            if(await store.adopt(from,copy)){await session.read();return {...result,refused:dry.refused.map(({key,...x})=>x)};}
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key)),maximumMinutes,swapAtStart});
             return {...real,refused:dry.refused.map(({key,...x})=>x)};
+        },
+        // The builder's draft as the engine request both apps send
+        // (rewrite-engine/builder-request.mjs), or why it can't be built.
+        builderRequest:draft=>{
+            const r=reviewBuilderRequest(draft);
+            return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
+        },
+        // A program written by hand (hand-program.mjs): what is wrong with a draft,
+        // saving it as the active program, a saved program as a draft to change,
+        // and what a lift starts with when it is added.
+        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft)}),
+        saveHandProgram:async draft=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision}),reg=dash?.registry;
+            return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);
+        },
+        handProgramDraft:async()=>{const d=handDraftFromPlan((await session.read())?.view?.plan);return d?{status:'hand_draft_ready',draft:d}:{status:'hand_draft_unavailable'};},
+        handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
+        // The builder's split and Strength lifts steps for a draft, as the web
+        // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
+        builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
+        builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
+        // Builds and selects the program for a builder draft, exactly as the web
+        // builder does: the same request, the same checks of the reviewed
+        // program (equipment, time cap) and the same words when it can't.
+        createPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
+        // The program a builder draft would create, week by week in planWeeks'
+        // shape, or why it can't be built. Nothing is saved.
+        previewPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+        },
+        // The live logger, the same engine calls the web logger makes:
+        // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
+        // finishWorkout or discardWorkout. Each returns workout()'s view.
+        workout:async()=>liveWithRest(session,await session.read()),
+        // Starts the next session (maximumMinutes: a shorter one). Most lifts
+        // start with no weight: the first set logged sets it. A lift whose
+        // scheme needs a first top set answers starting_load_required, with
+        // its slotId, until loads[slotId] gives one.
+        startWorkout:async({maximumMinutes=null,loads={}}={})=>{
+            const s=await session.read();
+            if(s?.status!=='training_screen_ready')return {status:'workout_not_started',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+            if(s.view.activeWorkout)return liveWithRest(session,s);
+            const ex=s.view.nextSession?.session?.exercises??[];
+            if(!ex.length)return {status:'workout_not_started',reason:'NO_NEXT_SESSION'};
+            const calibrations=[];let start;
+            for(let k=0;k<=ex.length;k++){
+                start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes});
+                const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
+                if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
+                const slotId=start.detail.slotId,e=ex.find(x=>x.slotId===slotId),load=Number(loads?.[slotId]);
+                if(!e||!Number.isFinite(load)||load<0||calibrations.some(c=>c.slotId===slotId))
+                    return {status:'starting_load_required',slotId,exerciseId:e?.exerciseId??null,name:e?exerciseName(s,e.exerciseId):null,
+                        reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};
+                calibrations.push({slotId,load,...(e.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
+            }
+            // A refusal names the lift and the engine's own reason where it has them.
+            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED',
+                ...(start?.detail?.slotId?{slotId:start.detail.slotId}:{}),
+                ...((start?.detail?.reviewed?.reason??start?.detail?.review?.reason)?{why:start.detail.reviewed?.reason??start.detail.review?.reason}:{})};
+            const rd=start.request?.readiness;
+            const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+            if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_started',reason:st?.reason??'START_REFUSED'};
+            return liveWithRest(session,await session.read());
+        },
+        // A set done: load in unit (lb or kg), reps, and reps left (rir; null when not rated).
+        logSet:async({rowId,load,unit='lb',reps,rir=null}={})=>{
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100)return {status:'workout_not_changed',reason:'INVALID_SET'};
+            const rated=Number.isSafeInteger(rir)&&rir>=0&&rir<=10;
+            return liveResult(session,await liveEvent(session,'complete',{rowId,actual:{load,unit,reps,rir:rated?rir:null,...(rated?{rirSource:'reported'}:{})}}));
+        },
+        // A logged set corrected.
+        editSet:async({rowId,load,reps,rir=null}={})=>{
+            const s=await session.read(),row=s?.view?.activeWorkout?.rows.find(r=>r.id===rowId);
+            if(!row||row.status!=='performed')return {status:'workout_not_changed',reason:'SET_NOT_LOGGED'};
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100)return {status:'workout_not_changed',reason:'INVALID_SET'};
+            const rated=Number.isSafeInteger(rir)&&rir>=0&&rir<=10,actual={...row.actual,load,reps,rir:rated?rir:null};
+            if(rated)actual.rirSource=rir===row.actual.rir?row.actual.rirSource??'reported':'reported';else delete actual.rirSource;
+            return liveResult(session,await liveEvent(session,'edit_actual',{rowId,actual}));
+        },
+        // A logged or skipped set back to do.
+        undoSet:async({rowId}={})=>liveResult(session,await liveEvent(session,'undo',{rowId})),
+        skipSet:async({rowId}={})=>liveResult(session,await liveEvent(session,'skip',{rowId})),
+        // Saves the workout: sets not done are skipped (left out, not failed).
+        // With no working set logged nothing is saved (nothing_logged): discard it instead.
+        finishWorkout:async({note=''}={})=>{
+            let s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_finished',reason:'NO_ACTIVE_WORKOUT'};
+            if(!w.rows.some(r=>r.kind==='working'&&r.status==='performed'))return {status:'nothing_logged'};
+            const skipped=[];
+            const putBack=async()=>{for(const id of skipped.reverse())await liveEvent(session,'undo',{rowId:id});};
+            for(const row of w.rows.filter(r=>r.status==='pending')){
+                const r=await liveEvent(session,'skip',{rowId:row.id});
+                if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'SKIP_REFUSED'};}
+                skipped.push(row.id);
+            }
+            const workoutId=w.workoutId,r=await liveEvent(session,'finish');
+            if(r?.status!=='training_ready'){await putBack();return {status:'workout_not_finished',reason:r?.reason??'FINISH_REFUSED'};}
+            // The workout's note, saved with it as the web's Finish sheet does.
+            const text=typeof note==='string'?note.trim():'';
+            if(text)await session.saveWorkoutNote({workspaceRevision:(await session.read()).workspaceRevision,workoutId,action:'save',text});
+            return {status:'workout_finished',workoutId};
+        },
+        // Lifts that can replace one in the workout under way (the web
+        // logger's Swap): each with the weights its equipment loads (empty when
+        // any weight is entered).
+        workoutSwapOptions:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
+            if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
+            return {status:'swap_options_ready',slotId,options:liveOptions(s,o.options)};
+        },
+        // The rest of a lift today done as another: load is its first weight.
+        swapInWorkout:async({slotId,exerciseId,load}={})=>{
+            if(!Number.isFinite(load)||load<0)return {status:'workout_not_changed',reason:'STARTING_LOAD_REQUIRED'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await swapDuring(session,s,slotId,{exerciseId,sets:[{load}]});
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // Lifts that can be added today (the web logger's Add exercise). When
+        // the plan has no room, extra work outside the plan (outsidePlan true).
+        workoutAddOptions:async()=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'add_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
+            const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision},have=new Set(w.rows.map(r=>r.identity?.exerciseId));
+            let o=await session.readLiveAdditionOptions(at),outsidePlan=false;
+            if(o?.reason==='LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION'||o?.status==='live_addition_options_ready'&&!(o.options??[]).some(x=>!have.has(x.exerciseId))){
+                const x=await session.readLiveAdditionOptions({...at,outsidePlan:true});
+                if(x?.status==='live_addition_options_ready'){o=x;outsidePlan=true;}
+            }
+            if(o?.status!=='live_addition_options_ready')return {status:'add_options_unavailable',reason:o?.reason??'ADDITION_REFUSED',options:[]};
+            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,o.options.filter(x=>!have.has(x.exerciseId)))};
+        },
+        // Adds a lift for today: sets × reps at load, rir reps left. Logged as
+        // extra work outside the plan when the plan has no room for it.
+        addToWorkout:async({exerciseId,load,sets=3,reps=10,rir=2}={})=>{
+            if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(sets)||sets<1||sets>10||!Number.isSafeInteger(reps)||reps<1||reps>30)
+                return {status:'workout_not_changed',reason:'INVALID_ADDITION'};
+            const s=await session.read();
+            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await addDuring(session,s,{exerciseId,sets:Array.from({length:sets},()=>({load,reps,rir}))});
+            return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
+        },
+        // One more working set after a lift's last one, as the web's Add set.
+        // When today's plan has no room left (time or weekly sets), the set
+        // is logged as extra work beyond the plan (outsidePlan true).
+        addSet:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId};
+            let rv=await session.reviewLiveSetAddition(at);
+            if(['SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED','LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION','SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED'].includes(rv?.reason)){
+                const x=await session.reviewLiveSetAddition({...at,outsidePlan:true});
+                if(x?.status?.endsWith('review'))rv=x;
+            }
+            if(!rv?.status?.endsWith('review'))return {status:'workout_not_changed',reason:rv?.reason??'SET_ADDITION_REFUSED'};
+            return liveResult(session,await session.acceptLiveSetAddition({review:rv,accepted:true}));
+        },
+        // A set still to do taken out of today's workout.
+        removeSet:async({rowId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            return liveResult(session,await session.removeLiveSet({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,rowId,accepted:true}));
+        },
+        // The rest countdown: change it by delta seconds (0–900 s left), or dismiss it.
+        adjustRest:async({delta=0,dismiss=false}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w?.timer)return {status:'workout_not_changed',reason:'NO_REST_TIMER'};
+            const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
+            if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
+            return liveResult(session,await session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,timer:w.timer,
+                ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,c.left)+delta)))})}));
+        },
+        // Next-set coaching and longer rest for a lift (with next-set coaching
+        // or adaptive rest on in the program), after a working set is logged.
+        workoutAdvice:async({slotId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'no_advice',reason:'NO_ACTIVE_WORKOUT'};
+            return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
+        },
+        // Whether this program gives that advice: nextSet is next-set coaching,
+        // lighter lets it suggest a weight under what double progression set,
+        // rest is adaptive rest. Null without a program.
+        workoutReviews:async()=>reviewsOf((await session.read())?.view?.plan),
+        // Turns either on or off for the workouts still to come. An answer left
+        // out stays as it is. The host's switch is the lifter's acceptance.
+        setWorkoutReviews:async({nextSet,lighter,rest}={})=>{
+            const s=await session.read(),now=reviewsOf(s?.view?.plan);
+            if(!now)return {status:'workout_reviews_not_changed',reason:'NO_PROGRAM'};
+            const to={nextSet:nextSet??now.nextSet,lighter:lighter??now.lighter,rest:rest??now.rest};
+            if(['nextSet','lighter','rest'].some(k=>typeof to[k]!=='boolean'))return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            if(['nextSet','lighter','rest'].every(k=>to[k]===now[k]))return {status:'workout_reviews_changed',...now};
+            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,
+                ...(to.lighter!==now.lighter||now.lighter?{lighterLoadsEnabled:to.lighter}:{}),adaptiveRestEnabled:to.rest}});
+            return r.ok?{status:'workout_reviews_changed',...to}:{status:'workout_reviews_not_changed',reason:r.reason};
+        },
+        // Apply one piece of advice: kind live (the next set) or rest (this countdown).
+        useAdvice:async({kind,adviceId}={})=>{
+            const s=await session.read(),w=s?.view?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const r=await session.acceptWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,kind,adviceId,accepted:true});
+            if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
+            return liveWithRest(session,await session.read());
+        },
+        // A lift's pinned note (empty text removes it), shown each time the lift comes up.
+        pinNote:async({exerciseId,text=''}={})=>{
+            const s=await session.read(),t=String(text??'').trim();
+            const notes=await session.readExerciseNotes({workspaceRevision:s?.workspaceRevision,exerciseId});
+            const pin=(notes?.notes??[]).find(n=>n.pinned);
+            if(!pin&&!t)return {status:'note_unchanged'};
+            const r=await session.saveExerciseNote({workspaceRevision:s.workspaceRevision,exerciseId,
+                ...(pin?{noteId:pin.id,noteRevision:pin.revision}:{}),action:t?'save':'delete',text:t,pinned:true});
+            if(r?.status&&/unresolved|refus|error/.test(r.status))return {status:'note_not_saved',reason:r.reason??r.status};
+            return s.view.activeWorkout?liveWithRest(session,await session.read()):{status:'note_saved'};
+        },
+        discardWorkout:async()=>{
+            const r=await liveEvent(session,'discard_workout',{approved:true});
+            return r?.status==='training_ready'?{status:'workout_discarded'}:{status:'workout_not_changed',reason:r?.reason??'DISCARD_REFUSED'};
         },
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
         createPlanFromChoices:async choices=>{
-            // The split's own defaults first, as the web builder applies them
-            // (for example PHAT's power-day lifts). Authored lifts are kept.
-            const seeded=choices&&typeof choices.split==='string'?
-                editBuilderTopology({...choices,split:null,anchors:Array.isArray(choices.anchors)?choices.anchors:[]},choices.split,choices.count):null;
-            const q=seeded?.split?seeded:choices;
-            const n=normalizeBuilderChoices(q);
-            if(n?.status!=='builder_ready')return n;
-            const s=await session.read();
-            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
-                preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+            const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        },
+        // The program these choices would create, week by week in planWeeks'
+        // shape. Nothing is saved; creating it afterwards builds the same one.
+        // The program these choices would create, checked against the program
+        // audit's rules (every day, week, block and the cycle together), with
+        // the per-week numbers the review screen shows. Nothing is saved.
+        // The cycle review screen for these choices (cycle-review.mjs): sets
+        // each week, sets by muscle for one week against its range, the lifts
+        // behind each number and the audit's notes. Both apps render it as is.
+        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>{const r=await reviewChoices(choices);if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});},
+        auditPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+        },
+        previewPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const plan=r.proposal.plan;
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
         }
     };
     return {

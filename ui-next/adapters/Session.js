@@ -109,7 +109,7 @@ export class SessionAdapter extends Adapter{
         const saveNote=async()=>{
             const text=(st.note??'').trim();if(st.note===null||text===(note?.text??''))return;
             const r=await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,
-                ...(note?{noteId:note.id,noteRevision:note.revision,action:text?'edit':'delete'}:{action:'create'}),text}));
+                ...(note?{noteId:note.id,noteRevision:note.revision}:{}),action:text?'save':'delete',text}));
             if(/unresolved|refus/.test(r?.status??''))this.snack('Note not saved');else{this.snack('Note saved');void this.load();}
         };
         return {

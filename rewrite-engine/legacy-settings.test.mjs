@@ -102,3 +102,21 @@ test('automatic equipment draft preserves exact evidence and leaves only real un
     const collision=prepareAutomaticGymDraft(source,movementChoices,requiredMovements,()=> 'machine_press','lb');
     assert.deepEqual(collision.machineChoices,{},'No alias collision merges physical histories');
 });
+
+// Reported on Build 1120: the upgrade stopped at settings with a blank line.
+// The original app writes limitUnit only when load limits are edited, and
+// reads a rack list with no unit as kg everywhere. The review reads it the
+// same way; an explicit unknown unit still needs review.
+test('a rack list saved without a gym unit is read as kg, as the original app reads it',async()=>{
+    const gyms=[{id:'home',name:'Home',equipment:['barbell','dumbbell'],inventory:{dumbbell:[5,10,15]},barWeights:{unit:'lb',barbell:45},platePairs:{lb:{45:2}}}];
+    const read=async g=>reviewLegacyGymStock(await captureLegacySettings({getItem:k=>k==='wpb:v1'?JSON.stringify({...fixture,gyms:g}):null}));
+    const r=await read(gyms);
+    assert.equal(r.status,'legacy_gym_stock_review',JSON.stringify(r));
+    const rack=r.gyms[0].stocks.find(s=>s.id==='rack:dumbbell');
+    assert.ok(rack,'rack kept');assert.equal(rack.inventory.unit,'kg');assert.deepEqual(rack.inventory.loads,[5,10,15]);
+    assert.ok(!r.gyms[0].issues.some(i=>i.kind==='rack'),JSON.stringify(r.gyms[0].issues));
+    const odd=await read([{...gyms[0],limitUnit:'stone'}]);
+    assert.ok(odd.gyms[0].issues.some(i=>i.kind==='rack'),'explicit unknown unit still reviewed');
+    const empty=await read([{...gyms[0],inventory:{dumbbell:[]}}]);
+    assert.ok(empty.gyms[0].issues.some(i=>i.kind==='rack'),'empty list still reviewed');
+});

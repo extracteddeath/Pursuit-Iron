@@ -22,6 +22,8 @@ const phaseRules={
 const validBand=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100)&&v[0]<=v[1];
 const intersect=(a,b)=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
 const order=(a,b)=>a<b?-1:a>b?1:0;
+const SESSION_MUSCLE_ORDER=['chest','lats','upper_back','back','quads','hamstrings','glutes','front_delts','side_delts','rear_delts',
+    'triceps','biceps','adductors','abductors','traps','lower_back','forearms','calves','neck','core'];
 
 // Automatic accumulation uses a conservative effort floor for novices
 // and ordinary isolation work. It changes effort, never the set budget.
@@ -427,10 +429,17 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
     }
     const rank={primary_strength:0,secondary_strength:1,hypertrophy_compound:2,hypertrophy_isolation:3};
+    // New Builder plans: within a role, big muscles before small ones, calves
+    // and core last, and the athlete's focus muscles ahead of the rest.
+    const muscleRank=policy.exerciseOrder?.policyVersion==='by_muscle_v1'?e=>{
+        const direct=Object.entries(definitions.get(e.exerciseId)?.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
+        const place=Math.min(...direct.map(m=>SESSION_MUSCLE_ORDER.indexOf(m)).filter(i=>i>=0),SESSION_MUSCLE_ORDER.length);
+        return place-(direct.some(m=>policy.exerciseOrder.first.includes(m))?100:0);
+    }:()=>0;
     const seedOrder=new Map((policy.retainedRows??[]).filter(r=>r.seeded).map((r,i)=>[r.exercise.slotId,i]));
     for(const s of sessions)s.exercises.sort((a,b)=>policy.seedRetainedRoster===true?
         (seedOrder.get(a.slotId)??Infinity)-(seedOrder.get(b.slotId)??Infinity):
-        rank[a.prescription.role]-rank[b.prescription.role]||order(a.slotId,b.slotId));
+        rank[a.prescription.role]-rank[b.prescription.role]||muscleRank(a)-muscleRank(b)||order(a.slotId,b.slotId));
     const checked=validateCatalogPairs(policy,policy.visits,definitions);
     if(checked.status!=='pairs_ready')return {status:'unresolved',reason:checked.reason};
     const pairing=normalizePairs(policy.pairs,selected.map(({row,visit})=>({

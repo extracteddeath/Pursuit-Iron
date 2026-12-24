@@ -15,11 +15,13 @@ const MAX_AWARDS=600;
 function normalize(input){
     if(!input||!Array.isArray(input.days)||!Array.isArray(input.targets)||
         !Array.isArray(input.options)||!integer(input.days.length,1,6)||
-        !integer(input.targets.length,1,100)||!integer(input.options.length,1,600))
+        !integer(input.targets.length,1,160)||!integer(input.options.length,1,600))
         return null;
     if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
     if(input.workingSetFloor!==undefined&&!integer(input.workingSetFloor,1,3600))return null;
     if(input.rosterFirst!==undefined&&input.rosterFirst!==true)return null;
+    if(input.holdRetainedPlacement!==undefined&&input.holdRetainedPlacement!==true)return null;
+    if(input.rosterFirstSoft!==undefined&&input.rosterFirstSoft!==true)return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
@@ -61,7 +63,7 @@ function normalize(input){
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
             requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,...(o.pairedGroup!==undefined?{pairedGroup:o.pairedGroup}:{}),...(o.fillOnly===true?{fillOnly:true}:{}),preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
-            balanceOnly:o.balanceOnly===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
+            balanceOnly:o.balanceOnly===true,awayFromHome:o.awayFromHome===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -77,7 +79,24 @@ function normalize(input){
 // search uses incremental quantities only. Neither reads stored summaries.
 function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds+o.extensionSeconds;}
 
+// A focus-raised preferred dose is soft. When a week cannot reach every
+// floor with it, build the same week at the ordinary focus dose instead of
+// refusing; floors, ceilings, options and time limits are unchanged.
 export function constructWeek(input){
+    const result=constructWeekOnce(input);
+    if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
+    const lowered=t=>Number.isInteger(t?.basePreferred)&&t.basePreferred<t.preferred;
+    const ordinaryDose=input.targets.some(lowered)?{...input,targets:input.targets.map(t=>lowered(t)?{...t,preferred:Math.max(t.min,t.basePreferred)}:t)}:null;
+    // A soft roster-first week also may choose freely, as a plan without focus would.
+    const free=c=>{const {rosterFirst,rosterFirstSoft,holdRetainedPlacement,...rest}=c;return rest;};
+    for(const attempt of [ordinaryDose,input.rosterFirstSoft===true?free(input):null,ordinaryDose&&input.rosterFirstSoft===true?free(ordinaryDose):null]){
+        if(!attempt)continue;
+        const r=constructWeekOnce(attempt);
+        if(r.status==='constructed_for_review')return r;
+    }
+    return result;
+}
+function constructWeekOnce(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
     // Separate allocation policy for an explicitly reviewed constrained
@@ -453,6 +472,12 @@ function balanceWorkload(input,model,result){
                 for(let k=1;k<=Math.min(a,to.maximumSets-b);k++){
                     if([...windowDelta].some(([id,delta])=>windowActual.get(id)+delta*k>windowCaps.get(id)||windowActual.get(id)+delta*k<0))continue;
                     const after=a-k,next=b+k;
+                    // Evening out days may not open a new two-set visit:
+                    // that adds an exercise to save a set's worth of time.
+                    if(spread&&!b&&next<3&&dest.maximumSeconds>3600)continue;
+                    // In a training block that holds placement, evening out may
+                    // trim last week's visit but never move it whole to another day.
+                    if(input.holdRetainedPlacement===true&&!after&&from.retained)continue;
                     if((after&&after<from.minimumVisitSets)||next<to.minimumVisitSets||
                         (!after&&source.active.size<=source.minVisits))continue;
                     const s=source.seconds+cost(from,after)-cost(from,a);
@@ -507,8 +532,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const group=o=>(filling||pairAll)&&o.pairedGroup?o.pairedGroup:family(o);
     const usedDays=new Map();
     function trial(o,n){
-        if(o.balanceOnly&&!o.requiredSets)return null;
-        if(o.fillOnly&&!filling&&!pairAll)return null;
+        // Last week's placement of a balance-only visit is the roster now.
+        if(o.balanceOnly&&!o.requiredSets&&!(input.rosterFirst===true&&o.retained))return null;
+        // Fill-only work never opens a day, except a row the week must keep.
+        if(o.fillOnly&&!filling&&!pairAll&&!(o.requiredSets>0))return null;
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
@@ -566,6 +593,13 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     }
     // Lexicographic target deficit improvement, then useful dose per
     // additional second, then stable option ID. No reward for filler.
+    // Builder plans (days with a session range) leave headroom: work that
+    // only adds preferred dose may not take any muscle past halfway between
+    // its preferred dose and its maximum. The rest is room for sets the
+    // lifter adds, not volume spent because a compound credits it too.
+    const headroom=days.some(d=>d.minimumSeconds>0);
+    const pastHeadroom=(o,n)=>headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
+        return /^(fractional|direct)\./.test(key)&&t.max>t.preferred&&dose.get(key)+credit*n>t.preferred+(t.max-t.preferred)/2;});
     function better(a,b){
         if(!b)return true;
         // Roster first (added lifts on an unchanged schedule): exercises the
@@ -587,7 +621,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         // is never a repeat: variety is chosen once, not rotated each week.
         const repeat=x=>input.varyExercises===true&&!(input.preferRosterContinuity===true&&x.o.retained)&&
             !counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
-        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1);
+        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1)*(x.o.awayFromHome?0.5:1);
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
@@ -619,6 +653,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const n=counts.get(o.id)?1:o.minimumVisitSets;
             candidatesChecked++;
             const a=trial(o,n);
+            if(a&&a.minimumGain===0&&a.dayGain===0&&a.compoundGain===0&&pastHeadroom(o,n))continue;
             if(a&&(a.minimumGain>0||a.preferredGain>0)&&better(a,winner))winner=a;
         }
         if(!winner)break;
@@ -626,8 +661,9 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     }
     // Session range (Builder plans): a day below the lower bound of its
     // session range keeps adding useful work, sets on exercises it already
-    // has before new exercises, up to each muscle's weekly maximum and the
-    // day's own exercise, barbell and time limits. Muscles still below
+    // has before new exercises, up to halfway between each muscle's
+    // preferred dose and its maximum and the day's own exercise, barbell
+    // and time limits. Muscles still below
     // their preferred dose and prioritised muscles come first.
     filling=true;
     if(targets.every(t=>dose.get(t.id)>=t.min)&&[...dayState.values()].every(d=>d.visits>=d.minVisits))while(awards<MAX_AWARDS){
@@ -639,6 +675,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const short=d.minimumSeconds&&d.seconds<d.minimumSeconds,below=workingSets<(input.workingSetFloor??0);
             if((!short&&!below)||o.balanceOnly)continue;
             const old=counts.get(o.id),n=old?1:o.minimumVisitSets;
+            if(!below&&pastHeadroom(o,n))continue;
             candidatesChecked++;
             const a=trial(o,n);if(!a)continue;
             let value=0;

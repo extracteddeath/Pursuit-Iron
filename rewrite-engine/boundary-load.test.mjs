@@ -278,3 +278,43 @@ test('protected strength work completed in a shortened workout cannot earn a pha
     assert.deepEqual(state,before);assert.deepEqual(held.workspace.coachingReceipts,before.coachingReceipts);
     console.log('M3E_SHORT_PHASE_INTENSITY_HOLD',JSON.stringify({actual:true,protectedSets:3,omittedAccessorySets:3,priorLoad:225,nextLoad:225,exactReason:true,immutable:true}));
 });
+test('a finished workout with some sets of the lift skipped transfers the logged load, never more',()=>{
+    const part=structuredClone(prior);part.sets[1].status='skipped';part.sets[2].status='skipped';
+    const next=context('hypertrophy_accumulation',3,[6,10],2,'dynamic');
+    const r=reviewBoundaryLoads(req(next,[part]));
+    assert.equal(r.reason,'INCOMPLETE_EXPOSURE_HOLD');
+    assert.equal(r.evidence.intensificationEligible,false);
+    assert.ok(r.targets.every(t=>t.load>0&&t.load<=225),JSON.stringify(r.targets));
+    // The same prescription goes to the progression review, not here.
+    assert.equal(reviewBoundaryLoads(req(hyper,[part])).reason,'UNCHANGED_PRESCRIPTION_USE_PROGRESSION');
+    // Pain, a technique flag, nothing logged, recovery or a scheme: still no transfer.
+    const pain=structuredClone(part);pain.sets[1].pain=true;
+    assert.equal(reviewBoundaryLoads(req(next,[pain])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    const flagged=structuredClone(part);flagged.sets[0].techniqueBreakdown=true;
+    assert.equal(reviewBoundaryLoads(req(next,[flagged])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    const none=structuredClone(part);none.sets[0].status='skipped';
+    assert.equal(reviewBoundaryLoads(req(next,[none])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    assert.equal(reviewBoundaryLoads(req(recovery,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    assert.equal(reviewBoundaryLoads(req(strength,[part])).reason,'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+});
+test('a bodyweight lift short of a changed target holds bodyweight at the new reps',()=>{
+    const plank=context('hypertrophy_accumulation',2,[20,20],2,'ladder');
+    const missed=receipt(plank,[0,0],17,0);
+    const bw={kind:'exact',unit:'lb',loads:[0]};
+    // One more set at less reserve: nothing lighter exists, so hold and earn nothing.
+    const r=reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[missed]),
+        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'});
+    assert.equal(r.status,'progression_review',JSON.stringify(r));
+    assert.deepEqual(r.targets.map(t=>[t.load,t.reps,t.rir]),[[0,20,1],[0,20,1],[0,20,1]]);
+    assert.equal(r.evidence.bodyweightBelowTarget,true);
+    assert.equal(r.evidence.intensificationEligible,false);
+    // Weight the lifter added on their own: the plan stays at bodyweight.
+    const loaded=receipt(plank,[10,10],20,2);
+    const held=reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[loaded]),
+        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'});
+    assert.equal(held.status,'progression_review',JSON.stringify(held));
+    assert.ok(held.targets.every(t=>t.load===0&&t.reps===20&&t.rir===1),JSON.stringify(held.targets));
+    // A bodyweight lift still can't be given a weight the plan doesn't have.
+    assert.equal(reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[loaded]),
+        inventory:{kind:'exact',unit:'lb',loads:[0,10]},loadingMode:'bodyweight',role:'hypertrophy_isolation'}).reason,'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
+});

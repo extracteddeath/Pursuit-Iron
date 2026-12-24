@@ -27,7 +27,9 @@ function acceptablePeakSpread(before,after){
     const spread=a=>Math.max(...a.days.map(d=>d.seconds))-Math.min(...a.days.map(d=>d.seconds));
     const longest=Math.max(...after.days.map(d=>d.seconds));
     const beforeLongest=Math.max(...before.days.map(d=>d.seconds));
-    return spread(after)<=spread(before)+300&&longest<=beforeLongest+300;
+    // Keeping familiar exercises in a taper may widen the gap between the
+    // shortest and longest day by ten minutes; the longest day by five.
+    return spread(after)<=spread(before)+600&&longest<=beforeLongest+300;
 }
 // The unconstrained familiar search can meet every dose target with a
 // different number of working sets. Before rejecting it for changing the
@@ -96,9 +98,16 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     if(a.ledgers.some(t=>t.id.startsWith('fatigue.')&&actual.get(t.id)>t.actual))return record(baseline,'FATIGUE_INCREASED');
     const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*(contract.targets.find(x=>x.id===t.id)?.weight??1),0);
     if(a.workingSets!==b.workingSets)return record(baseline,'WORKING_SET_COUNT_CHANGED');
-    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return record(baseline,'FOCUS_DOSE_REDUCED');
-    if(deficit(b)>deficit(a))return record(baseline,'PREFERRED_DOSE_REDUCED');
-    if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return record(baseline,'TOTAL_TIME_INCREASED');
+    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual&&(!boundedClockTradeoff||actual.get(t.id)<Math.min(t.preferred,t.actual-1000))))return record(baseline,'FOCUS_DOSE_REDUCED');
+    // In a taper, a familiar week may give up a little dose to avoid a new
+    // exercise: a focus target may lose one set, or more while it stays at
+    // its preferred dose; about one focused set of preferred dose in all
+    // (deficits are weighted); never a minimum (the audit holds every floor).
+    if(deficit(b)>deficit(a)+(boundedClockTradeoff?4000:0))return record(baseline,'PREFERRED_DOSE_REDUCED');
+    // A taper may spend up to four more minutes in the week to keep
+    // exercises the lifter already knows instead of introducing new ones.
+    const extra=b.days.reduce((n,d)=>n+d.seconds,0)-a.days.reduce((n,d)=>n+d.seconds,0);
+    if(extra>(boundedClockTradeoff?240:0))return record(baseline,'TOTAL_TIME_INCREASED');
     // Preserve the verified daily clock balance as well as total duration.
     const spread=audit=>Math.max(...audit.days.map(d=>d.seconds))-Math.min(...audit.days.map(d=>d.seconds));
     if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return record(baseline,'DAY_BALANCE_REGRESSED');
@@ -117,6 +126,11 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
 // Builder blocks first try to keep each day's exercise count through the
 // block; a block that cannot be built that way (a re-optimize after a
 // trained week whose kept rows leave no room) is built as before.
+// The Builder's per-session caps and day patterns (automatic-intent
+// builderSessionWindows) shape construction only. The saved week keeps no
+// trace of them, so a swap, an added set or an added lift the lifter chooses
+// mid-week isn't held to them; every other limit still applies.
+const CONSTRUCTION_WINDOW=/^(window\.)?(session|pattern)-/;
 export function constructCycle(input,options={}){
     const steady=constructCycleOnce(input,options,true);
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
@@ -151,11 +165,12 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
         previousPhase=input.predecessorWeek.phase??null;
         if(previousPhase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
     }
+    let lastBuildingRows=null;
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
         const alternating=block.alternatingUpperLower!==undefined,parityVisits=new Map();
         // Builder blocks keep one exercise count per day: the first week's.
-        let blockRoster=null;
+        let blockRoster=null,blockRows=null;
         if(alternating&&(block.alternatingUpperLower!==ALTERNATING_UPPER_LOWER||input.blocks.length!==1||input.predecessorWeek||
             block.phase!=='hypertrophy_accumulation'||block.weeks.length<2||block.weeks.length%2||
             !alternatingUpperLowerDays(block.weeks[0]?.days,0)))return fail('INVALID_ALTERNATING_UPPER_LOWER_BLOCK',block.id,completed);
@@ -283,14 +298,21 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 const previous=previousLedger.get(requirement.id);
                 if(previous===undefined)
                     return fail('MISSING_PREDECESSOR_DOSE', {...where,targetId:requirement.id},completed);
-                const referenceMinimum=Math.ceil(previous*requirement.permille/1000);
-                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 const target=targets.find(t=>t.id===requirement.id);
+                // Continuity protects a focused muscle's dose. Between training
+                // blocks it keeps its share of the raised dose; in a peak or
+                // deload it never asks for more than the ordinary preferred
+                // dose, so the taper is not held at the raised level.
+                const productive=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
+                const referenceMinimum=Math.min(Math.ceil(previous*requirement.permille/1000),
+                    Number.isInteger(target.basePreferred)&&!productive?Math.max(target.min,target.basePreferred):Infinity);
+                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 if(minimum>target.max)
                     return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
                         previous,minimum,maximum:target.max},completed);
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
+                if(Number.isInteger(target.basePreferred))target.basePreferred=Math.max(target.basePreferred,target.min);
                 continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille,
                     ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
                         reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});
@@ -319,7 +341,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
-                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:{}),
+                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
+                ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
                 ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
@@ -345,7 +368,36 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 }
             }
             let baseline;
-            if(archivedStrengthCeiling!==null&&contract.targets.length<100){
+            // A building block keeps its lifts and never lowers a lift's sets:
+            // a later week starts from the previous week's rows, each at least
+            // at its sets, and adds sets toward the week's dose. Doses then only
+            // climb or hold (program audit BLOCK_*). Where that can't build, the
+            // ordinary construction decides.
+            const building=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
+            const kept=policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
+                blockRows.every(r=>currentOptions.has(r.optionId))?blockRows:null;
+            const keptOptions=less=>contract.options.filter(o=>kept.some(r=>r.optionId===o.id)).map(o=>{
+                const r=kept.find(x=>x.optionId===o.id),n=Math.min(o.maximumSets,Math.max(r.sets-less,o.minimumVisitSets));
+                // A kept row is required now, whatever earned it its place;
+                // the rows already stood together last week, so no family
+                // limit separates them now.
+                const {fillOnly,exclusiveGroup,...required}=o;
+                return {...required,requiredSets:Math.max(o.requiredSets,n)};});
+            let heldRoster=kept&&archivedStrengthCeiling===null?constructWeek({...contract,options:keptOptions(0)}):null;
+            // A week whose days are already full (a main lift's sets or rest
+            // grew) can't climb. It keeps the same lifts: first at the previous
+            // week's dose, then one set fewer where a lift has to give one,
+            // rather than reshuffling the week's lifts.
+            if(heldRoster&&heldRoster.status!=='constructed_for_review'&&previousLedger!==null){
+                const held=contract.targets.map(t=>{const before=previousLedger.get(t.id);
+                    return Number.isInteger(before)&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
+                for(const less of [0,1]){
+                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
+                    if(r.status==='constructed_for_review'){heldRoster=r;break;}
+                }
+            }
+            if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
+            else if(archivedStrengthCeiling!==null&&contract.targets.length<100){
                 const id='construction.archived_strength_sets';
                 const originalMin=savedDose.predecessor.workingSets*1000;
                 const bounded={...contract,targets:[...contract.targets,{id,min:originalMin,
@@ -369,7 +421,13 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)&&!source&&
                     contract.days.every(d=>blockRoster.has(d.id)&&blockRoster.get(d.id)<=d.maxVisits&&blockRoster.get(d.id)>=(d.minVisits??0));
                 const held=steady?constructWeek({...contract,days:contract.days.map(d=>d.maximumSeconds>2400?{...d,minVisits:blockRoster.get(d.id)}:d)}):null;
-                baseline=held?.status==='constructed_for_review'?held:constructWeek(contract);
+                // A peak tapers: a lift kept from the last building week keeps
+                // at most its sets there (the taper cuts lifts and sets; it
+                // never grows a kept accessory to fill the time).
+                const taper=!held&&block.phase==='peak'&&policy.varyExercises===true&&!source&&lastBuildingRows!==null?
+                    constructWeek({...contract,options:contract.options.map(o=>{const prev=lastBuildingRows.get(o.id);
+                        return prev!==undefined&&o.maximumSets>prev?{...o,maximumSets:Math.max(prev,o.minimumVisitSets,o.requiredSets??0)}:o;})}):null;
+                baseline=held?.status==='constructed_for_review'?held:taper?.status==='constructed_for_review'?taper:constructWeek(contract);
             }
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
@@ -578,7 +636,10 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     phase:block.phase,week:index+1,weeks:block.weeks.length});
             if(enhancements.status!=='ready'||enhancements.audit.status!=='pass')
                 return fail('AUTOMATIC_TECHNIQUES_REFUSED',{...where,enhancements},completed);
-            const realized=realizePrescriptionRows(enhancements.policy,block.phase,index+1,block.weeks.length,
+            // The day-order rule is saved with each week, so a week built from
+            // it (renewal, recovery, restoration, swap) keeps the same order.
+            const exerciseOrder=policy.exerciseOrder??(source??completed.at(-1)??input.predecessorWeek)?.constructionLimits?.exerciseOrder;
+            const realized=realizePrescriptionRows(exerciseOrder?{...enhancements.policy,exerciseOrder}:enhancements.policy,block.phase,index+1,block.weeks.length,
                 result.proposal.rows,input.catalog,block.id);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
@@ -626,10 +687,13 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 }).map(o=>o.id)
             };
             if(blockRoster===null)blockRoster=new Map(result.proposal.audit.days.map(d=>[d.dayId,d.visits]));
+            blockRows=result.proposal.rows.map(r=>({optionId:r.optionId,sets:r.sets}));
+            if(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase))
+                lastBuildingRows=new Map(blockRows.map(r=>[r.optionId,r.sets]));
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 // Persist the reviewed limits separately from measured audit
                 // totals. Legacy weeks without provenance require review.
-                constructionLimits:{schemaVersion:1,days:policy.days.map(d=>({
+                constructionLimits:{schemaVersion:1,...(exerciseOrder?{exerciseOrder:structuredClone(exerciseOrder)}:{}),days:policy.days.map(d=>({
                     dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
                     maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
                 })),swapPolicy:{equipment:[...new Set(input.equipment)].sort(),
@@ -638,10 +702,10 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     dayEquipment:policy.days.map(d=>({dayId:d.id,
                         equipment:[...new Set(d.equipmentOverride??input.equipment)].sort()})),
                     recoveryBudgets:structuredClone(policy.recoveryBudgets??[]),
-                    muscleWindowBudgets:structuredClone(policy.muscleWindowBudgets??[]),
+                    muscleWindowBudgets:structuredClone((policy.muscleWindowBudgets??[]).filter(w=>!CONSTRUCTION_WINDOW.test(w.id))),
                     pairs:structuredClone(policy.pairs??[]),
                     allowSupersets:policy.allowSupersets===true}},
-                audit:enhancements.audit,evidence:result.evidence,doseContinuity:continuity,
+                audit:{...enhancements.audit,ledgers:enhancements.audit.ledgers.filter(t=>!CONSTRUCTION_WINDOW.test(t.id))},evidence:result.evidence,doseContinuity:continuity,
                 techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});
             predecessor=sets;

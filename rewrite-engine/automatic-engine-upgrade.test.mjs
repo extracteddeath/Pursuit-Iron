@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/engine-api.js';
 import {automaticUpgradeLibrary as library} from './automatic-engine-upgrade-fixture.mjs';
 import {reviewInitialLegacyTransfer,reviewInitialTransferProgramming,reviewInactiveLegacyProgramArchive,reviewLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {describeAutomaticRefusal} from './automatic-engine-upgrade.mjs';
 import {reviewInitialTransferContinuity,reviewInitialTransferAssembly} from './legacy-library-stage.mjs';
 import {reviewInitialTransferSettings} from './legacy-settings.mjs';
 import {reviewInitialContinuousSource} from './legacy-continuous-transfer.mjs';
@@ -103,4 +104,13 @@ test('a refusal names each saved plan that stopped the upgrade',async()=>{
         detail:{reason:'SOURCE_NEEDS_MANUAL_REVIEW',detail:[{kind:'program',name:'Power',issues:['PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW']}]}}),
         ['Power: program engine or continuous mode requires review']);
     assert.deepEqual(describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'APP_STORAGE_BUSY'}),['app storage busy']);
+});
+
+test('settings blockers are described in words, never as a blank line',()=>{
+    const lines=describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'TRANSFER_SETTINGS_SOURCE_REPAIR_REQUIRED',
+        detail:['LEGACY_RACK_SOURCE_REPAIR_REQUIRED','SOMETHING_NEW']});
+    assert.match(lines[0],/^Gym: /);assert.equal(lines[1],'something new');
+    const remembered=describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED',
+        detail:{reason:'TRANSFER_SETTINGS_SOURCE_REPAIR_REQUIRED',detail:['LEGACY_PROFILE_SOURCE_REPAIR_REQUIRED']}});
+    assert.match(remembered[0],/^Profile: /);
 });

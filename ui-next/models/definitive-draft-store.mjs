@@ -2,6 +2,7 @@
 // Separate from the classic builder record, scoped to verified engine authority.
 import {BUILDER_EQUIPMENT,BUILDER_SPLITS,BUILDER_MUSCLES} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {LIFTS} from './strength-lifts.mjs';
+import {ALL_GEAR} from './gear.mjs';
 export const DEFINITIVE_DRAFT_KEY='pi:definitive-builder-intent:v1';
 const blank=()=>({state:null,adv:{},lifts:null,equip:null,blocks:null});
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -15,7 +16,7 @@ const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:en
     barbellCap:v=>int(v,0,12),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
-    maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,adaptiveRestEnabled:bool,
+    maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,lighterLoadsEnabled:bool,adaptiveRestEnabled:bool,
     readinessMode:enumOf('off','advisory','review'),directMinimumSets:v=>record(v)&&Object.keys(v).length>=1&&Object.keys(v).length<=4&&
         Object.entries(v).every(([k,n])=>[...BUILDER_MUSCLES,'lats','upper_back'].includes(k)&&int(n,2,20)),
     excludedExerciseIds:v=>distinct(v,id,100),directSessionCaps:v=>record(v)&&Object.keys(v).length<=4&&Object.entries(v).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,2,20))};
@@ -29,8 +30,9 @@ export function copyDefinitiveIntent(d){
     if(!keys(d.adv,Object.keys(ADV))||!Object.entries(d.adv).every(([k,v])=>ADV[k](v)))return null;
     if(d.lifts!==null&&(!keys(d.lifts,LIFTS.map(l=>l.key))||!Object.entries(d.lifts).every(([k,v])=>keys(v,['on','imp','n','variant'])&&
         bool(v.on)&&['priority','normal','maintain'].includes(v.imp)&&int(v.n,1,3)&&int(v.variant,0,LIFTS.find(l=>l.key===k).extra.length-1))))return null;
-    if(d.equip!==null&&(!keys(d.equip,['source','key','label','list'])||!['gym','custom'].includes(d.equip.source)||
-        !id(d.equip.key)||!id(d.equip.label)||!distinct(d.equip.list,x=>BUILDER_EQUIPMENT.includes(x),BUILDER_EQUIPMENT.length)))return null;
+    if(d.equip!==null&&(!keys(d.equip,['source','key','label','list','gear'])||!['gym','custom'].includes(d.equip.source)||
+        !id(d.equip.key)||!id(d.equip.label)||!distinct(d.equip.list,x=>BUILDER_EQUIPMENT.includes(x),BUILDER_EQUIPMENT.length)||
+        d.equip.gear!==undefined&&!distinct(d.equip.gear,x=>ALL_GEAR.includes(x),ALL_GEAR.length)))return null;
     if(d.blocks!==null&&(!Array.isArray(d.blocks)||!int(d.blocks.length,1,8)||!d.blocks.every(b=>keys(b,['phase','weeks','deload','maximumAccessorySets','strengthStyle'])&&
         (b.strengthStyle===undefined||['top_backoff','straight_curve'].includes(b.strengthStyle))&&PHASES.includes(b.phase)&&int(b.weeks,2,12)&&bool(b.deload)&&
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;

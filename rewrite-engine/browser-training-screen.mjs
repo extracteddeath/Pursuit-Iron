@@ -11,6 +11,7 @@ import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
+import {loadCanBeFoundInWorkout} from './scheduled-workout.mjs';
 import {reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
@@ -68,6 +69,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     }
     return Object.freeze({
         read:()=>exclusive(read),
+        // The screen as the last read left it (every accepted event reads it
+        // again), for a caller that just made one. Read-only: never change it.
+        lastRead:()=>screen,
         acceptEffortRecovery:({review,accepted}={})=>exclusive(async()=>{
             const current=await read();
             if(accepted!==true||current.status!=='training_screen_effort_recovery_required'||JSON.stringify(current.effortRecovery)!==JSON.stringify(review))return refuse('EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');
@@ -1042,10 +1046,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return controller.readExerciseAlternatives({workspaceRevision,planId:current.selectedPlanId,weekId,dayId,slotId,
                 gymId,catalog:EXERCISES,asOf:clock().wallMs});
         }),
-        readLiveAdditionOptions:({workspaceRevision,workoutRevision}={})=>exclusive(async()=>{
+        // outsidePlan: extra work beyond today's plan, logged as done (scheduled-workout).
+        readLiveAdditionOptions:({workspaceRevision,workoutRevision,outsidePlan}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
-            return controller.readLiveAdditionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision});
+            return controller.readLiveAdditionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,...(outsidePlan===true?{outsidePlan:true}:{})});
         }),
         readLiveSubstitutionOptions:({workspaceRevision,workoutRevision,sourceSlotId}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
@@ -1084,11 +1089,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewLiveExerciseAddition:({workspaceRevision,workoutRevision,choice}={})=>exclusive(async()=>{
+        reviewLiveExerciseAddition:({workspaceRevision,workoutRevision,choice,outsidePlan}={})=>exclusive(async()=>{
             additionReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             const reviewed=await controller.reviewLiveExerciseAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,
-                choice:{...structuredClone(choice),slotId:'live-add:'+newId()}});
+                choice:{...structuredClone(choice),slotId:'live-add:'+newId()},...(outsidePlan===true?{outsidePlan:true}:{})});
             if(reviewed.status==='live_exercise_addition_review')additionReview={workspaceRevision,review:structuredClone(reviewed),request:null};
             return reviewed;
         }),
@@ -1109,10 +1114,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewLiveSetAddition:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
+        // outsidePlan: a set beyond what today's plan has room for, logged as extra work.
+        reviewLiveSetAddition:({workspaceRevision,workoutRevision,slotId,outsidePlan}={})=>exclusive(async()=>{
             supplementalReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
-            const reviewed=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId}});
+            const reviewed=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId},
+                ...(outsidePlan===true?{outsidePlan:true}:{})});
             if(reviewed.status==='live_set_addition_review')supplementalReview={review:structuredClone(reviewed),request:null};
             return reviewed;
         }),
@@ -1255,9 +1262,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(noteRetry?.key===key)request=noteRetry.request;
             else{
                 const current=await read();
-                if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                // A lift's note may be written during a workout too: both loggers
+                // pin one from the lift's sheet. Notes change no training data.
+                if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
                 const view=await controller.readExerciseNotes({exerciseId});
-                if(view.status!=='exercise_notes_ready'||view.workspaceRevision!==workspaceRevision||view.activeWorkout)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                if(view.status!=='exercise_notes_ready'||view.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
                 if(noteId!==null&&!view.notes.some(n=>n.id===noteId&&n.revision===noteRevision))return refuse('NOTE_VIEW_STALE');
                 if(!['save','delete'].includes(action)||action==='delete'&&noteId===null)return refuse('INVALID_NOTE_ACTION');
                 request={operationId:newId(),noteId:noteId??newId(),expectedNoteRevision:noteRevision,expectedWorkspaceRevision:workspaceRevision,
@@ -1377,7 +1386,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         reviewGymChange:({workspaceRevision,registryRevision,gyms,defaultGymId}={})=>exclusive(async()=>{
             gymReview=null;const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('GYM_VIEW_STALE_OR_ACTIVE');
+                current.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE_OR_ACTIVE');
+            // During a workout the engine allows only a custom lift's new setups.
             const request={operationId:newId(),expectedWorkspaceRevision:workspaceRevision,
                 expectedRegistryRevision:registryRevision,gyms:structuredClone(gyms),defaultGymId};
             const review=await controller.reviewGyms(request);
@@ -1417,7 +1427,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             profileReview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite'].includes(type))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite','daily_checkin','block_focus'].includes(type)&&
+                // A new custom lift may be made during a workout so it can be added to it;
+                // the workout keeps its own copy of every lift it holds, so editing one waits.
+                !(type==='custom_exercise'&&previousEventId===null))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
             const at=clock().wallMs,requestValue=structuredClone(value);
             if(['weigh_in','body_measurement'].includes(type)&&requestValue?.measurementId===undefined){
                 requestValue.measurementId=newId();
@@ -1683,9 +1696,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 ...(percentageDiscoverySlotIds!==undefined?{percentageDiscoverySlotIds:structuredClone(percentageDiscoverySlotIds)}:{}),
                 ...(percentageDiscoverySequence!==undefined?{percentageDiscoverySequence}:{}),
                 ...(substitutionReview?{sessionSubstitution:{accepted:true,choice:structuredClone(substitutionChoice),review:substitutionReview}}:{}),
-                ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
+                // Readiness may be on for today alone when the lifter's check-in is low.
+                readiness:{catalog:EXERCISES,accepted:false},
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
-            const result=await controller.reviewStart(request);
+            let result=await controller.reviewStart(request);
+            // A lift whose weight can't be worked out from the last visits
+            // never stops the day: it is chosen in the workout instead.
+            for(let k=0;k<exercises.length&&result?.reason==='LOAD_REVIEW_REQUIRED'&&loadCanBeFoundInWorkout(result.detail?.reviewed);k++){
+                const slot=request.equipment.find(b=>b.slotId===result.detail.slotId);
+                if(!slot||slot.findLoad||slot.inventory?.kind==='manual_actual')break;
+                slot.findLoad=true;result=await controller.reviewStart(request);
+            }
             if(generation!==startReviewGeneration)return refuse('WORKOUT_START_REVIEW_INVALIDATED');
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
@@ -1802,9 +1823,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const active=workoutView(screen)?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','edit_live_sequence','edit_live_roster','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration','discard_empty_freestyle'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','edit_live_sequence','edit_live_roster','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration','discard_empty_freestyle','discard_workout'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
-            if(type==='discard_empty_freestyle'?(approved!==true||rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined||sequenceChange!==undefined||rosterChange!==undefined):approved!==undefined)
+            if(['discard_empty_freestyle','discard_workout'].includes(type)?(approved!==true||rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined||sequenceChange!==undefined||rosterChange!==undefined):approved!==undefined)
                 return refuse('EXPLICIT_EMPTY_DISCARD_APPROVAL_REQUIRED');
             let reviewedTarget,reviewedWarmup,reviewedOrder,reviewedSequence,reviewedRoster;
             if(type==='edit_live_roster'){
@@ -1842,7 +1863,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
-                type,at:projection.logicalNow,...(type==='discard_empty_freestyle'?{approved:true}:{}),...(rowId!==undefined?{rowId}:{}),
+                type,at:projection.logicalNow,...(['discard_empty_freestyle','discard_workout'].includes(type)?{approved:true}:{}),...(rowId!==undefined?{rowId}:{}),
                 ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{}),...(reviewedOrder?{exerciseOrder:reviewedOrder,approved:true}:{}),...(reviewedSequence?{sequenceChange:reviewedSequence,approved:true}:{}),...(reviewedRoster?{rosterChange:reviewedRoster,approved:true}:{})}};
             const result=await controller.event(request);
             if(result.status==='training_ready')await read();

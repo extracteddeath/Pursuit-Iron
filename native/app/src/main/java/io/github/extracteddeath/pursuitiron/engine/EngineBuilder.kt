@@ -18,6 +18,7 @@ import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import iron.shared.BuilderBlock
+import iron.shared.BuilderOptions
 import iron.shared.BuilderRequest
 
 /** The builder's last step: the engine's program, still being built, or why there is none. */
@@ -123,6 +124,32 @@ object EngineBuilder {
     return own.mapIndexed { i, (phase, weeks) -> BuilderBlock(phase, weeks, c.deloadAtEndOfBlock && phase != RECOVERY && own.getOrNull(i + 1)?.first != RECOVERY) }
   }
 
+  private val ORDINARY = setOf("full_body", "upper_lower", "ppl", "ulppl", "pplul")
+
+  /** The engine takes a flat ramp and set caps only for a fixed hypertrophy program without a deload week. */
+  fun takesSetLimits(draft: BuilderDraft): Boolean =
+    draft.mode == ProgramMode.CustomProgram && draft.goal == TrainingGoal.Hypertrophy && !draft.constraints.deloadAtEndOfBlock && SPLITS[draft.split] in ORDINARY
+
+  /** Weekly minimums need hypertrophy blocks throughout, and no Auto Coach. */
+  fun takesMinimums(draft: BuilderDraft): Boolean =
+    draft.mode != ProgramMode.AutoCoach && draft.goal == TrainingGoal.Hypertrophy && SPLITS[draft.split] in ORDINARY &&
+      blocks(draft).orEmpty().all { it.phase == goalPhase(TrainingGoal.Hypertrophy) || it.phase == RECOVERY }
+
+  /** Options that don't fit the program stay with the draft but aren't sent, so changing the goal never leaves a hidden refusal. */
+  private fun options(draft: BuilderDraft): BuilderOptions {
+    val a = draft.constraints.advanced
+    val limits = takesSetLimits(draft)
+    val paired = draft.constraints.allowSupersets && a.pairing != "none"
+    return BuilderOptions(
+      balanceSessions = a.balanceSessions, forearmsOnLower = a.forearmsOnLower, tricepsOnLower = a.tricepsOnLower,
+      straightSets = a.straightSets, warmups = a.warmups, pairing = if (paired) a.pairing else "none",
+      flatRamp = limits && a.flatRamp,
+      maxAccessorySets = a.maxAccessorySets?.takeIf { limits && !paired },
+      sessionCaps = if (limits && !paired) a.sessionCaps else emptyMap(),
+      minimumSets = if (takesMinimums(draft)) a.minimumSets else emptyMap(),
+    )
+  }
+
   /** The draft as the engine takes it, or null when [refusal] says why not. */
   fun request(draft: BuilderDraft, experience: ExperienceLevel): BuilderRequest? {
     if (refusal(draft) != null) return null
@@ -152,6 +179,7 @@ object EngineBuilder {
       barbellCap = c.barbellLimit.maxPerDay ?: 12,
       allowBodyweight = c.allowBodyweight,
       allowSupersets = c.allowSupersets,
+      options = options(draft),
     )
   }
 }

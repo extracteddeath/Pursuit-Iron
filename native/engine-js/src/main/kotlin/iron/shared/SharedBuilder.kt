@@ -17,6 +17,26 @@ import kotlinx.serialization.json.putJsonObject
 /** One block of a cycle; deload adds a recovery week after it. */
 data class BuilderBlock(val phase: String, val weeks: Int, val deload: Boolean = false)
 
+/** The web builder's Advanced options, with its defaults (ADV_DEFAULTS). */
+data class BuilderOptions(
+  /** Move eligible accessories between days to even out sets and time. */
+  val balanceSessions: Boolean = true,
+  val forearmsOnLower: Boolean = true,
+  val tricepsOnLower: Boolean = true,
+  /** Main lifts as straight sets, not a top set with back-off sets. */
+  val straightSets: Boolean = false,
+  val warmups: Boolean = true,
+  /** none, superset or ordered_sequence. */
+  val pairing: String = "none",
+  /** The same sets every week. Fixed hypertrophy programs only, as are the two caps. */
+  val flatRamp: Boolean = false,
+  val maxAccessorySets: Int? = null,
+  /** Engine muscle id to the most direct sets in one session. */
+  val sessionCaps: Map<String, Int> = emptyMap(),
+  /** Engine muscle id to the fewest direct sets a week. Hypertrophy programs only. */
+  val minimumSets: Map<String, Int> = emptyMap(),
+)
+
 data class BuilderRequest(
   val name: String,
   val kind: Kind,
@@ -38,6 +58,7 @@ data class BuilderRequest(
   val barbellCap: Int = 2,
   val allowBodyweight: Boolean = true,
   val allowSupersets: Boolean = true,
+  val options: BuilderOptions = BuilderOptions(),
   /** Suggestions during the workout; they never change the program. */
   val nextSetCoaching: Boolean = true,
   val lighterWeights: Boolean = false,
@@ -59,6 +80,12 @@ data class BuilderRequest(
     putJsonObject("adv") {
       put("volumeApproach", volumeApproach); put("barbellCap", barbellCap)
       put("allowBodyweight", allowBodyweight); put("allowSupersets", allowSupersets); put("rotate", threeBlocks)
+      put("spreadSessions", options.balanceSessions); put("forearmsOnLower", options.forearmsOnLower); put("allowTricepsOnLower", options.tricepsOnLower)
+      put("strengthStyle", if (options.straightSets) "straight_curve" else "top_backoff"); put("includeWarmups", options.warmups)
+      put("automaticPairing", options.pairing); put("weeklyVolumeRamp", if (options.flatRamp) "flat" else "standard")
+      options.maxAccessorySets?.let { put("maximumAccessorySets", it) }
+      if (options.sessionCaps.isNotEmpty()) putJsonObject("directSessionCaps") { options.sessionCaps.forEach { (muscle, sets) -> put(muscle, sets) } }
+      if (options.minimumSets.isNotEmpty()) putJsonObject("directMinimumSets") { options.minimumSets.forEach { (muscle, sets) -> put(muscle, sets) } }
       put("liveAdjustmentEnabled", nextSetCoaching); put("lighterLoadsEnabled", lighterWeights); put("adaptiveRestEnabled", adaptiveRest)
       blockWeeks?.let { put("blockWeeks", it) }
       putJsonArray("excludedExerciseIds") { excludedExerciseIds.forEach { add(it) } }

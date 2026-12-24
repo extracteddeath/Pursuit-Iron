@@ -12,10 +12,8 @@ import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -79,12 +77,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.model.AdvancedOptions
 import io.github.extracteddeath.pursuitiron.model.BarbellLimit
-import io.github.extracteddeath.pursuitiron.model.BlockGoalPrescription
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.CyclePreset
-import io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine
 import io.github.extracteddeath.pursuitiron.model.MuscleFocusState
 import io.github.extracteddeath.pursuitiron.model.MuscleGroupOption
 import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
@@ -92,8 +89,6 @@ import io.github.extracteddeath.pursuitiron.model.ProgramConstraints
 import io.github.extracteddeath.pursuitiron.model.ProgramDayDraft
 import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgramSplit
-import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
-import io.github.extracteddeath.pursuitiron.model.RolePrescription
 import io.github.extracteddeath.pursuitiron.model.SessionLengthPool
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingProgram
@@ -103,14 +98,11 @@ import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.weekdayFullNames
 import io.github.extracteddeath.pursuitiron.model.weekdayLabels
-import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
-import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
-import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 
@@ -456,10 +448,6 @@ fun ProgramBuilderScreen(
                                                 },
                                             )
                                         }
-                                        CycleAdaptTogglesCard(
-                                            constraints = draft.constraints,
-                                            onUpdate = { next -> onUpdateDraft { it.copy(constraints = next) } },
-                                        )
                                     }
                                 }
                             } else {
@@ -640,7 +628,7 @@ fun ProgramBuilderScreen(
                                     showBlockWeeks = draft.mode != ProgramMode.TrainingCycle && !draft.usesCoachBlocks,
                                     onUpdate = { next -> onUpdateDraft { it.copy(constraints = next) } },
                                 )
-                                BuilderPrescriptionDefaultsCard(
+                                BuilderAdvancedCard(
                                     draft = draft,
                                     constraints = draft.constraints,
                                     onUpdate = { next -> onUpdateDraft { it.copy(constraints = next) } },
@@ -739,19 +727,14 @@ fun ProgramBuilderScreen(
                                             testTag = "review_edit_focus",
                                         )
                                         ReviewJumpRow(
-                                            label = "Rules, targets & deload",
+                                            label = "Rules & advanced options",
                                             value = buildList {
-                                                if (draft.constraints.autoSetRepTargets) {
-                                                    val blockCount = GoalPrescriptionEngine.buildBlockPreviews(draft).size
-                                                    add(if (blockCount > 1) "Auto by goal ($blockCount blocks)" else "Auto by goal")
-                                                } else {
-                                                    add("Custom ${draft.constraints.defaultRepLow}–${draft.constraints.defaultRepHigh} @ ${draft.constraints.defaultRirLow}–${draft.constraints.defaultRirHigh} RIR")
-                                                }
                                                 add(draft.constraints.sessionLength.shortLabel)
                                                 add(draft.constraints.barbellLimit.label)
                                                 if (draft.constraints.deloadAtEndOfBlock) add("Deload")
                                                 if (draft.constraints.allowSupersets) add("Supersets")
                                                 if (!draft.constraints.allowBodyweight) add("No BW")
+                                                if (draft.constraints.advanced != AdvancedOptions()) add("Advanced options")
                                             }.joinToString(" · "),
                                             onClick = { jumpFromReview(4) },
                                             testTag = "review_edit_rules",
@@ -815,17 +798,6 @@ fun ProgramBuilderScreen(
                                                         contentColor = extended.onAmberContainer,
                                                     )
                                                 }
-                                            }
-                                            val flags = buildList {
-                                                if (draft.constraints.adaptExercisesPerPhase) add("Adapts exercises per phase")
-                                                if (draft.constraints.adaptTrainingSplit) add("Adapts split between blocks")
-                                            }
-                                            if (flags.isNotEmpty()) {
-                                                Text(
-                                                    text = flags.joinToString(" · "),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
                                             }
                                         }
                                     }
@@ -1075,44 +1047,6 @@ private fun CustomPhasesEditorCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CycleAdaptTogglesCard(
-    constraints: ProgramConstraints,
-    onUpdate: (ProgramConstraints) -> Unit,
-) {
-    val haptics = rememberPursuitHaptics()
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("PHASE ADAPTATION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ConstraintToggleRow(
-                title = "Adapt exercises per phase",
-                subtitle = "Shifts exercise selection from broad hypertrophy to specific strength/peak lifts",
-                checked = constraints.adaptExercisesPerPhase,
-                onToggle = {
-                    haptics.tick()
-                    onUpdate(constraints.copy(adaptExercisesPerPhase = !constraints.adaptExercisesPerPhase))
-                },
-                tag = "cycle_adapt_exercises_switch",
-            )
-            ConstraintToggleRow(
-                title = "Adapt training split",
-                subtitle = "Allows changing weekly split structure between phases when helpful",
-                checked = constraints.adaptTrainingSplit,
-                onToggle = {
-                    haptics.tick()
-                    onUpdate(constraints.copy(adaptTrainingSplit = !constraints.adaptTrainingSplit))
-                },
-                tag = "cycle_adapt_split_switch",
-            )
         }
     }
 }
@@ -1918,353 +1852,8 @@ private fun WeekdaySchedulePickerCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BuilderPrescriptionDefaultsCard(
-    draft: BuilderDraft,
-    constraints: ProgramConstraints,
-    onUpdate: (ProgramConstraints) -> Unit,
-) {
-    val extended = LocalPursuitColors.current
-    val motion = LocalPursuitMotion.current
-    val haptics = rememberPursuitHaptics()
-    val blockPreviews = remember(
-        draft.goal,
-        draft.mode,
-        draft.activePhases,
-        constraints.volumeStyle,
-        constraints.autoCoachEnabled,
-        constraints.deloadAtEndOfBlock,
-        constraints.blockWeeks,
-    ) {
-        GoalPrescriptionEngine.buildBlockPreviews(draft)
-    }
-    val manualOverride = !constraints.autoSetRepTargets
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Goal-driven auto targets card with live per-block preview & optional override
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth().testTag("builder_auto_targets_card"),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Targets & progression", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = if (manualOverride) {
-                                "Using custom global rep & progression rules"
-                            } else {
-                                "Set automatically by block goal and lift role"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    ExpressiveChipBadge(
-                        text = if (manualOverride) {
-                            "${constraints.defaultRepLow}–${constraints.defaultRepHigh} @ ${constraints.defaultRirLow}–${constraints.defaultRirHigh}"
-                        } else {
-                            "Auto by goal"
-                        },
-                        containerColor = if (manualOverride) extended.amberContainer else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (manualOverride) extended.onAmberContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = !manualOverride,
-                    enter = expandVertically(motion.fastSpatial()) + fadeIn(motion.effects()),
-                    exit = shrinkVertically(motion.fastSpatial()) + fadeOut(motion.effects()),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            blockPreviews.forEachIndexed { idx, block ->
-                                BlockGoalPreviewRow(
-                                    block = block,
-                                    shape = groupedCardShape(idx, blockPreviews.size, outer = 20.dp, inner = 6.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Calves, core & forearms keep their natural catalog ranges.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Customize global targets", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Override automatic per-block reps, RIR & progression",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = manualOverride,
-                            onCheckedChange = { overrideEnabled ->
-                                haptics.tick()
-                                onUpdate(constraints.copy(autoSetRepTargets = !overrideEnabled))
-                            },
-                            modifier = Modifier.testTag("builder_manual_override_switch"),
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = manualOverride,
-                    enter = expandVertically(motion.fastSpatial()) + fadeIn(motion.effects()),
-                    exit = shrinkVertically(motion.fastSpatial()) + fadeOut(motion.effects()),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BuilderMiniStepperRow(
-                            label = "Default rep floor",
-                            valueLabel = "${constraints.defaultRepLow} reps",
-                            onMinus = {
-                                val low = (constraints.defaultRepLow - 1).coerceIn(3, 18)
-                                onUpdate(constraints.copy(defaultRepLow = low, defaultRepHigh = constraints.defaultRepHigh.coerceAtLeast(low + 1)))
-                            },
-                            onPlus = {
-                                val low = (constraints.defaultRepLow + 1).coerceIn(3, 18)
-                                onUpdate(constraints.copy(defaultRepLow = low, defaultRepHigh = constraints.defaultRepHigh.coerceAtLeast(low + 1)))
-                            },
-                            tagPrefix = "builder_rep_low",
-                        )
-                        BuilderMiniStepperRow(
-                            label = "Default rep ceiling",
-                            valueLabel = "${constraints.defaultRepHigh} reps",
-                            onMinus = {
-                                onUpdate(constraints.copy(defaultRepHigh = (constraints.defaultRepHigh - 1).coerceAtLeast(constraints.defaultRepLow + 1)))
-                            },
-                            onPlus = {
-                                onUpdate(constraints.copy(defaultRepHigh = (constraints.defaultRepHigh + 1).coerceAtMost(25)))
-                            },
-                            tagPrefix = "builder_rep_high",
-                        )
-                        BuilderMiniStepperRow(
-                            label = "Default RIR bounds",
-                            valueLabel = "${constraints.defaultRirLow}–${constraints.defaultRirHigh} RIR",
-                            onMinus = {
-                                val low = (constraints.defaultRirLow - 1).coerceIn(0, 3)
-                                onUpdate(constraints.copy(defaultRirLow = low, defaultRirHigh = (low + 2).coerceAtMost(5)))
-                            },
-                            onPlus = {
-                                val low = (constraints.defaultRirLow + 1).coerceIn(0, 3)
-                                onUpdate(constraints.copy(defaultRirLow = low, defaultRirHigh = (low + 2).coerceAtMost(5)))
-                            },
-                            tagPrefix = "builder_rir",
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Progression rule", style = MaterialTheme.typography.titleSmall)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                listOf(
-                                    ProgressionMethod.Auto,
-                                    ProgressionMethod.DoubleProgression,
-                                    ProgressionMethod.LinearLp,
-                                    ProgressionMethod.WaveLoading,
-                                ).forEach { method ->
-                                    SelectablePill(
-                                        label = method.title,
-                                        selected = constraints.defaultProgression == method,
-                                        onClick = { onUpdate(constraints.copy(defaultProgression = method)) },
-                                        tag = "builder_prog_${method.name.lowercase()}",
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Always-available warmup & rest pacing card
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Warm-up & rest", style = MaterialTheme.typography.titleMedium)
-
-                // The engine issues warm-ups itself; the calculator's preset is in Settings.
-                Text("Main strength lifts get warm-up sets automatically.", style = MaterialTheme.typography.bodyMedium)
-
-                BuilderMiniStepperRow(
-                    label = "Compound rest",
-                    valueLabel = formatRestDuration(constraints.compoundRestSec),
-                    onMinus = { onUpdate(constraints.copy(compoundRestSec = (constraints.compoundRestSec - 15).coerceAtLeast(60))) },
-                    onPlus = { onUpdate(constraints.copy(compoundRestSec = (constraints.compoundRestSec + 15).coerceAtMost(360))) },
-                    tagPrefix = "builder_rest_compound",
-                )
-                BuilderMiniStepperRow(
-                    label = "Isolation rest",
-                    valueLabel = formatRestDuration(constraints.isolationRestSec),
-                    onMinus = { onUpdate(constraints.copy(isolationRestSec = (constraints.isolationRestSec - 15).coerceAtLeast(30))) },
-                    onPlus = { onUpdate(constraints.copy(isolationRestSec = (constraints.isolationRestSec + 15).coerceAtMost(180))) },
-                    tagPrefix = "builder_rest_isolation",
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlockGoalPreviewRow(
-    block: BlockGoalPrescription,
-    shape: androidx.compose.ui.graphics.Shape,
-) {
-    val extended = LocalPursuitColors.current
-    val tagLower = block.focusTag.lowercase()
-    val badgeShape = when {
-        block.isDeload -> ExpressiveBadgeShape.Clover4
-        tagLower.contains("strength") || tagLower.contains("peak") -> ExpressiveBadgeShape.SoftBurst
-        tagLower.contains("hyper") || tagLower.contains("power") || tagLower.contains("accum") -> ExpressiveBadgeShape.Cookie9
-        else -> ExpressiveBadgeShape.Pill
-    }
-    val badgeBg = when {
-        block.isDeload -> extended.successContainer
-        tagLower.contains("strength") || tagLower.contains("peak") -> extended.amberContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeFg = when {
-        block.isDeload -> extended.onSuccessContainer
-        tagLower.contains("strength") || tagLower.contains("peak") -> extended.onAmberContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
-
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth().testTag("builder_block_preview_${block.label.lowercase().replace(" ", "_")}"),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    MorphingShapeBadge(
-                        badgeShape = badgeShape,
-                        size = 30.dp,
-                        containerColor = badgeBg,
-                    ) {
-                        Text(
-                            text = block.focusTag.take(1).uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeFg,
-                        )
-                    }
-                    Text(
-                        text = "${block.label} · ${block.weeks}w",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                ExpressiveChipBadge(
-                    text = block.focusTag,
-                    containerColor = badgeBg,
-                    contentColor = badgeFg,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RoleTargetChip(block.primary, Modifier.weight(1f))
-                RoleTargetChip(block.accessory, Modifier.weight(1f))
-                RoleTargetChip(block.isolation, Modifier.weight(1f))
-            }
-
-            Text(
-                text = "Progression: ${block.progressionSummary}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RoleTargetChip(
-    spec: RolePrescription,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = spec.role.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Text(
-                text = "${spec.repRangeLabel} reps",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                text = spec.rirLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BuilderMiniStepperRow(
+internal fun BuilderMiniStepperRow(
     label: String,
     valueLabel: String,
     onMinus: () -> Unit,

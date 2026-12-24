@@ -100,6 +100,8 @@ unsigned. Nothing here publishes.
 - The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks
   make the same program in both apps and a refusal uses the web's words. The last step shows the
   engine's program before it is created (`previewProgram`).
+- Advanced options are the web's (`AdvancedOptions`, `BuilderOptions`). One that doesn't fit the
+  program is hidden and not sent. The web's readiness review isn't on Android yet.
 - A record badge in the engine's workout is the engine's answer (`setRecords`), by the recap's rules.
   Quick workouts, which the engine never sees, still use the phone's own records.
 - The recap judges effort only from sets the lifter rated, and shows the engine's

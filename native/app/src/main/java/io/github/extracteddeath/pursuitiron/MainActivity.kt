@@ -1254,6 +1254,7 @@ private fun MainTabHost(
             AppTab.You -> YouScreen(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                you = viewModel.engineYou.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },

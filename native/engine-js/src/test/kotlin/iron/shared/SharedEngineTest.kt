@@ -116,4 +116,18 @@ class SharedEngineTest {
       assertEquals("ENGINE_RUNTIME_FAILED", engine.broken)
     }
   }
+
+  @Test
+  fun yourStatsBeforeAnyWorkout() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val you = engine.youStats()
+      assertNotNull(you)
+      assertEquals(0, you!!.workouts)
+      assertEquals(null, you.lastWorkoutAt)
+      assertEquals(1, you.milestoneTarget)
+      assertEquals(0f, you.milestoneProgress)
+      assertEquals(null, you.bestE1rm)
+    }
+  }
 }

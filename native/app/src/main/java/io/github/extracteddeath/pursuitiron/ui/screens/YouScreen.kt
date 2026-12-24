@@ -7,9 +7,7 @@ package io.github.extracteddeath.pursuitiron.ui.screens
 
 import androidx.compose.material.icons.filled.History
 
-import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 
-import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -60,6 +57,8 @@ import iron.shared.StrengthView
 fun YouScreen(
     uiState: PursuitUiState,
     strength: StrengthView?,
+    /** The engine's numbers, as the web You screen shows them; null until it answers. */
+    you: iron.shared.YouStats?,
     onOpenSettings: () -> Unit,
     onOpenGyms: () -> Unit,
     onOpenTools: () -> Unit,
@@ -71,13 +70,12 @@ fun YouScreen(
 ) {
     val extended = LocalPursuitColors.current
     val activeInjuriesCount = uiState.injuries.count { it.isActive }
-    val stats = remember(uiState.workoutHistory) { WorkoutHistory.stats(uiState.workoutHistory) }
-    val nextMilestone = remember(stats.workouts) { workoutMilestones.firstOrNull { it > stats.workouts } ?: ((stats.workouts / 250) + 1) * 250 }
-    // Heaviest estimated 1RM from logged working sets, with the lift's name.
-    val bestLift = remember(uiState.workoutHistory) {
-        uiState.workoutHistory.flatMap { w -> w.exercises }
-            .flatMap { ex -> ex.sets.filter { it.isWorking }.map { ex.name to PrRecordEngine.estimateE1rm(it.load, it.reps) } }
-            .maxByOrNull { it.second }
+    // Every number here is the engine's (shared-host youStats), the same as the web's.
+    val workouts = you?.workouts ?: 0
+    val nextMilestone = you?.milestoneTarget ?: 1
+    val lastLabel = you?.lastWorkoutAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            .format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
     }
 
     Box(
@@ -164,15 +162,15 @@ fun YouScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile("%,d".format(stats.workouts), "workouts logged", Modifier.weight(1f))
-                        YouStatTile("%,d".format(stats.workingSets), "working sets", Modifier.weight(1f))
+                        YouStatTile(count(you?.workouts), "workouts logged", Modifier.weight(1f))
+                        YouStatTile(count(you?.workingSets), "working sets", Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile(weeksLabel(stats.currentWeekStreak), "current streak", Modifier.weight(1f))
-                        YouStatTile("${uiState.allTimePrCount}", "all-time PRs", Modifier.weight(1f))
+                        YouStatTile(weeksLabel(you?.currentStreakWeeks), "current streak", Modifier.weight(1f))
+                        YouStatTile(count(you?.records), "all-time PRs", Modifier.weight(1f))
                     }
                 }
             }
@@ -251,21 +249,21 @@ fun YouScreen(
                     ) {
                         Text("Next milestone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "${stats.workouts} / $nextMilestone workouts",
+                            text = "${"%,d".format(workouts)} / ${"%,d".format(nextMilestone)} workouts",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    WavyExpressiveProgressBar(progress = stats.workouts.toFloat() / nextMilestone, height = 12.dp)
+                    WavyExpressiveProgressBar(progress = you?.milestoneProgress ?: 0f, height = 12.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        MilestoneTile("$nextMilestone", "workouts milestone", Modifier.weight(1f))
-                        MilestoneTile(weeksLabel(stats.longestWeekStreak), "longest streak", Modifier.weight(1f))
+                        MilestoneTile("%,d".format(nextMilestone), "workouts milestone", Modifier.weight(1f))
+                        MilestoneTile(weeksLabel(you?.bestStreakWeeks), "longest streak", Modifier.weight(1f))
                         MilestoneTile(
-                            bestLift?.let { "${it.second}" } ?: "—",
-                            bestLift?.let { "best e1RM · ${it.first}" } ?: "best e1RM",
+                            you?.bestE1rm?.let { "%,d".format(it) } ?: "—",
+                            you?.bestE1rmLift?.let { "best e1RM · $it" } ?: "best e1RM",
                             Modifier.weight(1f),
                         )
                     }
@@ -279,9 +277,7 @@ fun YouScreen(
                         badgeText = "WH",
                         icon = Icons.Filled.History,
                         title = "Workout history",
-                        subtitle = stats.workouts.let { n ->
-                            if (n == 0) "No workouts yet" else "$n workout${if (n == 1) "" else "s"} · last ${uiState.workoutHistory.maxBy { it.epochDay }.dateLabel}"
-                        },
+                        subtitle = if (workouts == 0) "No workouts yet" else "${"%,d".format(workouts)} workouts" + (lastLabel?.let { " · last $it" } ?: ""),
                         trailingText = "Open",
                         onClick = onOpenHistory,
                         testTag = "you_history_row",
@@ -383,6 +379,6 @@ private fun MilestoneTile(value: String, label: String, modifier: Modifier) {
     }
 }
 
-private val workoutMilestones = listOf(1, 10, 25, 50, 100, 150, 200, 300, 500, 750, 1000)
-
-private fun weeksLabel(weeks: Int) = if (weeks == 1) "1 wk" else "$weeks wks"
+// As the web: a dash where the engine has no number.
+private fun count(n: Int?) = n?.let { "%,d".format(it) } ?: "—"
+private fun weeksLabel(weeks: Int?) = when (weeks) { null -> "—"; 1 -> "1 wk"; else -> "$weeks wks" }

@@ -106,9 +106,15 @@ export async function handProgramCode(draft){
         return {block:easy?2:1,weekInBlock:easy?1:i+1,phase:easy?'recovery':phase,days:structuredClone(refs),week:week(easy)};})});
 }
 
+// The engine does one thing at a time; right after the app opens it can still be
+// busy. Wait for it instead of refusing the athlete's program.
+async function whenFree(run){
+    for(let i=0;i<60;i++){const r=await run();if(r?.reason!=='TRAINING_COMMAND_PENDING')return r;await new Promise(x=>setTimeout(x,150));}
+    return run();
+}
 // The version an edit replaces goes to the archive; its workouts stay in history.
 async function archive(session,planId){
-    const s=await session.read(),r=await session.reviewLibraryDisposition({workspaceRevision:s.workspaceRevision,planId,action:'archive'});
+    const r=await whenFree(async()=>session.reviewLibraryDisposition({workspaceRevision:(await session.read())?.workspaceRevision,planId,action:'archive'}));
     if(r?.status!=='operation_review')return false;
     return (await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}))?.status==='transaction_committed';
 }
@@ -124,12 +130,12 @@ export async function saveHandProgram(session,draft,gymEquipment=[]){
         const ex=byId.get(l.exerciseId);
         if(!catalogExerciseEligible(ex,equipment,true,new Set()))for(const k of [...(ex.equipment??[]).filter(k=>k!=='bodyweight'),...(GEAR_ONLY_EXERCISES[ex.id]??[])])equipment.add(k);
     }
-    const s=await session.read(),longest=Math.max(...reviewHandProgram(draft).days.map(d=>d.minutes));
-    const r=await session.reviewProgramShare({workspaceRevision:s.workspaceRevision,code:made.code,equipment:[...equipment],allowBodyweight:true,allowSupersets:true,includeWarmups:true,
-        maximumSessionSeconds:Math.min(240,Math.max(90,longest+45))*60});
+    const longest=Math.max(...reviewHandProgram(draft).days.map(d=>d.minutes));
+    const r=await whenFree(async()=>session.reviewProgramShare({workspaceRevision:(await session.read())?.workspaceRevision,code:made.code,equipment:[...equipment],allowBodyweight:true,allowSupersets:true,includeWarmups:true,
+        maximumSessionSeconds:Math.min(240,Math.max(90,longest+45))*60}));
     if(r?.status!=='operation_review')return {status:'hand_program_refused',reason:r?.reason??r?.status,detail:r?.detail??null,
         problems:[{text:r?.reason==='INACTIVE_SHARE_VIEW_REQUIRED'?'Finish or end your workout first.':/PAIR|SUPERSET/.test(r?.reason??'')?'One of the supersets can\'t be done back to back. Unlink it and save again.':'This program couldn\'t be saved as written.',day:null,lift:null}]};
-    const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+    const a=await whenFree(()=>session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}));
     if(a?.status==='transaction_committed'){
         const planId=r.proposal.plan.id;
         return {status:'hand_program_saved',planId,archived:!!draft.replaces&&draft.replaces!==planId&&await archive(session,draft.replaces)};

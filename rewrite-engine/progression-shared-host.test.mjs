@@ -48,7 +48,9 @@ test('earned, held and never-done lifts across three weeks, the same on both app
             await call('invalidateStartReview',{});
         }
         const registered=x=>x.prescription.loadingMode==='external_load'&&!x.slotId.includes('unconfigured');
-        skipOne??=ex.find(x=>x.sets>=3&&registered(x))?.slotId;
+        // A lift with the same sets every week: a changed prescription is another rule.
+        const steady=x=>new Set(s.view.plan.weeks.map(w=>w.sessions.flatMap(d=>d.exercises).find(e=>e.slotId===x.slotId)?.sets)).size===1;
+        skipOne??=ex.find(x=>x.sets>=3&&registered(x)&&steady(x))?.slotId;
         neverDone??=ex.find(x=>x.slotId!==skipOne&&x.sets>=3&&registered(x))?.slotId;
         const r=await call('recordWorkout',{exercises:ex.map(x=>{
             const never=x.slotId===neverDone,skip=x.slotId===skipOne&&n>=3;

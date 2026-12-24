@@ -51,7 +51,7 @@ export function choicesForGym(view,gear,gymLabel){
         automaticPairing:p.automaticPairing??'none',strengthStyle:p.strengthStyle,split:p.split,count:p.days,phases:left,
         anchors:(p.anchors??[]).filter(a=>fitsGear(a.exerciseId,gear)).map(a=>({...a})),
         excludedExerciseIds:[...new Set([...(own.length<=HAND_PICKED?own:[]),...gearExclusions(gear)])]};
-    for(const k of ['customDayIntents','personalExerciseIds','maximumAccessorySets','directSessionCaps','weeklyVolumeRamp','readinessMode','liveAdjustmentEnabled','adaptiveRestEnabled'])
+    for(const k of ['customDayIntents','personalExerciseIds','maximumAccessorySets','directSessionCaps','weeklyVolumeRamp','readinessMode','liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'])
         if(p[k]!==undefined)q[k]=structuredClone(p[k]);
     return q;
 }

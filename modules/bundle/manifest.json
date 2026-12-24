@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-DRFZBAI7.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-2OB2AF3V.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-PK2NXHTE.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-3YILFEQ5.js"
   },
   "inputs": {
-    "files": 505,
-    "aggregate": "0e58ee684ad7ee7077149f20d460e4df1cf11d01db1cca6b29e3affded01c6f6"
+    "files": 510,
+    "aggregate": "115cf6170b845f5673e3debeacd8e9389d8b4c0a30ed5c5cb84a77406a11f2d5"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -131,6 +131,7 @@
     "rewrite-engine/browser-training-entry.mjs",
     "rewrite-engine/browser-training-screen.mjs",
     "rewrite-engine/browser-workspace-store.mjs",
+    "rewrite-engine/builder-guide.mjs",
     "rewrite-engine/builder-request.mjs",
     "rewrite-engine/captured-gym-import.mjs",
     "rewrite-engine/captured-injury-import.mjs",
@@ -168,6 +169,7 @@
     "rewrite-engine/gym-gear.mjs",
     "rewrite-engine/gym-registry.mjs",
     "rewrite-engine/gzclp-progression.mjs",
+    "rewrite-engine/hand-program.mjs",
     "rewrite-engine/independent-exercise-definition.mjs",
     "rewrite-engine/injury-adjustment.mjs",
     "rewrite-engine/injury-catalog.mjs",
@@ -466,6 +468,7 @@
     "ui-next/layouts/Exercises.js",
     "ui-next/layouts/Gyms.js",
     "ui-next/layouts/LiftInfo.js",
+    "ui-next/layouts/Lineup.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",
     "ui-next/layouts/parts.js",
@@ -479,6 +482,7 @@
     "ui-next/models/feel.mjs",
     "ui-next/models/gear.mjs",
     "ui-next/models/gym-fit.mjs",
+    "ui-next/models/hand-draft.mjs",
     "ui-next/models/history-edit.mjs",
     "ui-next/models/lift-info.mjs",
     "ui-next/models/logger-clock.mjs",
@@ -502,6 +506,7 @@
     "ui-next/screens/cycle.js",
     "ui-next/screens/gym-fit.js",
     "ui-next/screens/gym-loads.js",
+    "ui-next/screens/hand-program.js",
     "ui-next/screens/hold-timer.js",
     "ui-next/screens/library.js",
     "ui-next/screens/peak.js",

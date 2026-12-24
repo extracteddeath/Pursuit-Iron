@@ -50,7 +50,7 @@ test('unstarted amplifier equipment switch retains protocol but uses destination
     }
 });
 test('live adjustment and adaptive rest cannot borrow matching numerical loads from another machine',()=>{
-    const p={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,inventory:inv};
+    const p={enabled:true,adaptiveRest:true,lighterLoads:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,inventory:inv};
     let s=start({livePolicy:p},4,40);
     s=complete(s,0,40,6,0);
     const stock={kind:'exact',unit:'lb',loads:[30,37.5,40,45]};

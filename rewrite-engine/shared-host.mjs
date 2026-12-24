@@ -12,7 +12,9 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
+import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -368,7 +370,7 @@ function liveWorkoutView(s){
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
             done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
             // What the logger fills in for a set to do (the web logger's own rule).
-            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals)}:{})});
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals,(s.view.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
     }
     const next=w.rows.find(r=>r.status==='pending');
     const working=w.rows.filter(r=>r.kind==='working');
@@ -539,7 +541,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
         return {status:'schedule_changed',operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
     };
-    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,rest:plan.preferences?.adaptiveRestEnabled===true}:null;
+    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,lighter:plan.preferences?.lighterLoadsEnabled===true,
+        rest:plan.preferences?.adaptiveRestEnabled===true}:null;
     // One Coach setting, reviewed and accepted in one call: the host's control
     // is the lifter's acceptance.
     const coachSetting=async(s,args)=>{
@@ -552,7 +555,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const reviewChoices=async choices=>{
         // The split's own defaults first, as the web builder applies them
         // (for example PHAT's power-day lifts). Authored lifts are kept.
-        const {mainLifts,...given}=choices??{};
+        // Next-set coaching is on unless the choices turn it off, as in the
+        // web builder; lighter weights under double progression stay off.
+        const {mainLifts,...raw}=choices??{};
+        const given=raw&&typeof raw==='object'&&raw.liveAdjustmentEnabled===undefined?{...raw,liveAdjustmentEnabled:true}:raw;
         const seeded=typeof given.split==='string'?
             editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
         const q=seeded?.split?seeded:given;
@@ -1070,6 +1076,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=reviewBuilderRequest(draft);
             return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
         },
+        // A program written by hand (hand-program.mjs): what is wrong with a draft,
+        // saving it as the active program, a saved program as a draft to change,
+        // and what a lift starts with when it is added.
+        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft)}),
+        saveHandProgram:async draft=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision}),reg=dash?.registry;
+            return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);
+        },
+        handProgramDraft:async()=>{const d=handDraftFromPlan((await session.read())?.view?.plan);return d?{status:'hand_draft_ready',draft:d}:{status:'hand_draft_unavailable'};},
+        handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
+        // The builder's split and Strength lifts steps for a draft, as the web
+        // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
+        builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
+        builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
         // Builds and selects the program for a builder draft, exactly as the web
         // builder does: the same request, the same checks of the reviewed
         // program (equipment, time cap) and the same words when it can't.
@@ -1110,7 +1130,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                         reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};
                 calibrations.push({slotId,load,...(e.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
             }
-            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED'};
+            // A refusal names the lift and the engine's own reason where it has them.
+            if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED',
+                ...(start?.detail?.slotId?{slotId:start.detail.slotId}:{}),
+                ...((start?.detail?.reviewed?.reason??start?.detail?.review?.reason)?{why:start.detail.reviewed?.reason??start.detail.review?.reason}:{})};
             const rd=start.request?.readiness;
             const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
             if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_started',reason:st?.reason??'START_REFUSED'};
@@ -1234,17 +1257,19 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
         },
         // Whether this program gives that advice: nextSet is next-set coaching,
+        // lighter lets it suggest a weight under what double progression set,
         // rest is adaptive rest. Null without a program.
         workoutReviews:async()=>reviewsOf((await session.read())?.view?.plan),
         // Turns either on or off for the workouts still to come. An answer left
         // out stays as it is. The host's switch is the lifter's acceptance.
-        setWorkoutReviews:async({nextSet,rest}={})=>{
+        setWorkoutReviews:async({nextSet,lighter,rest}={})=>{
             const s=await session.read(),now=reviewsOf(s?.view?.plan);
             if(!now)return {status:'workout_reviews_not_changed',reason:'NO_PROGRAM'};
-            const to={nextSet:nextSet??now.nextSet,rest:rest??now.rest};
-            if(typeof to.nextSet!=='boolean'||typeof to.rest!=='boolean')return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
-            if(to.nextSet===now.nextSet&&to.rest===now.rest)return {status:'workout_reviews_changed',...now};
-            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,adaptiveRestEnabled:to.rest}});
+            const to={nextSet:nextSet??now.nextSet,lighter:lighter??now.lighter,rest:rest??now.rest};
+            if(['nextSet','lighter','rest'].some(k=>typeof to[k]!=='boolean'))return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            if(['nextSet','lighter','rest'].every(k=>to[k]===now[k]))return {status:'workout_reviews_changed',...now};
+            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,
+                ...(to.lighter!==now.lighter||now.lighter?{lighterLoadsEnabled:to.lighter}:{}),adaptiveRestEnabled:to.rest}});
             return r.ok?{status:'workout_reviews_changed',...to}:{status:'workout_reviews_not_changed',reason:r.reason};
         },
         // Apply one piece of advice: kind live (the next set) or rest (this countdown).

@@ -53,6 +53,10 @@ try{
     // Workout 1: a new lift has no weight yet; the sheet has the four tabs.
     await tap(/^Start workout$/);
     await page.waitForSelector('[aria-label="Set 1 weight"]',{timeout:30000});
+    // The warm-up calculator needs a lift this gym has weights saved for: the
+    // dumbbell row, not the day's first machine.
+    for(let i=0;i<8&&!/Chest-Supported Row/.test(await page.$eval('button.exhead',e=>e.getAttribute('aria-label')));i++){
+        await page.click('[aria-label="Next exercise"]');await wait(300);}
     const lift=await page.$eval('button.exhead',e=>e.getAttribute('aria-label').split(':')[0]);
     await info();
     let t=await sheet();

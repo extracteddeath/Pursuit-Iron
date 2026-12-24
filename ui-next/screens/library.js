@@ -52,7 +52,7 @@ export function LibraryScreen({session,screen,go,onBack,onRefresh}){
     const chip=(on,t,onClick)=>h('button',{key:t,type:'button',onClick,'aria-pressed':on,style:{height:36,padding:'0 14px',borderRadius:on?12:999,flex:'none',fontSize:13,fontWeight:700,background:on?'var(--p)':'var(--sch)',color:on?'var(--op)':'var(--os)'}},(on?'✓ ':'')+t);
     if(!all.length)return h(Fragment,null,h(DetailBar,{title:'Programs',onBack}),h(Scroll,null,
         h(Note,{tone:'tc',icon:'info',title:'No programs yet'},'Build one, start from a template or import a code.'),
-        h('div',{style:{display:'flex',gap:8}},h(Button,{onClick:()=>go('Builder')},'Build'),h(OutlineButton,{onClick:()=>go('ProgramLibrary',{tab:2})},'Import'))));
+        h('div',{style:{display:'flex',gap:8}},h(Button,{onClick:()=>go('Builder')},'Build'),h(OutlineButton,{onClick:()=>go('HandProgram')},'Build by hand'),h(OutlineButton,{onClick:()=>go('ProgramLibrary',{tab:2})},'Import'))));
     return h(Fragment,null,
         h(DetailBar,{title:'Programs',sub:lib.length+' program'+(lib.length===1?'':'s')+(arch.length?' · '+arch.length+' archived':''),onBack}),
         h(Scroll,{deep:true},

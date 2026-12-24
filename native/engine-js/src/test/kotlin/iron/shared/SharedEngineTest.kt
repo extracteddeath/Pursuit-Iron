@@ -116,4 +116,34 @@ class SharedEngineTest {
       assertEquals("ENGINE_RUNTIME_FAILED", engine.broken)
     }
   }
+
+  @Test
+  fun yourStatsBeforeAnyWorkout() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val you = engine.youStats()
+      assertNotNull(you)
+      assertEquals(0, you!!.workouts)
+      assertEquals(null, you.lastWorkoutAt)
+      assertEquals(1, you.milestoneTarget)
+      assertEquals(0f, you.milestoneProgress)
+      assertEquals(null, you.bestE1rm)
+    }
+  }
+
+  @Test
+  fun programDetailForTheProgramBuilt() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals(null, engine.programDetail())
+      assertEquals("transaction_committed", engine.call("createPlanFromChoices", choices).result!!.jsonObject.str("status"))
+      val d = engine.programDetail()
+      assertNotNull(d)
+      assertEquals("Block 1 of 1 · week 1 of 4 · Hypertrophy", d!!.subtitle)
+      assertEquals(listOf("Overview", "Lifts", "Muscles"), d.tabs)
+      assertEquals(4, d.wave.size)
+      assertTrue(d.wave.first().current && d.weeks.first().current)
+      assertTrue(d.lifts.isNotEmpty() && d.muscles.isNotEmpty())
+    }
+  }
 }

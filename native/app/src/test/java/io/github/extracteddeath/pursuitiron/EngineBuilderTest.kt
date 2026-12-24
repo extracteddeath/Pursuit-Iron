@@ -49,15 +49,35 @@ import org.junit.Test
 class EngineBuilderTest {
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
 
-  private fun templateDraft(id: String): BuilderDraft {
-    val t = ProgramCatalog.templates.first { it.id == id }
-    return BuilderDraft(name = t.name, mode = t.mode, split = t.split, goal = t.goal, constraints = t.constraints, sourceTemplateId = t.id)
-  }
+  private fun templateDraft(id: String): BuilderDraft = ProgramCatalog.templates.first { it.id == id }.draft()
 
   @Test
   fun splitsTheEngineDoesNotHaveStayOnThePreview() {
     assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.AnteriorPosterior), ExperienceLevel.Intermediate))
     assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.UpperFocused), ExperienceLevel.Intermediate))
+  }
+
+  /** Every template is a program the engine builds, with the days, goal and length its card promises. */
+  @Test
+  fun everyTemplateBuildsWhatItSays() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      for (t in ProgramCatalog.templates) {
+        val request = EngineBuilder.request(t.draft(), ExperienceLevel.Intermediate)
+        assertNull("${t.name}: ${EngineBuilder.refusal(t.draft())}", EngineBuilder.refusal(t.draft()))
+        val made = engine.previewProgram(request!!)
+        assertTrue("${t.name}: $made", made is PlanPreview.Ready)
+        val weeks = (made as PlanPreview.Ready).weeks.weeks
+        assertEquals(t.name, t.constraints.daysPerWeek, weeks.first().days.size)
+        val limit = t.constraints.sessionBounds.maxMinutes
+        assertTrue("${t.name}: ${weeks.first().days.map { it.minutes }}", weeks.first().days.all { (it.minutes ?: 0) <= limit })
+        // A template for size never turns into a strength and peak cycle.
+        val phases = weeks.map { it.phase }.distinct()
+        println("TEMPLATE ${t.name}: ${weeks.size} weeks $phases · ${t.facts}")
+        if (t.goal == TrainingGoal.Hypertrophy) assertTrue("${t.name}: $phases", phases.none { it.contains("Strength", true) || it.contains("Peak", true) })
+        if (t.mode == ProgramMode.TrainingCycle && !t.split.method) assertTrue(t.name, weeks.size == t.draft().activePhases.sumOf { it.weeks + 1 })
+      }
+    }
   }
 
   /** The builder's split list is the engine's: the same splits, names and days. */

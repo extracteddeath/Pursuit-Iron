@@ -75,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgramMode
+import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.model.ProgramTemplate
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -101,6 +103,7 @@ fun ProgramTemplatesScreen(
     onSelectFilter: (TrainingGoal?) -> Unit,
     onActivateTemplate: (String) -> Unit,
     onCustomizeTemplate: (String) -> Unit,
+    onBuildSplit: (ProgramSplit) -> Unit,
     onCreateFromScratch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -131,7 +134,7 @@ fun ProgramTemplatesScreen(
                     Column {
                         Text("Program templates", style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            text = "Activate instantly or customize rules first",
+                            text = "Start one now, or open any split in the builder",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -189,6 +192,8 @@ fun ProgramTemplatesScreen(
                     }
                 }
 
+                item { SplitList(onBuildSplit) }
+
                 item {
                     Surface(
                         onClick = onCreateFromScratch,
@@ -221,6 +226,46 @@ fun ProgramTemplatesScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Every split the engine has, as the web's Templates tab lists them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SplitList(onBuild: (ProgramSplit) -> Unit) {
+    var named by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val splits = ProgramSplit.entries.filter { it.engineId != null && (named == null || it.method == named) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Every split", style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(null to "All", true to "Named", false to "Splits").forEach { (value, label) ->
+                SelectablePill(label = label, selected = named == value, onClick = { named = value }, tag = "split_filter_${label.lowercase()}")
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            splits.forEachIndexed { i, split ->
+                Surface(
+                    onClick = { onBuild(split) },
+                    shape = groupedCardShape(i, splits.size, outer = 26.dp, inner = 8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().testTag("template_split_${split.engineId}"),
+                ) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(split.label, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (split.method) "Named method · Pursuit interpretation" else "Pursuit structure",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            split.days.let { if (it.first == it.last) "${it.first} days" else "${it.first}–${it.last} days" },
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
@@ -299,7 +344,7 @@ private fun TemplateCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                template.highlights.forEach { h ->
+                template.facts.forEach { h ->
                     Text(
                         text = "• $h",
                         style = MaterialTheme.typography.bodySmall,

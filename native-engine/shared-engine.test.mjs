@@ -495,10 +495,10 @@ test('a registered host gym gives barbell, dumbbell and cable lifts target loads
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
     const log=async load=>{
         const q=(await host.call('previewWorkout')).result.exercises;
-        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:15,rir:2}))}))})).result;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i,q),reps:15,rir:2}))}))})).result;
     };
-    // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
-    const d1=await log(i=>i===0?51:50);
+    // Day 1's first dumbbell lift: 51 lb isn't a dumbbell this gym has.
+    const d1=await log((i,q)=>i===q.findIndex(x=>x.slotId==='d1:chest_supported_row')?51:50);
     assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
     assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
     assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
@@ -953,7 +953,8 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:90,equipment:HOME_GYM.equipment})).status,'transaction_committed');
     let w=await ask('startWorkout',{});
     assert.equal(w.clock.rest,null,'no rest before the first set');
-    const lift=w.exercises.find(e=>e.sets.some(x=>x.kind==='working'));
+    // A lift this gym has weights saved for: an added set is checked against them.
+    const lift=w.exercises.find(e=>e.exerciseId==='chest_supported_row'&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -995,7 +996,7 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     let w=await ask('startWorkout',{}),found=null;
     for(const e of w.exercises){
         for(const x of e.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
-        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3)continue;
+        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3||work[0].target.load===null)continue;
         // Two sets well short of the rep range at the planned effort.
         for(const x of work.slice(0,2)){const cur=w.exercises.find(q=>q.slotId===e.slotId).sets.find(q=>q.rowId===x.rowId);
             w=await ask('logSet',{rowId:x.rowId,load:cur.target.load,reps:4,rir:cur.target.rir});}

@@ -121,7 +121,9 @@ internal object LegacyLifts {
     val ids: Map<String, String> = lifts.associate { it.id to it.engineId }
 
     /** Old name to the engine's id. */
-    val names: Map<String, String> = lifts.associate { it.name to it.engineId }
+    val names: Map<String, String> = lifts.associate { it.name to it.engineId } +
+        // Only the phone's outlines say these.
+        mapOf("Weighted Dip" to "dips-chest", "Glute Drive Machine" to "machine-hip-thrust")
 
     /** Technique cue by the engine's id. */
     val cues: Map<String, String> = mapOf(

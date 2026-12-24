@@ -62,7 +62,7 @@ class ExerciseLibraryTest {
 
   @Test
   fun anOlderSaveKeepsItsFavouritesBansNotesAndHistory() {
-    val row = SampleWorkout.exercises.first().copy(id = "bench_press", catalogId = "bench_press")
+    val row = SampleWorkout.exercises.first().let { x -> x.copy(id = "bench_press", catalogId = "bench_press", sets = x.sets.mapIndexed { i, set -> set.copy(id = "own$i") }) }
     val done = CompletedWorkout(id = "w", epochDay = 20_000, title = "Push", programId = "p", durationSeconds = 60, exercises = listOf(CompletedExercise(exerciseId = "bench_press", catalogId = "bench_press", name = "Bench Press", sets = emptyList())))
     val old = PursuitUiState(
       favoriteExerciseIds = setOf("bench_press", "rdl"), bannedExerciseIds = setOf("triceps_dip_bw", "my own"), pinnedSetupNotes = mapOf("leg_press" to "Seat 4", "hip_thrust" to "Pad"),

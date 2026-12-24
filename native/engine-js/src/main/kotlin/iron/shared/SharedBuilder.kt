@@ -38,6 +38,9 @@ data class BuilderRequest(
   val barbellCap: Int = 2,
   val allowBodyweight: Boolean = true,
   val allowSupersets: Boolean = true,
+  /** Suggestions during the workout; they never change the program. */
+  val nextSetCoaching: Boolean = false,
+  val adaptiveRest: Boolean = false,
   val equipment: List<String> = listOf("barbell", "bench", "rack", "dumbbell", "machine", "cable"),
   val excludedExerciseIds: List<String> = emptyList(),
 ) {
@@ -55,6 +58,7 @@ data class BuilderRequest(
     putJsonObject("adv") {
       put("volumeApproach", volumeApproach); put("barbellCap", barbellCap)
       put("allowBodyweight", allowBodyweight); put("allowSupersets", allowSupersets); put("rotate", threeBlocks)
+      put("liveAdjustmentEnabled", nextSetCoaching); put("adaptiveRestEnabled", adaptiveRest)
       blockWeeks?.let { put("blockWeeks", it) }
       putJsonArray("excludedExerciseIds") { excludedExerciseIds.forEach { add(it) } }
     }

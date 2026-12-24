@@ -91,6 +91,9 @@ unsigned. Nothing here publishes.
   only the differences are sent. The next set starts from the weight the engine gives. If the
   engine can't take a set, finishing records the workout again as a whole (`recordWorkout`), which
   says what it left out. The program can't change until the workout ends, as on the web.
+- Next-set coaching and adaptive rest are the engine's (`iron/shared/SharedAdvice.kt`). The two
+  switches in Settings belong to the active program; new programs take them over. Quick workouts
+  still use the phone's own rules.
 - Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
   next one can be drafted again around chosen muscles (`focusNextBlock`).
 - The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks

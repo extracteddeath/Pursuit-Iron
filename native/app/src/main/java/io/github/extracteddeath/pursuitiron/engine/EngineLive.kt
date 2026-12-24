@@ -34,7 +34,10 @@ import iron.shared.undoLive
  * weight to fill in for a set still to do, by set id. [reasons] are the engine's
  * own words for what it turned down in this sync.
  */
-data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<String, Double>, val reasons: Set<String> = emptySet())
+data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<String, Double>, val reasons: Set<String> = emptySet(),
+  /** The engine's row for each set, and its slot for each lift, by the logger's ids. */
+  val rows: Map<String, String> = emptyMap(), val slots: Map<String, String> = emptyMap(),
+)
 
 class EngineLive {
   /** A lift of the logger the engine can hold. Its sets keep their place, counted from 0. */
@@ -132,6 +135,11 @@ class EngineLive {
       val sets = lift(w)?.sets.orEmpty()
       w.sets.filter { (_, s) -> !s.isLogged }.mapNotNull { (place, s) -> sets.getOrNull(place)?.startLbs?.takeIf { it > 0 }?.let { s.id to it } }
     }.toMap()
-    return LiveSync(missed == 0, outside, starts, reasons)
+    val rows = wanted.flatMap { w -> w.sets.mapNotNull { (place, s) -> lift(w)?.sets?.getOrNull(place)?.let { s.id to it.rowId } } }.toMap()
+    val slots = wanted.mapNotNull { w -> lift(w)?.let { w.exercise.id to it.slotId } }.toMap()
+    return LiveSync(missed == 0, outside, starts, reasons, rows, slots)
   }
 }
+
+/** The engine's suggestions on the logger's own lift and sets. */
+data class LoggerAdvice(val exerciseId: String, val nextSetId: String?, val restSetId: String?, val advice: iron.shared.WorkoutAdvice)

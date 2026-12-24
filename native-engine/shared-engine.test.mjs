@@ -1142,3 +1142,21 @@ test('your stats for a native host: the web You screen\'s numbers',{timeout:9000
     assert.ok(Number.isFinite(y.lastWorkoutAt));
     assert.deepEqual(y.milestone,{target:10,progress:0.1});
 });
+
+test('next-set coaching and adaptive rest turn on for the program a lifter already has',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>{const r=await host.call(m,arg);assert.ok(!r.error,JSON.stringify(r).slice(0,300));return r.result;};
+    assert.equal(await ask('workoutReviews'),null,'no program, nothing to switch');
+    assert.equal((await ask('setWorkoutReviews',{rest:true})).reason,'NO_PROGRAM');
+    assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,rest:false});
+    const days=async()=>(await ask('planWeeks')).weeks.map(w=>w.days.map(d=>d.preview)),before=await days();
+    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:false,rest:true});
+    assert.equal((await ask('setWorkoutReviews',{nextSet:true})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,rest:true},'each switch leaves the other alone');
+    assert.deepEqual(await days(),before,'the program itself stays the same');
+    assert.equal((await ask('setWorkoutReviews',{nextSet:'yes'})).reason,'EXPLICIT_ANSWER_REQUIRED');
+    assert.equal((await ask('startWorkout',{})).status,'workout_ready');
+    const locked=await ask('setWorkoutReviews',{rest:false});
+    assert.equal(locked.status,'workout_reviews_not_changed');assert.equal(locked.reason,'ACTIVE_WORKOUT_LOCK');
+});

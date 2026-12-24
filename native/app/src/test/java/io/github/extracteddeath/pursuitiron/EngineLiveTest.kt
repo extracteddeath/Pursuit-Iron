@@ -28,7 +28,13 @@ import iron.shared.liveSwapOptions
 import iron.shared.liveWorkout
 import iron.shared.previewWorkout
 import iron.shared.registerHostGym
+import iron.shared.WorkoutAdvice
+import iron.shared.WorkoutReviews
+import iron.shared.setWorkoutReviews
 import iron.shared.today
+import iron.shared.useAdvice
+import iron.shared.workoutAdvice
+import iron.shared.workoutReviews
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -129,6 +135,52 @@ class EngineLiveTest {
       val added = short.sync(engine, (two + mine).log(two.size, 0, 25.0), 45)
       assertTrue(added.toString(), added.complete)
       assertEquals(3, engine.liveWorkout()!!.lifts.sumOf { l -> l.sets.count { it.done != null } })
+    }
+  }
+
+  /** Three workouts give every lift a weight; then two hard misses bring a lighter next set, which Apply puts in the workout. */
+  @Test
+  fun missedSetsBringASuggestion() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      engine.registerHostGym(HostGym("home", "Home", gear, 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2), null, 5.0, 80.0, 5.0))
+      assertNull(engine.workoutReviews())
+      assertNull(engine.createProgram(BuilderRequest("Advice", BuilderRequest.Kind.Fixed, BuilderRequest.Goal.Hypertrophy, "full_body", days = 3, minutes = 60, blockWeeks = 4, equipment = gear, adaptiveRest = true)))
+      assertEquals(WorkoutReviews(nextSet = false, rest = true), engine.workoutReviews())
+      assertNull(engine.setWorkoutReviews(nextSet = true))
+      assertEquals(WorkoutReviews(nextSet = true, rest = true), engine.workoutReviews())
+      // One workout the way the lifter does it: [reps] on every set, at the weight the engine fills in.
+      suspend fun exercises(): List<WorkoutExercise> {
+        val today = engine.today()
+        val preview = engine.previewWorkout()!!
+        return PursuitUiState().let { it.copy(enginePlans = mapOf(it.activeProgramId to today.program!!.planId!!)) }.withEngineToday(today).workoutExercises.map { EngineTargets.apply(it, preview[it.id]) }
+      }
+      repeat(3) {
+        val live = EngineLive()
+        var now = exercises()
+        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.withLoad(if (s.load > 0) s.load else 30.0).copy(reps = 10, rir = 2, rirRated = true, isLogged = true) }) }
+        val done = live.sync(engine, now, null)
+        assertTrue(done.toString(), done.complete)
+        assertNull(engine.finishLive())
+      }
+      val live = EngineLive()
+      var now = exercises()
+      var found: Pair<Int, WorkoutAdvice>? = null
+      for (i in now.indices) {
+        if (now[i].sets.size < 3) continue
+        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.withLoad(if (s.load > 0) s.load else 30.0).copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
+        val sync = live.sync(engine, now, null)
+        val advice = engine.workoutAdvice(sync.slots.getValue(now[i].id)) ?: continue
+        if (advice.nextSet == null) continue
+        assertEquals("the suggestion is for the third set", now[i].sets[2].id, sync.rows.entries.first { it.value == advice.nextSet!!.rowId }.key)
+        found = i to advice
+        break
+      }
+      val (at, advice) = checkNotNull(found) { "no lift got a suggestion" }
+      val next = advice.nextSet!!
+      assertTrue(next.toString(), next.toLbs < next.fromLbs && next.toReps > 0 && next.why.isNotEmpty())
+      assertNull(engine.useAdvice(true, next.id))
+      assertEquals(next.toLbs, live.sync(engine, now, null).starts.getValue(now[at].sets[2].id), 0.01)
     }
   }
 }

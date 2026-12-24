@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
+import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -118,6 +119,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun WorkoutLoggerScreen(
     uiState: PursuitUiState,
+    liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     onCollapse: () -> Unit,
     onSelectExercise: (Int) -> Unit,
     onStepExercise: (Int) -> Unit,
@@ -380,6 +382,7 @@ fun WorkoutLoggerScreen(
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
                         WorkoutLoggerBody(
                             uiState = uiState,
+                            liveRecord = liveRecord,
                             activeExercise = activeExercise,
                             onOpenExerciseSheet = onOpenExerciseSheet,
                             onToggleTargetOrLast = onToggleTargetOrLast,
@@ -566,6 +569,7 @@ fun WorkoutLoggerScreen(
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                     WorkoutLoggerBody(
                         uiState = uiState,
+                        liveRecord = liveRecord,
                         activeExercise = activeExercise,
                         onOpenExerciseSheet = onOpenExerciseSheet,
                         onToggleTargetOrLast = onToggleTargetOrLast,
@@ -726,6 +730,7 @@ fun WorkoutLoggerScreen(
 @Composable
 private fun WorkoutLoggerBody(
     uiState: PursuitUiState,
+    liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     activeExercise: WorkoutExercise,
     onOpenExerciseSheet: (String, Int) -> Unit,
     onToggleTargetOrLast: (Boolean) -> Unit,
@@ -1501,6 +1506,11 @@ private fun WorkoutLoggerBody(
             if (isActive) {
                 val resolvedBarWeight = ProgressionEngine.resolveBarWeightLbs(activeExercise, uiState.activeGym.barWeights)
                 val recordProfile = uiState.recordFor(activeExercise)
+                val askEngine = uiState.isEngineLift(activeExercise) || activeExercise.addedAs != null
+                val engineRecord by androidx.compose.runtime.produceState<String?>(null, set.id, set.load, set.reps, askEngine) {
+                    value = null
+                    if (askEngine) { kotlinx.coroutines.delay(400); value = liveRecord(activeExercise, set) }
+                }
                 ActiveSetExpandedCard(
                     set = set,
                     exercise = activeExercise,
@@ -1508,6 +1518,8 @@ private fun WorkoutLoggerBody(
                     barWeightLbsOverride = resolvedBarWeight,
                     progressionAdvice = setAdvice,
                     recordProfile = recordProfile,
+                    askEngine = askEngine,
+                    engineRecord = engineRecord,
                     onOpenCalculators = { onOpenCalculatorsForSet(set.id) },
                     onOpenSetType = { onOpenSetTypeSheet(set.id) },
                     onToggleLog = { onToggleLogSet(set.id) },

@@ -19,7 +19,7 @@ import iron.shared.LoggedSet
 import iron.shared.MemoryStore
 import iron.shared.PlanWeeks
 import iron.shared.SharedEngine
-import iron.shared.createPlan
+import iron.shared.createProgram
 import iron.shared.planWeeks
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
@@ -48,7 +48,7 @@ class EngineWeeksTest {
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       assertEquals(PlanWeeks(null, emptyList()), engine.planWeeks())
-      assertEquals("transaction_committed", engine.createPlan(EngineBuilder.choices(BuilderDraft(), ExperienceLevel.Intermediate)!!))
+      assertNull(engine.createProgram(EngineBuilder.request(BuilderDraft(), ExperienceLevel.Intermediate)!!))
       engine.registerHostGym(HostGym("home", "Home", listOf("barbell", "rack", "bench", "dumbbell"), 45.0, mapOf(45.0 to 4, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2), null, 5.0, 120.0, 5.0))
       val program = engine.today().program!!
       val before = engine.planWeeks()

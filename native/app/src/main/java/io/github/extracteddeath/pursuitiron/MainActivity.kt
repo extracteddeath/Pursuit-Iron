@@ -351,6 +351,7 @@ fun PursuitIronRoot(
                         when (currentOverlay) {
                             ActiveOverlay.WorkoutLogger -> WorkoutLoggerScreen(
                                 uiState = uiState,
+                                liveRecord = viewModel::liveRecord,
                                 onCollapse = viewModel::closeOverlay,
                                 onSelectExercise = viewModel::selectWorkoutExercise,
                         onStepExercise = viewModel::stepWorkoutExercise,

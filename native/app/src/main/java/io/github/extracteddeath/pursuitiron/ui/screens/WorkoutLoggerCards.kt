@@ -100,6 +100,9 @@ internal fun ActiveSetExpandedCard(
     barWeightLbsOverride: Int = exercise.barWeightLbs,
     progressionAdvice: ProgressionSetAdvice? = null,
     recordProfile: LiftRecordProfile? = null,
+    /** In the engine's workout the engine names the record ([engineRecord], null for none), not the phone. */
+    askEngine: Boolean = false,
+    engineRecord: String? = null,
     onOpenCalculators: () -> Unit = {},
     onOpenSetType: () -> Unit,
     onToggleLog: () -> Unit,
@@ -439,7 +442,7 @@ internal fun ActiveSetExpandedCard(
                     val bestE1rm = recordProfile?.bestE1rmLbs ?: 0
                     val heaviest = recordProfile?.heaviestWeightLbs ?: 0
                     val bestAtReps = recordProfile?.bestByRepCount?.get(totalRepsForE1rm)?.weightLbs ?: 0
-                    val livePrLabel = when {
+                    val livePrLabel = if (askEngine) engineRecord else when {
                         set.weightLbs <= 0 || totalRepsForE1rm <= 0 -> null
                         heaviest > 0 && set.weightLbs > heaviest -> "Weight PR"
                         bestAtReps > 0 && set.weightLbs > bestAtReps -> "${totalRepsForE1rm}RM PR"

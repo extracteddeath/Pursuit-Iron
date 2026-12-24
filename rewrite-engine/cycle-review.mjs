@@ -9,9 +9,10 @@ const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upp
     shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
     forearms:'Forearms',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',adductors:'Adductors',abductors:'Abductors',
     core:'Abs',traps:'Traps',neck:'Neck'});
-// Groups show one row; heads show its parts. Back's parts are its own regions.
-export const REVIEW_GROUPS=Object.freeze({back:['lats','upper_back','lower_back'],shoulders:['front_delts','side_delts','rear_delts']});
-const ORDER=Object.freeze(['chest','back','lats','upper_back','lower_back','shoulders','front_delts','side_delts','rear_delts','biceps','triceps',
+// Groups show one row; heads show its parts. Back always shows as its parts
+// (lats, upper back, lower back), never as a whole.
+export const REVIEW_GROUPS=Object.freeze({shoulders:['front_delts','side_delts','rear_delts']});
+const ORDER=Object.freeze(['chest','lats','upper_back','lower_back','shoulders','front_delts','side_delts','rear_delts','biceps','triceps',
     'forearms','quads','hamstrings','glutes','calves','adductors','abductors','core','traps','neck']);
 const PHASE=Object.freeze({hypertrophy_accumulation:'Hypertrophy',mixed_accumulation:'Mixed',strength_accumulation:'Strength',
     foundation:'Foundation',intensification:'Intensification',peak:'Peak',maintenance:'Maintenance',recovery:'Deload'});
@@ -52,7 +53,7 @@ function row(key,m,heads){
             credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct===true})),
         ...(heads?{heads}:{})};
 }
-// A group row (back, shoulders): its own dose where the audit has one,
+// A group row (shoulders): its own dose where the audit has one,
 // otherwise the sum of its parts, with the parts as heads.
 function groupRow(key,muscles){
     const parts=REVIEW_GROUPS[key].filter(k=>muscles[k]).map(k=>row(k,muscles[k]));
@@ -70,7 +71,7 @@ function groupRow(key,muscles){
 }
 
 // plan: a reviewed plan (weeks with sessions and audits); catalog: EXERCISES.
-// week: index of the week whose muscles to show; byHead: parts instead of groups.
+// week: index of the week whose muscles to show; byHead: the delts instead of Shoulders.
 export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null}={}){
     const audit=auditProgram(plan,catalog,{constrained});
     const weeks=audit.weeks.map((w,i)=>({index:i,week:w.week,phase:w.phase,phaseLabel:PHASE[w.phase]??w.phase,total:w.total,

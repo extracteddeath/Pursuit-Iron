@@ -137,6 +137,9 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             inventory.loads.length===1&&inventory.loads[0]===0)&&!current.straightCurve&&!source.progressionContext.straightCurve){
         const prior=source.progressionContext,ordered=[...source.sets].sort((a,b)=>a.position-b.position);
         const loads=ordered.map(s=>loadHundredths(s.load));
+        // Some sets were left out and the rest were done: there is nothing
+        // adverse to review. The boundary review holds what was lifted.
+        if(ordered.some(s=>s.status==='skipped')&&ordered.some(s=>s.status==='performed'))return fail('CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED');
         if(source.shortened||source.temporarySession||source.temporaryLoad!==undefined||
             source.percentageProtocol||source.strengthScheme||source.legacyPercentage||source.mixedEquipment||
             source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||

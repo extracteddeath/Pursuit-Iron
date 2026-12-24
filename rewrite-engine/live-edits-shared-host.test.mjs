@@ -110,7 +110,8 @@ test('live edits and their Undo match after reopening on the other app',{timeout
     // Every Undo brought back the issued rows: same IDs, positions, statuses and targets.
     assert.deepEqual(rowsOf(a),issued);
     // Log the first set, reopen mid-workout on the other app, then finish.
-    const first=a.rows.find(r=>r.kind==='working');
+    // On a lift this gym has weights saved for: an added set is checked against them.
+    const first=a.rows.find(r=>r.kind==='working'&&s.view.actualEntryStock?.bySlotId?.[r.identity.slotId]?.loads?.length);
     ok(await ev('complete',{rowId:first.id,actual:{load:first.target.load??100,unit:first.target.unit,reps:first.target.reps,rir:2,rirSource:'reported'}}),'first set');
     a=await same('after first set');
     for(const row of a.rows.filter(r=>r.identity.slotId===first.identity.slotId&&r.status==='pending')){const t=row.target;

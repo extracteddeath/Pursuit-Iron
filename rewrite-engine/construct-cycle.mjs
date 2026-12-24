@@ -636,7 +636,10 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     phase:block.phase,week:index+1,weeks:block.weeks.length});
             if(enhancements.status!=='ready'||enhancements.audit.status!=='pass')
                 return fail('AUTOMATIC_TECHNIQUES_REFUSED',{...where,enhancements},completed);
-            const realized=realizePrescriptionRows(enhancements.policy,block.phase,index+1,block.weeks.length,
+            // The day-order rule is saved with each week, so a week built from
+            // it (renewal, recovery, restoration, swap) keeps the same order.
+            const exerciseOrder=policy.exerciseOrder??(source??completed.at(-1)??input.predecessorWeek)?.constructionLimits?.exerciseOrder;
+            const realized=realizePrescriptionRows(exerciseOrder?{...enhancements.policy,exerciseOrder}:enhancements.policy,block.phase,index+1,block.weeks.length,
                 result.proposal.rows,input.catalog,block.id);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
@@ -690,7 +693,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 // Persist the reviewed limits separately from measured audit
                 // totals. Legacy weeks without provenance require review.
-                constructionLimits:{schemaVersion:1,days:policy.days.map(d=>({
+                constructionLimits:{schemaVersion:1,...(exerciseOrder?{exerciseOrder:structuredClone(exerciseOrder)}:{}),days:policy.days.map(d=>({
                     dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
                     maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
                 })),swapPolicy:{equipment:[...new Set(input.equipment)].sort(),

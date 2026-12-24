@@ -111,7 +111,7 @@ const dayLabel=(week,dayId)=>{const i=week.sessions.findIndex(x=>x.dayId===dayId
     const dup=week.sessions.filter(x=>sessionTitle(x)===t).length>1;return dup||!t?'Day '+(i+1)+(t&&t!=='Training session'?' · '+t:''):t;};
 const sameArr=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 
-export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
+export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite}){
     const plan=screen.view?.plan,catalog=useMemo(()=>plan?planCustomCatalog(plan,EXERCISES)??EXERCISES:EXERCISES,[plan]);
     const personal=!!plan&&!!planCustomCatalog(plan,EXERCISES);
     const [blockId,setBlockId]=useState(null);
@@ -332,6 +332,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 'Something else updated this program while you were editing. Your edits are still here, but a changed source requires a fresh draft before saving.'),
             err&&h(Note,{tone:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr('')},'Dismiss')]},err),
             result&&h(ResultCard,{result,onUndo:undo,onDone:()=>setResult(null)}),
+            onRewrite&&!draft.length&&h(Note,{title:'Want to change more than targets?',actions:[h(OutlineButton,{key:'r',disabled:!!busy,onClick:onRewrite,'data-rewrite':''},'Change anything')]},'Add, remove, swap or reorder any exercise or day, then save it as a new version.'),
             h(PlanRules,{plan,day,catalog,week}),
             h(SessionGymPreview,{key:JSON.stringify([plan.id,plan.revision,week.id,day.dayId,screen.workspaceRevision]),session,screen,plan,week,day}),
             blocks.length>1&&h(Fragment,null,h(Overline,null,'Training block'),

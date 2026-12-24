@@ -178,6 +178,9 @@ export function unresolvedBuilderAnchors(q){
 // exercise-count gap between days (construct-week visitBalance). Saved
 // recipes without this field keep their original construction.
 const SESSION_VISIT_BALANCE='session_budget_v1';
+// They also order each day by muscle (prescription-policy), focus muscles
+// first; without the field a day's accessories stay in catalog order.
+const EXERCISE_ORDER='by_muscle_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !BUILDER_OPERATIONS.includes(q.operation)||
@@ -323,7 +326,7 @@ export function normalizeBuilderChoices(q){
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

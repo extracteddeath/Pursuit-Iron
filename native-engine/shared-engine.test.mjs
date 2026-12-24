@@ -495,10 +495,10 @@ test('a registered host gym gives barbell, dumbbell and cable lifts target loads
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
     const log=async load=>{
         const q=(await host.call('previewWorkout')).result.exercises;
-        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:15,rir:2}))}))})).result;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i,q),reps:15,rir:2}))}))})).result;
     };
-    // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
-    const d1=await log(i=>i===0?51:50);
+    // Day 1's first dumbbell lift: 51 lb isn't a dumbbell this gym has.
+    const d1=await log((i,q)=>i===q.findIndex(x=>x.slotId==='d1:chest_supported_row')?51:50);
     assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
     assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
     assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
@@ -953,7 +953,8 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:90,equipment:HOME_GYM.equipment})).status,'transaction_committed');
     let w=await ask('startWorkout',{});
     assert.equal(w.clock.rest,null,'no rest before the first set');
-    const lift=w.exercises.find(e=>e.sets.some(x=>x.kind==='working'));
+    // A lift this gym has weights saved for: an added set is checked against them.
+    const lift=w.exercises.find(e=>e.exerciseId==='chest_supported_row'&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -995,7 +996,7 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     let w=await ask('startWorkout',{}),found=null;
     for(const e of w.exercises){
         for(const x of e.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
-        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3)continue;
+        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3||work[0].target.load===null)continue;
         // Two sets well short of the rep range at the planned effort.
         for(const x of work.slice(0,2)){const cur=w.exercises.find(q=>q.slotId===e.slotId).sets.find(q=>q.rowId===x.rowId);
             w=await ask('logSet',{rowId:x.rowId,load:cur.target.load,reps:4,rir:cur.target.rir});}
@@ -1221,4 +1222,55 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     const mid=await ask('setWorkoutReviews',{nextSet:true,rest:false});
     assert.equal(mid.status,'workout_reviews_changed',JSON.stringify(mid));
     assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
+});
+
+test('a program written by hand is saved as written, trained through its deload, and edited as a new version',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a={})=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const lift=(exerciseId,sets,reps,o={})=>({exerciseId,sets,reps,rir:2,rest:120,method:'double',withNext:false,...o});
+    const draft={name:'By hand',goal:'both',weeks:2,deload:true,days:[
+        {label:'Push',lifts:[lift('barbell_bench',4,[3,5],{rest:180}),lift('pec-deck',3,[10,15])]},
+        {label:'Pull',lifts:[lift('lat-pulldown',3,[8,12]),lift('leg_extension',2,[10,15])]}]};
+    assert.equal((await ask('handProgramReview',{...draft,days:[]})).ready,false);
+    const saved=await ask('saveHandProgram',draft);assert.equal(saved.status,'hand_program_saved',JSON.stringify(saved));
+    const back=(await ask('handProgramDraft')).draft;
+    assert.deepEqual(back.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]),
+        draft.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]));
+    // Two weeks and the deload, with no weights saved in the gym.
+    for(let i=0;i<6;i++){
+        let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready','workout '+(i+1)+' '+JSON.stringify(w).slice(0,300));
+        for(let g=0;g<30;g++){const x=w.exercises.flatMap(e=>e.sets).find(x=>x.status==='pending'&&!x.done);if(!x)break;
+            w=x.kind==='working'?await ask('logSet',{rowId:x.rowId,load:x.target.load??x.start?.load??100,reps:5,rir:3}):await ask('skipSet',{rowId:x.rowId});
+            assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));}
+        await ask('finishWorkout');
+    }
+    back.days[1].lifts[0].sets=5;back.days[0].lifts.pop();back.name='By hand 2';
+    const next=await ask('saveHandProgram',back);assert.equal(next.status,'hand_program_saved');assert.notEqual(next.planId,saved.planId);
+    const now=(await ask('handProgramDraft')).draft;
+    assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
+});
+
+test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    const state={kind:1,goal:2,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv={equipment:'full'};
+    const {splits}=await ask('builderSplitChoices',{state,adv});
+    const options=(await ask('builderOptions')).splits.filter(x=>x.id!=='custom'&&x.counts.includes(5)).map(x=>x.id).sort();
+    assert.deepEqual(splits.map(x=>x.id).sort(),options,'every split for five days');
+    assert.deepEqual([splits[0].id,splits[0].recommended,splits.filter(x=>x.recommended).length],['ulppl',true,1]);
+    assert.deepEqual(splits[0].days,['Upper','Lower','Push','Pull','Legs']);
+    // The days it shows are the days the program gets.
+    const draft={state,adv},{model}=await ask('builderLiftChoices',draft),{choices}=await ask('builderRequest',draft);
+    assert.deepEqual(model.days.map(d=>d.lifts!=='Accessory work only'),['d1','d2','d3','d4','d5'].map(id=>choices.anchors.some(a=>a.dayId===id)));
+    assert.equal(model.summary,'Bench press 2× · Squat 1× · Deadlift 1×');
+    // The default lifts bend to a gym with no barbell; that is no problem to report.
+    const bare={state,adv:{equipment:'dumbbell'}},none=(await ask('builderLiftChoices',bare)).model;
+    assert.deepEqual([none.warnings,none.days.every(d=>d.lifts==='Accessory work only')],[[],true]);
+    assert.equal((await ask('builderSplitChoices',bare)).splits[0].issue,'');
+    // The athlete's own lifts don't bend: both steps say so before the engine refuses.
+    const own={...bare,lifts:{...none.chosen,squat:{on:true,imp:'priority',n:1,variant:0}}};
+    assert.match((await ask('builderLiftChoices',own)).model.warnings.join(),/unavailable on day/);
+    const far={state,adv,lifts:{...model.chosen,squat:{on:true,imp:'normal',n:3,variant:0}}};
+    assert.match((await ask('builderLiftChoices',far)).model.refused.text,/Squat: only 2 fitting days/);
+    assert.equal((await ask('builderRequest',far)).reason,'MAIN_LIFT_UNPLACED');
 });

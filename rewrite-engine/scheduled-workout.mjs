@@ -68,6 +68,21 @@ const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user
 // manual targets is left out: those are the lifter's numbers, not ours.
 // A protected (lifter-authored) lift protects its dose, not a guessed load.
 const manualTargets=p=>p.owner==='manual';
+// Refusals that mean "the last visits don't give a weight", never bad data,
+// pain, an injury, a missing training max or a choice only the athlete makes.
+const FIND_LOAD_REASONS=new Set(['CALIBRATION_REQUIRED','NO_PERFORMED_WORK','INCOMPLETE_RECEIPT','FIRST_EXPOSURE_NO_ACTUAL_LOAD','FIRST_EXPOSURE_BASELINE_REVIEW_REQUIRED',
+    'COMPLETE_BOUNDARY_EXPOSURE_REQUIRED','FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED','FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED',
+    'CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED','CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED','CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED',
+    'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED','SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED','SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED',
+    'SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED','BOUNDARY_LOAD_REQUIRES_CALIBRATION','BOUNDARY_BACKOFF_UNAVAILABLE',
+    'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED','TOP_SET_CAPACITY_REVIEW_REQUIRED','BACKOFF_LOAD_UNAVAILABLE','BACKOFF_DECREASE_REVIEW_REQUIRED',
+    'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED','CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED','APPROVED_TOP_SET_BASIS_REQUIRED']);
+// Pain, an interruption or a technique flag on the lift's last visit still goes to review.
+function latestVisitFlagged(history,identity,unit){
+    const latest=history.filter(h=>h?.unit===unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k])).sort((a,b)=>b.completedAt-a.completedAt)[0];
+    return !!latest?.sets?.some(r=>r.pain||r.interrupted||r.techniqueBreakdown||r.nonComparable);
+}
+export const loadCanBeFoundInWorkout=reviewed=>reviewed?.status!=='progression_review'&&FIND_LOAD_REASONS.has(reviewed?.reason);
 function loadContext(week,e){
     const p=e.prescription;
     return {phase:week.accessoryRecoverySlotIds?.includes(e.slotId)?'recovery':week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
@@ -973,7 +988,10 @@ function startWorkout(workspace,request,shadow){
         // separate logical scope; never use this as an exact inventory,
         // award automatic increments or transfer a registered-machine load.
         if(b.inventory?.kind==='manual_actual'){
-            const context=loadContext(week,e);
+            // With no saved weights there is nothing to set a top set, back-off
+            // or curve from: the lift is trained as straight sets of its reps.
+            const {straightCurve,...plain}=loadContext(week,e);
+            const context=p.strengthScheme||straightCurve||plain.method==='e1rm'?{...plain,method:['double','dynamic','linear'].includes(plain.method)?plain.method:'double'}:plain;
             const bodyweight=p.loadingMode==='bodyweight'&&context.method==='ladder'&&EXERCISES.some(x=>x.id===e.exerciseId&&x.flags?.bodyweight===true);
             // A protected straight strength anchor protects the dose, not a guessed load.
             // In a logical scope, record actuals only.
@@ -981,19 +999,23 @@ function startWorkout(workspace,request,shadow){
             const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
                 equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
             if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
-                temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
+                temporaryRequest!==undefined||p.percentageProtocol||p.advancedTechnique||
                 p.legacyLoadingConvention||manualTargets(p)||
                 !straightStrength&&!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
-                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||context.phase==='recovery'||
+                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||
                 (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
             const problem=checkKnownEvidence(identity,b.inventory.unit);
             if(problem)return fail(problem,e.slotId);
             // Zero added resistance is an intrinsic property of a catalog
             // bodyweight ladder, not a registered machine or guessed stock.
-            const ladder=bodyweight?reviewProgression({identity,prescription:context,
+            const reviewedLadder=bodyweight?reviewProgression({identity,prescription:context,
                 progressionContext:context,loadingMode:'bodyweight',asOf:request.issuedAt,
                 inventory:{kind:'exact',unit:b.inventory.unit,loads:[0]},history:workspace.coachingReceipts??[]}):null;
+            // Sets left out or reps missed say nothing about added weight here:
+            // hold bodyweight from the bottom of the rep range.
+            const heldLadder=!!reviewedLadder&&loadCanBeFoundInWorkout(reviewedLadder)&&!latestVisitFlagged(workspace.coachingReceipts??[],identity,b.inventory.unit);
+            const ladder=heldLadder?null:reviewedLadder;
             if(ladder&&ladder.status!=='progression_review')return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed:ladder});
             if(ladder?.referenceId){
                 const evidenceProblem=checkKnownEvidence(identity,b.inventory.unit,ladder.referenceId);
@@ -1616,6 +1638,45 @@ function startWorkout(workspace,request,shadow){
             reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
             if(reviewed.status==='progression_review'&&evidence.status==='evidence_limited')
                 reviewed={...reviewed,evidence:{...reviewed.evidence,strengthTrend:evidence}};
+        }
+        if((reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)&&b.findLoad===true&&loadCanBeFoundInWorkout(reviewed)&&
+            b.calibrationLoad===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&
+            b.manualPrescription===undefined&&b.manualInventory===undefined&&b.injuryReturn===undefined&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&!shadow&&!returning&&!temporaryRequest&&
+            returnHistory.status==='ordinary_history'&&!p.advancedTechnique&&!p.percentageProtocol&&!manualTargets(p)&&
+            (p.loadingMode==='bodyweight'?inventory.loads.includes(0):(p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0))&&
+            !latestVisitFlagged(history,identity,inventory.unit)){
+            // No target can be derived from what was done (sets left out, a
+            // lift skipped, reps missed before a changed prescription). The
+            // athlete picks the weight in the workout, starting from the last
+            // one; it is evidence from there on. Nothing is increased.
+            if(p.loadingMode==='bodyweight'&&progressionContext.method==='ladder'){
+                timingExercises.push({...e});
+                exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext,
+                    ...(customCatalog?{customCatalog:structuredClone(customCatalog)}:{}),
+                    targets:Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:0,unit:inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}))});
+                reviews.push({slotId:e.slotId,reason:'LOAD_FOUND_IN_WORKOUT',referenceId:null});
+                continue;
+            }
+            const strength=['primary_strength','secondary_strength'].includes(p.role);
+            const enabled=plan.preferences.includeWarmups!==false&&strength;
+            const warmups=strength?firstExposureWarmups({role:p.role,unit:inventory.unit,enabled}):[];
+            const ordinary=p.loadingMode!=='bodyweight'&&(strength?!request.shortSession&&!customCatalog&&!(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)):
+                !p.strengthScheme&&!curve&&['double','dynamic','linear'].includes(progressionContext.method));
+            const setupSeconds=ordinary?strength?warmupSetupSeconds(e,warmups):e.setupSeconds:null;
+            if(ordinary&&setupSeconds!==null){
+                timingExercises.push(strength?{...e,setupSeconds}:{...e});
+                exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                    ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),
+                    ...(customCatalog?{customCatalog:structuredClone(customCatalog)}:{}),
+                    firstExposureLoad:strength?{policyVersion:'first-strength-discovery-v1',inventory:structuredClone(b.inventory),warmups:enabled}:
+                        {policyVersion:'first-exposure-load-v2',inventory:structuredClone(b.inventory)},
+                    targets:[...warmups,...Array.from({length:e.sets},(_,i)=>{const row=p.strengthScheme?.rows[i];
+                        return {kind:'working',owner:'prescription',load:null,unit:inventory.unit,reps:row?.reps[0]??p.reps[0],
+                            rir:row?.rir??p.rir,restSeconds:p.restSeconds,...(row?{strengthSetKind:row.kind,repRange:[...row.reps]}:{})};})]});
+                reviews.push({slotId:e.slotId,reason:'LOAD_FOUND_IN_WORKOUT',referenceId:null});
+                continue;
+            }
         }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed,...(injuryReturnAvailability?{injuryReturnAvailability}:{}),...(unperformedBoundary&&exactFirstHistory.length&&exactFirstHistory.every(h=>h.sets?.every(r=>r.status==='skipped'))?{

@@ -24,15 +24,13 @@ test('cycle review shows each week, sets by muscle against its range and the lif
     assert.deepEqual(v.weeks.map(w=>w.taper),[false,false,false,false,false,false,false,true]);
     assert.deepEqual(v.weeks.filter(w=>w.blockStart).map(w=>w.week),[1,5,8]);
     assert.ok(v.weeks.every(w=>w.total<=v.maxTotal));
-    // Groups by default: back and shoulders are one row each, with their parts.
+    // Back always shows as lats, upper back and lower back; shoulders is one row by default.
     const keys=v.muscles.map(m=>m.key);
-    assert.ok(keys.includes('back')&&keys.includes('shoulders')&&!keys.includes('lats')&&!keys.includes('side_delts'),keys.join());
-    const back=v.muscles.find(m=>m.key==='back');
-    assert.ok(back.heads.some(h=>h.key==='lats')&&back.heads.some(h=>h.key==='upper_back'));
+    assert.ok(!keys.includes('back')&&keys.includes('lats')&&keys.includes('upper_back')&&keys.includes('shoulders')&&!keys.includes('side_delts'),keys.join());
     const shoulders=v.muscles.find(m=>m.key==='shoulders');
     assert.deepEqual(shoulders.heads.map(h=>h.key).sort(),REVIEW_GROUPS.shoulders.filter(k=>shoulders.heads.some(h=>h.key===k)).sort());
     assert.equal(shoulders.sets,Math.round(shoulders.heads.reduce((a,h)=>a+h.sets,0)*10)/10);
-    // Heads: the parts take the groups' places.
+    // Heads: the three delts take Shoulders' place.
     const heads=cycleReview(plan,EXERCISES,{byHead:true}).muscles.map(m=>m.key);
     assert.ok(heads.includes('lats')&&heads.includes('upper_back')&&heads.includes('side_delts')&&!heads.includes('back')&&!heads.includes('shoulders'));
     // Each muscle's number is the sum of its lifts' counted sets; direct lifts count fully.

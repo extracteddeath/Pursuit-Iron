@@ -164,9 +164,16 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     }else{
         selected=rows.map(()=>loadAtOrBelow(stock.loads,Math.min(...caps)));
     }
+    // An easy week never waits for a weight the gym doesn't have: with nothing
+    // light enough, it takes the lightest there is, never above the last one lifted.
+    const easy=destination==='recovery'&&loadingMode!=='bodyweight'&&!scheme;
+    if(easy){
+        const lightest=stock.loads.find(n=>n>0)??null;
+        selected=selected.map((n,i)=>n>0?n:lightest!==null&&lightest<=loadHundredths((observed[i]??weakest).load)?lightest:null);
+    }
     const minimums=rows.map((_,i)=>loadingMode==='bodyweight'?0:
         Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
-    const blocked=selected.findIndex((n,i)=>n===null||n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||n<minimums[i]);
+    const blocked=selected.findIndex((n,i)=>n===null||!easy&&n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||!easy&&n<minimums[i]);
     if(blocked!==-1){
         // A straight prescription requires one load that satisfies every
         // position, not merely the first failing position's capacity.

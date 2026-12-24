@@ -18,6 +18,7 @@ import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import iron.shared.BuilderBlock
+import iron.shared.BuilderLift
 import iron.shared.BuilderOptions
 import iron.shared.BuilderRequest
 
@@ -28,21 +29,10 @@ sealed interface PreviewState {
   data class None(val why: String) : PreviewState
 }
 
-object EngineBuilder {
-  /** Native split → engine split (rewrite-engine/automatic-topologies.mjs). */
-  val SPLITS: Map<ProgramSplit, String> = mapOf(
-    ProgramSplit.ULPPL to "ulppl",
-    ProgramSplit.PPLUL to "pplul",
-    ProgramSplit.FullBody to "full_body",
-    ProgramSplit.BroSplit to "bro",
-    ProgramSplit.PplPlusArms to "ppla",
-    ProgramSplit.TorsoLimbs to "torso_limbs",
-    ProgramSplit.UlPlusArms to "ula",
-    ProgramSplit.GlutesLowerDominant to "glute_focus",
-    ProgramSplit.Arnold to "arnold",
-    ProgramSplit.PHAT to "phat",
-  )
+/** The engine's answers for the builder's split and main lift steps. */
+data class BuilderGuide(val splits: List<iron.shared.SplitChoice>, val lifts: iron.shared.LiftChoices)
 
+object EngineBuilder {
   private const val RECOVERY = "recovery"
 
   /** BUILDER_PHASE_COUNT.max in rewrite-engine/browser-builder-choices.mjs. */
@@ -91,21 +81,18 @@ object EngineBuilder {
     }
   }
 
-  /** Methods that run as one block of their own length, whatever the lifter picked. */
-  private val OWN_FORM = mapOf(ProgramSplit.PHAT to "PHAT", ProgramSplit.Arnold to "Arnold")
-
   /** Why the engine can't be asked for this program, in the lifter's words, or null when it can. A shorter version is never built in its place. */
   fun refusal(draft: BuilderDraft): String? {
-    if (draft.split !in SPLITS) return "${draft.split.label} isn't in the engine yet"
-    if (draft.split in OWN_FORM) return null
+    if (draft.split.engineId == null) return "${draft.split.label} isn't in the engine yet"
+    if (draft.split.method) return null
     val blocks = blocks(draft).orEmpty().sumOf { if (it.deload) 2 else 1 }
     return if (blocks <= MAX_BLOCKS) null
     else "the engine takes up to $MAX_BLOCKS blocks counting deload weeks, and this has $blocks"
   }
 
   /** What the engine's version leaves out of a program it can build, or null when nothing. */
-  fun omission(draft: BuilderDraft): String? = OWN_FORM[draft.split]?.takeIf { draft.mode != ProgramMode.AutoCoach }
-    ?.let { "$it runs as one 6-week block, without separate phases or deload weeks" }
+  fun omission(draft: BuilderDraft): String? = draft.split.takeIf { it.method && draft.mode != ProgramMode.AutoCoach }
+    ?.let { "${it.label} runs as its own block, without separate phases or deload weeks" }
 
   /**
    * The draft's own blocks, or null when its goal and length say it all. "Deload
@@ -124,15 +111,15 @@ object EngineBuilder {
     return own.mapIndexed { i, (phase, weeks) -> BuilderBlock(phase, weeks, c.deloadAtEndOfBlock && phase != RECOVERY && own.getOrNull(i + 1)?.first != RECOVERY) }
   }
 
-  private val ORDINARY = setOf("full_body", "upper_lower", "ppl", "ulppl", "pplul")
+  private val ORDINARY = setOf("full_body", "full_body_patterns", "upper_lower", "ppl", "ulppl", "pplul")
 
   /** The engine takes a flat ramp and set caps only for a fixed hypertrophy program without a deload week. */
   fun takesSetLimits(draft: BuilderDraft): Boolean =
-    draft.mode == ProgramMode.CustomProgram && draft.goal == TrainingGoal.Hypertrophy && !draft.constraints.deloadAtEndOfBlock && SPLITS[draft.split] in ORDINARY
+    draft.mode == ProgramMode.CustomProgram && draft.goal == TrainingGoal.Hypertrophy && !draft.constraints.deloadAtEndOfBlock && draft.split.engineId in ORDINARY
 
   /** Weekly minimums need hypertrophy blocks throughout, and no Auto Coach. */
   fun takesMinimums(draft: BuilderDraft): Boolean =
-    draft.mode != ProgramMode.AutoCoach && draft.goal == TrainingGoal.Hypertrophy && SPLITS[draft.split] in ORDINARY &&
+    draft.mode != ProgramMode.AutoCoach && draft.goal == TrainingGoal.Hypertrophy && draft.split.engineId in ORDINARY &&
       blocks(draft).orEmpty().all { it.phase == goalPhase(TrainingGoal.Hypertrophy) || it.phase == RECOVERY }
 
   /** Options that don't fit the program stay with the draft but aren't sent, so changing the goal never leaves a hidden refusal. */
@@ -151,8 +138,13 @@ object EngineBuilder {
   }
 
   /** The draft as the engine takes it, or null when [refusal] says why not. */
-  fun request(draft: BuilderDraft, experience: ExperienceLevel): BuilderRequest? {
-    if (refusal(draft) != null) return null
+  fun request(draft: BuilderDraft, experience: ExperienceLevel): BuilderRequest? = if (refusal(draft) != null) null else ask(draft, experience)
+
+  /** The draft for the split and main lift steps, which also explain one that can't be built yet. */
+  fun guide(draft: BuilderDraft, experience: ExperienceLevel): BuilderRequest =
+    ask(if (draft.split.engineId == null) draft.copy(split = ProgramSplit.suggested(draft.constraints.daysPerWeek)) else draft, experience)
+
+  private fun ask(draft: BuilderDraft, experience: ExperienceLevel): BuilderRequest {
     val c = draft.constraints
     val blocks = blocks(draft)
     return BuilderRequest(
@@ -163,7 +155,7 @@ object EngineBuilder {
         TrainingGoal.Powerbuilding -> BuilderRequest.Goal.Powerbuilding
         TrainingGoal.Hypertrophy, TrainingGoal.GeneralFitness -> BuilderRequest.Goal.Hypertrophy
       },
-      split = SPLITS.getValue(draft.split),
+      split = draft.split.engineId!!,
       days = c.daysPerWeek,
       minutes = (c.customMaxMinutes ?: c.sessionBounds.maxMinutes).coerceIn(20, 240),
       experience = experience.engineId,
@@ -180,6 +172,7 @@ object EngineBuilder {
       allowBodyweight = c.allowBodyweight,
       allowSupersets = c.allowSupersets,
       options = options(draft),
+      lifts = c.mainLifts?.mapValues { (_, x) -> BuilderLift(x.on, x.importance, x.perWeek, x.variant) },
     )
   }
 }

@@ -35,7 +35,9 @@ import iron.shared.draftNextBlock
 import iron.shared.focusNextBlock
 import iron.shared.logMeasurement
 import iron.shared.measurements
+import iron.shared.liftChoices
 import iron.shared.previewProgram
+import iron.shared.splitChoices
 import iron.shared.setWorkoutReviews
 import iron.shared.useAdvice
 import iron.shared.workoutAdvice
@@ -68,6 +70,7 @@ import kotlin.math.roundToInt
 import iron.shared.trainToday
 
 
+import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.model.ProgramOperations
 
 import io.github.extracteddeath.pursuitiron.data.BackupException
@@ -712,6 +715,29 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _planPreview = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState>(io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking)
     val planPreview: StateFlow<io.github.extracteddeath.pursuitiron.engine.PreviewState> = _planPreview.asStateFlow()
     private var previewJob: Job? = null
+
+    // The split and main lift steps, asked again after each change.
+    private val _builderGuide = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.BuilderGuide?>(null)
+    val builderGuide: StateFlow<io.github.extracteddeath.pursuitiron.engine.BuilderGuide?> = _builderGuide.asStateFlow()
+    private var guideJob: Job? = null
+
+    fun guideBuilder() {
+        val state = _uiState.value
+        val draft = state.builderDraft
+        guideJob?.cancel()
+        guideJob = viewModelScope.launch(Dispatchers.Default) {
+            val guide = runCatching {
+                val engine = engineWithGym(state)
+                val request = fitted(engine, io.github.extracteddeath.pursuitiron.engine.EngineBuilder.guide(draft, state.userProfile.experience), state)
+                io.github.extracteddeath.pursuitiron.engine.BuilderGuide(engine.splitChoices(request), engine.liftChoices(request))
+            }.getOrNull()
+            if (!isActive) return@launch
+            _builderGuide.value = guide
+            // Until the lifter picks a split, the best fit is chosen for them, as on the web.
+            val best = guide?.splits?.firstOrNull()?.let { ProgramSplit.ofEngine(it.id) } ?: return@launch
+            _uiState.update { s -> if (s.builderDraft != draft || draft.splitPicked || draft.split == best) s else s.copy(builderDraft = draft.copy(split = best)) }
+        }
+    }
 
     fun previewBuilder() {
         val state = _uiState.value
@@ -1465,6 +1491,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     name = cleanName,
                     mode = mode,
                     split = s.activeProgram.split,
+                    splitPicked = s.activeProgram.split.engineId != null,
                     goal = s.userProfile.goal,
                     constraints = s.activeProgram.constraints.copy(
                         autoCoachEnabled = mode == ProgramMode.AutoCoach,
@@ -1562,6 +1589,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     goal = tpl.goal,
                     constraints = tpl.constraints,
                     sourceTemplateId = tpl.id,
+                    splitPicked = tpl.split.engineId != null,
                 ),
                 activeOverlay = ActiveOverlay.ProgramBuilder,
             )

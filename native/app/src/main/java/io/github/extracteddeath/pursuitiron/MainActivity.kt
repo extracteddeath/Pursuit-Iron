@@ -259,6 +259,8 @@ fun PursuitIronRoot(
                 onSave = { viewModel.completeOnboarding(null, null) },
                 enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                 onPreview = viewModel::previewBuilder,
+                guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
+                onGuide = viewModel::guideBuilder,
                 finalCtaLabel = "Launch Pursuit Iron",
                 footerNote = "Finish setup · edit your cycle anytime in Plan",
             ) }
@@ -603,6 +605,8 @@ fun PursuitIronRoot(
                         onSave = viewModel::saveBuiltProgram,
                         enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                         onPreview = viewModel::previewBuilder,
+                        guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
+                        onGuide = viewModel::guideBuilder,
                     )
 
                     ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(

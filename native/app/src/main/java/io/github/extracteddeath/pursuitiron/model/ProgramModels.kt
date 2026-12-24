@@ -92,22 +92,57 @@ enum class BarbellLimit(val label: String, val shortLabel: String, val maxPerDay
     Unlimited("No limit", "Any BB", null),
 }
 
-enum class ProgramSplit(val label: String, val shortLabel: String, val subtitle: String, val idealDays: List<Int>) {
-    // 8 Web App Splits
-    ULPPL("ULPPL", "ULPPL", "Upper / Lower / Push / Pull / Legs", listOf(5)),
-    PPLUL("PPLUL", "PPLUL", "Push / Pull / Legs / Upper / Lower", listOf(5)),
-    FullBody("Full Body", "Full Body", "Hit every pattern 2–5× per week", listOf(2, 3, 4, 5)),
-    BroSplit("Bro Split", "Bro Split", "Chest / Back / Shoulders / Arms / Legs", listOf(5)),
-    PplPlusArms("PPL + Arms", "PPL+Arms", "Push / Pull / Legs with dedicated arm work", listOf(4, 5, 6)),
-    TorsoLimbs("Torso / Limbs", "Torso/Limbs", "Chest & Back vs. Arms, Delts & Legs", listOf(4, 6)),
-    UlPlusArms("UL + Arms", "UL+Arms", "Upper / Lower with arm & delt emphasis day", listOf(3, 5)),
-    GlutesLowerDominant("Glutes + Lower Dominant", "Glute/Low", "Higher lower-body & glute volume bias", listOf(3, 4, 5)),
+/**
+ * The engine's splits (automatic-topologies.mjs) with its names for them and
+ * the days a week each runs on. The last two are only on older programs: the
+ * engine has no such split, so the builder doesn't offer them.
+ */
+enum class ProgramSplit(val label: String, val engineId: String?, val days: IntRange, val method: Boolean = false) {
+    ULPPL("ULPPL", "ulppl", 5..5),
+    PPLUL("PPLUL", "pplul", 5..5),
+    FullBody("Full Body", "full_body", 2..6),
+    FullBodyPatterns("Full Body Patterns", "full_body_patterns", 2..6),
+    UpperLower("Upper / Lower", "upper_lower", 2..6),
+    UpperLowerAlternate("Upper / Lower Alternate", "upper_lower_alt", 3..3),
+    PushPullLegs("PPL", "ppl", 3..6),
+    PplPlusArms("PPLA", "ppla", 4..5),
+    UlPlusArms("ULA", "ula", 5..5),
+    Hybrid("Hybrid", "hybrid", 5..5),
+    BroSplit("Bro Split", "bro", 5..6),
+    TorsoLimbs("Torso / Limbs", "torso_limbs", 4..5),
+    GlutesLowerDominant("Glute Focus", "glute_focus", 3..5),
+    StrengthFullBody("Strength Full Body", "strength_fb", 3..3),
+    SbdPower("SBD Power", "sbd_power", 3..4),
+    AcademyPrep("Academy Prep", "academy_prep", 3..4),
 
-    // 4 New Splits
-    Arnold("Arnold Split", "Arnold", "Chest & Back / Shoulders & Arms / Legs", listOf(6)),
-    PHAT("PHAT", "PHAT", "Power Hypertrophy Adaptive Training", listOf(5)),
-    AnteriorPosterior("Anterior / Posterior", "Ant/Post", "Quads-Chest-Delts vs. Hams-Glutes-Back", listOf(4)),
-    UpperFocused("Upper-Focused", "Upper+", "3 upper sessions + 2 lower sessions weekly", listOf(5)),
+    // Named methods: they set their own main lifts and blocks.
+    Arnold("Chest + Back / Shoulders + Arms / Legs", "arnold", 6..6, true),
+    PHAT("Power / Hypertrophy 5-Day", "phat", 5..5, true),
+    PHUL("Power / Hypertrophy Upper-Lower", "phul", 4..4, true),
+    MainLiftWaves("Main-Lift Waves", "five_three_one", 4..4, true),
+    MainLiftWavesNovice("Main-Lift Waves · Novice", "five31_beginner", 3..3, true),
+    VolumeRecoveryIntensity("Volume / Recovery / Intensity", "texas", 3..3, true),
+    TieredLinear("Tiered Linear Progression", "gzclp", 4..4, true),
+    TieredWave("Tiered Wave", "rippler", 4..4, true),
+    TieredPowerbuilding("Tiered Powerbuilding", "jt", 4..4, true),
+
+    AnteriorPosterior("Anterior / Posterior", null, 4..4),
+    UpperFocused("Upper-Focused", null, 5..5);
+
+    companion object {
+        fun ofEngine(id: String): ProgramSplit? = entries.find { it.engineId == id }
+
+        /** Every split the engine runs on this many days. */
+        fun forDays(days: Int): List<ProgramSplit> = entries.filter { it.engineId != null && days in it.days }
+
+        /** The engine's own suggestion by days alone (recommendedSplit in builder-guide.mjs). */
+        fun suggested(days: Int): ProgramSplit = when {
+            days <= 3 -> FullBody
+            days == 4 -> UpperLower
+            days == 5 -> ULPPL
+            else -> PushPullLegs
+        }
+    }
 }
 
 /** The engine's warm-up presets (warmup-policy.mjs), by its own names. */
@@ -253,13 +288,9 @@ data class CyclePreset(
     val blockCount: Int get() = phases.size
 }
 
-data class RankedSplitOption(
-    val split: ProgramSplit,
-    val rankLabel: String,
-    val score: Int,
-    val reason: String,
-    val isRecommended: Boolean,
-)
+/** One of the big four as a main lift, as the engine takes it (builder-request.mjs lifts). */
+@Serializable
+data class MainLiftChoice(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0)
 
 /** The builder's advanced options, as on the web. Muscle keys are the engine's ids. */
 @Serializable
@@ -299,6 +330,8 @@ data class ProgramConstraints(
     val isolationRestSec: Int = 75,
     val autoSetRepTargets: Boolean = true,
     val advanced: AdvancedOptions = AdvancedOptions(),
+    /** The lifter's own main lifts by the engine's key; null follows the goal. */
+    val mainLifts: Map<String, MainLiftChoice>? = null,
     /** An explicit ceiling the lifter chose, in 5-minute steps from 20. Null = use the range. */
     val customMaxMinutes: Int? = null,
 ) {
@@ -383,10 +416,23 @@ data class BuilderDraft(
     val sourceTemplateId: String? = null,
     /** Auto Coach with a strength or powerbuilding goal: three blocks in a set order instead of one. */
     val coachThreeBlocks: Boolean = false,
+    /** The lifter chose [split] themselves; until then the builder keeps the engine's best fit. */
+    val splitPicked: Boolean = false,
 ) {
-    /** Auto Coach with a goal that has three blocks. PHAT keeps its own single form. */
+    /** The same draft on other days: a split that doesn't run on them gives way to one that does. */
+    fun onDays(weekdays: Set<Int>): BuilderDraft {
+        val days = weekdays.size.coerceIn(2, 6)
+        val keeps = split.engineId != null && days in split.days
+        return copy(
+            split = if (keeps) split else ProgramSplit.suggested(days),
+            splitPicked = splitPicked && keeps,
+            constraints = constraints.copy(daysPerWeek = days, trainingWeekdays = weekdays),
+        )
+    }
+
+    /** Auto Coach with a goal that has three blocks. A named method keeps its own single form. */
     val offersCoachBlocks: Boolean
-        get() = mode == ProgramMode.AutoCoach && split != ProgramSplit.PHAT && (goal == TrainingGoal.Strength || goal == TrainingGoal.Powerbuilding)
+        get() = mode == ProgramMode.AutoCoach && !split.method && (goal == TrainingGoal.Strength || goal == TrainingGoal.Powerbuilding)
     val usesCoachBlocks: Boolean get() = coachThreeBlocks && offersCoachBlocks
 
     val activePhases: List<CyclePhase>
@@ -460,83 +506,6 @@ object ProgramCatalog {
             isCustom = true,
         ),
     )
-
-    fun compatibleSplitsFor(
-        daysPerWeek: Int,
-        goal: TrainingGoal,
-        volumeStyle: TrainingVolume,
-        muscleFocus: Map<MuscleGroupOption, MuscleFocusState> = emptyMap(),
-    ): List<RankedSplitOption> {
-        val lowerFocused = listOf(MuscleGroupOption.Glutes, MuscleGroupOption.Quads, MuscleGroupOption.Hamstrings)
-            .count { muscleFocus[it] == MuscleFocusState.Focus }
-        val upperFocused = listOf(MuscleGroupOption.Chest, MuscleGroupOption.Back, MuscleGroupOption.Shoulders, MuscleGroupOption.SideDelts, MuscleGroupOption.RearDelts, MuscleGroupOption.Biceps, MuscleGroupOption.Triceps, MuscleGroupOption.Traps, MuscleGroupOption.Forearms)
-            .count { muscleFocus[it] == MuscleFocusState.Focus }
-        val armFocused = listOf(MuscleGroupOption.Biceps, MuscleGroupOption.Triceps)
-            .count { muscleFocus[it] == MuscleFocusState.Focus }
-
-        val raw = when (daysPerWeek.coerceIn(2, 6)) {
-            2 -> listOf(
-                RankedSplitOption(ProgramSplit.FullBody, "Best match", 98, "Hits every muscle twice weekly in minimal days", true),
-                RankedSplitOption(ProgramSplit.AnteriorPosterior, "Strong fit", 86, "Balanced front/back split with low joint overlap", false),
-                RankedSplitOption(ProgramSplit.GlutesLowerDominant, "Alternative", 76, "Prioritizes lower body & glutes with compact upper work", false),
-            )
-            3 -> listOf(
-                RankedSplitOption(ProgramSplit.FullBody, "Best match", 97, "Ideal 3×/week frequency and recovery spacing", true),
-                RankedSplitOption(ProgramSplit.AnteriorPosterior, "Strong fit", 88, "Clean alternating front-chain and back-chain recovery", false),
-                RankedSplitOption(ProgramSplit.TorsoLimbs, "Good fit", 84, "Dedicated torso power sessions paired with limb detail", false),
-                RankedSplitOption(ProgramSplit.GlutesLowerDominant, "Alternative", 78, "Lower/glute bias with crisp upper maintenance", false),
-            )
-            4 -> listOf(
-                RankedSplitOption(ProgramSplit.AnteriorPosterior, "Best match", 96, "Pairs front-chain and posterior-chain work 2×/week", true),
-                RankedSplitOption(ProgramSplit.TorsoLimbs, "Strong fit", 93, "Big chest/back/shoulder days + focused legs & arms", false),
-                RankedSplitOption(ProgramSplit.UlPlusArms, "Strong fit", 91, "Upper/Lower foundation with extra arm emphasis", false),
-                RankedSplitOption(ProgramSplit.GlutesLowerDominant, "Good fit", 89, "Extra hip/glute & lower volume for athletic lower growth", false),
-                RankedSplitOption(ProgramSplit.FullBody, "Good fit", 85, "High skill frequency for main compound lifts", false),
-                RankedSplitOption(ProgramSplit.PHAT, "Alternative", 80, "Power + hypertrophy hybrid condensed into 4 days", false),
-            )
-            5 -> listOf(
-                RankedSplitOption(ProgramSplit.ULPPL, "Best match", 98, "Gold-standard 5-day strength + hypertrophy frequency", true),
-                RankedSplitOption(ProgramSplit.PPLUL, "Strong fit", 96, "Push/Pull/Legs into Upper/Lower for smooth fatigue flow", false),
-                RankedSplitOption(ProgramSplit.PHAT, "Strong fit", 93, "2 heavy power days + 3 high-output hypertrophy days", false),
-                RankedSplitOption(ProgramSplit.UpperFocused, "Good fit", 90, "3 upper sessions + 2 lower days to build chest, back & arms", false),
-                RankedSplitOption(ProgramSplit.UlPlusArms, "Good fit", 89, "Upper/Lower ×2 plus a dedicated arms & delts pump day", false),
-                RankedSplitOption(ProgramSplit.GlutesLowerDominant, "Good fit", 87, "3 lower/glute waves balanced with 2 upper sessions", false),
-                RankedSplitOption(ProgramSplit.BroSplit, "Alternative", 81, "Classic 1-muscle-group focus per day for pure volume", false),
-                RankedSplitOption(ProgramSplit.FullBody, "Alternative", 78, "Frequent low-fatigue exposure to key movement patterns", false),
-            )
-            else -> listOf(
-                RankedSplitOption(ProgramSplit.Arnold, "Best match", 98, "Chest/Back · Shoulders/Arms · Legs ×2 for massive upper output", true),
-                RankedSplitOption(ProgramSplit.PplPlusArms, "Strong fit", 95, "PPL rotation with extra direct bicep/tricep & delt work", false),
-                RankedSplitOption(ProgramSplit.ULPPL, "Strong fit", 92, "6-day rotating ULPPL with high compound skill frequency", false),
-                RankedSplitOption(ProgramSplit.PPLUL, "Good fit", 90, "Balanced PPLUL cycle with strong posterior recovery", false),
-                RankedSplitOption(ProgramSplit.TorsoLimbs, "Good fit", 86, "Alternates heavy torso & limb days 3× each weekly", false),
-                RankedSplitOption(ProgramSplit.BroSplit, "Alternative", 79, "Dedicated single-group sessions with bonus arm day", false),
-            )
-        }
-
-        val adjusted = raw.map { opt ->
-            var bonus = 0
-            if (volumeStyle == TrainingVolume.Minimalist && opt.split in setOf(ProgramSplit.FullBody, ProgramSplit.AnteriorPosterior)) bonus += 4
-            if (goal == TrainingGoal.Hypertrophy && opt.split in setOf(ProgramSplit.PPLUL, ProgramSplit.Arnold, ProgramSplit.PplPlusArms)) bonus += 3
-            if (goal == TrainingGoal.Powerbuilding && opt.split in setOf(ProgramSplit.ULPPL, ProgramSplit.PHAT)) bonus += 3
-            if (goal == TrainingGoal.Strength && opt.split in setOf(ProgramSplit.PHAT, ProgramSplit.FullBody, ProgramSplit.AnteriorPosterior)) bonus += 3
-            if (lowerFocused >= 1 && opt.split == ProgramSplit.GlutesLowerDominant) bonus += 8
-            if (upperFocused >= 2 && opt.split == ProgramSplit.UpperFocused) bonus += 6
-            if (armFocused >= 1 && opt.split in setOf(ProgramSplit.UlPlusArms, ProgramSplit.PplPlusArms, ProgramSplit.Arnold)) bonus += 6
-            opt.copy(score = (opt.score + bonus).coerceAtMost(99))
-        }.sortedByDescending { it.score }
-
-        return adjusted.mapIndexed { idx, opt ->
-            opt.copy(
-                isRecommended = idx == 0,
-                rankLabel = when (idx) {
-                    0 -> "#1 Best match"
-                    1 -> "#2 Strong fit"
-                    else -> "#${idx + 1} Alternative"
-                },
-            )
-        }
-    }
 
     private fun inferMuscleGroup(liftName: String): MuscleGroupOption? {
         val l = liftName.lowercase()
@@ -1139,6 +1108,16 @@ object ProgramCatalog {
             ),
         )
 
+        // The phone's outline only: the engine picks these programs' lifts.
+        ProgramSplit.UpperLower, ProgramSplit.UpperLowerAlternate, ProgramSplit.PHUL, ProgramSplit.MainLiftWaves,
+        ProgramSplit.TieredLinear, ProgramSplit.TieredWave, ProgramSplit.TieredPowerbuilding, ProgramSplit.SbdPower,
+        -> dayPools(ProgramSplit.ULPPL).take(2)
+        ProgramSplit.PushPullLegs -> dayPools(ProgramSplit.ULPPL).drop(2)
+        ProgramSplit.Hybrid -> dayPools(ProgramSplit.ULPPL)
+        ProgramSplit.FullBodyPatterns, ProgramSplit.StrengthFullBody, ProgramSplit.AcademyPrep,
+        ProgramSplit.MainLiftWavesNovice, ProgramSplit.VolumeRecoveryIntensity,
+        -> dayPools(ProgramSplit.FullBody)
+
         ProgramSplit.UpperFocused -> listOf(
             "Upper A · Strength" to listOf(
                 CandidateLift("bp", "Bench Press", true, false, barbellAlt = "DB Bench Press", baseSets = 4, baseRest = 180),
@@ -1180,7 +1159,7 @@ object ProgramCatalog {
 
     fun generateProgram(draft: BuilderDraft, id: String = "prog_${System.currentTimeMillis()}"): TrainingProgram {
         val c = draft.constraints
-        val pools = dayPools(draft.split)
+        val pools = dayPools(draft.split).let { base -> List(c.daysPerWeek.coerceIn(2, 6)) { base[it % base.size] } }
         val sortedWeekdays = c.trainingWeekdays
             .filter { it in 1..7 }
             .sorted()

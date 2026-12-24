@@ -16,7 +16,7 @@ const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:en
     barbellCap:v=>int(v,0,12),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
-    maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,adaptiveRestEnabled:bool,
+    maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,lighterLoadsEnabled:bool,adaptiveRestEnabled:bool,
     readinessMode:enumOf('off','advisory','review'),directMinimumSets:v=>record(v)&&Object.keys(v).length>=1&&Object.keys(v).length<=4&&
         Object.entries(v).every(([k,n])=>[...BUILDER_MUSCLES,'lats','upper_back'].includes(k)&&int(n,2,20)),
     excludedExerciseIds:v=>distinct(v,id,100),directSessionCaps:v=>record(v)&&Object.keys(v).length<=4&&Object.entries(v).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,2,20))};

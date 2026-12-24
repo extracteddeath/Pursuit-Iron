@@ -616,12 +616,13 @@ test('completed scheduled workouts emit new performance records once and expose 
 });
 
 test('opted-in scheduled workouts expose exact live adjustment advice and preserve issued targets',()=>{
-    const w=setup();w.plans[0].preferences.liveAdjustmentEnabled=true;
+    const w=setup();w.plans[0].preferences.liveAdjustmentEnabled=true;w.plans[0].preferences.lighterLoadsEnabled=true;
     const started=startScheduledWorkout(w,startReq(w));
     assert.equal(started.status,'training_ready',JSON.stringify(started));
     let a=started.workspace;
     const slot=a.activeWorkout.rows[0].identity.slotId;
     assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.enabled,true);
+    assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.lighterLoads,true);
     const first=a.activeWorkout.rows[0],load=first.target.load;
     const logged=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:first.id,
         actual:{load,reps:6,rir:0,unit:'lb'}}));
@@ -687,7 +688,7 @@ test('adaptive rest is independently opted in, replayable and changes only the e
 test('screen coaching review accepts exact clocked advice without changing issued targets or actuals',async()=>{
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
-    let current=setup();current.plans[0].preferences.liveAdjustmentEnabled=true;
+    let current=setup();current.plans[0].preferences.liveAdjustmentEnabled=true;current.plans[0].preferences.lighterLoadsEnabled=true;
     current.plans[0].preferences.adaptiveRestEnabled=true;
     const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;

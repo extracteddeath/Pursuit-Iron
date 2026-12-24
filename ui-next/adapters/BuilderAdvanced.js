@@ -36,6 +36,7 @@ const ROWS=[
         ['automaticPairing','Automatic pairing','when supersets are on',['pick',[['none','Off · you choose'],['superset','Supersets'],['ordered_sequence','Ordered sequence']]]],
         ['readinessMode','Readiness review','uses recent logged training; never changes loads automatically',['pick',[['off','Off'],['advisory','Advisory'],['review','Review before starting']]]],
         ['liveAdjustmentEnabled','Live target review','suggests a change mid-workout when a set misses or is easier than planned; you approve',['sw']],
+        ['lighterLoadsEnabled','Lighter weights below double progression','when live target review is on, lets it suggest a weight under what double progression set',['sw']],
         ['adaptiveRestEnabled','Adaptive rest review','suggests longer or shorter rest from your sets; you approve',['sw']]]],
     ['Direct reference minimums · up to 4 muscles',DIRECT_MUSCLES.map(([m,t])=>['min:'+m,t,'reference minimum · phase-scaled, not a guaranteed weekly total',['step',0,20]])],
     // directSessionCaps: at most 4 muscles, 2–20 direct sets each; fixed hypertrophy programs only.

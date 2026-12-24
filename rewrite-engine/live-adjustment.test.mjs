@@ -6,7 +6,7 @@ const identity=slotId=>({slotId,exerciseId:'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:'cable-a',attachmentId:'rope'});
 const start=(overrides={})=>issueWorkout({workoutId:'live',planRevision:'p1',issuedAt:1000,
     exercises:[{identity:identity('a'),unit:'lb',
-        livePolicy:{enabled:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        livePolicy:{enabled:true,lighterLoads:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
             inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}},
         targets:Array.from({length:4},()=>({kind:'working',load:100,reps:12,rir:2,unit:'lb',
             restSeconds:90,owner:'prescription'})),...overrides}]}).state;
@@ -80,7 +80,7 @@ test('accepted advice remains explicit manual intent even if source is undone, a
 });
 
 test('known prefilled RIR cannot drive live rep, weight or rest advice; explicit reports can',()=>{
-    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+    const policy={enabled:true,adaptiveRest:true,lighterLoads:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
         inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
     let s=complete(start({livePolicy:policy}),0,{...actual(8,2),rirSource:'prefilled'});
     assert.equal(advice(s).status,'live_hold');
@@ -98,7 +98,7 @@ test('known prefilled RIR cannot drive live rep, weight or rest advice; explicit
 
 
 test('unversioned live advice history retains its original evidence and new sessions refuse known prefill',()=>{
-    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+    const policy={enabled:true,adaptiveRest:true,lighterLoads:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
         inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
     let s=start({livePolicy:policy});
     assert.equal(s.issuance.effortEvidencePolicy,'reported-effort-v1');
@@ -118,7 +118,7 @@ test('unversioned live advice history retains its original evidence and new sess
 
 
 test('portable tuning review binds both independent decisions to one immutable revision and logical clock',()=>{
-    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+    const policy={enabled:true,adaptiveRest:true,lighterLoads:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
         inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
     let s=complete(start({livePolicy:policy}),0,{...actual(),rirSource:'reported'});
     s=complete(s,1,{...actual(),rirSource:'reported'});
@@ -199,4 +199,12 @@ test('a set that beats its reps with more in reserve than planned gets a heavier
     // On the planned effort, or short of the reps: no increase.
     assert.notEqual(advice(complete(at(8),0,actual(8,2))).reason,'suggest_load_increase');
     assert.notEqual(advice(complete(at(8),0,actual(7,5))).reason,'suggest_load_increase');
+});
+test('double progression suggests no weight under its own unless the program turns lighter weights on',()=>{
+    const off=start(),ex=off.issuance.exercises[0];delete ex.livePolicy.lighterLoads;
+    const s=complete(complete(off,0),1);
+    assert.equal(advice(s).reason,'LIGHTER_WEIGHTS_OFF');
+    // Other methods keep the reduction.
+    const dyn=start();delete dyn.issuance.exercises[0].livePolicy.lighterLoads;dyn.issuance.exercises[0].livePolicy.method='dynamic';
+    assert.equal(advice(complete(complete(dyn,0),1)).reason,'suggest_load_reduction');
 });

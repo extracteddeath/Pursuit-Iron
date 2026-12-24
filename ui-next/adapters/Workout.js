@@ -815,7 +815,7 @@ export class WorkoutAdapter extends Adapter{
         if(w.mode==='equip'){if(o.undo)return {choice:{sourceEventId:o.undo}};const ld=String(w.raw.load??'').trim();
             if(ld!==''&&!(Number(ld)>0))return {bad:'Enter a starting weight, or leave it blank to use your history on that setup'};
             const started=this.active.rows.some(r=>r.identity.slotId===w.slot&&r.status==='performed');
-            return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{})}};}
+            return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{}),allowLiveCoaching:true}};}
         const load=Number(w.raw.load);
         if(o.requiresManualInventory){
             const a=Number(w.raw.from),b=Number(w.raw.to),d=Number(w.raw.step);

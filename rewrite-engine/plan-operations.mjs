@@ -3589,7 +3589,9 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
 // invalidate a separately queued preference decision or bless stale recipe
 // bytes. Preserve the exact recipe execution/input fingerprints.
 async function reviewWorkoutReviewPreferences(workspace,request,source){
-    const q=request.workoutReviews,keys=['adaptiveRestEnabled','liveAdjustmentEnabled'];
+    // Lighter weights below double progression is an optional third answer.
+    const q=request.workoutReviews,keys=q&&Object.hasOwn(q,'lighterLoadsEnabled')?
+        ['adaptiveRestEnabled','lighterLoadsEnabled','liveAdjustmentEnabled']:['adaptiveRestEnabled','liveAdjustmentEnabled'];
     const readinessOnly=q&&Object.keys(q).join(',')==='readinessMode';
     // A continuous plan at its completed boundary still has future issuance.
     // Permit only readiness metadata here; never rewrite an issued week,

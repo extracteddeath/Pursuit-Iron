@@ -1162,11 +1162,14 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     assert.equal(await ask('workoutReviews'),null,'no program, nothing to switch');
     assert.equal((await ask('setWorkoutReviews',{rest:true})).reason,'NO_PROGRAM');
     assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,rest:false});
+    // Next-set coaching starts on; lighter weights under double progression start off.
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
     const days=async()=>(await ask('planWeeks')).weeks.map(w=>w.days.map(d=>d.preview)),before=await days();
-    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:false,rest:true});
-    assert.equal((await ask('setWorkoutReviews',{nextSet:true})).status,'workout_reviews_changed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,rest:true},'each switch leaves the other alone');
+    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:true,lighter:false,rest:true});
+    assert.equal((await ask('setWorkoutReviews',{lighter:true})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:true,rest:true},'each switch leaves the others alone');
+    assert.equal((await ask('setWorkoutReviews',{nextSet:false,lighter:false})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,lighter:false,rest:true});
     assert.deepEqual(await days(),before,'the program itself stays the same');
     assert.equal((await ask('setWorkoutReviews',{nextSet:'yes'})).reason,'EXPLICIT_ANSWER_REQUIRED');
     assert.equal((await ask('startWorkout',{})).status,'workout_ready');

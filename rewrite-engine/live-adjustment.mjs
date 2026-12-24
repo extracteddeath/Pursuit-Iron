@@ -18,6 +18,7 @@ const allowedRow=r=>r?.kind==='working'&&r.target?.owner==='prescription'&&!r.ta
 export function validateLivePolicy(p,unit){
     if(p===undefined)return true;
     if(!p||typeof p.enabled!=='boolean'||(p.adaptiveRest!==undefined&&typeof p.adaptiveRest!=='boolean')||
+        (p.lighterLoads!==undefined&&p.lighterLoads!==true)||
         !roles.has(p.role)||!methods.has(p.method)||
         !Array.isArray(p.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||
         !int(p.reps[1],p.reps[0],100)||!int(p.rir,0,10))return false;
@@ -58,6 +59,9 @@ export function reviewLiveAdjustment(state,slotId){
     if(!inventory.loads.includes(base))return hold('CURRENT_LOAD_UNAVAILABLE');
     let action=null,load=pending.target.load,reps=pending.target.reps,sources=[source];
     if(comparable(previous)&&miss(previous)&&miss(source)){
+        // Going under what double progression prescribes is the lifter's
+        // choice: off unless the program turns lighter weights on.
+        if(policy.method==='double'&&policy.lighterLoads!==true)return hold('LIGHTER_WEIGHTS_OFF');
         const lower=loadAtOrBelow(inventory.loads,base-1);
         if(lower!==null&&lower>0&&lower*100>=base*90){
             action='suggest_load_reduction';

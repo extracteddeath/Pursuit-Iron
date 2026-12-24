@@ -182,22 +182,24 @@ for i in range(12):
         break
     shot(f'builder-{i + 2}')
     if find('Choose your split', wait=1):
-        # The engine's ranking for the days picked, and one more main lift.
+        # The engine's ranking for the days picked, and one more main lift, then back to the goal's.
         time.sleep(3)
         if tap('#builder_lifts_toggle') and tap('#lift_ohp', scroll=8):
             shot('builder-lifts')
+            expect('the added main lift and its day', r'Bench press · Overhead press')
+            tap('#builder_lifts_reset', scroll=4)
         for _ in range(4):
             adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '700')
         tap('#builder_lifts_toggle')
         shot('builder-splits')
-        expect('the ranked splits', r'1\. ULPPL', 'Recommended', r'Overhead press 1×')
+        expect('the ranked splits', r'1\. ULPPL', 'Recommended', r'Bench press 2× · Squat 1× · Deadlift 1×')
     if find('Constraints & deload', wait=1):
         # Advanced options, opened: main lifts as straight sets.
         if tap('#builder_advanced_toggle', scroll=8) and tap('#adv_loading_1', scroll=6):
             shot('builder-advanced')
     if find('#review_edit_rules', wait=1):
         expect('the advanced option on the last step', 'Advanced options')
-        expect('the main lifts on the last step', r'Overhead press 1×')
+        expect('the main lifts on the last step', r'Bench press 2× · Squat 1× · Deadlift 1×')
         # The last step: the engine's own program, before it is created.
         if find('Your program', wait=60, scroll=8):
             shot('builder-program')

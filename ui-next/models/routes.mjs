@@ -11,7 +11,7 @@ const ALIAS={BuilderPath:'BuilderEquipment',Program:'ProgramEditor',DayEditor:'P
     // The Training maxes board's back arrow names the screen it was drawn under.
     BuilderPolicies:'back'};
 // The board Review is the review of an Optimize: open it straight on that review.
-const WITH_PARAMS={Review:['OptimizeRefresh',{optimize:'1'}]};
+const WITH_PARAMS={LibraryManage:['Plan',{programs:'1'}],Review:['OptimizeRefresh',{optimize:'1'}]};
 export const PHONE_ONLY={Reminders:'Reminders are set in the Pursuit Iron phone app.',HealthData:'Health data is set in the Pursuit Iron phone app.'};
 
 export function resolveRoute(name,params={}){

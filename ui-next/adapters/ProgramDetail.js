@@ -14,7 +14,7 @@ const DL_WHY=[['I feel recovered','Athlete reports feeling recovered and chooses
 const RD=READINESS_MODES;
 
 export class ProgramDetailAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:0,lift:0,rdPend:null,rdMsg:'',nm:null,nmPend:null,nmMsg:''};this.done=new Map();}
+    constructor(ctx){super(ctx);this.state={tab:0,lift:0,rdPend:null,rdMsg:'',nm:null,nmPend:null,nmMsg:''};this.done=new Map();this.known=false;}
     // Workload check (plan preference readinessMode). The engine accepts it on a
     // plan with nothing issued yet, or at a finished Auto Coach block; elsewhere
     // the review refuses and we say when it can change. Second tap confirms.
@@ -67,13 +67,13 @@ export class ProgramDetailAdapter extends Adapter{
     }
     async load(){
         const plan=this.screen.view?.plan;if(!plan)return;
-        const all=[];
+        const all=[];let whole=true;
         for(let off=0;off<400;off+=50){
             const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,offset:off,limit:50,filter:{planId:plan.id}}));
-            if(h?.status!=='training_history_ready')break;
+            if(h?.status!=='training_history_ready'){whole=false;break;}
             all.push(...h.workouts);if(!h.hasMore)break;
         }
-        this.done=doneByWeek(all);this.forceUpdate();
+        this.done=doneByWeek(all);this.known=whole;this.forceUpdate();
     }
     renderVals(){
         const S=this.state,set=o=>this.setState(o),scr=this.screen,v=scr.view,plan=v?.plan;
@@ -103,7 +103,8 @@ export class ProgramDetailAdapter extends Adapter{
             heroT:m.hero.title,heroD:m.hero.detail,
             wave:bars(m.overview.wave),waveNote:m.overview.waveNote,
             prog:m.overview.methods.map(x=>({k:x.group,v:x.methods,now:false})),
-            weeks:m.overview.weeks.map(x=>({k:x.label,v:x.value,now:x.current})),
+            // Only the planned sets until the history is read: not "0 done".
+            weeks:m.overview.weeks.map(x=>({k:x.label,v:this.known?x.value:x.planned+' planned',now:x.current})),
             lifts:m.lifts.options.map((e,k)=>{const on=k===li;return {t:e.name,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>set({lift:k})};}),
             liftT:m.lifts.title,liftBars:bars(m.lifts.bars),liftNote:m.lifts.note,
             musT:m.muscles.title,

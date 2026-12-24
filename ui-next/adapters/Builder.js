@@ -153,6 +153,7 @@ function startOptions(a){
  return h('section',{style:{display:'grid',gap:10}},
   a.screen?.view?.activeWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),
  h('button',{style:rowStyle,'data-builder-hand':'',onClick:()=>a.ctx.go('HandProgram')},h('strong',null,'Build by hand ›'),h('small',null,'Already have a program? Write your own days, exercises, sets and reps.')),
+ h('button',{style:rowStyle,'data-builder-templates':'',onClick:()=>a.ctx.go('ProgramLibrary',{tab:1})},h('strong',null,'Start from a template ›'),h('small',null,'Pick a ready-made program and make it yours.')),
  options('Setup path',!!S.quick,[[true,'Quick setup'],[false,'Guided setup']],quick=>a.edit({quick})),
  h('small',null,S.quick?'Choose your goal and schedule. Review the suggested split and edit any setting before saving.':'Choose your goal, schedule, split and priorities. Every setting stays editable.'),
  // The gym is set up once. With one saved, a new program uses it and only names it.

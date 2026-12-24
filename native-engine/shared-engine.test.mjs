@@ -1009,6 +1009,19 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     w=await ask('useAdvice',{kind:'live',adviceId:a.live.id});
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     assert.equal(w.exercises.find(q=>q.slotId===e.slotId).sets.find(x=>x.rowId===a.live.rowId).target.load,a.live.to.load);
+    // A set that beats its reps with more in reserve than planned gets a heavier next set.
+    const other=w.exercises.find(q=>q.slotId!==e.slotId&&q.sets.filter(x=>x.kind==='working').length>=2&&
+        q.sets.every(x=>x.kind!=='working'||x.status==='pending')&&q.sets.find(x=>x.kind==='working').target.load>0);
+    assert.ok(other,'another lift with a weight to work from');
+    {
+        for(const x of other.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+        const t=other.sets.find(x=>x.kind==='working');
+        w=await ask('logSet',{rowId:t.rowId,load:t.target.load,reps:t.target.reps+2,rir:t.target.rir+3});
+        const up=await ask('workoutAdvice',{slotId:other.slotId});
+        assert.equal(up.status,'advice_ready',JSON.stringify(up));
+        assert.ok(up.live.to.load>up.live.from.load||up.live.to.reps>up.live.from.reps,JSON.stringify(up.live));
+        assert.match(up.live.why,/^Your last set beat its reps with more in reserve than planned/);
+    }
 });
 
 test('the live logger keeps a lift\'s pinned note and the workout\'s note',{timeout:900000},async()=>{
@@ -1058,6 +1071,39 @@ test('a missed bodyweight set holds bodyweight, and the next workouts start',{ti
     assert.ok(planks.length>=6,JSON.stringify(planks));
     // Still bodyweight, still the plan's reps: nothing lighter to move to.
     assert.ok(planks.every(p=>p.load===0&&p.reps===20),JSON.stringify(planks));
+});
+
+test('a weighted plank done with added weight still lets the next workouts start',{timeout:1200000},async()=>{
+    // The UI developer's report: full body, 3 days, 60 minutes, 4 weeks, with
+    // the planks at 10 lb and the planned reps at RIR 2. Week 2's first day
+    // wouldn't open.
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,minutes:60,
+        equipment:['barbell','rack','bench','dumbbell'],phases:[{phase:'hypertrophy_accumulation',weeks:4}]})).status,'transaction_committed');
+    const planks=[];
+    for(let n=0;n<7;n++){
+        let w=await ask('startWorkout',{});
+        assert.equal(w.status,'workout_ready','workout '+(n+1)+' '+JSON.stringify(w).slice(0,300));
+        for(const e of w.exercises)for(const x of e.sets){
+            if(x.kind!=='working'){w=await ask('skipSet',{rowId:x.rowId});continue;}
+            const cur=w.exercises.find(q=>q.slotId===e.slotId).sets.find(q=>q.rowId===x.rowId);
+            const plank=e.exerciseId==='weighted-plank';
+            if(plank)planks.push({workout:n+1,...cur.target});
+            // A lift with no weight yet takes the first one the gym makes.
+            let r;
+            for(const load of plank?[10,0]:[cur.start?.load??cur.target.load,50,45,40,35,30,25,20,15,10].filter(v=>v!=null)){
+                r=await ask('logSet',{rowId:x.rowId,load,reps:cur.target.reps,rir:cur.target.rir});
+                if(r.status==='workout_ready'){if(plank)planks.at(-1).logged=load;break;}
+            }
+            assert.equal(r.status,'workout_ready',e.exerciseId+" "+JSON.stringify(cur).slice(0,400)+JSON.stringify(r).slice(0,200));w=r;
+        }
+        assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    }
+    assert.ok(planks.some(p=>p.logged===10),'some planks logged with 10 lb '+JSON.stringify(planks));
+    // The program prescribes bodyweight; added weight is the lifter's own.
+    assert.ok(planks.every(p=>p.load===0),JSON.stringify(planks));
 });
 
 test('an extra set on a full day is logged as extra work, and the program is unchanged',{timeout:900000},async()=>{
@@ -1149,14 +1195,30 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     assert.equal(await ask('workoutReviews'),null,'no program, nothing to switch');
     assert.equal((await ask('setWorkoutReviews',{rest:true})).reason,'NO_PROGRAM');
     assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,rest:false});
+    // Next-set coaching starts on; lighter weights under double progression start off.
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
     const days=async()=>(await ask('planWeeks')).weeks.map(w=>w.days.map(d=>d.preview)),before=await days();
-    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:false,rest:true});
-    assert.equal((await ask('setWorkoutReviews',{nextSet:true})).status,'workout_reviews_changed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,rest:true},'each switch leaves the other alone');
+    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:true,lighter:false,rest:true});
+    assert.equal((await ask('setWorkoutReviews',{lighter:true})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:true,rest:true},'each switch leaves the others alone');
+    assert.equal((await ask('setWorkoutReviews',{nextSet:false,lighter:false})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,lighter:false,rest:true});
     assert.deepEqual(await days(),before,'the program itself stays the same');
     assert.equal((await ask('setWorkoutReviews',{nextSet:'yes'})).reason,'EXPLICIT_ANSWER_REQUIRED');
     assert.equal((await ask('startWorkout',{})).status,'workout_ready');
     const locked=await ask('setWorkoutReviews',{rest:false});
     assert.equal(locked.status,'workout_reviews_not_changed');assert.equal(locked.reason,'ACTIVE_WORKOUT_LOCK');
+    // Mid-week, with no workout running, the switch still works.
+    let w=await ask('workout');
+    for(const e of w.exercises)for(const x of e.sets){
+        const cur=(w.exercises.find(q=>q.slotId===e.slotId)?.sets??[]).find(q=>q.rowId===x.rowId);
+        if(!cur||cur.status!=='pending')continue;
+        let r;for(const load of [cur.start?.load??cur.target.load,50,45,40,35,30,25,20,15,10,0].filter(v=>v!=null)){
+            r=await ask('logSet',{rowId:x.rowId,load,reps:cur.target.reps,rir:cur.target.rir});if(r.status==='workout_ready')break;}
+        if(r.status==='workout_ready')w=r;else w=await ask('skipSet',{rowId:x.rowId});
+    }
+    assert.equal((await ask('finishWorkout')).status,'workout_finished');
+    const mid=await ask('setWorkoutReviews',{nextSet:true,rest:false});
+    assert.equal(mid.status,'workout_reviews_changed',JSON.stringify(mid));
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
 });

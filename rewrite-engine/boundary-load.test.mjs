@@ -308,8 +308,13 @@ test('a bodyweight lift short of a changed target holds bodyweight at the new re
     assert.deepEqual(r.targets.map(t=>[t.load,t.reps,t.rir]),[[0,20,1],[0,20,1],[0,20,1]]);
     assert.equal(r.evidence.bodyweightBelowTarget,true);
     assert.equal(r.evidence.intensificationEligible,false);
-    // Added load on a bodyweight lift is still refused.
+    // Weight the lifter added on their own: the plan stays at bodyweight.
     const loaded=receipt(plank,[10,10],20,2);
+    const held=reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[loaded]),
+        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'});
+    assert.equal(held.status,'progression_review',JSON.stringify(held));
+    assert.ok(held.targets.every(t=>t.load===0&&t.reps===20&&t.rir===1),JSON.stringify(held.targets));
+    // A bodyweight lift still can't be given a weight the plan doesn't have.
     assert.equal(reviewBoundaryLoads({...req(context('hypertrophy_accumulation',3,[20,20],1,'ladder'),[loaded]),
-        inventory:bw,loadingMode:'bodyweight',role:'hypertrophy_isolation'}).reason,'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
+        inventory:{kind:'exact',unit:'lb',loads:[0,10]},loadingMode:'bodyweight',role:'hypertrophy_isolation'}).reason,'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
 });

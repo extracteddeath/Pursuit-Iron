@@ -149,16 +149,20 @@ class EngineLiveTest {
       assertEquals(WorkoutReviews(nextSet = false, rest = true), engine.workoutReviews())
       assertNull(engine.setWorkoutReviews(nextSet = true))
       assertEquals(WorkoutReviews(nextSet = true, rest = true), engine.workoutReviews())
-      // One workout the way the lifter does it: [reps] on every set, at the weight the engine fills in.
+      // The next workout at the engine's weights, or 50 lb where it has none yet. Bodyweight lifts stay at 0.
       suspend fun exercises(): List<WorkoutExercise> {
         val today = engine.today()
-        val preview = engine.previewWorkout()!!
-        return PursuitUiState().let { it.copy(enginePlans = mapOf(it.activeProgramId to today.program!!.planId!!)) }.withEngineToday(today).workoutExercises.map { EngineTargets.apply(it, preview[it.id]) }
+        val preview = checkNotNull(engine.previewWorkout()) { "the engine has no next workout" }
+        return PursuitUiState().let { it.copy(enginePlans = mapOf(it.activeProgramId to today.program!!.planId!!)) }.withEngineToday(today).workoutExercises.map { ex ->
+          val planned = preview[ex.id]
+          val free = planned?.sets?.firstOrNull()?.load == 0.0
+          EngineTargets.apply(ex, planned).let { e -> e.copy(sets = e.sets.map { if (free || it.load > 0) it else it.withLoad(50.0) }) }
+        }
       }
       repeat(3) {
         val live = EngineLive()
         var now = exercises()
-        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.withLoad(if (s.load > 0) s.load else 50.0).copy(reps = 10, rir = 2, rirRated = true, isLogged = true) }) }
+        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.copy(reps = if (s.load > 0) 10 else s.reps, rir = 2, rirRated = true, isLogged = true) }) }
         val done = live.sync(engine, now, null)
         assertTrue(done.toString(), done.complete)
         assertNull(engine.finishLive())
@@ -167,8 +171,8 @@ class EngineLiveTest {
       var now = exercises()
       var found: Pair<Int, WorkoutAdvice>? = null
       for (i in now.indices) {
-        if (now[i].sets.size < 3) continue
-        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.withLoad(if (s.load > 0) s.load else 50.0).copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
+        if (now[i].sets.size < 3 || now[i].sets[0].load == 0.0) continue
+        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
         val sync = live.sync(engine, now, null)
         val advice = engine.workoutAdvice(sync.slots.getValue(now[i].id)) ?: continue
         if (advice.nextSet == null) continue

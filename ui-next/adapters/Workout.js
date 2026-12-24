@@ -15,6 +15,7 @@ import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
 import {LiftInfo} from '../layouts/LiftInfo.js';
+import {Lineup} from '../layouts/Lineup.js';
 import {warmupStock} from '../models/lift-info.mjs';
 import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
 import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
@@ -273,7 +274,8 @@ export class WorkoutAdapter extends Adapter{
         // old planned target. Preserve the other fields and reported effort.
         if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
         // The shared prefill (rewrite-engine/logger-prefill.mjs), as Android's logger has it.
-        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals);
+        const f=loggerPrefill(row,this.active?.rows??[],this.wv?.previousActuals,
+            (this.wv?.actualEntryStock?.bySlotId?.[row.identity?.slotId]?.loads??[]).map(x=>x/100));
         return {w:f.load==null?'':num(f.load),r:String(f.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
@@ -611,7 +613,8 @@ export class WorkoutAdapter extends Adapter{
             restPlus:()=>void adjust(15),restMinus:()=>void adjust(-15),skipRest:()=>void adjust(0,true),
             restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
             snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undoOn:!!(snackOn&&st.snack.fn),undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
-            lineup:st.lineup,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
+            // The lineup is drawn by layouts/Lineup.js (drag to reorder); see overlay().
+            lineup:false,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
             lineList:list.map((e,p)=>({i:p+1,n:e.n,cnt:exDone(e)+'/'+exWork(e),st:p===pos?'current':(exWork(e)&&exDone(e)===exWork(e)?'done':(exDone(e)?'started':'up next')),
                 bg:p===pos?'var(--pc)':'var(--s)',go:()=>{go(p);this.setState({lineup:false});},
                 up:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:-1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
@@ -1212,8 +1215,39 @@ export class WorkoutAdapter extends Adapter{
             mus:V?.infoMus??[],equip:V?.equipTxt||(custom?'Custom exercise':''),pin:pins[0]?.text??'',
             openPin:leave(()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''})),openNotes:leave(()=>this.setState({sheet:'notes',ret:null}))};
     }
+    // Today's lifts for the lineup sheet. A lift moves while none of its sets is
+    // done; the engine still has the last word on each step.
+    lineupProps(){
+        const list=this.model(),pos=this.state.pos??0;
+        const work=e=>e.rows.filter(r=>r.kind==='working'),done=e=>work(e).filter(r=>r.status!=='pending').length;
+        return {busy:!!this.state.moving,
+            items:list.map((e,i)=>({key:e.slotId,name:e.n,count:done(e)+'/'+work(e).length,
+                state:i===pos?'current':work(e).length&&done(e)===work(e).length?'done':done(e)?'started':'next',
+                status:i===pos?'Now':work(e).length&&done(e)===work(e).length?'Done':done(e)?'Started':'Up next',
+                movable:e.rows.every(r=>r.status==='pending'),pairable:i>0&&e.rows.every(r=>r.status==='pending')})),
+            onClose:()=>this.setState({lineup:false}),
+            onGo:i=>{this.setState({lineup:false,pos:i});},
+            onPair:i=>{const e=list[i];void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);});},
+            onMove:(from,to)=>void this.moveLift(list[from].slotId,to-from)};
+    }
+    // A drag of several places is that many one-step moves; it stops at the
+    // first the engine refuses and says so.
+    async moveLift(slotId,steps){
+        if(!steps||this.state.moving)return;
+        this.setState({moving:true});
+        try{
+            for(let k=0;k<Math.abs(steps);k++){
+                const r=await this.ev('reorder_live_exercises',{exerciseOrder:{slotId,direction:Math.sign(steps)}});
+                if(r?.status!=='training_ready'){
+                    if(r?.status!=='busy')this.snack(k?'Moved '+k+(k===1?' place':' places')+'. The next lift keeps its place.':'That lift keeps its place: it’s started, or part of a pair or scheme.');
+                    break;
+                }
+            }
+        }finally{this.setState({moving:false});}
+    }
     overlay(){
         const a=this.active,p=this.state.prog;if(!a)return null;
+        if(this.state.lineup&&!p)return h(Lineup,this.lineupProps());
         if(this.state.info&&!p){
             const ex=this.model().find(e=>e.slotId===this.state.info.slotId);
             if(ex)return h(LiftInfo,this.infoProps(ex));

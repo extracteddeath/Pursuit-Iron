@@ -119,7 +119,7 @@ export class CoachProposalAdapter extends Adapter{
         const perms=[...new Set((t?.changes??[]).map(c=>c.permission))];
         const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>['high','specialization','primary'].includes(v)).map(([k])=>(LABEL[k]??k)+' priority');
         const out=p?.plan?.preferences?.excludedExerciseIds??[],excl=out.length>4?[out.length+' exercises left out']:out.map(id=>'No '+exerciseName(scr,id));
-        const ev=a?.planId===p?.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
+        const ev=a&&p&&a.planId===p.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
         const total=k=>ev.length&&ev.every(e=>Number.isSafeInteger(e[k])&&e[k]>=0)?ev.reduce((n,e)=>n+e[k],0):null;
         const misses=total('hardMisses'),planned=total('planned'),done=total('performed'),comparable=total('comparable');
         const dc=r?.decisionContext;

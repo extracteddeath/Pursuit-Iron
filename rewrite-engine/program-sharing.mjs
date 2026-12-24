@@ -23,6 +23,7 @@ const phases=['foundation','hypertrophy_accumulation','mixed_accumulation','stre
 const portableIntents=new Set([...CUSTOM_DAY_INTENTS,...Object.values(AUTOMATIC_TOPOLOGIES).flatMap(counts=>Object.values(counts).flat())]);
 const roles=['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation'];
 const methods=['double','dynamic','linear','ladder','e1rm'];
+export const WRITTEN_REPS=30;
 const encoder=new TextEncoder();
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const bytesToBase64=bytes=>{
@@ -101,7 +102,9 @@ function validatePayload(payload,catalog,context=null){
             if(!ex)return fail('SHARED_EXERCISE_MAPPING_REQUIRED',e.exerciseId);
             if((e.method==='percentage'||Object.hasOwn(e,'percentage'))&&!portablePercentage(e,payload.phase,context,ex))return fail('SHARED_PERCENTAGE_REVIEW_REQUIRED',e.exerciseId);
             if(Object.hasOwn(e,'technique')&&!portableTechnique(e,payload.phase,ex))return fail('SHARED_TECHNIQUE_REVIEW_REQUIRED',e.exerciseId);
-            if(!Array.isArray(ex.practicalReps)||e.reps[0]<ex.practicalReps[0]||e.reps[1]>ex.practicalReps[1]||
+            // The catalog's rep range guides what the engine picks. Someone who
+            // wrote their own program decides for themselves.
+            if(!Array.isArray(ex.practicalReps)||e.reps[1]>Math.max(WRITTEN_REPS,ex.practicalReps[1])||
                 e.repFlex&&(e.repFlex.min<ex.practicalReps[0]||e.repFlex.max>ex.practicalReps[1]||
                     !fields(e.repFlex,['policyVersion','min','max']))||
                 e.role.endsWith('_strength')&&!ex.flags?.compound||
@@ -404,6 +407,11 @@ async function encodeCycle(payload){
     if(bytes.length>cycleMaxBytes)return fail('SHARED_CYCLE_TOO_LARGE');
     const hash=await digest(bytes);
     return {status:'shared_cycle_encoded',code:(payload.format===specializedPolicy?specializedPrefix:cyclePrefix)+bytesToBase64(bytes)+'.'+hash,sourceFingerprint:hash};
+}
+// A payload written by the app itself (hand-program.mjs), checked as an import is.
+export async function encodeSharedCycle(payload){
+    const checked=validateCyclePayload(payload);
+    return checked.status==='shared_cycle_payload_ready'?encodeCycle(payload):checked;
 }
 export async function exportSharedCycle(plan,title='Shared cycle',{includeSpecialized=false}={}){
     try{

@@ -37,6 +37,21 @@ export class GymsAdapter extends Adapter{
         if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status)){this.snack('Not changed · '+words(a?.reason));return false;}
         await this.load();if(msg)this.snack(msg);return true;
     }
+    // The New gym sheet. The first gym becomes the default one.
+    newGymVals(reg){
+        const st=this.state,set=o=>this.setState(o),taken=label=>reg.gyms.some(g=>g.label.trim().toLowerCase()===label.trim().toLowerCase());
+        return {
+            // New gym: blank stock; its equipment comes from a preset or from scratch.
+            adding:st.adding,openAdd:()=>set({adding:true,newName:'',preset:'full'}),closeAdd:()=>set({adding:false}),
+            newName:st.newName,setNewName:e=>set({newName:e.target.value}),
+            presets:[...Object.entries(EQUIPMENT_PRESETS).map(([k,p])=>({k,label:p.label,sub:k==='full'?'Everything on; turn off what it lacks':GEAR_PRESETS[k].length+' items'})),
+                {k:'none',label:'Start empty',sub:'Pick equipment after it is created'}].map(p=>({...p,on:st.preset===p.k,pick:()=>set({preset:p.k})})),
+            createGym:()=>{const n=st.newName.trim();if(!n||n.length>80)return;if(taken(n)){this.snack('Another gym already uses that name.');return;}
+                const id='gym-'+Date.now().toString(36);
+                void this.commit((gs,setDef)=>{if(!gs.length)setDef(id);gs.push({id,label:n,active:true,equipment:storedEquipment(GEAR_PRESETS[st.preset]??[]),stocks:[],movements:[]});},
+                    'Added '+n).then(ok=>{if(ok)set({adding:false,gym:id,name:null});});},
+        };
+    }
     // Gym-level setup values for layouts/Gyms.js.
     setupVals(reg,gym,gi){
         const st=this.state,set=o=>this.setState(o),busy=this.busy,isDef=gym.id===reg.defaultGymId;
@@ -66,15 +81,7 @@ export class GymsAdapter extends Adapter{
             noRack:on.has('barbell')&&!on.has('rack'),
             inventory:()=>this.ctx.go('Inventory',{gym:gym.id}),lifts:()=>this.ctx.go('GymEditor',{gym:gym.id}),
             liftCount:gym.movements.length,stockCount:gym.stocks.length,
-            // New gym: blank stock; its equipment comes from a preset or from scratch.
-            adding:st.adding,openAdd:()=>set({adding:true,newName:'',preset:'full'}),closeAdd:()=>set({adding:false}),
-            newName:st.newName,setNewName:e=>set({newName:e.target.value}),
-            presets:[...Object.entries(EQUIPMENT_PRESETS).map(([k,p])=>({k,label:p.label,sub:k==='full'?'Everything on; turn off what it lacks':GEAR_PRESETS[k].length+' items'})),
-                {k:'none',label:'Start empty',sub:'Pick equipment after it is created'}].map(p=>({...p,on:st.preset===p.k,pick:()=>set({preset:p.k})})),
-            createGym:()=>{const n=st.newName.trim();if(!n||n.length>80)return;if(taken(n)){this.snack('Another gym already uses that name.');return;}
-                const id='gym-'+Date.now().toString(36);
-                void this.commit(gs=>{gs.push({id,label:n,active:true,equipment:storedEquipment(GEAR_PRESETS[st.preset]??[]),stocks:[],movements:[]});},
-                    'Added '+n).then(ok=>{if(ok)set({adding:false,gym:id,name:null});});},
+            ...this.newGymVals(reg),
             // Archive keeps history; the default gym can't be archived.
             confirmArchive:st.confirmArchive,askArchive:()=>{if(isDef){this.snack('Make another gym the default before archiving this one.');return;}set({confirmArchive:true});},
             cancelArchive:()=>set({confirmArchive:false}),
@@ -89,6 +96,7 @@ export class GymsAdapter extends Adapter{
         if(!reg)return {gyms:[],units:[],bars:[],plates:[],machines:[],grids:[],maxLoad:'—',defTxt:this.err?'Unavailable':'Loading…',defFg:'var(--osv)'};
         const gi=Math.max(0,reg.gyms.findIndex(g=>g.id===(st.gym??reg.defaultGymId)));
         const gym=reg.gyms[gi];
+        if(!gym)return {gyms:[],units:[],bars:[],plates:[],machines:[],grids:[],maxLoad:'—',defTxt:'No gym yet',defFg:'var(--osv)',noGym:true,busy:this.busy,...this.newGymVals(reg)};
         const barStock=gym.stocks.find(s=>s.inventory?.kind==='barbell');
         const unit=barStock?.inventory.unit??gym.stocks[0]?.inventory?.unit??'lb';
         const pairs=barStock?.inventory.platePairs??[];

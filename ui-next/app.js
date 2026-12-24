@@ -14,6 +14,7 @@ import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
+import {queueSession} from './models/session-queue.mjs';
 import {ProgramEditorScreen} from './screens/program-editor.js';
 import {HandProgramScreen} from './screens/hand-program.js';
 import {BuilderEquipmentScreen} from './screens/builder-equipment.js';
@@ -21,8 +22,7 @@ import {ShareScreen} from './screens/share.js';
 import {CycleEditorScreen} from './screens/cycle-editor.js';
 import {builderCycleDefaults} from './adapters/Builder.js';
 import {StrengthScreen} from './screens/strength.js';
-import {LibraryScreen} from './screens/library.js';
-import {BoardView} from './board.js';
+import {BoardView,loadBoard} from './board.js';
 import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
@@ -77,7 +77,26 @@ function useAppUpdate(){
     return {ready:!!worker,applying,apply};
 }
 
-export function NextApp({session,initial,initialRoute}){
+// The tabs a lifter opens next: their numbers and code are fetched once the
+// first screen has settled, so they open complete.
+const NEXT_TABS=['You','Progress','Exercises'];
+function useTabsAhead(session,screen,ready){
+    const key=ready?JSON.stringify([screen?.workspaceRevision,screen?.selectedPlanId]):null;
+    useEffect(()=>{
+        if(!key)return;let live=true;
+        const t=setTimeout(async()=>{
+            loadBoard('Plan').catch(()=>{});
+            for(const name of NEXT_TABS){
+                loadBoard(name).catch(()=>{});if(!live)return;
+                try{await new ADAPTERS[name]({session:session.ahead,screen,go(){},refresh:async()=>screen,params:{}}).load();}catch{/* the tab reads for itself when opened */}
+            }
+        },1200);
+        return ()=>{live=false;clearTimeout(t);};
+    },[session,key]);
+}
+
+export function NextApp({session:engine,initial,initialRoute}){
+    const session=useMemo(()=>queueSession(engine),[engine]);
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const theme=usePalette(),wide=useWide(),update=useAppUpdate();
@@ -85,8 +104,10 @@ export function NextApp({session,initial,initialRoute}){
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
     // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
     // recovery in flight). Retry for a few seconds instead of rendering an empty screen.
-    const refresh=useCallback(async()=>{let s;
-        for(let i=0;i<40;i++){s=await session.read();if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
+    // Moving between screens shows the screen just read and checks it once the new one
+    // has its numbers; any other refresh reads again first.
+    const refresh=useCallback(async moved=>{let s;
+        for(let i=0;i<40;i++){s=await session.read(moved===true?{check:true}:{fresh:true});if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
         screenRef.current=s;setScreen(s);return s;},[session]);
     const quickStartRef=useRef(null);
     const go=useCallback((name,params={})=>{
@@ -102,7 +123,7 @@ export function NextApp({session,initial,initialRoute}){
         }
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
-        void refresh();
+        void refresh(true);
     },[refresh]);
     // Start goes straight into the workout. A lift with no history has no
     // weight yet: it is picked during the workout from the rep and RIR
@@ -137,6 +158,7 @@ export function NextApp({session,initial,initialRoute}){
     quickStartRef.current=quickStart;
     useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
     const {route,params}=nav;
+    useTabsAhead(session,screen,!!screen?.view?.plan&&!screen.selectionLocked&&route!=='Workout');
     const ctx=useMemo(()=>({session,screen,go,refresh,wide,params,toast:setSnack}),[session,screen,go,refresh,wide,params]);
     let body,chrome=false;
     // First run: no saved program at all → onboarding instead of Today.
@@ -149,7 +171,6 @@ export function NextApp({session,initial,initialRoute}){
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
-    else if(route==='LibraryManage')body=h(LibraryScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
     else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh,onRewrite:()=>go('HandProgram',{edit:'1'})});
     else if(route==='HandProgram')body=h(HandProgramScreen,{key:params.edit?'edit':'new',session,screen,params,onBack:()=>go('back'),

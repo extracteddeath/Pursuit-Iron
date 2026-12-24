@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-I6ZJIF6W.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-YKNSI35J.js"
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-IFH2N53K.js",
+    "ui-next/mount.mjs": "modules/bundle/chunk-P3VM2GNJ.js"
   },
   "inputs": {
-    "files": 512,
-    "aggregate": "79dd8d8ca087662dc083e88e11581a6e20900f827f6ac4ce83b090e646f7d716"
+    "files": 514,
+    "aggregate": "0e2c49f9c620f8a9603d8687493cb6b6d9d28c2f8cf4c84de6442944a4cb8c8c"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -471,6 +471,7 @@
     "ui-next/layouts/Gyms.js",
     "ui-next/layouts/LiftInfo.js",
     "ui-next/layouts/Lineup.js",
+    "ui-next/layouts/ProgramSwitcher.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",
     "ui-next/layouts/parts.js",
@@ -494,10 +495,12 @@
     "ui-next/models/plan-undo.mjs",
     "ui-next/models/prep.mjs",
     "ui-next/models/program-editor-draft.mjs",
+    "ui-next/models/programs.mjs",
     "ui-next/models/progression-sheet.mjs",
     "ui-next/models/recap-history.mjs",
     "ui-next/models/recap-volume.mjs",
     "ui-next/models/routes.mjs",
+    "ui-next/models/session-queue.mjs",
     "ui-next/models/strength-lifts.mjs",
     "ui-next/models/strength-values.mjs",
     "ui-next/models/today.mjs",
@@ -510,7 +513,6 @@
     "ui-next/screens/gym-loads.js",
     "ui-next/screens/hand-program.js",
     "ui-next/screens/hold-timer.js",
-    "ui-next/screens/library.js",
     "ui-next/screens/peak.js",
     "ui-next/screens/prep.js",
     "ui-next/screens/program-editor.js",

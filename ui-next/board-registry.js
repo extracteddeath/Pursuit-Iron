@@ -140,6 +140,7 @@ export const LAYOUT_MODULES={
     Gyms:()=>import('./layouts/Gyms.js'),
     LiftInfo:()=>import('./layouts/LiftInfo.js'),
     Lineup:()=>import('./layouts/Lineup.js'),
+    ProgramSwitcher:()=>import('./layouts/ProgramSwitcher.js'),
     Progress:()=>import('./layouts/Progress.js'),
     You:()=>import('./layouts/You.js')
 };

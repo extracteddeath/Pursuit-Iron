@@ -155,7 +155,7 @@ class EngineLiveTest {
         val preview = checkNotNull(engine.previewWorkout()) { "the engine has no next workout" }
         return PursuitUiState().let { it.copy(enginePlans = mapOf(it.activeProgramId to today.program!!.planId!!)) }.withEngineToday(today).workoutExercises.map { ex ->
           val planned = preview[ex.id]
-          val free = planned?.sets?.firstOrNull()?.load == 0.0
+          val free = planned?.firstOrNull()?.load == 0.0
           EngineTargets.apply(ex, planned).let { e -> e.copy(sets = e.sets.map { if (free || it.load > 0) it else it.withLoad(50.0) }) }
         }
       }

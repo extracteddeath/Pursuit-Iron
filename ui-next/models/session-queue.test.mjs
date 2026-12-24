@@ -45,7 +45,7 @@ test('the day changing asks again',async()=>{
 });
 test('data changed outside this window: the first stale answer clears what is remembered',async()=>{
     const s=fake(),q=queueSession(s);assert.equal((await q.read()).workspaceRevision,1);await q.readHistory({workspaceRevision:1});
-    s.elsewhere();
+    s.elsewhere();assert.equal((await q.read({fresh:true})).workspaceRevision,2,'a refresh always reads');s.elsewhere();
     assert.equal((await q.readGymDashboard({workspaceRevision:1})).reason,'VIEW_STALE');
-    assert.equal((await q.read()).workspaceRevision,2);assert.equal((await q.readHistory({workspaceRevision:2})).revision,2);
+    assert.equal((await q.read()).workspaceRevision,3);assert.equal((await q.readHistory({workspaceRevision:3})).revision,3);
 });

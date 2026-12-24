@@ -47,7 +47,8 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
         return value;
     };
     const wrap=(name,fn,ahead)=>{
-        if(name==='read')return ()=>read(ahead?2:1);
+        // read({fresh:true}) is an outright refresh: never the remembered screen.
+        if(name==='read')return o=>{if(o?.fresh===true&&!ahead)screen=null;return read(ahead?2:1);};
         if(DIRECT.test(name))return (...a)=>fn.apply(session,a);
         if(VIEWS.has(name))return (...a)=>view(name,a,ahead?2:1);
         if(ahead)return async()=>({status:'read_ahead_only',reason:'READ_AHEAD_ONLY'});

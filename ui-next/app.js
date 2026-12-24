@@ -104,8 +104,9 @@ export function NextApp({session:engine,initial,initialRoute}){
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
     // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
     // recovery in flight). Retry for a few seconds instead of rendering an empty screen.
-    const refresh=useCallback(async()=>{let s;
-        for(let i=0;i<40;i++){s=await session.read();if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
+    // Moving between screens may use the screen just read; any other refresh reads again.
+    const refresh=useCallback(async remembered=>{let s;
+        for(let i=0;i<40;i++){s=await session.read({fresh:remembered!==true});if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
         screenRef.current=s;setScreen(s);return s;},[session]);
     const quickStartRef=useRef(null);
     const go=useCallback((name,params={})=>{
@@ -121,7 +122,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         }
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
-        void refresh();
+        void refresh(true);
     },[refresh]);
     // Start goes straight into the workout. A lift with no history has no
     // weight yet: it is picked during the workout from the rep and RIR

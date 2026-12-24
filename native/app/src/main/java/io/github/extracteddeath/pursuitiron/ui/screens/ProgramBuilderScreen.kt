@@ -137,6 +137,9 @@ fun ProgramBuilderScreen(
     onGuide: () -> Unit,
     /** Shows the cycle review for another week (index), or by Groups / Heads. */
     onReviewWeek: (Int, Boolean) -> Unit = { _, _ -> },
+    /** The other ways to make a program; null during setup, which has its own. */
+    onBuildByHand: (() -> Unit)? = null,
+    onOpenTemplates: (() -> Unit)? = null,
     finalCtaLabel: String = "Create & Activate",
     footerNote: String = "Cycle setup saves on this device",
     modifier: Modifier = Modifier,
@@ -415,6 +418,7 @@ fun ProgramBuilderScreen(
                                     },
                                 )
                             }
+                            if (onBuildByHand != null && onOpenTemplates != null) item { OtherWaysToBuild(onBuildByHand, onOpenTemplates) }
                             if (draft.mode == ProgramMode.TrainingCycle) {
                                 item {
                                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

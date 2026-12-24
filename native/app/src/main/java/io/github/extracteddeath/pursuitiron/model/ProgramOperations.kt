@@ -18,6 +18,7 @@ data class ProgramChange(val day: String, val text: String)
 object ProgramOperations {
     /** The program rebuilt from its own settings, keeping its identity and place in the cycle. */
     fun refreshed(program: TrainingProgram): TrainingProgram {
+        if (program.handWritten) return program
         val customPreset = ProgramCatalog.cyclePresets.firstOrNull { it.isCustom }?.id
         val draft = BuilderDraft(
             name = program.name,

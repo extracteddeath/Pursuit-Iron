@@ -138,7 +138,9 @@ import io.github.extracteddeath.pursuitiron.ui.screens.PinnedSetupSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
+import iron.shared.HandDraft
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgressScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgressionPickerSheet
@@ -606,9 +608,26 @@ fun PursuitIronRoot(
                         onSave = viewModel::saveBuiltProgram,
                         enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                         onPreview = viewModel::previewBuilder,
-                onReviewWeek = viewModel::reviewWeek,
+                        onReviewWeek = viewModel::reviewWeek,
+                        onBuildByHand = { viewModel.openHandProgram(edit = false) },
+                        onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
                         guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
                         onGuide = viewModel::guideBuilder,
+                    )
+
+                    ActiveOverlay.HandProgram -> HandProgramScreen(
+                        // Saving clears the draft while this screen is still leaving.
+                        draft = uiState.handDraft ?: remember { HandDraft() },
+                        state = viewModel.hand.collectAsStateWithLifecycle().value,
+                        gym = uiState.activeGym,
+                        workoutOpen = uiState.hasActiveWorkout,
+                        onBack = viewModel::closeOverlay,
+                        onChange = viewModel::updateHandDraft,
+                        onAdd = viewModel::addHandLift,
+                        onSwap = viewModel::swapHandLift,
+                        onKeepGoing = viewModel::keepHandDraft,
+                        onStartOver = viewModel::handStartOver,
+                        onSave = viewModel::saveHandProgram,
                     )
 
                     ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(
@@ -1122,10 +1141,8 @@ fun PursuitIronRoot(
                 viewModel.openProgramSwitcher(false)
                 viewModel.openOverlay(ActiveOverlay.ProgramTemplates)
             },
-            onEditActive = {
-                viewModel.openProgramSwitcher(false)
-                viewModel.openOverlay(ActiveOverlay.ProgramEditor)
-            },
+            onChangeAnything = { viewModel.openHandProgram(edit = true) },
+            onDelete = viewModel::deleteProgram,
             onDismiss = { viewModel.openProgramSwitcher(false) },
         )
     }

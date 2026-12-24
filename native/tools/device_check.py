@@ -499,6 +499,40 @@ print(f'-- next-set coaching after a restart: {on}', flush=True)
 if on != 'false':
     problems.append(f'next-set coaching after a restart: {on}')
 
+# Create a program holds every way to make one. One written by hand is saved as
+# typed, becomes the current program, and can be deleted and brought back.
+back(); tap(TABS['plan'])
+tap('#plan_edit_split_menu_button')
+shot('plan-menu')
+tap('#plan_split_new', settle=6)
+shot('create-a-program')
+if tap('#builder_by_hand', settle=5):
+    shot('by-hand-empty')
+    tap('#hand_save_button', settle=8)
+    shot('by-hand-not-ready')
+    tap('#hand_name'); adb('shell', 'input', 'text', 'SekuFit'); back()
+    tap('#hand_add_lifts', settle=4)
+    tap('#hand_search'); adb('shell', 'input', 'text', 'leg%sextension'); back()
+    tap('#hand_pick_leg_extension', settle=5)
+    shot('by-hand-picker')
+    tap('#hand_picker_done')
+    if tap('#hand_lift_leg_extension', scroll=4, settle=3):
+        tap('#hand_sets_plus')
+        shot('by-hand-lift')
+        tap('#hand_lift_done', scroll=4)
+    tap('#hand_save_button', settle=30)
+    shot('by-hand-saved')
+    expect('the program written by hand is current', 'SekuFit', 'Leg Extension')
+    tap('#plan_program_switcher_card', scroll=0, settle=4)
+    shot('your-programs')
+    tap('#switcher_delete_hand_.*', settle=3)
+    shot('delete')
+    tap('#switcher_delete_confirm', settle=3)
+    tap('Undo', settle=12)
+    back()
+    shot('delete-undone')
+    alive('programs by hand')
+
 crash = adb('logcat', '-d', '-b', 'crash')
 if APP in crash:
     problems.append('crash in the log')

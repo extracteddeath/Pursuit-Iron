@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.FlowRow
 import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
@@ -127,7 +126,6 @@ fun PlanScreen(
                     savedCount = uiState.savedPrograms.size,
                     onSwitchProgram = onOpenProgramSwitcher,
                     onNewProgram = onOpenProgramBuilder,
-                    onOpenTemplates = onOpenTemplates,
                     onOptimize = onOpenCoachReview,
                     onEditProgram = onOpenProgramEditor,
                 )
@@ -342,13 +340,6 @@ fun PlanScreen(
                 }
 
                 item {
-                    TemplatesAndBuilderPromoCard(
-                        onOpenTemplates = onOpenTemplates,
-                        onOpenBuilder = onOpenProgramBuilder,
-                    )
-                }
-
-                item {
                     ScheduleCard(schedule, onOpenSchedule)
                 }
             }
@@ -363,7 +354,6 @@ private fun PlanTopHeader(
     savedCount: Int,
     onSwitchProgram: () -> Unit,
     onNewProgram: () -> Unit,
-    onOpenTemplates: () -> Unit,
     onEditProgram: () -> Unit,
     onOptimize: () -> Unit,
 ) {
@@ -412,25 +402,19 @@ private fun PlanTopHeader(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     menuActions = listOf(
                         SplitMenuAction(
-                            label = "Switch program",
+                            label = "Your programs",
                             icon = Icons.Filled.UnfoldMore,
                             testTag = "plan_split_switch",
                             onClick = onSwitchProgram,
                         ),
                         SplitMenuAction(
-                            label = "New cycle",
+                            label = "Create a program",
                             icon = Icons.Filled.Add,
                             testTag = "plan_split_new",
                             onClick = onNewProgram,
                         ),
                         SplitMenuAction(
-                            label = "Templates",
-                            icon = Icons.Filled.GridView,
-                            testTag = "plan_split_templates",
-                            onClick = onOpenTemplates,
-                        ),
-                        SplitMenuAction(
-                            label = "Share plan",
+                            label = "Share program",
                             icon = Icons.Filled.Share,
                             testTag = "plan_share_program_button",
                             onClick = {
@@ -513,88 +497,6 @@ private fun PlanTopHeader(
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                }
-            }
-        }
-
-        // Quick Actions: New cycle & Templates
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onNewProgram,
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("plan_new_program_button"),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  New cycle", style = MaterialTheme.typography.labelMedium)
-            }
-            OutlinedButton(
-                onClick = onOpenTemplates,
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("plan_templates_button"),
-            ) {
-                Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  Templates", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TemplatesAndBuilderPromoCard(
-    onOpenTemplates: () -> Unit,
-    onOpenBuilder: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Program library", style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = "Start from proven templates or generate a custom cycle with barbell caps, length pools, bodyweight & superset toggles.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = onOpenTemplates,
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("plan_promo_templates_button"),
-                ) {
-                    Text("Browse templates", style = MaterialTheme.typography.labelMedium)
-                }
-                OutlinedButton(
-                    onClick = onOpenBuilder,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("plan_promo_builder_button"),
-                ) {
-                    Text("Build new", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

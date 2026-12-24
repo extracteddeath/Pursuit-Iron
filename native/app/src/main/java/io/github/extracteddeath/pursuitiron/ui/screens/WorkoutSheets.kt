@@ -443,6 +443,9 @@ fun TodayLineupSheet(
     onAddExercise: () -> Unit = {},
     onSwapExercise: (WorkoutExercise) -> Unit = {},
     onApplyShortSession: (CoachGuardrails.ShortSessionPlan) -> Unit = {},
+    /** The engine planned this workout, so what fits in less time is its answer. */
+    engineWorkout: Boolean = false,
+    preview: iron.shared.SessionPreview? = null,
     onDismiss: () -> Unit,
 ) {
     val extended = LocalPursuitColors.current
@@ -453,9 +456,13 @@ fun TodayLineupSheet(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var itemHeightPx by remember { mutableFloatStateOf(with(density) { 68.dp.toPx() }) }
     var selectedBudgetMinutes by remember { mutableStateOf<Int?>(null) }
-    val shortPlan = remember(exercises, selectedBudgetMinutes) {
-        selectedBudgetMinutes?.let { CoachGuardrails.reviewShortSession(exercises, it) }
+    val shortPlan = remember(exercises, selectedBudgetMinutes, preview) {
+        selectedBudgetMinutes?.let { min ->
+            if (!engineWorkout) CoachGuardrails.reviewShortSession(exercises, min)
+            else preview?.lengths?.find { it.minutes == min }?.let { io.github.extracteddeath.pursuitiron.engine.EngineTargets.shorter(exercises, preview, it) }
+        }
     }
+    val budgets = if (engineWorkout) preview?.lengths.orEmpty().map { it.minutes }.sorted() else listOf(25, 35, 45, 60)
     val latestExercises by rememberUpdatedState(exercises)
     val latestReorder by rememberUpdatedState(onReorderExercise)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -491,8 +498,8 @@ fun TodayLineupSheet(
                 }
             }
 
-            // Wave 3: Short-session time budget trimmer (short-session.mjs)
-            Surface(
+            // Short on time: the engine's shorter versions for its own workout.
+            if (budgets.isNotEmpty()) Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -508,7 +515,7 @@ fun TodayLineupSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(25, 35, 45, 60).forEach { mins ->
+                        budgets.forEach { mins ->
                             FilterChip(
                                 selected = selectedBudgetMinutes == mins,
                                 onClick = {
@@ -522,6 +529,9 @@ fun TodayLineupSheet(
                     }
                     if (shortPlan != null) {
                         val summary = when {
+                            engineWorkout && shortPlan.exceedsBudgetWithProtectedOnly -> "This workout can't be done in ${shortPlan.maximumMinutes}m."
+                            engineWorkout && shortPlan.omittedSets > 0 ->
+                                "~${shortPlan.originalMinutes}m → ~${shortPlan.estimatedMinutes}m · keeps ${shortPlan.protectedCount} lift(s), leaves out ${shortPlan.omittedSets} set(s). Logged sets stay."
                             shortPlan.exceedsBudgetWithProtectedOnly ->
                                 "Protected lifts alone need ~${shortPlan.estimatedMinutes}m (over ${shortPlan.maximumMinutes}m)."
                             shortPlan.omittedSets > 0 ->
@@ -810,9 +820,6 @@ fun FinishEarlySheet(
     val mins = elapsedSeconds / 60
     val secs = elapsedSeconds % 60
 
-    var quadsRating by remember { mutableStateOf("Good") }
-    var backRating by remember { mutableStateOf("Good") }
-
     ModalBottomSheet(
         onDismissRequest = onKeepGoing,
         sheetState = sheetState,
@@ -861,10 +868,6 @@ fun FinishEarlySheet(
                 }
             }
 
-            Text("HOW DID EACH MUSCLE TAKE IT? Optional", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            MuscleFeedbackRow("Quads", quadsRating) { quadsRating = it }
-            MuscleFeedbackRow("Upper back", backRating) { backRating = it }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -903,44 +906,6 @@ private fun FinishStatTile(value: String, label: String, modifier: Modifier) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(value, style = MonoStatMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-        }
-    }
-}
-
-@Composable
-private fun MuscleFeedbackRow(muscle: String, selected: String, onSelect: (String) -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(muscle, style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Barely", "Good", "Too much").forEach { opt ->
-                    val isSel = selected == opt
-                    Surface(
-                        onClick = { onSelect(opt) },
-                        shape = RoundedCornerShape(50),
-                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Text(
-                            text = opt,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
         }
     }
 }

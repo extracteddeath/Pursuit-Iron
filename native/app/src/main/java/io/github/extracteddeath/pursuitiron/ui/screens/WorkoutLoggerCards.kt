@@ -78,7 +78,8 @@ import io.github.extracteddeath.pursuitiron.model.ProgressionSetAdvice
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
-import io.github.extracteddeath.pursuitiron.model.estimateOneRepMax
+import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
+import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.InlineBarbellPlates
@@ -88,6 +89,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,6 +100,9 @@ internal fun ActiveSetExpandedCard(
     barWeightLbsOverride: Int = exercise.barWeightLbs,
     progressionAdvice: ProgressionSetAdvice? = null,
     recordProfile: LiftRecordProfile? = null,
+    /** In the engine's workout the engine names the record ([engineRecord], null for none), not the phone. */
+    askEngine: Boolean = false,
+    engineRecord: String? = null,
     onOpenCalculators: () -> Unit = {},
     onOpenSetType: () -> Unit,
     onToggleLog: () -> Unit,
@@ -293,7 +298,7 @@ internal fun ActiveSetExpandedCard(
             if (set.type == SetType.TimedHold) {
                 StepperBox(
                     label = if (set.weightLbs == 0) "Load · Bodyweight (lb)" else "Load · lb",
-                    value = "${set.weightLbs}",
+                    value = set.loadText,
                     onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                     onPlus = { haptics.tick(); onAdjustWeight(5) },
                     testTagPrefix = "active_weight",
@@ -303,7 +308,7 @@ internal fun ActiveSetExpandedCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StepperBox(
                         label = "Weight · lb",
-                        value = "${set.weightLbs}",
+                        value = set.loadText,
                         onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                         onPlus = { haptics.tick(); onAdjustWeight(5) },
                         testTagPrefix = "active_weight",
@@ -336,6 +341,7 @@ internal fun ActiveSetExpandedCard(
                 ) {
                     InlineBarbellPlates(
                         totalWeightLbs = set.weightLbs,
+                        exactLoadLbs = set.load,
                         barWeightLbs = barWeightLbsOverride,
                         platePairsOwned = platePairsOwned,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -344,7 +350,7 @@ internal fun ActiveSetExpandedCard(
             }
 
             val totalRepsForE1rm = set.reps + set.restPauseClusters.sum()
-            val liveE1rm = estimateOneRepMax(set.weightLbs, totalRepsForE1rm)
+            val liveE1rm = LoggerSetCard.e1rm(set.load, totalRepsForE1rm)?.roundToInt() ?: 0
 
             // Type-specific middle section
             when (set.type) {
@@ -415,7 +421,7 @@ internal fun ActiveSetExpandedCard(
                                 )
                             }
                             Text(
-                                text = "e1RM $liveE1rm",
+                                text = if (liveE1rm > 0) "e1RM $liveE1rm" else "e1RM —",
                                 style = MonoStatSmall,
                                 color = extended.onAmplifierContainer,
                                 fontWeight = FontWeight.Bold,
@@ -433,14 +439,14 @@ internal fun ActiveSetExpandedCard(
                     }
 
                     // RIR header with live e1RM and live PR badge when load/reps beats a record
-                    val bestE1rm = recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent
+                    val bestE1rm = recordProfile?.bestE1rmLbs ?: 0
                     val heaviest = recordProfile?.heaviestWeightLbs ?: 0
                     val bestAtReps = recordProfile?.bestByRepCount?.get(totalRepsForE1rm)?.weightLbs ?: 0
-                    val livePrLabel = when {
+                    val livePrLabel = if (askEngine) engineRecord else when {
                         set.weightLbs <= 0 || totalRepsForE1rm <= 0 -> null
                         heaviest > 0 && set.weightLbs > heaviest -> "Weight PR"
                         bestAtReps > 0 && set.weightLbs > bestAtReps -> "${totalRepsForE1rm}RM PR"
-                        bestE1rm > 0 && liveE1rm > bestE1rm -> "e1RM PR"
+                        bestE1rm > 0 && PrRecordEngine.estimateE1rm(set.load, totalRepsForE1rm) > bestE1rm -> "e1RM PR"
                         set.isPr -> "PR"
                         else -> null
                     }
@@ -451,7 +457,7 @@ internal fun ActiveSetExpandedCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "RIR",
+                                text = if (set.shownRir == null) "RIR · TAP TO RATE" else "RIR",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -487,7 +493,7 @@ internal fun ActiveSetExpandedCard(
                                     }
                                 }
                                 Text(
-                                    text = "e1RM $liveE1rm lb",
+                                    text = LoggerSetCard.e1rmText(set.load, totalRepsForE1rm),
                                     style = MonoStatSmall,
                                     color = if (livePrLabel != null) extended.amberAccent else MaterialTheme.colorScheme.primary,
                                     fontWeight = if (livePrLabel != null) FontWeight.Bold else FontWeight.Medium,
@@ -497,7 +503,7 @@ internal fun ActiveSetExpandedCard(
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             (0..4).forEach { rir ->
-                                val selected = set.rir == rir
+                                val selected = set.shownRir == rir
                                 val isGoal = set.targetRir == rir
                                 val startRadius by animateDpAsState(
                                     targetValue = if (selected || rir == 0) 22.dp else 8.dp,
@@ -598,7 +604,7 @@ internal fun ActiveSetExpandedCard(
             // Clean quick-fill row (no detached RP button!)
             if (set.type != SetType.TimedHold) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickFillPill("Last ${set.lastReps} × ${set.lastWeightLbs}") { haptics.tick(); onSetExactLoadReps(set.lastWeightLbs, set.lastReps) }
+                    if (set.lastReps > 0) QuickFillPill("Last ${set.lastReps} × ${set.lastWeightLbs}") { haptics.tick(); onSetExactLoadReps(set.lastWeightLbs, set.lastReps) }
                     if (set.weightLbs >= 20) {
                         QuickFillPill("-10% · $backoff10") { haptics.tick(); onSetExactLoadReps(backoff10, set.reps) }
                     }
@@ -940,7 +946,7 @@ internal fun CompactSetRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (showLast) "${set.lastReps} @ ${set.lastWeightLbs}" else set.targetLabel,
+                        text = if (showLast) if (set.lastReps == 0) "First time" else "${set.lastReps} @ ${set.lastWeightLbs}" else set.targetLabel,
                         style = MaterialTheme.typography.titleSmall,
                         color = if (set.isLogged) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -986,7 +992,7 @@ internal fun CompactSetRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            SmallSetBadge("${set.weightLbs}", Modifier.width(SetTableMetrics.weightWidth))
+            SmallSetBadge(set.loadText, Modifier.width(SetTableMetrics.weightWidth))
             Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
             SmallSetBadge(
                 text = if (set.type == SetType.TimedHold) "${set.actualHoldSeconds}s" else "${set.reps}",
@@ -998,7 +1004,7 @@ internal fun CompactSetRow(
                 SetType.WarmUp -> "Wu"
                 SetType.TimedHold -> "T"
                 SetType.ToFailure -> "0"
-                else -> if (set.isLogged) drift.shortBadge else "g${set.targetRir}"
+                else -> if (!set.isLogged) "g${set.targetRir}" else if (set.shownRir == null) "–/${set.targetRir}" else drift.shortBadge
             }
             Surface(
                 modifier = Modifier.width(SetTableMetrics.rirWidth),

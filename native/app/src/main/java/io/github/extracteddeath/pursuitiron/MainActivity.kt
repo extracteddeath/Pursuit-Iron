@@ -7,6 +7,10 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.engine.slotId
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
+import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +53,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
@@ -151,7 +156,11 @@ import io.github.extracteddeath.pursuitiron.ui.screens.YouScreen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
-import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import io.github.extracteddeath.pursuitiron.engine.engineCoach
+import io.github.extracteddeath.pursuitiron.engine.engineSchedule
+import io.github.extracteddeath.pursuitiron.engine.engineWeeks
+import io.github.extracteddeath.pursuitiron.engine.forToday
+import io.github.extracteddeath.pursuitiron.engine.status
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
@@ -163,6 +172,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         io.github.extracteddeath.pursuitiron.ui.theme.AndroidFonts.install()
         enableEdgeToEdge()
+        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         setContent {
             val viewModel = pursuitViewModel
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -172,10 +182,13 @@ class MainActivity : ComponentActivity() {
                 darkTheme = uiState.isDarkTheme,
                 comfortMotion = uiState.comfortMotion,
             ) {
-                PursuitIronRoot(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                )
+                // Test tags double as resource ids, so native/tools/device_check.py can find controls.
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                    PursuitIronRoot(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                    )
+                }
             }
         }
     }
@@ -186,6 +199,12 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         pursuitViewModel.flush()
     }
+}
+
+/** Setup runs outside the app's own frame, so it keeps clear of the status and navigation bars here. */
+@Composable
+private fun SetupFrame(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) { content() }
 }
 
 private data class TabItemSpec(
@@ -233,20 +252,24 @@ fun PursuitIronRoot(
             BackHandler {
                 viewModel.setOnboardingStep(3)
             }
-            ProgramBuilderScreen(
+            SetupFrame { ProgramBuilderScreen(
                 uiState = uiState,
                 onBack = { viewModel.setOnboardingStep(3) },
                 onUpdateDraft = viewModel::updateBuilderDraft,
                 onSave = { viewModel.completeOnboarding(null, null) },
+                enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
+                onPreview = viewModel::previewBuilder,
+                guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
+                onGuide = viewModel::guideBuilder,
                 finalCtaLabel = "Launch Pursuit Iron",
                 footerNote = "Finish setup · edit your cycle anytime in Plan",
-            )
+            ) }
             return
         }
         BackHandler(enabled = uiState.onboardingStep > 0) {
             viewModel.setOnboardingStep(uiState.onboardingStep - 1)
         }
-        OnboardingScreen(
+        SetupFrame { OnboardingScreen(
             uiState = uiState,
             onStepChange = viewModel::setOnboardingStep,
             onSelectPalette = viewModel::selectPalette,
@@ -262,11 +285,12 @@ fun PursuitIronRoot(
             onUpdateDumbbells = viewModel::updateActiveDumbbells,
             onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
             onToggleMachine = viewModel::toggleGymMachine,
+            onApplyGymPreset = viewModel::applyGymPreset,
             onAddCustomMachine = viewModel::addCustomGymMachine,
             onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
             onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
             onSkip = viewModel::skipOnboarding,
-        )
+        ) }
         return
     }
 
@@ -329,6 +353,7 @@ fun PursuitIronRoot(
                         when (currentOverlay) {
                             ActiveOverlay.WorkoutLogger -> WorkoutLoggerScreen(
                                 uiState = uiState,
+                                liveRecord = viewModel::liveRecord,
                                 onCollapse = viewModel::closeOverlay,
                                 onSelectExercise = viewModel::selectWorkoutExercise,
                         onStepExercise = viewModel::stepWorkoutExercise,
@@ -363,6 +388,7 @@ fun PursuitIronRoot(
                         onOpenSwapExercise = { ex ->
                             viewModel.openSwapper(
                                 mode = SwapperMode.SwapInLogger,
+                                workoutExerciseId = ex.id,
                                 sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                                 sourceExerciseName = ex.name,
                             )
@@ -380,6 +406,8 @@ fun PursuitIronRoot(
                         onOpenProgressionRules = { viewModel.openProgressionRulesSheet(true) },
                         onCloseProgressionRules = { viewModel.openProgressionRulesSheet(false) },
                         onSelectProgressionMethod = viewModel::switchActiveExerciseProgression,
+                        engineProgression = viewModel.progression.collectAsStateWithLifecycle().value,
+                        onChangeEngineProgression = viewModel::changeEngineProgression,
                         onOpenCalculatorsForSet = { setId -> viewModel.openCalculatorsSheet(setId) },
                         onCloseCalculators = { viewModel.openCalculatorsSheet(null) },
                         onApplyCalculatorWeight = viewModel::applyCalculatorWeight,
@@ -400,6 +428,9 @@ fun PursuitIronRoot(
                         onConfirmResetTimer = viewModel::resetWorkoutTimer,
                         onApplyLiveAdjustment = viewModel::applyLiveAdjustment,
                         onApplyAdaptiveRest = viewModel::applyAdaptiveRest,
+                        advice = viewModel.advice.collectAsStateWithLifecycle().value,
+                        onUseAdvice = viewModel::useAdvice,
+                        onKeepAsPlanned = viewModel::keepAsPlanned,
                         onApplyPercentageScheme = viewModel::applyPercentageScheme,
                         onClearPercentageScheme = viewModel::clearPercentageScheme,
                         onApplySchemeReview = viewModel::applySchemeReviewNextSession,
@@ -411,30 +442,39 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.WorkoutRecap -> WorkoutRecapScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        next = viewModel.recapNext.collectAsStateWithLifecycle().value,
+                        engineRecap = viewModel.engineRecap.collectAsStateWithLifecycle().value,
                         onSelectEffort = viewModel::selectWorkoutEffort,
                         onDone = viewModel::finishRecap,
                     )
 
-                    ActiveOverlay.Coach -> CoachScreen(
-                        uiState = uiState,
+                    ActiveOverlay.Schedule -> ScheduleScreen(
+                        schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
                         onBack = viewModel::closeOverlay,
-                        onSetCoachMode = viewModel::setCoachMode,
-                        onSetAggressiveness = viewModel::setCoachAggressiveness,
-                        onUpdateCoachSettings = viewModel::updateCoachSettings,
-                        onReviewChanges = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
-                        onToggleRule = viewModel::toggleCoachRule,
-                        onRevertDecision = viewModel::revertDecision,
-                        onToggleProposal = viewModel::toggleCoachProposal,
-                        onApproveAll = viewModel::approveAllCoachProposals,
-                        onAdjustSessionMax = viewModel::adjustSessionMax,
+                        onChange = viewModel::changeSchedule,
+                    )
+
+                    ActiveOverlay.Coach -> CoachScreen(
+                        coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        onBack = viewModel::closeOverlay,
+                        onReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                        onSetAutoCoach = viewModel::setAutoCoach,
+                        onSetSize = viewModel::setCoachProposalSize,
+                        onSetFocus = viewModel::setBlockFocus,
+                        onSetPermission = viewModel::setCoachPermission,
+                        onUndoDecision = viewModel::undoCoachDecision,
                     )
 
                     ActiveOverlay.CoachReview -> CoachReviewScreen(
-                        uiState = uiState,
+                        coach = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value),
+                        state = viewModel.engineDraft.collectAsStateWithLifecycle().value,
+                        onDraft = viewModel::draftNextBlock,
+                        focus = uiState.activeProgram.constraints.muscleFocus,
+                        onFocus = viewModel::focusNextBlock,
                         onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
-                        onToggleKeptExercise = viewModel::toggleKeptCoachExercise,
-                        onToggleProposal = viewModel::toggleCoachProposal,
-                        onApprove = viewModel::approveBlock4,
+                        onAnswer = viewModel::answerDraft,
                     )
 
                     ActiveOverlay.Settings -> SettingsScreen(
@@ -443,8 +483,11 @@ fun PursuitIronRoot(
                         onSelectPalette = viewModel::selectPalette,
                         onSetDarkTheme = viewModel::setDarkTheme,
                         onToggleSetting = viewModel::toggleSetting,
+                        onToggleReview = viewModel::toggleWorkoutReview,
                         onSetWeightUnit = viewModel::setWeightUnit,
                         onUpdateTrainingPrefs = viewModel::updateTrainingPreferences,
+                        schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
+                        onOpenSchedule = { viewModel.openOverlay(ActiveOverlay.Schedule) },
                         onToggleWeekday = viewModel::toggleTrainingWeekday,
                         onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
                         onReplayOnboarding = viewModel::replayOnboarding,
@@ -473,7 +516,10 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.StrengthStandards -> StrengthStandardsScreen(
                         uiState = uiState,
+                        strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                         onBack = viewModel::closeOverlay,
+                        onUpdateProfile = viewModel::updateUserProfile,
+                        onLogBodyweight = { viewModel.openBodyweightSheet(true) },
                     )
 
                     ActiveOverlay.InjuryJournal -> InjuryJournalScreen(
@@ -485,6 +531,8 @@ fun PursuitIronRoot(
 
                     ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
                         uiState = uiState,
+                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        programDetail = viewModel::programDetail,
                         onBack = viewModel::closeOverlay,
                         onSelectBlockTab = viewModel::selectProgramBlockTab,
                         onSelectDay = viewModel::selectEditorDay,
@@ -555,6 +603,10 @@ fun PursuitIronRoot(
                         onBack = viewModel::closeOverlay,
                         onUpdateDraft = viewModel::updateBuilderDraft,
                         onSave = viewModel::saveBuiltProgram,
+                        enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
+                        onPreview = viewModel::previewBuilder,
+                        guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
+                        onGuide = viewModel::guideBuilder,
                     )
 
                     ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(
@@ -563,6 +615,7 @@ fun PursuitIronRoot(
                         onSelectFilter = viewModel::setTemplateFilter,
                         onActivateTemplate = viewModel::activateTemplate,
                         onCustomizeTemplate = viewModel::customizeTemplate,
+                        onBuildSplit = viewModel::buildSplit,
                         onCreateFromScratch = { viewModel.openNewProgramBuilder() },
                     )
 
@@ -578,6 +631,7 @@ fun PursuitIronRoot(
                         onUpdateDumbbells = viewModel::updateActiveDumbbells,
                         onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
                         onToggleMachine = viewModel::toggleGymMachine,
+                        onApplyGymPreset = viewModel::applyGymPreset,
                         onUpdateMachine = viewModel::updateGymMachine,
                         onAddCustomMachine = viewModel::addCustomGymMachine,
                     )
@@ -619,7 +673,7 @@ fun PursuitIronRoot(
                                     FloatingActionButton(
                                         onClick = {
                                             haptics.confirm()
-                                            viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                                            viewModel.resumeOrStart(viewModel.engineToday.value)
                                         },
                                         shape = RoundedCornerShape(18.dp),
                                         containerColor = MaterialTheme.colorScheme.primary,
@@ -830,7 +884,7 @@ fun PursuitIronRoot(
                         FloatingActionButton(
                             onClick = {
                                 haptics.confirm()
-                                viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                                viewModel.resumeOrStart(viewModel.engineToday.value)
                             },
                             shape = RoundedCornerShape(22.dp),
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -901,14 +955,13 @@ fun PursuitIronRoot(
                     item {
                         ExerciseDetailContent(
                             exercise = inspectedEx,
-                            recordProfile = uiState.recordProfiles[inspectedEx.id]
-                                ?: uiState.recordProfiles[inspectedEx.catalogId]
-                                ?: uiState.recordProfiles.values.find { it.exerciseName.equals(inspectedEx.name, ignoreCase = true) },
+                            recordProfile = uiState.recordFor(inspectedEx),
                             selectedTab = uiState.exerciseSheetTab,
                             onSelectTab = viewModel::selectExerciseSheetTab,
                             onToggleFavorite = { viewModel.toggleExerciseFavorite(inspectedEx.id) },
-                            userProfile = uiState.userProfile,
-                            bodyweightLbs = uiState.bodyweightLbs,
+                            strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                            warmups = viewModel::warmups,
+                            liftInfo = viewModel::liftInfo,
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
@@ -916,6 +969,7 @@ fun PursuitIronRoot(
                                 viewModel.closeExerciseSheet()
                                 viewModel.openSwapper(
                                     mode = SwapperMode.SwapInLogger,
+                                    workoutExerciseId = inspectedEx.id,
                                     sourceExerciseId = inspectedEx.catalogId?.ifBlank { null } ?: inspectedEx.id,
                                     sourceExerciseName = inspectedEx.name,
                                 )
@@ -986,11 +1040,14 @@ fun PursuitIronRoot(
                 viewModel.openLineupSheet(false)
                 viewModel.openSwapper(
                     mode = SwapperMode.SwapInLogger,
-                    sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                    workoutExerciseId = ex.id,
+                                sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                     sourceExerciseName = ex.name,
                 )
             },
             onApplyShortSession = viewModel::applyShortSessionPlan,
+            engineWorkout = uiState.engineWorkoutPlanId != null,
+            preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value,
             onDismiss = { viewModel.openLineupSheet(false) },
         )
     }
@@ -1084,6 +1141,11 @@ fun PursuitIronRoot(
             onSelectExercise = viewModel::applySwapSelection,
             onDismiss = viewModel::closeSwapper,
             bannedIds = uiState.bannedExerciseIds,
+            engineChoices = viewModel.swapChoices.collectAsStateWithLifecycle().value,
+            onSelectEngineOption = viewModel::applyEngineSwap,
+            customLifts = viewModel.customLifts.collectAsStateWithLifecycle().value,
+            onAddCustom = viewModel::addCustomLift,
+            onCreateCustom = viewModel::createCustomLift,
         )
     }
 }
@@ -1116,14 +1178,25 @@ private fun MainTabHost(
             AppTab.Today -> {
                 val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
                 TodayScreen(
-                    uiState = uiState.withEngineToday(engineToday),
+                    uiState = uiState.forToday(engineToday),
+                    blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.auto && it.blockDone } == true,
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
                     onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                     onSelectMood = viewModel::selectMood,
+                    feel = engineToday?.feel?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
+                    insight = engineToday?.insight?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
                     onToggleOutline = viewModel::toggleOutlineExpanded,
-                    onToggleRestDayPreview = viewModel::toggleRestDayPreview,
+                    preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && (!uiState.hasActiveWorkout || uiState.engineWorkoutPlanId != null && uiState.workoutMinutes == null) },
+                    building = viewModel.engineBuilding.collectAsStateWithLifecycle().value == uiState.activeProgramId && uiState.hasProgram && !uiState.hasActiveWorkout,
+                    coachStatus = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.status,
+                    onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
+                    onDiscard = viewModel::discardWorkout,
+                    onSwap = { ex -> viewModel.openSwapper(SwapperMode.SwapInPreview, sourceExerciseName = ex.name, workoutExerciseId = ex.slotId) },
+                    onQuickWorkout = viewModel::startQuickWorkout,
+                    onBuildProgram = { viewModel.openNewProgramBuilder() },
+                    onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
                     onNavigateToPlan = { viewModel.selectTab(AppTab.Plan) },
                     onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
                     sharedTransitionScope = sharedTransitionScope,
@@ -1133,9 +1206,12 @@ private fun MainTabHost(
 
             AppTab.Plan -> PlanScreen(
                 uiState = uiState,
+                engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                schedule = uiState.engineSchedule(viewModel.engineSchedule.collectAsStateWithLifecycle().value),
+                onOpenSchedule = { viewModel.openOverlay(ActiveOverlay.Schedule) },
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
-                onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },
                 onOpenProgramEditor = { viewModel.openOverlay(ActiveOverlay.ProgramEditor) },
                 onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                 onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
@@ -1145,16 +1221,24 @@ private fun MainTabHost(
 
             AppTab.Progress -> ProgressScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
                 onSelectSubTab = viewModel::selectProgressSubTab,
-                onSelectVolumeWeek = viewModel::selectVolumeWeek,
                 onSelectPrFilter = viewModel::selectPrFilterType,
                 onOpenBodyweightSheet = { viewModel.openBodyweightSheet(true) },
+                measurements = viewModel.measurements.collectAsStateWithLifecycle().value,
+                onLoadMeasurements = viewModel::loadMeasurements,
+                onLogMeasurement = viewModel::logMeasurement,
+                onRemoveMeasurement = viewModel::removeMeasurement,
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onInspectExercise = { viewModel.openExerciseSheet(it, 1) },
             )
 
             AppTab.Exercises -> ExercisesScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                warmups = viewModel::warmups,
+                liftInfo = viewModel::liftInfo,
                 onSearchChanged = viewModel::updateExerciseSearch,
                 onClearSearch = viewModel::clearExerciseSearch,
                 onSelectCategory = viewModel::selectExerciseCategory,
@@ -1170,7 +1254,8 @@ private fun MainTabHost(
                 onSwapLift = { ex ->
                     viewModel.openSwapper(
                         mode = SwapperMode.SwapInLogger,
-                        sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                        workoutExerciseId = ex.id,
+                                sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
                         sourceExerciseName = ex.name,
                     )
                 },
@@ -1178,6 +1263,8 @@ private fun MainTabHost(
 
             AppTab.You -> YouScreen(
                 uiState = uiState,
+                strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
+                you = viewModel.engineYou.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },

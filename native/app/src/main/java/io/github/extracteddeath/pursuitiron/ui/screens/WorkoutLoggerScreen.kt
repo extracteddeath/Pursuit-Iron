@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
+import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -117,6 +119,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun WorkoutLoggerScreen(
     uiState: PursuitUiState,
+    liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     onCollapse: () -> Unit,
     onSelectExercise: (Int) -> Unit,
     onStepExercise: (Int) -> Unit,
@@ -160,6 +163,8 @@ fun WorkoutLoggerScreen(
     onOpenProgressionRules: () -> Unit = {},
     onCloseProgressionRules: () -> Unit = {},
     onSelectProgressionMethod: (ProgressionMethod) -> Unit = {},
+    engineProgression: io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.EngineProgression? = null,
+    onChangeEngineProgression: (iron.shared.ProgressionChange) -> Unit = {},
     onOpenCalculatorsForSet: (String) -> Unit = {},
     onCloseCalculators: () -> Unit = {},
     onApplyCalculatorWeight: (String, Int) -> Unit = { _, _ -> },
@@ -180,6 +185,9 @@ fun WorkoutLoggerScreen(
     onConfirmResetTimer: () -> Unit = {},
     onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
     onApplyAdaptiveRest: (Int) -> Unit = {},
+    advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
+    onUseAdvice: (nextSet: Boolean) -> Unit = {},
+    onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
     onApplyPercentageScheme: (PercentageSchemeConfig) -> Unit = {},
     onClearPercentageScheme: () -> Unit = {},
     onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
@@ -189,6 +197,19 @@ fun WorkoutLoggerScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
+    if (uiState.workoutExercises.isEmpty()) {
+        Column(
+            modifier = modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(uiState.workoutTitle, style = MaterialTheme.typography.headlineMedium)
+            Text("Add your first exercise to start logging.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.Button(onClick = onOpenAddExercise, modifier = Modifier.testTag("workout_empty_add")) { Text("Add exercise") }
+            androidx.compose.material3.TextButton(onClick = onCollapse) { Text("Back") }
+        }
+        return
+    }
     val activeExercise = uiState.activeExercise
     val liveMetrics = uiState.liveSessionMetrics
     val engineEval = uiState.activeEngineEvaluation
@@ -364,6 +385,7 @@ fun WorkoutLoggerScreen(
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
                         WorkoutLoggerBody(
                             uiState = uiState,
+                            liveRecord = liveRecord,
                             activeExercise = activeExercise,
                             onOpenExerciseSheet = onOpenExerciseSheet,
                             onToggleTargetOrLast = onToggleTargetOrLast,
@@ -407,6 +429,9 @@ fun WorkoutLoggerScreen(
                             onOpenSetTypeSheet = onOpenSetTypeSheet,
                             onApplyLiveAdjustment = onApplyLiveAdjustment,
                             onApplyAdaptiveRest = onApplyAdaptiveRest,
+                            advice = advice,
+                            onUseAdvice = onUseAdvice,
+                            onKeepAsPlanned = onKeepAsPlanned,
                             onApplySchemeReview = onApplySchemeReview,
                             onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                             onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
@@ -550,6 +575,7 @@ fun WorkoutLoggerScreen(
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                     WorkoutLoggerBody(
                         uiState = uiState,
+                        liveRecord = liveRecord,
                         activeExercise = activeExercise,
                         onOpenExerciseSheet = onOpenExerciseSheet,
                         onToggleTargetOrLast = onToggleTargetOrLast,
@@ -593,6 +619,9 @@ fun WorkoutLoggerScreen(
                         onOpenSetTypeSheet = onOpenSetTypeSheet,
                         onApplyLiveAdjustment = onApplyLiveAdjustment,
                         onApplyAdaptiveRest = onApplyAdaptiveRest,
+                        advice = advice,
+                        onUseAdvice = onUseAdvice,
+                        onKeepAsPlanned = onKeepAsPlanned,
                         onApplySchemeReview = onApplySchemeReview,
                         onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                         onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
@@ -646,9 +675,20 @@ fun WorkoutLoggerScreen(
         }
 
         // Interactive Progression Rules & Engine Switcher Sheet
-        if (uiState.showProgressionRulesSheet) {
+        if (uiState.showProgressionRulesSheet && uiState.isEngineLift(activeExercise)) {
+            EngineProgressionSheet(
+                exercise = activeExercise,
+                planId = uiState.engineWorkoutPlanId.orEmpty(),
+                afterWorkout = uiState.hasActiveWorkout,
+                waiting = uiState.pendingProgression,
+                progression = engineProgression,
+                onChange = onChangeEngineProgression,
+                onDismiss = onCloseProgressionRules,
+            )
+        } else if (uiState.showProgressionRulesSheet) {
             ProgressionRulesSheet(
                 exercise = activeExercise,
+                bestE1rmLbs = uiState.recordFor(activeExercise)?.bestE1rmLbs ?: 0,
                 gym = uiState.activeGym,
                 activeMethod = engineEval.method,
                 whyDetail = engineEval.whyDetail,
@@ -699,6 +739,7 @@ fun WorkoutLoggerScreen(
 @Composable
 private fun WorkoutLoggerBody(
     uiState: PursuitUiState,
+    liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     activeExercise: WorkoutExercise,
     onOpenExerciseSheet: (String, Int) -> Unit,
     onToggleTargetOrLast: (Boolean) -> Unit,
@@ -742,6 +783,9 @@ private fun WorkoutLoggerBody(
     onOpenSetTypeSheet: (String) -> Unit,
     onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
     onApplyAdaptiveRest: (Int) -> Unit = {},
+    advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
+    onUseAdvice: (nextSet: Boolean) -> Unit = {},
+    onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
     onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
     onApplyInjuryLightenLoad: (Int) -> Unit = {},
     onApplyReadinessRirBuffer: (Int) -> Unit = {},
@@ -1085,6 +1129,11 @@ private fun WorkoutLoggerBody(
             }
         }
 
+        // What to aim for, in the engine's words.
+        uiState.activeTip?.let { tip ->
+            item(key = "coach_tip_${activeExercise.id}") { CoachTipCard(tip) }
+        }
+
         // Conditional Smart Auto-Progression / Fatigue Alert Banner
         if (smartAlert != null) {
             item(key = "smart_alert_${smartAlert.id}") {
@@ -1247,6 +1296,11 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
+                // In the engine's workout the suggestions are the engine's.
+                if (advice != null && advice.exerciseId == activeExercise.id) {
+                    EngineAdviceCard(advice, activeExercise, onUseAdvice, onKeepAsPlanned)
+                }
+
                 // Live Autoregulation / Adaptive Rest opt-in banner (rewrite-engine live-adjustment.mjs)
                 val liveAdj = engineEval.liveAdjustment
                 val adaptRest = engineEval.adaptiveRestAdvice
@@ -1397,14 +1451,10 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
-                // Real equipment-rounded warm-up ramp (rewrite-engine warmup-policy.mjs)
-                val warmupRows = engineEval.warmupRamp
-                if (activeExercise.warmupsCount > 0 || warmupRows.isNotEmpty()) {
-                    val headerText = if (warmupRows.isNotEmpty()) {
-                        "Suggested warm-up ramp · ${warmupRows.size} ${if (warmupRows.size == 1) "set" else "sets"}"
-                    } else {
-                        "${activeExercise.warmupsCount} warm-ups done"
-                    }
+                // The warm-ups the engine's plan issues before this lift.
+                val warmupRows = activeExercise.warmups
+                if (warmupRows.isNotEmpty()) {
+                    val headerText = "Warm up first · ${warmupRows.size} ${if (warmupRows.size == 1) "set" else "sets"}"
                     Surface(
                         onClick = { haptics.tick(); onToggleWarmups() },
                         shape = RoundedCornerShape(50),
@@ -1443,18 +1493,18 @@ private fun WorkoutLoggerBody(
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            warmupRows.forEach { w ->
+                            warmupRows.forEachIndexed { n, w ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "Warm-up ${w.stepNumber} · ${w.percentOfWorking}%",
+                                        text = "Warm-up ${n + 1}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = "${w.weightLbs} lb × ${w.reps} · ${w.restSeconds}s rest",
+                                        text = (w.weightLbs?.let { "${formatLoadDisplay(it, uiState.trainingPrefs.weightUnit)} × ${w.reps}" } ?: "Light weight × ${w.reps}") + (w.restSeconds?.let { " · ${it}s rest" } ?: ""),
                                         style = MonoStatSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -1472,8 +1522,12 @@ private fun WorkoutLoggerBody(
             val setAdvice = engineEval.perSetAdvice[set.id]
             if (isActive) {
                 val resolvedBarWeight = ProgressionEngine.resolveBarWeightLbs(activeExercise, uiState.activeGym.barWeights)
-                val catId = activeExercise.catalogId ?: activeExercise.id
-                val recordProfile = uiState.recordProfiles[catId]
+                val recordProfile = uiState.recordFor(activeExercise)
+                val askEngine = uiState.isEngineLift(activeExercise) || activeExercise.addedAs != null
+                val engineRecord by androidx.compose.runtime.produceState<String?>(null, set.id, set.load, set.reps, askEngine) {
+                    value = null
+                    if (askEngine) { kotlinx.coroutines.delay(400); value = liveRecord(activeExercise, set) }
+                }
                 ActiveSetExpandedCard(
                     set = set,
                     exercise = activeExercise,
@@ -1481,6 +1535,8 @@ private fun WorkoutLoggerBody(
                     barWeightLbsOverride = resolvedBarWeight,
                     progressionAdvice = setAdvice,
                     recordProfile = recordProfile,
+                    askEngine = askEngine,
+                    engineRecord = engineRecord,
                     onOpenCalculators = { onOpenCalculatorsForSet(set.id) },
                     onOpenSetType = { onOpenSetTypeSheet(set.id) },
                     onToggleLog = { onToggleLogSet(set.id) },

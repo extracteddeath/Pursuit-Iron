@@ -38,7 +38,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +54,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.PlanDayItem
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import io.github.extracteddeath.pursuitiron.model.TrainingProgram
 import androidx.compose.material.icons.filled.Edit
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -57,7 +62,14 @@ import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveSplitActionB
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SplitMenuAction
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.engine.ScheduleText
+import io.github.extracteddeath.pursuitiron.engine.currentWeek
+import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
+import io.github.extracteddeath.pursuitiron.engine.planDay
+import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import iron.shared.PlanWeek
+import iron.shared.ScheduleView
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
@@ -66,6 +78,9 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun PlanScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
+    schedule: ScheduleView?,
+    onOpenSchedule: () -> Unit,
     onSelectWeek: (Int) -> Unit,
     onSelectPlanDay: (String) -> Unit,
     onStartWorkout: () -> Unit,
@@ -76,11 +91,26 @@ fun PlanScreen(
     onOpenTemplates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!uiState.hasProgram) {
+        Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Plan", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
+            NoProgramCard(onOpenProgramBuilder, onOpenTemplates)
+        }
+        return
+    }
     val activeProgram = uiState.activeProgram
-    val weekCount = activeProgram.constraints.blockWeeks.coerceIn(4, 8)
-    val weekMeta = PursuitSeedData.weeklyVolumePoints.getOrNull((uiState.selectedWeek - 1).coerceIn(0, PursuitSeedData.weeklyVolumePoints.lastIndex))
-    val phaseLabel = (weekMeta?.phase ?: "Overreach").uppercase()
-    val isFlexible = activeProgram.constraints.flexibleSchedule || uiState.trainingPrefs.flexibleSchedule
+    // The engine's weeks when it built this program: open on the current one,
+    // any other can be browsed. Otherwise the program's own days, without volume.
+    val linked = engineWeeks.isNotEmpty()
+    val weekCount = if (linked) engineWeeks.size else activeProgram.constraints.blockWeeks.coerceIn(4, 8)
+    var browsedWeek by rememberSaveable(activeProgram.id) { mutableStateOf<Int?>(null) }
+    val weekNumber = (if (linked) browsedWeek ?: engineWeeks.currentWeek()?.week ?: 1 else uiState.selectedWeek).coerceIn(1, weekCount)
+    val shownWeek = engineWeeks.getOrNull(weekNumber - 1)
+    val planDays = shownWeek?.days?.mapIndexed { i, d -> d.planDay(i, schedule?.today?.takeIf { schedule.fixed }) } ?: uiState.planDays
+    val selectedDay = planDays.find { it.id == uiState.selectedPlanDayId } ?: planDays.find { it.isToday } ?: planDays.first()
+    val phaseLabel = (shownWeek?.phase ?: activeProgram.phases.getOrNull(activeProgram.currentBlock - 1)?.name ?: activeProgram.goal.label).uppercase()
+    val isFlexible = if (linked) schedule?.fixed != true else activeProgram.constraints.flexibleSchedule || uiState.trainingPrefs.flexibleSchedule
+    val weekHeading = if (isFlexible && !linked) "FLEXIBLE ROTATION · $phaseLabel" else "$phaseLabel · WEEK $weekNumber"
     val extended = LocalPursuitColors.current
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -166,7 +196,7 @@ fun PlanScreen(
                                 }
                             }
                             WavyExpressiveProgressBar(
-                                progress = (uiState.selectedWeek.toFloat() / weekCount.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                progress = (weekNumber.toFloat() / weekCount.coerceAtLeast(1)).coerceIn(0f, 1f),
                                 height = 10.dp,
                                 activeColor = MaterialTheme.colorScheme.primary,
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -179,9 +209,10 @@ fun PlanScreen(
 
             item {
                 WeekSelectorRow(
-                    selectedWeek = uiState.selectedWeek.coerceIn(1, weekCount),
+                    selectedWeek = weekNumber,
                     weekCount = weekCount,
-                    onSelectWeek = onSelectWeek,
+                    weeks = engineWeeks,
+                    onSelectWeek = { if (linked) browsedWeek = it else onSelectWeek(it) },
                 )
             }
 
@@ -202,53 +233,53 @@ fun PlanScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = if (isFlexible) "FLEXIBLE ROTATION · $phaseLabel" else "$phaseLabel · WEEK ${uiState.selectedWeek}",
+                                    text = weekHeading,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                if (weekMeta != null) {
+                                if (shownWeek != null) {
                                     ExpressiveChipBadge(
-                                        text = "${weekMeta.actualSets}/${weekMeta.plannedSets} sets",
-                                        containerColor = if (weekMeta.actualSets >= weekMeta.plannedSets) extended.successContainer else extended.amberContainer,
-                                        contentColor = if (weekMeta.actualSets >= weekMeta.plannedSets) extended.onSuccessContainer else extended.onAmberContainer,
+                                        text = "${shownWeek.done}/${shownWeek.planned} sets",
+                                        containerColor = if (shownWeek.done >= shownWeek.planned) extended.successContainer else extended.amberContainer,
+                                        contentColor = if (shownWeek.done >= shownWeek.planned) extended.onSuccessContainer else extended.onAmberContainer,
                                     )
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                uiState.planDays.forEachIndexed { idx, day ->
+                                planDays.forEachIndexed { idx, day ->
                                     PlanDayCompactRow(
                                         day = day,
-                                        selected = uiState.selectedPlanDay.id == day.id,
+                                        selected = selectedDay.id == day.id,
                                         flexibleMode = isFlexible,
                                         queueIndex = idx + 1,
                                         index = idx,
-                                        count = uiState.planDays.size,
+                                        count = planDays.size,
                                         onClick = { onSelectPlanDay(day.id) },
                                     )
                                 }
                             }
-                            RoutinesRow(onStartRoutine = onStartWorkout)
                         }
 
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            val selectedIdx = uiState.planDays.indexOfFirst { it.id == uiState.selectedPlanDay.id }.coerceAtLeast(0)
+                            val selectedIdx = planDays.indexOfFirst { it.id == selectedDay.id }.coerceAtLeast(0)
                             SelectedDayDetailCard(
-                                day = uiState.selectedPlanDay,
+                                day = selectedDay,
                                 flexibleMode = isFlexible,
                                 queueIndex = selectedIdx + 1,
+                                canStart = !linked || selectedDay.isToday,
                                 onStartWorkout = onStartWorkout,
                             )
-                            WeeklySetsVolumeCard(
+                            if (shownWeek == null) VolumeUnavailableCard() else WeeklySetsVolumeCard(
                                 title = "Weekly sets",
                                 subtitle = "Direct · Credited",
-                                volumes = PursuitSeedData.weeklyMuscleVolumes,
+                                volumes = shownWeek.muscleVolumes(),
                                 showTodaySplit = false,
-                                footerText = "Tick = MEV. Credited sets come from other lifts.",
+                                footerText = "Planned for week $weekNumber. Tick = the week's minimum. Credited sets come from other lifts.",
                             )
-                            ScheduleFlexibleNoteCard()
+                            ScheduleCard(schedule, onOpenSchedule)
                         }
                     }
                 }
@@ -260,15 +291,15 @@ fun PlanScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (isFlexible) "FLEXIBLE ROTATION · $phaseLabel" else "$phaseLabel · WEEK ${uiState.selectedWeek}",
+                            text = weekHeading,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (weekMeta != null) {
+                        if (shownWeek != null) {
                             ExpressiveChipBadge(
-                                text = "${weekMeta.actualSets}/${weekMeta.plannedSets} sets",
-                                containerColor = if (weekMeta.actualSets >= weekMeta.plannedSets) extended.successContainer else extended.amberContainer,
-                                contentColor = if (weekMeta.actualSets >= weekMeta.plannedSets) extended.onSuccessContainer else extended.onAmberContainer,
+                                text = "${shownWeek.done}/${shownWeek.planned} sets",
+                                containerColor = if (shownWeek.done >= shownWeek.planned) extended.successContainer else extended.amberContainer,
+                                contentColor = if (shownWeek.done >= shownWeek.planned) extended.onSuccessContainer else extended.onAmberContainer,
                             )
                         }
                     }
@@ -276,13 +307,14 @@ fun PlanScreen(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        uiState.planDays.forEachIndexed { idx, day ->
-                            if (uiState.selectedPlanDay.id == day.id) {
+                        planDays.forEachIndexed { idx, day ->
+                            if (selectedDay.id == day.id) {
                                 SelectedDayDetailCard(
                                     day = day,
                                     flexibleMode = isFlexible,
                                     queueIndex = idx + 1,
-                                    onStartWorkout = onStartWorkout,
+                                    canStart = !linked || selectedDay.isToday,
+                                onStartWorkout = onStartWorkout,
                                 )
                             } else {
                                 PlanDayCompactRow(
@@ -291,7 +323,7 @@ fun PlanScreen(
                                     flexibleMode = isFlexible,
                                     queueIndex = idx + 1,
                                     index = idx,
-                                    count = uiState.planDays.size,
+                                    count = planDays.size,
                                     onClick = { onSelectPlanDay(day.id) },
                                 )
                             }
@@ -300,17 +332,13 @@ fun PlanScreen(
                 }
 
                 item {
-                    WeeklySetsVolumeCard(
+                    if (shownWeek == null) VolumeUnavailableCard() else WeeklySetsVolumeCard(
                         title = "Weekly sets",
                         subtitle = "Direct · Credited",
-                        volumes = PursuitSeedData.weeklyMuscleVolumes,
+                        volumes = shownWeek.muscleVolumes(),
                         showTodaySplit = false,
-                        footerText = "Tick = MEV. Credited sets come from secondary lifts.",
+                        footerText = "Planned for week $weekNumber. Tick = the week's minimum. Credited sets come from other lifts.",
                     )
-                }
-
-                item {
-                    RoutinesRow(onStartRoutine = onStartWorkout)
                 }
 
                 item {
@@ -321,7 +349,7 @@ fun PlanScreen(
                 }
 
                 item {
-                    ScheduleFlexibleNoteCard()
+                    ScheduleCard(schedule, onOpenSchedule)
                 }
             }
         }
@@ -577,11 +605,14 @@ private fun TemplatesAndBuilderPromoCard(
 private fun WeekSelectorRow(
     selectedWeek: Int,
     weekCount: Int,
+    weeks: List<PlanWeek>,
     onSelectWeek: (Int) -> Unit,
 ) {
     val haptics = rememberPursuitHaptics()
+    // Up to eight weeks share the width; a longer program scrolls.
+    val scrolls = weekCount > 8
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         (1..weekCount).forEach { week ->
@@ -594,8 +625,7 @@ private fun WeekSelectorRow(
                 shape = RoundedCornerShape(16.dp),
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                 border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-                modifier = Modifier
-                    .weight(1f)
+                modifier = (if (scrolls) Modifier.width(48.dp) else Modifier.weight(1f))
                     .minimumInteractiveComponentSize()
                     .testTag("plan_week_$week"),
             ) {
@@ -610,8 +640,8 @@ private fun WeekSelectorRow(
                         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(5) { dotIdx ->
-                            val filled = if (week < 5) true else dotIdx < 4
+                        // One dot per training day, filled once it's done.
+                        weeks.getOrNull(week - 1)?.days.orEmpty().map { it.done }.sortedDescending().forEach { filled ->
                             Box(
                                 modifier = Modifier
                                     .size(5.dp)
@@ -644,6 +674,7 @@ private fun PlanDayCompactRow(
     onClick: () -> Unit,
 ) {
     val badgeText = when {
+        day.badge != null -> day.badge
         day.isDone -> "Done"
         day.isToday && flexibleMode -> "Next"
         day.isToday -> "Today"
@@ -724,9 +755,11 @@ private fun SelectedDayDetailCard(
     day: PlanDayItem,
     flexibleMode: Boolean = false,
     queueIndex: Int = 1,
+    canStart: Boolean = true,
     onStartWorkout: () -> Unit,
 ) {
     val badgeText = when {
+        day.badge != null -> day.badge
         day.isDone -> "Done"
         day.isToday && flexibleMode -> "Next"
         day.isToday -> "Today"
@@ -801,7 +834,8 @@ private fun SelectedDayDetailCard(
                 }
             }
 
-            Button(
+            // The engine runs sessions in order, so only the next one can start.
+            if (canStart) Button(
                 onClick = onStartWorkout,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
@@ -819,80 +853,22 @@ private fun SelectedDayDetailCard(
 }
 
 @Composable
-private fun RoutinesRow(onStartRoutine: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Routines", style = MaterialTheme.typography.titleMedium)
-            Text("Outside the plan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RoutineQuickCard("Arm pump", "4 lifts · ~25 min", onStartRoutine, Modifier.weight(1f), "routine_arm_pump")
-            RoutineQuickCard("Hotel gym", "5 lifts · dumbbells only", onStartRoutine, Modifier.weight(1f), "routine_hotel_gym")
-        }
-    }
-}
-
-@Composable
-private fun RoutineQuickCard(
-    title: String,
-    subtitle: String,
-    onStart: () -> Unit,
-    modifier: Modifier,
-    tag: String,
-) {
+private fun ScheduleCard(schedule: ScheduleView?, onOpen: () -> Unit) {
     Surface(
-        modifier = modifier,
+        onClick = onOpen,
+        enabled = schedule != null,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().testTag("plan_schedule_card"),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(
-                onClick = onStart,
-                shape = RoundedCornerShape(50),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                modifier = Modifier.testTag(tag),
-            ) {
-                Text("Start", style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScheduleFlexibleNoteCard() {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Schedule", style = MaterialTheme.typography.titleMedium)
-                Text("Flexible order", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (schedule != null) Text(ScheduleText.summary(schedule), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                text = "Missed a day? The next session shifts up without doubling work. Shorten anytime from the session menu.",
+                text = if (schedule == null) "Create a program to schedule its workouts." else "Change training days, or move and skip workouts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

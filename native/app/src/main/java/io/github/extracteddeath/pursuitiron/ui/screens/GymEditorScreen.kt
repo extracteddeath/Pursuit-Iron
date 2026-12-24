@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.BarWeightConfig
 import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
+import io.github.extracteddeath.pursuitiron.model.GymGear
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymStations
 import io.github.extracteddeath.pursuitiron.model.GymType
@@ -84,6 +85,7 @@ fun GymsAndEquipmentScreen(
     onUpdateDumbbells: (DumbbellInventory) -> Unit,
     onAdjustPlatePairs: (Double, Int) -> Unit,
     onToggleMachine: (String) -> Unit,
+    onApplyGymPreset: (String) -> Unit,
     onAddCustomMachine: (String, String) -> Unit,
     modifier: Modifier = Modifier,
     onUpdateMachine: (MachineToggleItem) -> Unit = {},
@@ -226,48 +228,39 @@ fun GymsAndEquipmentScreen(
                     )
                 }
 
-                // Machines & Equipment grouped by category
-                val grouped = gym.machines.groupBy { it.category }
-                grouped.forEach { (category, machines) ->
-                    item {
-                        Text(
-                            text = category.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                // What the gym has, then the weight stacks of what is switched on
+                item {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("EQUIPMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Programs only use exercises this list allows.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            GymGearPicker(gym = gym, onPreset = onApplyGymPreset, onToggle = onToggleMachine, tagPrefix = "gym")
+                        }
                     }
-                    items(machines, key = { "${gym.id}_${it.id}" }) { machine ->
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                          Column {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                    Text(machine.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(machine.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Switch(
-                                    checked = machine.enabled,
-                                    onCheckedChange = {
-                                        haptics.tick()
-                                        onToggleMachine(machine.id)
-                                    },
-                                    modifier = Modifier.testTag("machine_toggle_${machine.id}"),
-                                )
-                            }
-                            if (machine.enabled && GymStations.takesStack(machine)) {
-                                StationStackSection(machine = machine, onUpdate = onUpdateMachine)
-                            }
-                          }
+                }
+                items(gym.machines.filter { it.enabled && GymStations.takesStack(it) }, key = { "${gym.id}_${it.id}" }) { machine ->
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            Text(
+                                machine.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            )
+                            StationStackSection(machine = machine, onUpdate = onUpdateMachine)
                         }
                     }
                 }
@@ -936,5 +929,38 @@ private fun CompactStepper(
                 Icon(Icons.Filled.Add, contentDescription = "Increase")
             }
         }
+    }
+}
+
+/** Starting points, then every item as a pill, grouped (GymGear). Used in setup and in the gym editor. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GymGearPicker(gym: GymProfile, onPreset: (String) -> Unit, onToggle: (String) -> Unit, tagPrefix: String) {
+    val on = GymGear.of(gym).toSet()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("START FROM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GymGear.PRESET_CHOICES.forEach { (key, label, _) ->
+                SelectablePill(
+                    label = label,
+                    selected = on == GymGear.PRESETS.getValue(key).toSet(),
+                    onClick = { onPreset(key) },
+                    tag = "${tagPrefix}_preset_$key",
+                )
+            }
+        }
+        GymGear.shown(gym).forEach { (group, items) ->
+            Text(
+                text = "${group.uppercase()} · ${items.count { it.enabled }} OF ${items.size}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item ->
+                    SelectablePill(label = item.name, selected = item.enabled, onClick = { onToggle(item.id) }, tag = "${tagPrefix}_machine_${item.id}")
+                }
+            }
+        }
+        GymGear.hint(gym)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

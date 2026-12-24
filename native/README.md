@@ -55,9 +55,78 @@ unsigned. Nothing here publishes.
   process kill mid-workout.
 - Finished workouts feed lift history, the You stats and the Today recovery tiles.
   With nothing logged those show empty, not sample numbers.
-- The sample program, gym and workout still fill the screens until the engine is
-  connected, and the numbers on them come from preview rules in `model/`. These
-  have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.
+- Plan and the weekly set cards on Progress, Coach, Coach review and the workout
+  recap read the engine's weeks (`planWeeks`, `engine/EngineWeeks.kt`). A program
+  the engine didn't build shows no volume there, not sample numbers.
+- Coach is the engine's (`engine/EngineCoach.kt`, `ui/screens/CoachScreen.kt`): block
+  evidence, permissions, decisions, and the next block to approve or decline.
+- Every new program, setup's first one included, is sent to the engine. One the
+  engine turned down is remembered and not tried again at each launch.
+- Today shows the workout under way, else the engine's next session, else the
+  program's own next day (`engine/EngineToday.kt`). Preview shows its time, each
+  lift's time and the engine's 45, 30 and 20 minute versions
+  (`rewrite-engine/session-preview.mjs`, `ui/screens/SessionPreviewSheet.kt`).
+- A lift of the engine's workout can be swapped from the preview or mid-workout
+  (`engine/EngineSwap.kt`). The swaps offered first are the engine's own; it records
+  the lift that was done. Any other lift stays on the phone, and the app says so.
+- In a workout the engine planned, targets, the tip under the lift, shorter versions
+  and progression are the engine's (`engine/EngineTargets.kt`,
+  `ui/screens/EngineProgressionSheet.kt`, `iron/shared/SharedProgression.kt`). A
+  progression change goes to the program; with sets logged, or for a lift never logged, it waits for the workout
+  to end. The Kotlin rules advise only on workouts and lifts the engine didn't plan.
+- Program details show the engine's plan for a program it built, block by block
+  (`engine/EngineDetails.kt`). The lift sheet's records and trend, and the recap's
+  records and volume, are the engine's (`iron/shared/SharedHistory.kt`,
+  `engine/EngineHistory.kt`), unless the phone has a workout or set the engine lacks.
+- "How do you feel?" saves the engine's daily check-in, and Today shows the engine's
+  advice under the workout. The block focus note on Coach is kept by the engine too
+  (`iron/shared/SharedCheckIn.kt`). The logger's bar and live estimated max follow
+  every tap, so they are worked out here and tested against the engine's `setCard`.
+- A lift added to the engine's workout goes to the program's history. Past the day's time or
+  room it counts as extra work, which never changes the plan. The lifter can
+  make a lift of their own there, based on one the gym can do
+  (`iron/shared/SharedCustomLifts.kt`, `EngineSwap.custom`).
+- The engine's workout runs live (`engine/EngineLive.kt`, `iron/shared/SharedLive.kt`): it starts at
+  the first logged set, and after each change the logger's sets are compared with the engine's and
+  only the differences are sent. The next set starts from the weight the engine gives. If the
+  engine can't take a set, finishing records the workout again as a whole (`recordWorkout`), which
+  says what it left out. The program can't change until the workout ends, as on the web.
+- Next-set coaching and adaptive rest are the engine's (`iron/shared/SharedAdvice.kt`). The two
+  switches in Settings belong to the active program; new programs take them over. They
+  change whenever no workout is running. Coaching is on by default, as on the web. Quick workouts
+  still use the phone's own rules.
+- Body measurements are the engine's (`iron/shared/SharedBody.kt`). At a finished block the
+  next one can be drafted again around chosen muscles (`focusNextBlock`).
+- The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks
+  make the same program in both apps and a refusal uses the web's words. The last step shows the
+  engine's program before it is created (`previewProgram`).
+- Templates are builder choices (`ProgramTemplate.draft`), so each card's facts are read from what will be built;
+  a test builds every one. Below them is the web's list of every split.
+- The exercise library is the engine's catalog: `native/tools/exercise-catalog.mjs` writes it into the app on
+  every build. `LegacyLifts` maps the first library's ids and names; saves from before schema 2 are converted once.
+- The split step's ranking and the Strength lifts card are the engine's answers (`SharedBuilderGuide.kt`,
+  `builder-guide.mjs`), the same ones the web draws. `ProgramSplit` lists the engine's splits; a test compares them.
+- Advanced options are the web's (`AdvancedOptions`, `BuilderOptions`). One that doesn't fit the
+  program is hidden and not sent. The web's readiness review isn't on Android yet.
+- A record badge in the engine's workout is the engine's answer (`setRecords`), by the recap's rules.
+  Quick workouts, which the engine never sees, still use the phone's own records.
+- The recap judges effort only from sets the lifter rated, and shows the engine's
+  next workout once this one is recorded. It suggests no weights of its own.
+- Guided and Auto Coach are the two coaching modes, chosen on Coach. The engine sets
+  loads the same way in both. There is no Coach score: the engine doesn't have one.
+- Schedule is the engine's (`engine/EngineSchedule.kt`, `ui/screens/ScheduleScreen.kt`).
+  The builder's training days become fixed weekdays. Training on another day moves
+  the workout to today first, because the engine records it only on its own day.
+- Records come only from logged workouts and are rebuilt when history changes. A
+  lift's first workout sets the mark; records count from the second.
+- Strength levels, score and the three-lift total are the engine's
+  (`engine/EngineStrength.kt`). Sex, age and experience are sent only once given.
+- Warm-ups are the engine's: the plan's own in the logger, and presets on the gym's
+  weights in the lift sheet. No estimated max is shown for a lift with nothing logged.
+- A new install has no program, workout, records or weights. Without a program, Start opens
+  an empty workout; a program the engine didn't build opens its own next day,
+  and its numbers come from preview rules in `model/` that were never checked against the
+  engine. `ENGINE-MAP.md` lists them.
 - Requirements come from `rewrite-engine/REMAINING-FEATURE-PORTS.md` and
   `rewrite-engine/WHOLE-APP-QUALITY-REGISTER.md`. This folder does not keep a
   separate roadmap.

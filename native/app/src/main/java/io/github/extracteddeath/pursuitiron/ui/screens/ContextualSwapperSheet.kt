@@ -5,6 +5,10 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
+import iron.shared.CatalogLift
+import iron.shared.CustomLift
+import iron.shared.SwapOption
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +84,13 @@ fun ContextualSwapperSheet(
     onSelectExercise: (CatalogExercise, Boolean) -> Unit,
     onDismiss: () -> Unit,
     bannedIds: Set<String> = emptySet(),
+    /** What the engine takes for a lift it planned; null for any other lift. */
+    engineChoices: PursuitViewModel.EngineSwapChoices? = null,
+    onSelectEngineOption: (SwapOption) -> Unit = {},
+    /** The lifter's own lifts, when adding to a workout the engine planned. */
+    customLifts: PursuitViewModel.CustomLifts? = null,
+    onAddCustom: (CustomLift, CatalogLift) -> Unit = { _, _ -> },
+    onCreateCustom: (String, CatalogLift) -> Unit = { _, _ -> },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptics = rememberPursuitHaptics()
@@ -117,8 +128,10 @@ fun ContextualSwapperSheet(
         SwapperMode.AddToEditorDay -> "Add exercise"
         SwapperMode.SwapInLogger -> "Swap lift"
         SwapperMode.AddToLogger -> "Add to workout"
+        SwapperMode.SwapInPreview -> "Swap for this workout"
     }
     val subtitle = when {
+        state.mode == SwapperMode.SwapInPreview -> "Replacing ${state.sourceExerciseName}"
         source != null -> "Replacing ${source.name} · ${source.pattern.label}"
         else -> "${ExerciseCatalog.all.size} exercises · ${ExerciseCatalog.availableCountInGym(activeGym)} in ${activeGym.name}"
     }
@@ -150,6 +163,12 @@ fun ContextualSwapperSheet(
                 }
             }
 
+            if (state.mode == SwapperMode.AddToLogger && customLifts != null) CustomLiftSection(customLifts, onAddCustom, onCreateCustom)
+            if (engineChoices != null) {
+                EngineOptions(engineChoices.options, Modifier.weight(1f, fill = state.mode == SwapperMode.SwapInPreview)) { haptics.confirm(); onSelectEngineOption(it) }
+                if (state.mode == SwapperMode.SwapInPreview) return@Column
+                SwapSectionLabel(title = "ANY OTHER LIFT", subtitle = "Saved on this phone only. Your program won't count these sets.", emphasized = false)
+            }
             if (state.mode == SwapperMode.SwapInLogger) {
                 SegmentedPillBar(
                     options = listOf("Today only", "Also update program"),
@@ -364,6 +383,32 @@ fun ContextualSwapperSheet(
     }
 }
 
+/** Lifts the program counts in place of this one. */
+@Composable
+private fun EngineOptions(options: List<SwapOption>?, modifier: Modifier, onPick: (SwapOption) -> Unit) {
+    if (options.isNullOrEmpty()) {
+        Text(
+            if (options == null) "Finding lifts your program can use here…" else "Your program has no other lift for this slot with this gym's equipment.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp),
+        )
+        return
+    }
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+        item { SwapSectionLabel(title = "COUNTS TOWARD YOUR PROGRAM · ${options.size}", subtitle = "Same muscles, sets and reps. Best match first", emphasized = true) }
+        items(options, key = { "en_${it.exerciseId}" }) { option ->
+            Surface(
+                onClick = { onPick(option) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth().testTag("swapper_engine_${option.exerciseId}"),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(option.name, style = MaterialTheme.typography.titleSmall)
+                    Text(option.equipment.joinToString(" · ") { it.replace('_', ' ') }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SwapSectionLabel(title: String, subtitle: String, emphasized: Boolean) {
     Column(modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)) {
@@ -461,6 +506,40 @@ private fun SwapExerciseRow(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The lifter's own lifts, and a form for a new one based on a lift this gym can do. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CustomLiftSection(custom: PursuitViewModel.CustomLifts, onAdd: (CustomLift, CatalogLift) -> Unit, onCreate: (String, CatalogLift) -> Unit) {
+    var making by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var base by remember { mutableStateOf<CatalogLift?>(null) }
+    if (!making) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            custom.lifts.forEach { lift ->
+                val like = custom.bases.find { it.id == lift.baseExerciseId }
+                if (like != null) androidx.compose.material3.AssistChip(onClick = { onAdd(lift, like) }, label = { Text(lift.name) })
+            }
+            androidx.compose.material3.AssistChip(onClick = { making = true }, label = { Text("New custom lift") }, modifier = Modifier.testTag("custom_lift_new"))
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("New custom lift", style = MaterialTheme.typography.titleMedium)
+        Text("Your own name for a lift. It moves and loads like the lift it's based on and keeps its own history.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = base?.name ?: search, onValueChange = { base = null; search = it }, label = { Text("Based on") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (base == null && search.isNotBlank()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val words = search.trim().lowercase().split(' ')
+            custom.bases.filter { b -> words.all { it in b.name.lowercase() } }.take(6).forEach { b -> androidx.compose.material3.AssistChip(onClick = { base = b }, label = { Text(b.name) }) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { making = false }) { Text("Cancel") }
+            androidx.compose.material3.Button(onClick = { base?.let { onCreate(name, it) } }, enabled = name.isNotBlank() && base != null) { Text("Create and add") }
         }
     }
 }

@@ -5,6 +5,13 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.engine.slotId
+import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 
 import io.github.extracteddeath.pursuitiron.model.HistoryStats
@@ -13,7 +20,6 @@ import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +44,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -56,8 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -80,14 +83,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
-import io.github.extracteddeath.pursuitiron.model.formatRirRange
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
-import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
-import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
@@ -96,19 +96,43 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun TodayScreen(
     uiState: PursuitUiState,
+    blockDone: Boolean,
     onStartWorkout: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCoach: () -> Unit,
     onOpenCoachReview: () -> Unit,
     onSelectMood: (ReadinessMood) -> Unit,
+    /** The engine's question and advice for today; null for a program it doesn't have. */
+    feel: iron.shared.TodayFeel?,
+    insight: iron.shared.TodayInsight?,
     onToggleOutline: () -> Unit,
-    onToggleRestDayPreview: () -> Unit,
+    preview: SessionPreview?,
+    /** The engine is still building this program. */
+    building: Boolean,
+    coachStatus: String?,
+    onStartShorter: (Int) -> Unit,
+    onDiscard: () -> Unit,
+    onSwap: (WorkoutExercise) -> Unit,
+    onQuickWorkout: () -> Unit,
+    onBuildProgram: () -> Unit,
+    onOpenTemplates: () -> Unit,
     onNavigateToPlan: () -> Unit,
     onInspectExercise: (String) -> Unit,
     modifier: Modifier = Modifier,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
+    var previewOpen by remember { mutableStateOf(false) }
+    var discarding by remember { mutableStateOf(false) }
+    if (previewOpen) SessionPreviewSheet(
+        title = uiState.workoutTitle, exercises = uiState.workoutExercises, preview = preview, inProgress = uiState.hasActiveWorkout,
+        restDay = uiState.isRestDayPreview,
+        onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
+        onInspect = { previewOpen = false; onInspectExercise(it) },
+        onSwap = onSwap,
+        onDismiss = { previewOpen = false },
+    )
+    if (discarding) DiscardWorkoutDialog(uiState.loggedSetsCount, onDiscard = { discarding = false; onDiscard() }, onKeep = { discarding = false })
     val listState = rememberLazyListState()
     val headerCollapse by remember {
         derivedStateOf {
@@ -129,12 +153,17 @@ fun TodayScreen(
             item {
                 TodayTopHeader(
                     isRestDay = uiState.isRestDayPreview,
-                    block4Ready = !uiState.block4Approved,
-                    readinessScore = uiState.coachTelemetry.readinessScore,
                     collapseFraction = headerCollapse,
                     onOpenSearch = onOpenSearch,
                     onOpenCoach = onOpenCoach,
+                    coachStatus = coachStatus,
                 )
+            }
+
+            if (!uiState.hasProgram) {
+                item { NoProgramCard(onBuildProgram, onOpenTemplates) }
+                item { QuickWorkoutCard(onClick = onQuickWorkout) }
+                return@LazyColumn
             }
 
             if (isWide) {
@@ -153,27 +182,29 @@ fun TodayScreen(
                                     programName = uiState.activeProgram.name,
                                     weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
                                     nextSessionTitle = uiState.planDays.firstOrNull { !it.isDone && !it.title.contains("Rest", ignoreCase = true) }?.title ?: "Next session",
-                                    onSeeTomorrow = onNavigateToPlan,
+                                    onPreview = { previewOpen = true },
                                     onTrainAnyway = onStartWorkout,
                                 )
                             } else {
                                 ActiveWorkoutHeroCard(
                                     uiState = uiState,
                                     onStartWorkout = onStartWorkout,
-                                    onToggleRestDay = onToggleRestDayPreview,
+                                    preview = preview,
+                                    building = building,
+                                    onPreview = { previewOpen = true },
+                                    onStartShorter = onStartShorter,
+                                    onDiscard = { discarding = true },
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedContentScope = animatedContentScope,
                                 )
                             }
+                            if (insight != null && !uiState.hasActiveWorkout) InsightCard(insight)
                             FeelingReadinessCard(
+                                feel = feel,
                                 selectedMood = uiState.selectedMood,
-                                readinessScore = uiState.coachTelemetry.readinessScore,
                                 onSelectMood = onSelectMood,
                             )
-                            BlockEndsBannerCard(
-                                blockApproved = uiState.block4Approved,
-                                onClick = onOpenCoachReview,
-                            )
+                            if (blockDone) BlockEndsBannerCard(onClick = onOpenCoachReview)
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -181,6 +212,8 @@ fun TodayScreen(
                         ) {
                             SessionOutlineCard(
                                 uiState = uiState,
+                                preview = preview,
+                                building = building,
                                 onToggleExpand = onToggleOutline,
                                 onInspectExercise = onInspectExercise,
                             )
@@ -188,7 +221,7 @@ fun TodayScreen(
                                 uiState = uiState,
                                 onPlanClick = onNavigateToPlan,
                             )
-                            QuickWorkoutCard(onClick = onStartWorkout)
+                            QuickWorkoutCard(onClick = onQuickWorkout)
                         }
                     }
                 }
@@ -199,40 +232,46 @@ fun TodayScreen(
                             programName = uiState.activeProgram.name,
                             weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
                             nextSessionTitle = uiState.planDays.firstOrNull { !it.isDone && !it.title.contains("Rest", ignoreCase = true) }?.title ?: "Next session",
-                            onSeeTomorrow = onNavigateToPlan,
+                            onPreview = { previewOpen = true },
                             onTrainAnyway = onStartWorkout,
                         )
                     } else {
                         ActiveWorkoutHeroCard(
                             uiState = uiState,
                             onStartWorkout = onStartWorkout,
-                            onToggleRestDay = onToggleRestDayPreview,
+                            preview = preview,
+                            building = building,
+                            onPreview = { previewOpen = true },
+                            onStartShorter = onStartShorter,
+                            onDiscard = { discarding = true },
                             sharedTransitionScope = sharedTransitionScope,
                             animatedContentScope = animatedContentScope,
                         )
                     }
                 }
 
+                if (insight != null && !uiState.hasActiveWorkout && !uiState.isRestDayPreview) item { InsightCard(insight) }
+
                 item {
                     if (uiState.isRestDayPreview) {
-                        RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory), onSwitchBack = onToggleRestDayPreview)
+                        RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory))
                     } else {
                         FeelingReadinessCard(
+                            feel = feel,
                             selectedMood = uiState.selectedMood,
-                            readinessScore = uiState.coachTelemetry.readinessScore,
                             onSelectMood = onSelectMood,
                         )
                     }
                 }
 
-                if (!uiState.isRestDayPreview) {
-                    item {
-                        SessionOutlineCard(
-                            uiState = uiState,
-                            onToggleExpand = onToggleOutline,
-                            onInspectExercise = onInspectExercise,
-                        )
-                    }
+                item {
+                    SessionOutlineCard(
+                        uiState = uiState,
+                        preview = preview,
+                        building = building,
+                        onToggleExpand = onToggleOutline,
+                        onInspectExercise = onInspectExercise,
+                    )
                 }
 
                 item {
@@ -243,15 +282,10 @@ fun TodayScreen(
                 }
 
                 item {
-                    QuickWorkoutCard(onClick = onStartWorkout)
+                    QuickWorkoutCard(onClick = onQuickWorkout)
                 }
 
-                item {
-                    BlockEndsBannerCard(
-                        blockApproved = uiState.block4Approved,
-                        onClick = onOpenCoachReview,
-                    )
-                }
+                if (blockDone) item { BlockEndsBannerCard(onClick = onOpenCoachReview) }
             }
         }
     }
@@ -260,11 +294,10 @@ fun TodayScreen(
 @Composable
 private fun TodayTopHeader(
     isRestDay: Boolean,
-    block4Ready: Boolean,
-    readinessScore: Int,
     collapseFraction: Float,
     onOpenSearch: () -> Unit,
     onOpenCoach: () -> Unit,
+    coachStatus: String?,
 ) {
     val extended = LocalPursuitColors.current
     Row(
@@ -286,7 +319,7 @@ private fun TodayTopHeader(
             },
         ) {
             Text(
-                text = if (isRestDay) "Sunday, Dec 13" else "Saturday, Dec 12",
+                text = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -339,7 +372,8 @@ private fun TodayTopHeader(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = if (block4Ready) "Coach · $readinessScore" else "Active · $readinessScore",
+                        text = if (coachStatus == null) "Coach" else "Coach · $coachStatus",
+                        maxLines = 1,
                         style = MaterialTheme.typography.labelMedium,
                         color = extended.onAmberContainer,
                     )
@@ -354,14 +388,15 @@ private fun TodayTopHeader(
 private fun ActiveWorkoutHeroCard(
     uiState: PursuitUiState,
     onStartWorkout: () -> Unit,
-    onToggleRestDay: () -> Unit,
+    preview: SessionPreview?,
+    building: Boolean,
+    onStartShorter: (Int) -> Unit,
+    onPreview: () -> Unit,
+    onDiscard: () -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
     val extended = LocalPursuitColors.current
-    val motion = LocalPursuitMotion.current
-    val haptics = rememberPursuitHaptics()
-    var menuExpanded by remember { mutableStateOf(false) }
 
     val heroTitleModifier = if (sharedTransitionScope != null && animatedContentScope != null) {
         with(sharedTransitionScope) {
@@ -392,7 +427,8 @@ private fun ActiveWorkoutHeroCard(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val volTag = if (uiState.activeProgram.constraints.volumeStyle == io.github.extracteddeath.pursuitiron.model.TrainingVolume.Minimalist) " · MINIMALIST" else ""
+                val volTag = uiState.activeProgram.constraints.volumeStyle
+                    .takeIf { it != io.github.extracteddeath.pursuitiron.model.TrainingVolume.Standard }?.let { " · ${it.shortLabel.uppercase()}" }.orEmpty()
                 Column(
                     modifier = Modifier.padding(end = 52.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -430,7 +466,11 @@ private fun ActiveWorkoutHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${uiState.workoutExercises.size} exercises · $total working sets · ~58 min",
+                            text = if (building) "Building your program…" else listOfNotNull(
+                                "${uiState.workoutExercises.size} exercises", "${uiState.totalSetsCount} working sets",
+                                preview?.seconds?.let { "~${minutes(it)} min" },
+                            ).joinToString(" · "),
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
                         )
@@ -452,11 +492,11 @@ private fun ActiveWorkoutHeroCard(
                     }
                 }
 
-                // Progression highlight: the first open suggestion in today's
-                // workout. Hidden when there is none rather than showing a sample.
+                // The next set, with last time's when there is one.
                 val highlight = uiState.workoutExercises.firstNotNullOfOrNull { ex ->
-                    ex.sets.firstNotNullOfOrNull { it.suggestion?.takeIf { s -> !s.resolved } }
-                        ?.let { "${ex.name}: ${it.deltaLabel} to ${it.targetWeightLbs} lb. ${it.reason}" }
+                    val set = ex.sets.firstOrNull { !it.isLogged && it.targetLabel.isNotBlank() } ?: return@firstNotNullOfOrNull null
+                    if (!uiState.hasActiveWorkout && set.lastReps == 0) null
+                    else "${ex.name}: ${set.targetLabel}" + if (set.lastReps > 0) " (last ${set.lastWeightLbs} lb × ${set.lastReps})" else ""
                 }
                 if (highlight != null) Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -482,90 +522,7 @@ private fun ActiveWorkoutHeroCard(
                     }
                 }
 
-                // Expressive SplitButtonLayout: primary Start/Resume + attached options chevron
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    SplitButtonLayout(
-                        leadingButton = {
-                            SplitButtonDefaults.LeadingButton(
-                                onClick = {
-                                    haptics.confirm()
-                                    onStartWorkout()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 28.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .testTag("today_start_workout_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize),
-                                )
-                                Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                                Text(
-                                    text = if (uiState.loggedSetsCount > 1) "Resume workout" else "Start workout",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        },
-                        trailingButton = {
-                            val chevronRotation by animateFloatAsState(
-                                targetValue = if (menuExpanded) 180f else 0f,
-                                animationSpec = motion.fastSpatial(),
-                                label = "splitChevronRotation",
-                            )
-                            SplitButtonDefaults.TrailingButton(
-                                checked = menuExpanded,
-                                onCheckedChange = {
-                                    haptics.tick()
-                                    menuExpanded = it
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .testTag("today_workout_more_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.KeyboardArrowDown,
-                                    contentDescription = stringResource(R.string.cd_more),
-                                    modifier = Modifier
-                                        .size(SplitButtonDefaults.TrailingIconSize)
-                                        .graphicsLayer { rotationZ = chevronRotation },
-                                )
-                            }
-                        },
-                    )
-
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Preview rest day state") },
-                            onClick = {
-                                menuExpanded = false
-                                onToggleRestDay()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Shorten session (40 min)") },
-                            onClick = {
-                                menuExpanded = false
-                                onStartWorkout()
-                            },
-                        )
-                    }
-                }
+                HeroActions(uiState.hasActiveWorkout, building, preview, onStartWorkout, onStartShorter, onPreview, onDiscard)
 
                 Text(
                     text = "Active gym: ${uiState.activeGym.name} · plates to ${uiState.activeGym.maxLoadLbs()} lb",
@@ -582,7 +539,7 @@ private fun RestDayHeroCard(
     programName: String,
     weekLabel: String,
     nextSessionTitle: String,
-    onSeeTomorrow: () -> Unit,
+    onPreview: () -> Unit,
     onTrainAnyway: () -> Unit,
 ) {
     Surface(
@@ -614,14 +571,14 @@ private fun RestDayHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    onClick = onSeeTomorrow,
+                    onClick = onPreview,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("rest_see_tomorrow_button"),
+                        .testTag("rest_preview_button"),
                 ) {
-                    Text("See tomorrow", style = MaterialTheme.typography.labelLarge)
+                    Text("Preview", style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onTrainAnyway,
@@ -640,7 +597,7 @@ private fun RestDayHeroCard(
 }
 
 @Composable
-private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: () -> Unit) {
+private fun RecoveryMetricsRow(stats: HistoryStats) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -648,19 +605,6 @@ private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Recovery", style = MaterialTheme.typography.titleMedium)
-            Surface(
-                onClick = onSwitchBack,
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            ) {
-                Text(
-                    text = "Back to training day",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -697,33 +641,35 @@ private fun RecoveryTile(label: String, value: String, sub: String, modifier: Mo
 }
 
 @Composable
+private fun InsightCard(insight: iron.shared.TodayInsight) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth().testTag("today_insight")) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(insight.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+            Text(insight.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
 private fun FeelingReadinessCard(
+    feel: iron.shared.TodayFeel?,
     selectedMood: ReadinessMood,
-    readinessScore: Int,
     onSelectMood: (ReadinessMood) -> Unit,
 ) {
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
-    val coachingNote = when (selectedMood) {
-        ReadinessMood.Fresh -> "Full targets stay locked. Push top set if RIR drifts easy."
-        ReadinessMood.Normal -> "Standard double progression active across today's lifts."
-        ReadinessMood.BeatUp -> "Auto Coach suggests +1 RIR buffer on secondary work today."
+    // Nothing is marked until it is answered today.
+    val answered = feel == null || feel.chosen != null
+    val coachingNote = feel?.note?.ifBlank { null } ?: when (selectedMood) {
+        ReadinessMood.Fresh -> "Train as planned."
+        ReadinessMood.Normal -> "Train as planned."
+        ReadinessMood.BeatUp -> "The workout will offer to leave one more rep in reserve."
     }
     val noteColor = when (selectedMood) {
         ReadinessMood.Fresh -> extended.successAccent
         ReadinessMood.Normal -> MaterialTheme.colorScheme.onSurfaceVariant
         ReadinessMood.BeatUp -> extended.amberAccent
     }
-    val ringColor = when (selectedMood) {
-        ReadinessMood.Fresh -> extended.successAccent
-        ReadinessMood.Normal -> MaterialTheme.colorScheme.primary
-        ReadinessMood.BeatUp -> extended.amberAccent
-    }
-    val scoreAdjusted = (readinessScore + when (selectedMood) {
-        ReadinessMood.Fresh -> 4
-        ReadinessMood.Normal -> 0
-        ReadinessMood.BeatUp -> -11
-    }).coerceIn(45, 99)
     val badgeShape = when (selectedMood) {
         ReadinessMood.Fresh -> ExpressiveBadgeShape.Clover4
         ReadinessMood.Normal -> ExpressiveBadgeShape.Cookie9
@@ -749,13 +695,6 @@ private fun FeelingReadinessCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    CircularScoreRing(
-                        fraction = scoreAdjusted / 100f,
-                        centerText = "$scoreAdjusted",
-                        size = 54.dp,
-                        ringColor = ringColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "How do you feel?",
@@ -763,7 +702,7 @@ private fun FeelingReadinessCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Your answer adjusts today's targets",
+                            text = "Your plan's targets stay as written",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -793,7 +732,7 @@ private fun FeelingReadinessCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ReadinessMood.entries.forEachIndexed { idx, mood ->
-                    val selected = selectedMood == mood
+                    val selected = answered && selectedMood == mood
                     val isFirst = idx == 0
                     val isLast = idx == ReadinessMood.entries.lastIndex
                     val chipShape = RoundedCornerShape(
@@ -865,6 +804,8 @@ private fun FeelingReadinessCard(
 @Composable
 private fun SessionOutlineCard(
     uiState: PursuitUiState,
+    preview: SessionPreview?,
+    building: Boolean,
     onToggleExpand: () -> Unit,
     onInspectExercise: (String) -> Unit,
 ) {
@@ -888,11 +829,20 @@ private fun SessionOutlineCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Session outline · ${uiState.workoutExercises.size}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = (if (uiState.isRestDayPreview) "Next: ${uiState.workoutTitle}" else "Session outline") + " · ${uiState.workoutExercises.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        val note = when {
+                            building -> "The engine is building your program. A long one can take a minute."
+                            uiState.hasActiveWorkout -> "${uiState.loggedSetsCount} of ${uiState.totalSetsCount} sets done"
+                            preview != null -> "~${minutes(preview.seconds)} min" + if (uiState.isRestDayPreview) "" else " · ${doneAround(preview.seconds)}"
+                            else -> null
+                        }
+                        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Icon(
                         imageVector = if (uiState.outlineExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                         contentDescription = "Toggle session outline",
@@ -964,28 +914,18 @@ private fun SessionOutlineCard(
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    val rirRange = if (ex.sets.isNotEmpty()) {
-                                        formatRirRange(
-                                            ex.sets.minOf { it.targetRirLow },
-                                            ex.sets.maxOf { it.targetRirHigh },
-                                        )
-                                    } else null
-                                    val summaryText = if (rirRange != null && !ex.setSummary.contains("RIR")) {
-                                        "${ex.setSummary} @ $rirRange"
-                                    } else ex.setSummary
                                     Text(
-                                        text = summaryText,
+                                        text = if (exLogged > 0) "$exLogged/$exTotal done" else ex.setSummary,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (exLogged > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     )
-                                    if (exLogged > 0) {
-                                        Text(
-                                            text = if (isComplete) "Done" else "$exLogged/$exTotal logged",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isComplete) extended.successAccent else MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
+                                    val planned = preview?.lifts?.find { it.slotId == ex.slotId }
+                                    if (planned != null && !isComplete) Text(
+                                        text = "~${minutes(planned.seconds)} min · rest ${formatRestDuration(planned.restSeconds)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -1095,7 +1035,7 @@ private fun ThisWeekStripCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                uiState.weekStrip.forEach { cell ->
+                uiState.weekStrip.ifEmpty { WorkoutHistory.weekStrip(uiState.workoutHistory) }.forEach { cell ->
                     val bg = when {
                         cell.isToday -> MaterialTheme.colorScheme.primary
                         cell.isDone -> MaterialTheme.colorScheme.primaryContainer
@@ -1138,6 +1078,87 @@ private fun ThisWeekStripCard(
     }
 }
 
+/** Start or Resume with its options, and Preview, across the whole card. */
+@Composable
+private fun HeroActions(
+    inProgress: Boolean, building: Boolean, preview: SessionPreview?,
+    onStart: () -> Unit, onStartShorter: (Int) -> Unit, onPreview: () -> Unit, onDiscard: () -> Unit,
+) {
+    val haptics = rememberPursuitHaptics()
+    var menu by remember { mutableStateOf(false) }
+    Row(modifier = Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.weight(1.5f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Button(
+                onClick = { haptics.confirm(); onStart() },
+                enabled = !building,
+                shape = RoundedCornerShape(topStart = 27.dp, bottomStart = 27.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("today_start_workout_button"),
+            ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (inProgress) "Resume" else "Start", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            }
+            Box {
+                Button(
+                    onClick = { haptics.tick(); menu = true },
+                    // A program the engine didn't build has no shorter version.
+                    enabled = !building && (inProgress || preview != null),
+                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 27.dp, bottomEnd = 27.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.width(52.dp).fillMaxHeight().testTag("today_workout_more_button"),
+                ) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.cd_more)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (inProgress) DropdownMenuItem(text = { Text("Discard workout") }, onClick = { menu = false; onDiscard() })
+                    else listOf(45, 30, 20).forEach { m ->
+                        val option = preview?.lengths?.find { it.minutes == m }
+                        DropdownMenuItem(
+                            text = { Text("Start $m min · ${option?.note().orEmpty()}") },
+                            enabled = option?.status == "shorter",
+                            onClick = { menu = false; onStartShorter(m) },
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = { haptics.tick(); onPreview() },
+            enabled = !building,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight().testTag("today_preview_button"),
+        ) { Text("Preview", style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+    }
+}
+
+@Composable
+private fun DiscardWorkoutDialog(logged: Int, onDiscard: () -> Unit, onKeep: () -> Unit) = AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text("Discard this workout?") },
+    text = { Text("${if (logged == 1) "The set" else "The $logged sets"} you logged won't be saved, and your program stays where it was.") },
+    confirmButton = { TextButton(onClick = onDiscard, modifier = Modifier.testTag("discard_confirm")) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
+)
+
+/** Today and Plan before there is a program. */
+@Composable
+internal fun NoProgramCard(onBuildProgram: () -> Unit, onOpenTemplates: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().testTag("no_program_card")) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("No program yet", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(
+                "Build one for your days, time and equipment, or start from a template.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onBuildProgram, modifier = Modifier.testTag("no_program_build")) { Text("Build a program") }
+                OutlinedButton(onClick = onOpenTemplates, modifier = Modifier.testTag("no_program_templates")) { Text("Templates") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun QuickWorkoutCard(onClick: () -> Unit) {
     Surface(
@@ -1175,7 +1196,7 @@ private fun QuickWorkoutCard(onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Pick lifts or a routine and go. Your plan stays put.",
+                    text = "Pick lifts and go. Your program stays as it is.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1191,17 +1212,16 @@ private fun QuickWorkoutCard(onClick: () -> Unit) {
 
 @Composable
 private fun BlockEndsBannerCard(
-    blockApproved: Boolean,
     onClick: () -> Unit,
 ) {
     val extended = LocalPursuitColors.current
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
-        color = if (blockApproved) MaterialTheme.colorScheme.surfaceContainerLow else extended.amberContainer.copy(alpha = 0.6f),
+        color = extended.amberContainer.copy(alpha = 0.6f),
         border = BorderStroke(
             1.dp,
-            if (blockApproved) MaterialTheme.colorScheme.outlineVariant else extended.amberAccent.copy(alpha = 0.4f),
+            extended.amberAccent.copy(alpha = 0.4f),
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -1216,29 +1236,25 @@ private fun BlockEndsBannerCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (blockApproved) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else extended.amberContainer,
+                color = extended.amberContainer,
                 modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (blockApproved) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+                        imageVector = Icons.Filled.Schedule,
                         contentDescription = null,
-                        tint = if (blockApproved) MaterialTheme.colorScheme.primary else extended.onAmberContainer,
+                        tint = extended.onAmberContainer,
                     )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (blockApproved) "Block 4 approved · Starts Mon" else "Block ends after today",
+                    text = "This block is finished",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = if (blockApproved) {
-                        "Deload week 6 followed by 4-week Strength phase is queued."
-                    } else {
-                        "Auto Coach reviews weeks 1–5 and drafts the next block. Nothing changes until you approve."
-                    },
+                    text = "Coach can draft the next one from your workouts. Nothing changes until you approve it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

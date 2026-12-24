@@ -17,6 +17,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Serializable
 data class CompletedSet(
@@ -27,7 +28,18 @@ data class CompletedSet(
     val targetRir: Int,
     val isWorking: Boolean,
     val prTypes: List<PrType> = emptyList(),
-)
+    /** The load in pounds when it isn't a whole number; [weightLbs] is then this rounded. Read [load]. */
+    val exactLbs: Double? = null,
+    /** False when the lifter never rated the set: [rir] is then only the goal. Older saves didn't say. */
+    val rirRated: Boolean = true,
+) {
+    val load: Double get() = exactLbs ?: weightLbs.toDouble()
+    val loadText: String get() = loadText(load)
+    val shownRir: Int? get() = rir.takeIf { rirRated }
+}
+
+/** 45, 12.5, 16.5: a load in pounds as the logger shows it. */
+fun loadText(lbs: Double): String = ((lbs * 10).roundToInt() / 10.0).let { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it" }
 
 @Serializable
 data class CompletedExercise(
@@ -49,7 +61,7 @@ data class CompletedWorkout(
     val exercises: List<CompletedExercise>,
 ) {
     val workingSets: Int get() = exercises.sumOf { ex -> ex.sets.count { it.isWorking } }
-    val volumeLbs: Int get() = exercises.sumOf { ex -> ex.sets.sumOf { it.weightLbs * it.reps } }
+    val volumeLbs: Int get() = exercises.sumOf { ex -> ex.sets.sumOf { it.load * it.reps } }.roundToInt()
     val dateLabel: String get() = dateLabelFor(epochDay)
 }
 
@@ -105,11 +117,17 @@ object WorkoutHistory {
                         targetRir = it.targetRir,
                         isWorking = it.type != SetType.WarmUp,
                         prTypes = it.prTypes,
+                        exactLbs = it.load.takeIf { lbs -> lbs % 1.0 != 0.0 },
+                        rirRated = it.shownRir != null,
                     )
                 },
             )
         },
     )
+
+    /** The engine's id for a lift the lifter has logged from an engine workout ("d1:row", or "d1:row>curl" for a swap). */
+    fun engineLiftId(history: List<CompletedWorkout>, exercise: WorkoutExercise): String? =
+        history.flatMap { it.exercises }.lastOrNull { ':' in it.exerciseId && matches(it, exercise) }?.exerciseId?.substringAfter(':')?.substringAfter('>')
 
     /** Sessions for one lift, newest first, in the lift-detail shape. */
     fun sessionsFor(history: List<CompletedWorkout>, exercise: WorkoutExercise): List<LiftSessionLogEntry> =
@@ -121,24 +139,75 @@ object WorkoutHistory {
                 dateLabel = w.dateLabel,
                 sessionName = w.title,
                 sets = sets.map {
-                    LiftSessionSetLog(it.number, it.weightLbs, it.reps, it.rir, it.targetRir, it.prTypes)
+                    LiftSessionSetLog(it.number, it.load, it.reps, it.shownRir, it.targetRir, it.prTypes)
                 },
-                totalVolumeLbs = sets.sumOf { it.weightLbs * it.reps },
-                topE1rm = sets.maxOf { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) },
-                avgRirDrift = sets.map { (it.rir - it.targetRir).toFloat() }.average().toFloat(),
+                totalVolumeLbs = sets.sumOf { it.load * it.reps }.roundToInt(),
+                topE1rm = sets.maxOf { PrRecordEngine.estimateE1rm(it.load, it.reps) },
+                avgRirDrift = rirDrift(sets.mapNotNull { s -> s.shownRir?.let { it - s.targetRir } }),
                 hasPr = sets.any { it.prTypes.isNotEmpty() },
             )
         }
 
     /**
+     * The lift with last time's weight and reps on each set, by position. A set
+     * without a planned weight starts from last time's, as on the web.
+     */
+    fun withLast(exercise: WorkoutExercise, history: List<CompletedWorkout>): WorkoutExercise {
+        val last = sessionsFor(history, exercise).firstOrNull()?.sets?.takeIf { it.isNotEmpty() } ?: return exercise
+        return exercise.copy(sets = exercise.sets.map { set ->
+            val then = last.find { it.setNumber == set.number } ?: last.last()
+            val filled = set.copy(lastWeightLbs = then.loadLbs.roundToInt(), lastReps = then.reps)
+            if (set.load == 0.0 && then.loadLbs > 0) filled.withLoad(then.loadLbs) else filled
+        })
+    }
+
+    /** This week, Monday first, from the workouts logged. */
+    fun weekStrip(history: List<CompletedWorkout>, today: LocalDate = LocalDate.now()): List<WeekDayCell> {
+        val done = history.map { it.epochDay }.toSet()
+        val monday = today.with(java.time.DayOfWeek.MONDAY)
+        return (0L..6L).map { n ->
+            val day = monday.plusDays(n)
+            val trained = day.toEpochDay() in done
+            WeekDayCell("MTWTFSS"[n.toInt()].toString(), if (trained) "Done" else if (day == today) "Today" else "–", trained, day == today)
+        }
+    }
+
+    /** Whether an earlier workout logged this lift, by its record key. */
+    fun hasLift(history: List<CompletedWorkout>, key: String): Boolean =
+        history.any { w -> w.exercises.any { ex -> PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.exerciseId) == key } }
+
+    /** Average effort against the goal over the sets the lifter rated; null when none were. */
+    internal fun rirDrift(differences: List<Int>): Float? = if (differences.isEmpty()) null else differences.average().toFloat()
+
+    /**
+     * Estimated max per workout, oldest first, for lifts logged in at least two
+     * workouts; the most recently trained come first. An engine slot id is
+     * "day:lift", so the same lift on two days is one trend.
+     */
+    fun trends(history: List<CompletedWorkout>, limit: Int = 8): List<LiftTrend> =
+        history.sortedBy { it.epochDay }
+            .flatMap { w -> w.exercises.map { w to it } }
+            .groupBy { (_, ex) -> PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.exerciseId) }
+            .mapNotNull { (_, done) ->
+                val best = done.groupBy { (w, _) -> w.id }.mapNotNull { (_, day) ->
+                    day.flatMap { (_, ex) -> ex.sets.filter { it.isWorking } }.maxOfOrNull { PrRecordEngine.estimateE1rm(it.load, it.reps) }?.takeIf { it > 0 }
+                }
+                val (lastWorkout, last) = done.last()
+                if (best.size < 2) null
+                else lastWorkout.epochDay to LiftTrend(last.exerciseId, last.name, best.last(), best.last() - best.first(), best.map { it.toFloat() })
+            }
+            .sortedByDescending { it.first }.take(limit).map { it.second }
+
+    /**
      * Same lift only by stable identity: the catalog id when both records have
-     * one, otherwise the exercise id. Names are never used, because two
-     * different variants or machines can share one, and combining their records
-     * would mix loads that aren't comparable.
+     * one, otherwise the exercise id, or the library lift its full name says it is.
+     * A lift from an engine workout is the same on every day. Partial names never count: different variants or machines can share
+     * one, and combining their records would mix loads that aren't comparable.
      */
     internal fun matches(done: CompletedExercise, ex: WorkoutExercise): Boolean =
         if (done.catalogId != null && ex.catalogId != null) done.catalogId == ex.catalogId
-        else done.exerciseId == ex.id
+        else done.exerciseId == ex.id ||
+            PrRecordEngine.recordKey(done.catalogId, done.name, done.exerciseId) == PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)
 
     fun stats(history: List<CompletedWorkout>, today: Long = todayEpochDay()): HistoryStats {
         val todayDate = LocalDate.ofEpochDay(today)

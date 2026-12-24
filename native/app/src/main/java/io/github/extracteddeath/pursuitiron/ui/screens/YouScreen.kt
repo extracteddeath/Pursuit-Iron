@@ -7,9 +7,7 @@ package io.github.extracteddeath.pursuitiron.ui.screens
 
 import androidx.compose.material.icons.filled.History
 
-import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 
-import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -52,11 +49,16 @@ import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgress
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
+import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.StrengthView
 
 @Composable
 fun YouScreen(
     uiState: PursuitUiState,
+    strength: StrengthView?,
+    /** The engine's numbers, as the web You screen shows them; null until it answers. */
+    you: iron.shared.YouStats?,
     onOpenSettings: () -> Unit,
     onOpenGyms: () -> Unit,
     onOpenTools: () -> Unit,
@@ -68,13 +70,12 @@ fun YouScreen(
 ) {
     val extended = LocalPursuitColors.current
     val activeInjuriesCount = uiState.injuries.count { it.isActive }
-    val stats = remember(uiState.workoutHistory) { WorkoutHistory.stats(uiState.workoutHistory) }
-    val nextMilestone = remember(stats.workouts) { workoutMilestones.firstOrNull { it > stats.workouts } ?: ((stats.workouts / 250) + 1) * 250 }
-    // Heaviest estimated 1RM from logged working sets, with the lift's name.
-    val bestLift = remember(uiState.workoutHistory) {
-        uiState.workoutHistory.flatMap { w -> w.exercises }
-            .flatMap { ex -> ex.sets.filter { it.isWorking }.map { ex.name to PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) } }
-            .maxByOrNull { it.second }
+    // Every number here is the engine's (shared-host youStats), the same as the web's.
+    val workouts = you?.workouts ?: 0
+    val nextMilestone = you?.milestoneTarget ?: 1
+    val lastLabel = you?.lastWorkoutAt?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            .format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
     }
 
     Box(
@@ -145,7 +146,7 @@ fun YouScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "${uiState.userProfile.experience.label} · ${uiState.activeProgram.constraints.daysPerWeek} days a week · ${uiState.userProfile.unit.label}",
+                                text = "${uiState.userProfile.experience.label} · " + (if (uiState.hasProgram) "${uiState.activeProgram.constraints.daysPerWeek} days a week · " else "") + uiState.userProfile.unit.label,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -161,15 +162,15 @@ fun YouScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile("%,d".format(stats.workouts), "workouts logged", Modifier.weight(1f))
-                        YouStatTile("%,d".format(stats.workingSets), "working sets", Modifier.weight(1f))
+                        YouStatTile(count(you?.workouts), "workouts logged", Modifier.weight(1f))
+                        YouStatTile(count(you?.workingSets), "working sets", Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile(weeksLabel(stats.currentWeekStreak), "current streak", Modifier.weight(1f))
-                        YouStatTile("${uiState.allTimePrCount}", "all-time PRs", Modifier.weight(1f))
+                        YouStatTile(weeksLabel(you?.currentStreakWeeks), "current streak", Modifier.weight(1f))
+                        YouStatTile(count(you?.records), "all-time PRs", Modifier.weight(1f))
                     }
                 }
             }
@@ -188,15 +189,14 @@ fun YouScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        val standards = uiState.computedStrengthStandards
-                        val weakest = standards.minByOrNull { it.progressFraction }
-                        val score = uiState.computedStrengthScore
+                        val weakest = strength?.lifts?.find { it.weakest }
+                        val score = strength?.score
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            CircularScoreRing(fraction = score / 100f, centerText = "$score", size = 64.dp)
+                            CircularScoreRing(fraction = (score ?: 0) / 100f, centerText = score?.toString() ?: "—", size = 64.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "STRENGTH STANDARDS",
@@ -204,13 +204,13 @@ fun YouScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                                 )
                                 Text(
-                                    text = uiState.computedStrengthTier,
+                                    text = strength?.level ?: "No level yet",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
-                                if (weakest != null) {
+                                run {
                                     Text(
-                                        text = "${weakest.name} ${weakest.nextMilestone}",
+                                        text = if (weakest == null) strength.missingText() else weakest.name + (weakest.toGo?.let { " +$it lb to ${weakest.nextLevel}" } ?: " at the top level"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                                     )
@@ -227,11 +227,11 @@ fun YouScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            standards.take(3).forEach { lift ->
+                            strength?.lifts.orEmpty().take(3).forEach { lift ->
                                 RatioItem(
-                                    lift = lift.name.replace("Back ", ""),
-                                    ratio = lift.bwMultiplier.replace(" bw", ""),
-                                    tier = lift.tier,
+                                    lift = lift.name.replace("Back ", "").replace("Barbell ", "").replace("Conventional ", ""),
+                                    ratio = lift.ratio?.let { "%.2f×".format(it) } ?: "—",
+                                    tier = lift.level,
                                 )
                             }
                         }
@@ -249,21 +249,21 @@ fun YouScreen(
                     ) {
                         Text("Next milestone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "${stats.workouts} / $nextMilestone workouts",
+                            text = "${"%,d".format(workouts)} / ${"%,d".format(nextMilestone)} workouts",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    WavyExpressiveProgressBar(progress = stats.workouts.toFloat() / nextMilestone, height = 12.dp)
+                    WavyExpressiveProgressBar(progress = you?.milestoneProgress ?: 0f, height = 12.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        MilestoneTile("$nextMilestone", "workouts milestone", Modifier.weight(1f))
-                        MilestoneTile(weeksLabel(stats.longestWeekStreak), "longest streak", Modifier.weight(1f))
+                        MilestoneTile("%,d".format(nextMilestone), "workouts milestone", Modifier.weight(1f))
+                        MilestoneTile(weeksLabel(you?.bestStreakWeeks), "longest streak", Modifier.weight(1f))
                         MilestoneTile(
-                            bestLift?.let { "${it.second}" } ?: "—",
-                            bestLift?.let { "best e1RM · ${it.first}" } ?: "best e1RM",
+                            you?.bestE1rm?.let { "%,d".format(it) } ?: "—",
+                            you?.bestE1rmLift?.let { "best e1RM · $it" } ?: "best e1RM",
                             Modifier.weight(1f),
                         )
                     }
@@ -277,9 +277,7 @@ fun YouScreen(
                         badgeText = "WH",
                         icon = Icons.Filled.History,
                         title = "Workout history",
-                        subtitle = stats.workouts.let { n ->
-                            if (n == 0) "No workouts yet" else "$n workouts · last ${uiState.workoutHistory.maxBy { it.epochDay }.dateLabel}"
-                        },
+                        subtitle = if (workouts == 0) "No workouts yet" else "${"%,d".format(workouts)} workouts" + (lastLabel?.let { " · last $it" } ?: ""),
                         trailingText = "Open",
                         onClick = onOpenHistory,
                         testTag = "you_history_row",
@@ -295,12 +293,12 @@ fun YouScreen(
                         testTag = "you_gyms_row",
                         shape = groupedCardShape(1, 6, outer = 24.dp, inner = 6.dp),
                     )
-                    val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
+                    val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs
                     ActionListRow(
                         badgeText = "BW",
                         icon = Icons.Filled.MonitorWeight,
                         title = "Bodyweight",
-                        subtitle = "%.1f lb · 7d avg %.1f lb".format(latestBw, uiState.rollingBodyweightAvg),
+                        subtitle = latestBw?.let { "%.1f lb · 7d avg %.1f lb".format(it, uiState.rollingBodyweightAvg) } ?: "Not logged yet",
                         trailingText = "Log",
                         onClick = onLogBodyweight,
                         testTag = "you_bodyweight_row",
@@ -381,6 +379,6 @@ private fun MilestoneTile(value: String, label: String, modifier: Modifier) {
     }
 }
 
-private val workoutMilestones = listOf(1, 10, 25, 50, 100, 150, 200, 300, 500, 750, 1000)
-
-private fun weeksLabel(weeks: Int) = if (weeks == 1) "1 wk" else "$weeks wks"
+// As the web: a dash where the engine has no number.
+private fun count(n: Int?) = n?.let { "%,d".format(it) } ?: "—"
+private fun weeksLabel(weeks: Int?) = when (weeks) { null -> "—"; 1 -> "1 wk"; else -> "$weeks wks" }

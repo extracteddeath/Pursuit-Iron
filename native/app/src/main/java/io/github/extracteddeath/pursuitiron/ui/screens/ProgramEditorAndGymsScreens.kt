@@ -116,6 +116,10 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun ProgramEditorScreen(
     uiState: PursuitUiState,
+    /** The engine's weeks of this program; empty for one it didn't build. */
+    engineWeeks: List<iron.shared.PlanWeek>,
+    /** The engine's Program detail for the main lift at that index, as the web shows it. */
+    programDetail: suspend (Int) -> iron.shared.ProgramDetail? = { null },
     onBack: () -> Unit,
     onSelectBlockTab: (Int) -> Unit,
     onSelectDay: (String) -> Unit,
@@ -242,7 +246,16 @@ fun ProgramEditorScreen(
         )
     }
 
-    if (showDetailsSheet) {
+    if (showDetailsSheet && engineWeeks.isNotEmpty()) {
+        EngineProgramDetailsSheet(
+            programName = uiState.activeProgram.name,
+            weeks = engineWeeks,
+            unsaved = uiState.programDirty,
+            choices = ProgramVolumeEngine.howBuilt(uiState.activeProgram, engineWeeks.first().days.size).filter { it.first !in setOf("BLOCK", "DELOAD") },
+            detail = programDetail,
+            onDismiss = { showDetailsSheet = false },
+        )
+    } else if (showDetailsSheet) {
         ProgramDetailsSheet(
             program = uiState.activeProgram,
             dayDrafts = uiState.programDayDrafts,

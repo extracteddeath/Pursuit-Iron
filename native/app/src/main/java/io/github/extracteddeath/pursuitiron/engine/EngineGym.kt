@@ -6,53 +6,90 @@
 // attachments). Anything without a stack stays the lifter's to load.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
+import io.github.extracteddeath.pursuitiron.model.GymGear
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.GymStations
+import iron.shared.CatalogLift
+import iron.shared.GearFit
 import iron.shared.HostGym
 import iron.shared.HostStation
 
 object EngineGym {
   fun from(g: GymProfile): HostGym {
-    val on = g.machines.filter { it.enabled }.map { it.id }.toSet()
+    val on = GymGear.of(g).toSet()
+    fun oneOf(vararg items: String) = items.any { it in on }
     // The logger keeps whole pounds, so only plates that add whole pounds per
-    // pair, and dumbbells in whole-pound steps (the 2.5 lb step becomes 5).
+    // pair. Dumbbells keep their own step.
     val plates = g.platePairsOwned.filter { (w, n) -> w > 0 && n > 0 && (w * 2) % 1.0 == 0.0 }
     val d = g.dumbbells
     val hasDumbbells = d.maxLbs > 0 && d.minLbs > 0 && d.minLbs <= d.maxLbs
     val equipment = buildList {
-      if (plates.isNotEmpty()) add("barbell")
-      if ("power_rack" in on) addAll(listOf("rack", "bench", "inclinebench"))
-      if (hasDumbbells) add("dumbbell")
-      if ("pullup_bar" in on) add("pullup_bar")
-      if ("cables" in on) add("cable")
-      if (g.machines.any { it.enabled && it.category == "Machines" && it.id != "smith" }) add("machine")
-      if ("leg_press" in on) add("leg_press")
-      if ("smith" in on) add("smith")
+      if (plates.isNotEmpty() && oneOf("barbell", "ezbar", "trapbar", "landmine")) add("barbell")
+      if (oneOf("bench", "inclinebench", "declinebench", "preacher")) add("bench")
+      if (hasDumbbells && "dumbbell" in on) add("dumbbell")
+      listOf("rack", "inclinebench", "bands", "pullup_bar", "leg_press", "smith", "abwheel", "wristroller", "gripper", "neckharness").filterTo(this) { it in on }
+      if (g.machines.any { it.enabled && GymStations.isStation(it) }) add("cable")
+      if (on.any { it in MACHINES } || addedMachines(g).isNotEmpty()) add("machine")
     }
     return HostGym(
       id = g.id,
       label = g.name,
       equipment = equipment,
-      barbellLbs = if (plates.isNotEmpty()) g.barWeights.barbellLbs.toDouble() else null,
+      barbellLbs = if ("barbell" in equipment) g.barWeights.barbellLbs.toDouble() else null,
       platePairs = plates.toSortedMap(compareByDescending { it }),
       smithLbs = if ("smith" in on && plates.isNotEmpty()) g.barWeights.smithBarLbs.toDouble() else null,
-      dumbbellMinLbs = if (hasDumbbells) d.minLbs.toDouble() else null,
-      dumbbellMaxLbs = if (hasDumbbells) d.maxLbs.toDouble() else null,
-      dumbbellStepLbs = if (hasDumbbells) (if (d.stepLbs <= 2) 5 else d.stepLbs).toDouble() else null,
+      dumbbellMinLbs = if ("dumbbell" in equipment) d.minLbs.toDouble() else null,
+      dumbbellMaxLbs = if ("dumbbell" in equipment) d.maxLbs.toDouble() else null,
+      dumbbellStepLbs = if ("dumbbell" in equipment) dumbbellStep(d) else null,
       stations = stations(g),
     )
   }
 
+  /** The profile keeps a 2.5 lb step as 2 (DumbbellInventory). */
+  private fun dumbbellStep(d: DumbbellInventory): Double = when {
+    d.stepLbs == 2 -> 2.5
+    d.stepLbs <= 0 -> 5.0
+    else -> d.stepLbs.toDouble()
+  }
+
+  /** The − / + step for a lift in the logger: the dumbbells' own when it uses them, otherwise 5 lb. */
+  fun loadStep(g: GymProfile, lift: CatalogLift?): Double =
+    if (lift != null && "dumbbell" in lift.setups.first()) dumbbellStep(g.dumbbells) else 5.0
+
+  /** Items the engine's one word "machine" stands for. */
+  private val MACHINES: Set<String> =
+    GymGear.GROUPS.filter { (group, _) -> group.endsWith("machines") }.flatMap { (_, items) -> items.map { it.first } }.toSet() - "smith" + "reversehyper"
+
+  /** Machines the lifter added by name. */
+  private fun addedMachines(g: GymProfile) = g.machines.filter { it.enabled && GymGear.isCustom(it) && it.category == "Machines" && it.id !in GymStations.MACHINE_LIFTS }
+
+  /**
+   * What a program at this gym may use: its equipment, without the lifts it can't
+   * do. [fit] is the engine's own answer for the gym's items. A machine added by
+   * name brings back the lifts it is named after.
+   */
+  fun fit(g: GymProfile, fit: GearFit, catalog: List<CatalogLift>): GearFit {
+    val added = addedMachines(g).map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }
+    if (added.isEmpty()) return fit
+    val equipment = (fit.equipment + "machine").distinct()
+    val opened = catalog.filter { it.possibleWith(equipment.toSet()) && !it.possibleWith(fit.equipment.toSet()) }.map { it.id }
+    val named = catalog.filter { lift -> lift.name.lowercase().let { name -> added.any { it in name || name in it } } }.map { it.id }.toSet()
+    return fit.copy(equipment = equipment, excludedExerciseIds = (fit.excludedExerciseIds + opened).distinct() - named)
+  }
+
   private fun stations(g: GymProfile): List<HostStation> {
-    // The old single attachments switch named V-bar, rope and straight bar.
-    val legacy = if (g.machines.any { it.id == "attachments" && it.enabled }) GymStations.LEGACY_ATTACHMENTS else emptyList()
+    // The gym's attachments in the registry's names, for a station without its own list.
+    val shared = GymGear.of(g).filter { it.startsWith("attachment:") }.flatMap {
+      when (val name = it.substringAfter(':')) { "handle" -> listOf("single_handle", "d_handle"); "dual_rope" -> listOf("rope"); else -> listOf(name) }
+    }.distinct()
     return g.machines.filter { it.enabled && GymStations.takesStack(it) }.mapNotNull { m ->
       val st = m.stack?.takeIf { it.stepLbs > 0 && it.minLbs >= 0 && it.minLbs <= it.maxLbs } ?: return@mapNotNull null
       val cable = GymStations.isCable(m)
       HostStation(
         id = m.id, label = m.name, kind = if (cable) "cable" else "machine",
         minLbs = st.minLbs.toDouble(), maxLbs = st.maxLbs.toDouble(), stepLbs = st.stepLbs.toDouble(),
-        attachments = if (!cable) emptyList() else m.attachments.ifEmpty { legacy },
+        attachments = if (!cable) emptyList() else m.attachments.ifEmpty { shared },
         exerciseIds = if (cable) emptyList() else GymStations.MACHINE_LIFTS[m.id].orEmpty(),
       )
     }

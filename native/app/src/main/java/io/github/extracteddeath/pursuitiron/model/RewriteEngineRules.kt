@@ -18,20 +18,11 @@ import kotlin.math.roundToInt
  * Screen-side re-implementation (not parity tested) of rules from rewrite-engine/:
  * - load-inventory.mjs (equipment-aware available load rounding)
  * - strength-loading.mjs (effort-adjusted Epley numerator + reliability gates)
- * - warmup-policy.mjs (primary/secondary strength warm-up ramps)
  * - technique-policy.mjs (myo-reps, drop-set ceilings, lengthened partials eligibility)
  * - live-adjustment.mjs (rep-cap, 2-miss load drop, adaptive rest — always explicit opt-in)
  * - progression-selection.mjs (deterministic auto-selection decision tree)
  */
 object RewriteEngineRules {
-
-    data class WarmupTarget(
-        val stepNumber: Int,
-        val weightLbs: Int,
-        val reps: Int,
-        val restSeconds: Int,
-        val percentOfWorking: Int,
-    )
 
     sealed class LiveAdjustmentAdvice {
         abstract val targetSetId: String
@@ -146,19 +137,6 @@ object RewriteEngineRules {
     fun nextLoadAbove(availableLoads: List<Int>, currentLbs: Int): Int? =
         availableLoads.firstOrNull { it > currentLbs }
 
-    // --- warmup-policy.mjs ---
-
-    private val primaryStrengthRamp = listOf(
-        Triple(500, 5, 60), // 50% x 5 (60s rest)
-        Triple(700, 3, 90), // 70% x 3 (90s rest)
-        Triple(850, 1, 120), // 85% x 1 (120s rest)
-    )
-
-    private val secondaryStrengthRamp = listOf(
-        Triple(600, 5, 60), // 60% x 5 (60s rest)
-        Triple(800, 3, 90), // 80% x 3 (90s rest)
-    )
-
     fun isPrimaryCompound(exercise: WorkoutExercise): Boolean {
         val name = exercise.name.lowercase()
         return exercise.usesBarbell && (
@@ -168,37 +146,6 @@ object RewriteEngineRules {
                 name.contains("overhead press") ||
                 name.contains("ohp")
             )
-    }
-
-    /**
-     * Generates equipment-rounded warm-up ramp rows from the FIRST working set load.
-     * Mirrors warmup-policy.mjs: never exceeds first working weight, deduplicates rounded hits.
-     */
-    fun buildWarmupRamp(
-        exercise: WorkoutExercise,
-        gym: GymProfile,
-    ): List<WarmupTarget> {
-        val firstWorking = exercise.sets.firstOrNull { it.type != SetType.WarmUp && it.weightLbs > 0 }?.weightLbs
-            ?: return emptyList()
-        val inventory = buildLoadInventory(exercise, gym)
-        val template = if (isPrimaryCompound(exercise)) primaryStrengthRamp else secondaryStrengthRamp
-        val result = mutableListOf<WarmupTarget>()
-        var lastAddedLoad = -1
-
-        template.forEach { (permille, reps, restSec) ->
-            val ceiling = floor(firstWorking * permille / 1000.0).toInt()
-            val rounded = loadAtOrBelow(inventory, ceiling) ?: return@forEach
-            if (rounded <= 0 || rounded >= firstWorking || rounded == lastAddedLoad) return@forEach
-            result += WarmupTarget(
-                stepNumber = result.size + 1,
-                weightLbs = rounded,
-                reps = reps,
-                restSeconds = restSec,
-                percentOfWorking = permille / 10,
-            )
-            lastAddedLoad = rounded
-        }
-        return result
     }
 
     // --- technique-policy.mjs ---

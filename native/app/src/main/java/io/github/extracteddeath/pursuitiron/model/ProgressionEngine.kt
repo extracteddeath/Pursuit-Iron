@@ -49,7 +49,6 @@ data class EngineEvaluation(
     val averageLoadLbs: Int?,
     val liveAdjustment: RewriteEngineRules.LiveAdjustmentAdvice? = null,
     val adaptiveRestAdvice: RewriteEngineRules.AdaptiveRestAdvice? = null,
-    val warmupRamp: List<RewriteEngineRules.WarmupTarget> = emptyList(),
     val effortAdjustedE1rmLbs: Int? = null,
     val schemeReview: StrengthSchemes.SchemeReview? = null,
     val percentageTargets: List<StrengthSchemes.ResolvedSchemeSet> = emptyList(),
@@ -203,7 +202,7 @@ object ProgressionEngine {
                     val recR = if (allHitCeiling) floor else (set.lastReps + 1).coerceAtMost(ceil)
                     val badge = when {
                         allHitCeiling -> "+$step READY"
-                        set.reps >= ceil && set.rir <= set.targetRirHigh -> "CAP HIT"
+                        set.isLogged && set.reps >= ceil && set.rir <= set.targetRirHigh -> "CAP HIT"
                         else -> "GOAL $ceil"
                     }
                     advice[set.id] = ProgressionSetAdvice(
@@ -211,7 +210,7 @@ object ProgressionEngine {
                         badge = badge,
                         recommendedWeightLbs = recW,
                         recommendedReps = recR,
-                        tone = if (allHitCeiling || (set.reps >= ceil && set.rir <= set.targetRirHigh)) AdviceTone.Positive else AdviceTone.Neutral,
+                        tone = if (allHitCeiling || (set.isLogged && set.reps >= ceil && set.rir <= set.targetRirHigh)) AdviceTone.Positive else AdviceTone.Neutral,
                     )
                 }
             }
@@ -350,7 +349,7 @@ object ProgressionEngine {
                 val refE1rm = weakestReliable
                     ?: topLogged?.let { estimateOneRepMax(it.weightLbs, it.reps + it.restPauseClusters.sum()) }
                     ?: recordProfile?.bestE1rmLbs
-                    ?: exercise.e1rmCurrent
+                    ?: 0
                 shortBadge = if (weakestReliable != null) "e1RM · RIR-adj" else "e1RM Auto"
                 whyHeadline = when {
                     weakestReliable != null -> "Weakest RIR-adj e1RM ($weakestReliable lb) sets pace"
@@ -417,7 +416,7 @@ object ProgressionEngine {
         }
 
         // Single authoritative PR-in-reach check across UNLOGGED working sets only
-        val bestE1rm = recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent
+        val bestE1rm = recordProfile?.bestE1rmLbs ?: 0
         val bestWeight = recordProfile?.heaviestWeightLbs ?: 0
         val prInReach = if (bestE1rm <= 0) null else {
             workingSets
@@ -444,7 +443,6 @@ object ProgressionEngine {
 
         val liveAdjustment = RewriteEngineRules.reviewLiveAdjustment(exercise, inventory)
         val adaptiveRest = RewriteEngineRules.reviewAdaptiveRest(exercise)
-        val warmupRamp = gym?.let { RewriteEngineRules.buildWarmupRamp(exercise, it) } ?: emptyList()
         val effortAdjustedE1rm = loggedWorking.mapNotNull {
             RewriteEngineRules.estimateEffortAdjustedE1rm(
                 it.weightLbs,
@@ -489,7 +487,6 @@ object ProgressionEngine {
             averageLoadLbs = averageLoadLbs,
             liveAdjustment = liveAdjustment,
             adaptiveRestAdvice = adaptiveRest,
-            warmupRamp = warmupRamp,
             effortAdjustedE1rmLbs = effortAdjustedE1rm,
             schemeReview = schemeReview,
             percentageTargets = percentageTargets,

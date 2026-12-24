@@ -126,7 +126,7 @@ object WorkoutFocusEngine {
         exercises: List<WorkoutExercise>,
         activeExercise: WorkoutExercise,
         activeSet: ExerciseSet?,
-        recordProfiles: Map<String, LiftRecordProfile>,
+        record: LiftRecordProfile?,
     ): LiveSessionMetrics {
         val allSets = exercises.flatMap { it.sets }
         val logged = allSets.filter { it.isLogged }
@@ -146,8 +146,7 @@ object WorkoutFocusEngine {
         var nextPrTarget: Int? = null
         var nextPrDelta: Int? = null
         if (activeSet != null) {
-            val catId = activeExercise.catalogId ?: activeExercise.id
-            val bestE1rm = recordProfiles[catId]?.bestE1rmLbs ?: activeExercise.e1rmCurrent
+            val bestE1rm = record?.bestE1rmLbs ?: 0
             val currentEst = estimateOneRepMax(activeSet.weightLbs, activeSet.reps)
             if (bestE1rm > 0) {
                 nextPrTarget = bestE1rm + 1
@@ -167,13 +166,14 @@ object WorkoutFocusEngine {
         )
     }
 
+    /** [e1rms] is the lift's best estimated max per logged session, oldest first. */
     fun buildSparklineSeries(
-        exercise: WorkoutExercise,
+        e1rms: List<Int>,
         recordProfile: LiftRecordProfile?,
     ): SparklineSeriesInfo {
-        val raw = exercise.e1rmSeries.filter { it > 0 }.takeLast(8)
+        val raw = e1rms.filter { it > 0 }.takeLast(8)
         if (raw.size < 2) {
-            val single = raw.lastOrNull() ?: recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent
+            val single = raw.lastOrNull() ?: recordProfile?.bestE1rmLbs ?: 0
             return SparklineSeriesInfo(
                 points = if (single > 0) listOf(single) else emptyList(),
                 currentE1rm = single,

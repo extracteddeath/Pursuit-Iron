@@ -68,6 +68,8 @@ data class TodayView(
   val program: TodayProgram?,
   val days: List<TodayDay>,
   val workspaceRevision: Long?,
+  val feel: TodayFeel? = null,
+  val insight: TodayInsight? = null,
 ) {
   val hasProgram: Boolean get() = program != null
 
@@ -107,6 +109,13 @@ data class TodayView(
           )
         },
         workspaceRevision = (root["workspaceRevision"] as? JsonPrimitive)?.longOrNull,
+        feel = (root["feel"] as? JsonObject)?.let { f ->
+          TodayFeel(
+            title = f.str("title") ?: "", chosen = f.str("chosen"), note = f.str("note") ?: "",
+            options = f.arr("options").map { x -> x.obj().let { FeelOption(it.str("id") ?: "", it.str("label") ?: "", it.str("sub") ?: "", it.bool("on") ?: false) } },
+          )
+        },
+        insight = (model["insight"] as? JsonObject)?.let { TodayInsight(it.str("t") ?: "", it.str("d") ?: "") },
       )
     }
 
@@ -141,18 +150,24 @@ data class BuilderChoices(
   /** Auto Coach (create_continuous): the coach preset and goal, as the web builder sends them. */
   val preset: String? = null,
   val goal: String? = null,
+  /** Engine muscle id → maintenance, high, specialization or primary. A muscle left out is normal. */
+  val musclePriorities: Map<String, String> = emptyMap(),
+  /** Catalog lifts the program must not use. */
+  val excludedExerciseIds: List<String> = emptyList(),
+  /** strength or powerbuilding: the engine adds that goal's default main lifts. Null adds none. */
+  val mainLifts: String? = null,
 ) {
   fun toJson(): JsonObject = buildJsonObject {
     put("name", name); put("operation", operation); put("experience", experience)
     put("volumeApproach", volumeApproach); put("minutes", minutes); put("barbellCap", barbellCap)
     putJsonArray("equipment") { equipment.forEach { add(JsonPrimitive(it)) } }
-    putJsonObject("musclePriorities") {}
+    putJsonObject("musclePriorities") { musclePriorities.forEach { (muscle, level) -> put(muscle, level) } }
     put("allowBodyweight", allowBodyweight); put("allowTricepsOnLower", true); put("allowSupersets", allowSupersets)
     put("includeWarmups", true); put("automaticPairing", "none"); put("strengthStyle", strengthStyle)
     put("split", split); put("count", count)
     put("phases", buildJsonArray { phases.forEach { (phase, weeks) -> add(buildJsonObject { put("phase", phase); put("weeks", weeks) }) } })
-    put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(emptyList()))
-    preset?.let { put("preset", it) }; goal?.let { put("goal", it) }
+    put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(excludedExerciseIds.map { JsonPrimitive(it) }))
+    mainLifts?.let { put("mainLifts", it) }; preset?.let { put("preset", it) }; goal?.let { put("goal", it) }
   }
 }
 
@@ -174,33 +189,46 @@ suspend fun SharedEngine.createPlan(choices: BuilderChoices): String? {
   return ((answer.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
 }
 
-/** One set the native logger recorded: load in pounds, reps, reps in reserve when known. */
-data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null)
+/**
+ * One set the native logger recorded: load in pounds, reps, reps in reserve when
+ * known (null stays unknown in the engine). position is the set's place among the
+ * lift's working sets, from 1, so a skipped set never moves the later ones up.
+ * Without it, a set's place in the list counts.
+ */
+data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null, val position: Int? = null)
 
-/** The sets logged for one lift, keyed by the engine slot it came from. */
-data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>)
+/**
+ * The sets logged for one lift, keyed by the engine slot it came from. swappedTo
+ * is the engine's id of the lift done instead of the slot's own. A lift added for
+ * the day has no slot: [added] is its engine id.
+ */
+data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>, val swappedTo: String? = null, val added: String? = null)
 
 /**
  * recorded, or not_recorded with the engine's reason (nothing is saved for
  * NO_LOGGED_SETS). refused counts logged sets the engine left out, such as a
  * first load the registered gym can't make; the rest of the workout records.
  */
-data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int, val refused: Int = 0)
+data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int, val refused: Int = 0,
+  /** Lifts swapped in or added that the engine couldn't take, by its id. */
+  val refusedSwaps: List<String> = emptyList())
 
 /**
  * Records a workout the native logger kept as the engine's own: the engine
- * starts its next session, takes each logged set in order (the first logged
+ * starts its next session, takes each logged set in its place (the first logged
  * load of a lift is its starting load where it asks for one), skips the rest
  * and finishes. Saved before this returns.
  */
-suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordResult {
+suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>, maximumMinutes: Int? = null): RecordResult {
   val arg = buildJsonObject {
+    put("maximumMinutes", maximumMinutes)
     put("exercises", buildJsonArray {
       exercises.forEach { e ->
         add(buildJsonObject {
-          put("slotId", e.slotId)
+          if (e.added != null) put("added", e.added) else put("slotId", e.slotId)
+          e.swappedTo?.let { put("swappedTo", it) }
           put("sets", buildJsonArray {
-            e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) } }) }
+            e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) }; x.position?.let { put("position", it) } }) }
           })
         })
       }
@@ -211,8 +239,9 @@ suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordR
   val r = answer.result as? JsonObject ?: JsonObject(emptyMap())
   fun str(k: String) = (r[k] as? JsonPrimitive)?.contentOrNull
   fun int(k: String) = (r[k] as? JsonPrimitive)?.intOrNull ?: 0
+  val refused = (r["refused"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
   return RecordResult(str("status") == "workout_recorded", str("reason"), int("completed"), int("skipped"),
-    (r["refused"] as? JsonArray)?.size ?: 0)
+    refused.count { it["exerciseId"] == null }, refused.mapNotNull { (it["exerciseId"] as? JsonPrimitive)?.contentOrNull })
 }
 
 /**
@@ -283,20 +312,31 @@ suspend fun SharedEngine.registerHostGym(g: HostGym): Boolean {
 /** One set as the engine would issue it. load is null where the lifter enters it. */
 data class PlannedSet(val load: Double?, val unit: String, val reps: Int?, val rir: Int?, val restSeconds: Int?, val done: Boolean)
 
+/** A warm-up the plan issues before a main lift. load is null until the lift has a weight. */
+data class PlannedWarmup(val load: Double?, val unit: String, val reps: Int, val restSeconds: Int?)
+
+/** One lift's working sets in order, its planned warm-ups, and the logger's tip for it. */
+class PlannedLift(sets: List<PlannedSet>, val warmups: List<PlannedWarmup>, val tip: LoggerTip? = null) : List<PlannedSet> by sets
+
 /**
  * The next workout's sets per engine slot (or the active workout's), as the
  * engine would issue them now. Nothing starts and nothing is saved. Null
  * when the engine can't preview (no program, no next session).
  */
-suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
-  val answer = call("previewWorkout")
+suspend fun SharedEngine.previewWorkout(maximumMinutes: Int? = null): Map<String, PlannedLift>? {
+  val answer = call("previewWorkout", buildJsonObject { put("maximumMinutes", maximumMinutes) })
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   val r = answer.result as? JsonObject ?: return null
   if ((r["status"] as? JsonPrimitive)?.contentOrNull != "preview_ready") return null
   return (r["exercises"] as? JsonArray).orEmpty().mapNotNull { e ->
     val o = e as? JsonObject ?: return@mapNotNull null
     val slot = (o["slotId"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-    slot to (o["sets"] as? JsonArray).orEmpty().map { x ->
+    val warmups = (o["warmups"] as? JsonArray).orEmpty().mapNotNull { x ->
+      val w = x as? JsonObject ?: return@mapNotNull null
+      fun p(k: String) = (w[k] as? JsonPrimitive)?.takeUnless { it is JsonNull }
+      PlannedWarmup(p("load")?.doubleOrNull, p("unit")?.contentOrNull ?: "lb", p("reps")?.intOrNull ?: 0, p("restSeconds")?.intOrNull)
+    }
+    slot to PlannedLift((o["sets"] as? JsonArray).orEmpty().map { x ->
       val s = x as? JsonObject ?: JsonObject(emptyMap())
       fun p(k: String) = s[k] as? JsonPrimitive
       PlannedSet(
@@ -305,6 +345,6 @@ suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
         reps = p("reps")?.intOrNull, rir = p("rir")?.intOrNull, restSeconds = p("restSeconds")?.intOrNull,
         done = p("done")?.booleanOrNull ?: false,
       )
-    }
+    }, warmups, (o["tip"] as? JsonObject)?.let { t -> LoggerTip((t["t"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (t["d"] as? JsonPrimitive)?.contentOrNull.orEmpty()) })
   }.toMap()
 }

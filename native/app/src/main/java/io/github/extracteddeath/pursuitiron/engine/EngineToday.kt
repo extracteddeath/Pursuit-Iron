@@ -8,16 +8,26 @@
 // own state until it moves onto the engine.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
-import io.github.extracteddeath.pursuitiron.model.PlanDayItem
 import io.github.extracteddeath.pursuitiron.model.WeekDayCell
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.TodayView
 
-private val WEEKDAY = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
+/**
+ * What Today draws: the workout under way when sets are logged, else the
+ * engine's next session, else the next day of a program the engine didn't build.
+ */
+fun PursuitUiState.forToday(today: TodayView?): PursuitUiState {
+  val shown = withEngineToday(today)
+  if (hasActiveWorkout) return shown.copy(workoutTitle = workoutTitle, workoutExercises = workoutExercises, isRestDayPreview = false)
+  if (shown !== this || !hasProgram) return shown
+  val day = ProgramWorkout.nextDay(activeProgram) ?: return this
+  return copy(workoutTitle = day.name, workoutExercises = ProgramWorkout.exercises(day, workoutHistory))
+}
 
 /** The state Today draws: the engine's when it holds a program, otherwise this one. */
 fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
@@ -48,9 +58,6 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
       primaryMuscles = emptyList(),
       secondaryMuscles = emptyList(),
       techniqueCues = emptyList(),
-      e1rmCurrent = 0,
-      e1rmDelta = 0,
-      e1rmSeries = emptyList(),
       sets = List(count) { n ->
         ExerciseSet(
           id = "${item.slotId ?: "engine_$i"}_$n", number = n + 1, targetLabel = item.dose,
@@ -61,28 +68,22 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
       category = ExerciseCategory.Today,
     )
   }
-  val days = today.days.mapIndexed { i, d ->
-    val date = d.date?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-    PlanDayItem(
-      id = d.dayId,
-      dayName = date?.let { WEEKDAY[it.dayOfWeek.value] } ?: "Day ${i + 1}",
-      dateNum = date?.dayOfMonth?.toString() ?: "${i + 1}",
-      title = d.title,
-      liftsCount = d.lifts,
-      setsCount = d.sets,
-      durationMin = d.minutes ?: 0,
-      isDone = d.done,
-      isToday = d.next,
-      previewLifts = d.preview,
-    )
-  }
+  val days = today.days.mapIndexed { i, d -> d.planDay(i) }
   return copy(
     savedPrograms = listOf(shown) + savedPrograms.filterNot { it.id == shown.id },
     activeProgramId = shown.id,
     selectedWeek = program.week,
-    workoutTitle = today.title ?: workoutTitle,
-    workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises,
+    // On a rest day the title is about the day ("Recover"); the workout keeps its own name.
+    workoutTitle = (if (today.state == "rest") today.days.firstOrNull { it.next }?.title else today.title) ?: workoutTitle,
+    isRestDayPreview = today.state == "rest",
+    workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises.map { ex ->
+      todaySwaps?.takeIf { it.isFor(today) }?.lifts?.get(ex.id)?.let { EngineSwap.lift(ex, it) } ?: ex
+    },
     planDays = days,
     weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,
   )
 }
+
+/** The lift with its first [sets] sets, as a shorter workout leaves it; null when that leaves none. */
+fun WorkoutExercise.keeping(sets: Int): WorkoutExercise? =
+  if (sets <= 0) null else copy(sets = this.sets.take(sets), setSummary = setSummary.replaceFirst(Regex("^\\d+"), minOf(sets, this.sets.size).toString()))

@@ -68,7 +68,7 @@ Gap = nothing to show it yet.
 | F19 | Plan vs Program | Plan tab, switcher, editor | Shown | — |
 | F20 | Performance | Engine concern | n/a | — |
 | F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
-| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | Sample workout, records and coach review still show demo values |
+| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | The sample workout still shows demo values |
 
 Next display work, in order: F12 deload/restoration,
 F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
@@ -77,15 +77,14 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 
 | app/model file | Rewrite-engine owners (.mjs) | In :engine today | Action (port column superseded by the shared engine) |
 |---|---|---|---|
-| RewriteEngineRules.kt | load-inventory, strength-loading, warmup-policy, technique-policy, live-adjustment, progression-selection | Exact loads per slot (ScheduledIssuance.ExactStock); amplifier and technique replay | Port load-inventory and strength-loading first, then switch the logger to them |
-| ProgressionEngine.kt | progression-selection, plus the ordinary and strength progressions | OrdinaryDoubleProgression, StrengthProgression (tested) | Wire the logger's advice to these; port progression-selection |
+| RewriteEngineRules.kt | load-inventory, strength-loading, technique-policy, live-adjustment, progression-selection | Exact loads per slot (ScheduledIssuance.ExactStock); amplifier and technique replay | Port load-inventory and strength-loading first, then switch the logger to them |
+| ProgressionEngine.kt | logger-tip, progression-view (shared-host `previewWorkout`, `progressionOptions`, `changeProgression`) | OrdinaryDoubleProgression, StrengthProgression (tested) | Engine lifts done; still advises on workouts the engine didn't plan |
 | StrengthSchemes.kt | percentage-prescription, strength-intensity-curve, training-max, gzclp/nsuns/ramp-volume/texas/wave-progression, strength-scheme | StrengthPrescription (curve), StrengthProgression | Port training-max and percentage-prescription, then one scheme at a time |
-| CoachGuardrails.kt | rep-flex, short-session, injury-adjustment, session-readiness, coach-assessment | Nothing | Port after progression; all stay advisory |
-| CoachIntelligence.kt | coach-assessment, session-readiness | Nothing | Reads sample data now; switch to saved history |
-| ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Port the volume model, then make this a view over it |
+| CoachGuardrails.kt | session-preview (shorter versions), injury-adjustment, session-readiness | Nothing | Shorter versions done for engine workouts; injuries and readiness next |
+| ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Plan, Progress, Coach and Recap set cards use the engine's `planWeeks`, and program details its blocks; the builder preview, the editor and programs the engine did not build still use this file |
 | GoalPrescriptionEngine.kt | construct-week, construct-cycle | GuidedBuilder, BuilderReview (builder steps and eligibility only) | Port construct-week; the builder must call it |
-| PrRecordEngine.kt | performance-records | Nothing | Port performance-records |
-| LiftAnalyticsEngine.kt | continuous-history, performance-records | Nothing | Reads saved history (WorkoutHistory) now; switch to the engine's records |
+| PrRecordEngine.kt | performance-records (shared-host `recap`, `liftInfo`) | Nothing | Recap and lift sheet use the engine when it has every workout and set; the logger badge while logging and the You screen still use this file |
+| LiftAnalyticsEngine.kt | lift-info (shared-host `liftInfo`) | Nothing | Lift sheet done; this file covers lifts with workouts only the phone has |
 | ExerciseCatalog.kt | catalog-contract, custom-exercise-catalog, exercise-alternatives | Nothing | Exercise ids must match the web catalog before any history import |
 | WorkoutFocusEngine.kt | session-runtime, live-adjustment | OrdinarySetReplay, OrdinaryPairReplay, RestProjection, WorkoutDuration | Logger state should come from the replayed session |
 

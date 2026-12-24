@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
 import io.github.extracteddeath.pursuitiron.model.ToolsTab
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WarmupPreset
@@ -96,7 +95,9 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.ThemePalette
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
+import io.github.extracteddeath.pursuitiron.engine.ScheduleText
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.ScheduleView
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,8 +107,12 @@ fun SettingsScreen(
     onSelectPalette: (ThemePalette) -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onToggleSetting: (String) -> Unit,
+    /** Next-set coaching and adaptive rest belong to the program, so the engine keeps them. */
+    onToggleReview: (String) -> Unit,
     onSetWeightUnit: (WeightUnit) -> Unit,
     onUpdateTrainingPrefs: ((TrainingPreferences) -> TrainingPreferences) -> Unit,
+    schedule: ScheduleView?,
+    onOpenSchedule: () -> Unit,
     onToggleWeekday: (Int) -> Unit,
     onSetFlexibleSchedule: (Boolean) -> Unit,
     onReplayOnboarding: () -> Unit,
@@ -364,6 +369,13 @@ fun SettingsScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // A program in the engine has one schedule: its own.
+                            if (schedule != null) {
+                                Text("Training days", style = MaterialTheme.typography.titleSmall)
+                                Text(ScheduleText.summary(schedule), style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(onClick = onOpenSchedule, modifier = Modifier.testTag("settings_open_schedule")) { Text("Change schedule") }
+                                return@Column
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,7 +484,7 @@ fun SettingsScreen(
                             checked = prefs.autoStartRestTimer,
                             onToggle = { onUpdateTrainingPrefs { it.copy(autoStartRestTimer = !it.autoStartRestTimer) } },
                             tag = "settings_auto_rest_switch",
-                            shape = groupedCardShape(0, 5, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(0, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Rest haptics",
@@ -480,7 +492,7 @@ fun SettingsScreen(
                             checked = prefs.restAlertHaptics,
                             onToggle = { onUpdateTrainingPrefs { it.copy(restAlertHaptics = !it.restAlertHaptics) } },
                             tag = "settings_rest_haptics_switch",
-                            shape = groupedCardShape(1, 5, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(1, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Keep screen on",
@@ -488,15 +500,31 @@ fun SettingsScreen(
                             checked = uiState.keepScreenOn,
                             onToggle = { onToggleSetting("keepScreenOn") },
                             tag = "settings_keep_screen_switch",
-                            shape = groupedCardShape(2, 5, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(2, 7, outer = 22.dp, inner = 6.dp),
+                        )
+                        SettingsSwitchCard(
+                            title = "Next-set coaching",
+                            subtitle = "Suggests a change mid-workout when a set misses or is easier than planned; you approve",
+                            checked = uiState.nextSetCoaching,
+                            onToggle = { onToggleReview("nextSetCoaching") },
+                            tag = "settings_next_set_switch",
+                            shape = groupedCardShape(3, 7, outer = 22.dp, inner = 6.dp),
+                        )
+                        SettingsSwitchCard(
+                            title = "Lighter weights",
+                            subtitle = "Lets next-set coaching go under the weight double progression set",
+                            checked = uiState.lighterWeights,
+                            onToggle = { onToggleReview("lighterWeights") },
+                            tag = "settings_lighter_switch",
+                            shape = groupedCardShape(4, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Adaptive rest",
-                            subtitle = "Suggest rest from your actual sets",
+                            subtitle = "Suggests longer or shorter rest from your sets; you approve",
                             checked = uiState.adaptiveRest,
-                            onToggle = { onToggleSetting("adaptiveRest") },
+                            onToggle = { onToggleReview("adaptiveRest") },
                             tag = "settings_adaptive_rest_switch",
-                            shape = groupedCardShape(3, 5, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(5, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "+/- weight entry",
@@ -504,7 +532,7 @@ fun SettingsScreen(
                             checked = uiState.stepperWeightEntry,
                             onToggle = { onToggleSetting("stepperEntry") },
                             tag = "settings_stepper_entry_switch",
-                            shape = groupedCardShape(4, 5, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(6, 7, outer = 22.dp, inner = 6.dp),
                         )
                     }
                 }
@@ -910,7 +938,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     val faqs = listOf(
-        "How does Auto Coach decide changes?" to "Auto Coach reviews your last 3–5 weeks of logged RIR, rep targets, and skipped sets before proposing block changes.",
+        "How does Auto Coach decide changes?" to "When a block ends it compares what you logged with the plan (sets done, effort, hard misses) and drafts the next block. You approve every draft.",
         "What happens when I skip a workout?" to "It is dropped and counts as passed for the week. Progression, volume and streaks ignore it, and nothing is doubled up later.",
         "Why is a weight marked \"can't be loaded\"?" to "The prescribed weight cannot be built using the plates configured in your active gym.",
         "Is my data stored anywhere else?" to "Everything is saved only on this device. Settings › Your data backs it up to a file you choose.",
@@ -968,9 +996,9 @@ fun SearchScreen(
                 }
 
                 item {
-                    Text("RECENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("TRY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        listOf("incline", "plates", "Dec 11").forEach { term ->
+                        listOf("incline", "plates", "row").forEach { term ->
                             Surface(
                                 onClick = { onQueryChange(term) },
                                 shape = RoundedCornerShape(50),
@@ -1030,7 +1058,7 @@ fun SearchScreen(
                                             Text(ex.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         Text(
-                                            text = if (ex.e1rmCurrent > 0) "e1RM ${ex.e1rmCurrent} lb" else (ex.pattern?.label ?: ex.equipment),
+                                            text = uiState.recordFor(ex)?.let { "e1RM ${it.bestE1rmLbs} lb" } ?: ex.pattern?.label ?: ex.equipment,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -1062,103 +1090,6 @@ fun SearchScreen(
                                     }
                                     AnimatedVisibility(visible = open) {
                                         Text(a, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StrengthStandardsScreen(
-    uiState: PursuitUiState,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val extended = LocalPursuitColors.current
-    val standards = uiState.computedStrengthStandards
-    val weakest = standards.minByOrNull { it.progressFraction }
-    val score = uiState.computedStrengthScore
-    val profile = uiState.userProfile
-    val bwText = "${uiState.bodyweightLbs} ${profile.unit.label}"
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("standards_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                }
-                Column {
-                    Text("Strength standards", style = MaterialTheme.typography.headlineMedium)
-                    Text("Where each lift places for someone like you", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        modifier = modifier,
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().widthIn(max = 720.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                item {
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CircularScoreRing(fraction = score / 100f, centerText = "$score", size = 70.dp)
-                            Column {
-                                Text("STRENGTH SCORE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(uiState.computedStrengthTier, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text("${profile.gender.standardLabel}, age ${profile.age}, $bwText · best e1RM", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                        }
-                    }
-                }
-
-                if (weakest != null) {
-                    item {
-                        Surface(shape = MaterialTheme.shapes.large, color = extended.amberContainer, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("NEXT MILESTONE · YOUR WEAKEST PATTERN", style = MaterialTheme.typography.labelSmall, color = extended.onAmberContainer)
-                                Text("${weakest.name} · ${weakest.nextMilestone}", style = MaterialTheme.typography.titleMedium, color = extended.onAmberContainer)
-                                Text("Now ${weakest.weightLbs} lb (${weakest.bwMultiplier}) · ${weakest.tier}", style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Text("By lift", style = MaterialTheme.typography.titleMedium)
-                }
-
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        standards.forEachIndexed { idx, lift ->
-                            Surface(
-                                shape = groupedCardShape(idx, standards.size, outer = 22.dp, inner = 6.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(lift.name, style = MaterialTheme.typography.titleSmall)
-                                        Text("${lift.weightLbs} lb · ${lift.bwMultiplier}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                    WavyExpressiveProgressBar(
-                                        progress = lift.progressFraction,
-                                        height = 10.dp,
-                                    )
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(lift.tier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        Text(lift.nextMilestone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }

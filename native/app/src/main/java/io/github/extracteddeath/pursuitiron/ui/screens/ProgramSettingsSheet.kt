@@ -435,7 +435,11 @@ fun ProgramSettingsSheet(
                             Text("Training approach", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             TrainingVolume.entries.forEach { style ->
                                 RadioOptionCard(
-                                    title = if (style == TrainingVolume.Standard) "Standard volume" else "Minimalist · high intensity",
+                                    title = when (style) {
+                                        TrainingVolume.Standard -> "Standard volume"
+                                        TrainingVolume.Minimalist -> "Minimalist · high intensity"
+                                        TrainingVolume.High -> "High volume"
+                                    },
                                     subtitle = style.subtitle,
                                     selected = volumeStyle == style,
                                     onClick = {

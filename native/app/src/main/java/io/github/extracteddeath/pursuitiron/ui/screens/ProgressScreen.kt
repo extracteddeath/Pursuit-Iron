@@ -39,7 +39,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +56,7 @@ import io.github.extracteddeath.pursuitiron.model.LiftTrend
 import io.github.extracteddeath.pursuitiron.model.PrEvent
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
-import io.github.extracteddeath.pursuitiron.model.PursuitSeedData
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 import androidx.compose.material.icons.rounded.MilitaryTech
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -61,7 +64,14 @@ import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
+import io.github.extracteddeath.pursuitiron.engine.currentWeek
+import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
+import io.github.extracteddeath.pursuitiron.engine.volumePoints
+import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import iron.shared.PlanWeek
+import iron.shared.StrengthView
+import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -72,10 +82,15 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @Composable
 fun ProgressScreen(
     uiState: PursuitUiState,
+    engineWeeks: List<PlanWeek>,
+    strength: StrengthView?,
     onSelectSubTab: (ProgressSubTab) -> Unit,
-    onSelectVolumeWeek: (Int) -> Unit,
     onSelectPrFilter: (PrType?) -> Unit,
     onOpenBodyweightSheet: () -> Unit,
+    measurements: List<iron.shared.MeasuredSite>,
+    onLoadMeasurements: () -> Unit,
+    onLogMeasurement: (String, Double, String) -> Unit,
+    onRemoveMeasurement: (String) -> Unit,
     onOpenStrengthStandards: () -> Unit,
     onInspectExercise: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -135,7 +150,7 @@ fun ProgressScreen(
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     ClubAndStrengthCard(
-                                        uiState = uiState,
+                                        strength = strength,
                                         onOpenStrengthStandards = onOpenStrengthStandards,
                                     )
                                     PrVaultSection(
@@ -150,20 +165,17 @@ fun ProgressScreen(
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
                                     LiftTrendsSection(
-                                        trends = PursuitSeedData.liftTrends,
+                                        trends = WorkoutHistory.trends(uiState.workoutHistory),
                                         onInspectExercise = onInspectExercise,
                                     )
-                                    WorkingSetsPerWeekCard(
-                                        selectedIndex = uiState.selectedVolumeWeekIndex,
-                                        onSelectWeek = onSelectVolumeWeek,
-                                    )
+                                    WorkingSetsPerWeekCard(engineWeeks)
                                 }
                             }
                         }
                     } else {
                         item {
                             ClubAndStrengthCard(
-                                uiState = uiState,
+                                strength = strength,
                                 onOpenStrengthStandards = onOpenStrengthStandards,
                             )
                         }
@@ -177,33 +189,28 @@ fun ProgressScreen(
                         }
                         item {
                             LiftTrendsSection(
-                                trends = PursuitSeedData.liftTrends,
+                                trends = WorkoutHistory.trends(uiState.workoutHistory),
                                 onInspectExercise = onInspectExercise,
                             )
                         }
                         item {
-                            WorkingSetsPerWeekCard(
-                                selectedIndex = uiState.selectedVolumeWeekIndex,
-                                onSelectWeek = onSelectVolumeWeek,
-                            )
+                            WorkingSetsPerWeekCard(engineWeeks)
                         }
                     }
                 }
 
                 ProgressSubTab.Volume -> {
                     item {
-                        WorkingSetsPerWeekCard(
-                            selectedIndex = uiState.selectedVolumeWeekIndex,
-                            onSelectWeek = onSelectVolumeWeek,
-                        )
+                        WorkingSetsPerWeekCard(engineWeeks)
                     }
                     item {
-                        WeeklySetsVolumeCard(
+                        val week = engineWeeks.currentWeek()
+                        if (week != null) WeeklySetsVolumeCard(
                             title = "Weekly sets by muscle",
                             subtitle = "Direct · Credited",
-                            volumes = PursuitSeedData.weeklyMuscleVolumes,
+                            volumes = week.muscleVolumes(),
                             showTodaySplit = false,
-                            footerText = "Tick = MEV. Credited sets come from secondary movers.",
+                            footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
                         )
                     }
                 }
@@ -231,12 +238,12 @@ fun ProgressScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("Bodyweight trend", style = MaterialTheme.typography.titleLarge)
                                         Text(
-                                            text = "%.1f lb".format(latest?.weightLbs ?: uiState.bodyweightLbs.toFloat()),
+                                            text = latest?.let { "%.1f lb".format(it.weightLbs) } ?: "Not logged yet",
                                             style = MonoStatLarge,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
-                                    ExpressiveChipBadge(
+                                    if (latest != null) ExpressiveChipBadge(
                                         text = "7d avg %.1f lb".format(avg),
                                         containerColor = extended.successContainer,
                                         contentColor = extended.onSuccessContainer,
@@ -272,6 +279,11 @@ fun ProgressScreen(
                     }
 
                     item {
+                        androidx.compose.runtime.LaunchedEffect(Unit) { onLoadMeasurements() }
+                        BodyMeasurementsCard(measurements, if (uiState.trainingPrefs.weightUnit == io.github.extracteddeath.pursuitiron.model.WeightUnit.Kg) "cm" else "in", onLogMeasurement, onRemoveMeasurement)
+                    }
+
+                    if (uiState.bodyweightHistory.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Recent weigh-ins", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
                             val recent = uiState.bodyweightHistory.reversed().take(4)
@@ -311,38 +323,31 @@ fun ProgressScreen(
                 }
 
                 ProgressSubTab.History -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uiState.planDays.filter { it.isDone }.reversed().forEach { day ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column {
-                                            Text("${day.dayName} Dec ${day.dateNum} · ${day.title}", style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                text = "${day.liftsCount} lifts · ${day.setsCount} sets · ${day.durationMin} min · ${uiState.activeGym.name}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        val extended = LocalPursuitColors.current
-                                        ExpressiveChipBadge(
-                                            text = "Logged",
-                                            containerColor = extended.successContainer,
-                                            contentColor = extended.onSuccessContainer,
-                                        )
-                                    }
-                                }
+                    item { ConsistencyCard(uiState.workoutHistory) }
+                    val workouts = uiState.workoutHistory.sortedByDescending { it.epochDay }
+                    if (workouts.isEmpty()) item {
+                        Text(
+                            "No workouts yet. Finished workouts are listed here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    items(workouts.size, key = { workouts[it].id }) { n ->
+                        val w = workouts[n]
+                        val sets = w.exercises.sumOf { it.sets.size }
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("${w.dateLabel} · ${w.title}", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${w.exercises.size} ${if (w.exercises.size == 1) "lift" else "lifts"} · $sets ${if (sets == 1) "set" else "sets"} · ${w.durationSeconds / 60} min",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -353,24 +358,43 @@ fun ProgressScreen(
 }
 
 @Composable
+private fun ConsistencyCard(history: List<io.github.extracteddeath.pursuitiron.model.CompletedWorkout>) {
+    val c = remember(history) { io.github.extracteddeath.pursuitiron.model.Consistency.of(history) }
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Consistency", style = MaterialTheme.typography.titleMedium)
+                    Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ExpressiveChipBadge(text = c.badge, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            // The badge and the line above say what the squares show.
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxWidth().height(182.dp)) {
+                val cell = 20.dp.toPx(); val step = 27.dp.toPx(); val radius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+                val across = if (c.weeks.size > 1) (size.width - cell) / (c.weeks.size - 1) else 0f
+                c.weeks.forEachIndexed { w, days -> days.forEachIndexed { d, count ->
+                    if (count != null) drawRoundRect(
+                        color = when { count >= 2 -> on; count == 1 -> on.copy(alpha = 0.65f); else -> off },
+                        topLeft = androidx.compose.ui.geometry.Offset(w * minOf(across, step * 1.4f), d * step), size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = radius,
+                    )
+                } }
+            }
+            Text(io.github.extracteddeath.pursuitiron.model.Consistency.NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 private fun ClubAndStrengthCard(
-    uiState: PursuitUiState,
+    strength: StrengthView?,
     onOpenStrengthStandards: () -> Unit,
 ) {
-    val bigThreeProfiles = remember(uiState.recordProfiles) {
-        val sq = uiState.recordProfiles.values.find { it.exerciseName.contains("Squat", ignoreCase = true) }
-        val bp = uiState.recordProfiles.values.find { it.exerciseName.contains("Bench", ignoreCase = true) && !it.exerciseName.contains("Incline", ignoreCase = true) }
-        val dl = uiState.recordProfiles.values.find { it.exerciseName.contains("Deadlift", ignoreCase = true) && !it.exerciseName.contains("Romanian", ignoreCase = true) }
-        Triple(sq, bp, dl)
-    }
-    val heaviestTotal = (bigThreeProfiles.first?.heaviestWeightLbs ?: 265) +
-        (bigThreeProfiles.second?.heaviestWeightLbs ?: 205) +
-        (bigThreeProfiles.third?.heaviestWeightLbs ?: 335)
-    val estimatedTotal = (bigThreeProfiles.first?.bestE1rmLbs ?: 320) +
-        (bigThreeProfiles.second?.bestE1rmLbs ?: 245) +
-        (bigThreeProfiles.third?.bestE1rmLbs ?: 410)
-    val pct = (estimatedTotal / 1000f).coerceIn(0f, 1f)
-    val weakest = uiState.computedStrengthStandards.minByOrNull { it.progressFraction }
+    val total = strength?.clubEstimated ?: 0
+    val pct = (total / 1000f).coerceIn(0f, 1f)
+    val weakest = strength?.lifts?.find { it.weakest }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -397,12 +421,16 @@ private fun ClubAndStrengthCard(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                     )
                     Text(
-                        text = "%,d lb".format(estimatedTotal),
+                        text = if (total > 0) "%,d lb".format(total) else "No total yet",
                         style = MonoStatLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "Estimated from Squat + Bench + Deadlift e1RM\nHeaviest logged singles/reps: %,d lb".format(heaviestTotal),
+                        text = when {
+                            total == 0 -> "Log a squat, bench press and deadlift to start your total."
+                            strength?.clubComplete != true -> "Estimated from ${strength?.club.orEmpty().filter { it.estimated != null }.joinToString(" + ") { it.label }} so far. Log all three lifts to complete it."
+                            else -> "Estimated squat, bench press and deadlift.\nHeaviest lifted: %,d lb".format(strength.clubLifted)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
@@ -425,18 +453,18 @@ private fun ClubAndStrengthCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "${uiState.computedStrengthScore}",
+                        text = strength?.score?.toString() ?: "—",
                         style = MonoStatMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Strength Score · ${uiState.computedStrengthTier}",
+                            text = "Strength score" + (strength?.level?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = weakest?.let { "${it.name} is the weakest pattern" } ?: "Tap to view all ratios",
+                            text = weakest?.let { "${it.name} has the most room to grow" } ?: strength.missingText(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -647,7 +675,7 @@ private fun LiftTrendsSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Lift trends", style = MaterialTheme.typography.titleMedium)
 
-        Surface(
+        if (trends.isNotEmpty()) Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -655,21 +683,8 @@ private fun LiftTrendsSection(
         ) {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
                 trends.forEach { trend ->
-                    val statusColor = when (trend.status) {
-                        "Progressing" -> extended.successAccent
-                        "Plateau" -> extended.amberAccent
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    val statusBg = when (trend.status) {
-                        "Progressing" -> extended.successContainer
-                        "Plateau" -> extended.amberContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                    }
-                    val statusFg = when (trend.status) {
-                        "Progressing" -> extended.onSuccessContainer
-                        "Plateau" -> extended.onAmberContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    val up = trend.changeLbs > 0
+                    val lineColor = if (up) extended.successAccent else MaterialTheme.colorScheme.onSurfaceVariant
 
                     Surface(
                         onClick = { onInspectExercise(trend.exerciseId) },
@@ -696,15 +711,15 @@ private fun LiftTrendsSection(
                             }
                             SparklineCanvas(
                                 points = trend.points,
-                                lineColor = statusColor,
+                                lineColor = lineColor,
                                 modifier = Modifier
                                     .width(56.dp)
                                     .height(26.dp),
                             )
                             ExpressiveChipBadge(
-                                text = trend.status,
-                                containerColor = statusBg,
-                                contentColor = statusFg,
+                                text = if (trend.changeLbs == 0) "No change" else "%+d lb".format(trend.changeLbs),
+                                containerColor = if (up) extended.successContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (up) extended.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -719,7 +734,8 @@ private fun LiftTrendsSection(
         }
 
         Text(
-            text = "Tap any lift to view full e1RM history. Deload and shortened weeks are excluded.",
+            text = if (trends.isEmpty()) "Log a lift in two workouts to see its trend."
+                else "Estimated max from your logged sets, first workout to latest. Tap a lift for its history.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -728,22 +744,26 @@ private fun LiftTrendsSection(
 
 @Composable
 private fun WorkingSetsPerWeekCard(
-    selectedIndex: Int,
-    onSelectWeek: (Int) -> Unit,
+    engineWeeks: List<PlanWeek>,
 ) {
+    if (engineWeeks.isEmpty()) return VolumeUnavailableCard()
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
-    val weeks = PursuitSeedData.weeklyVolumePoints
-    val safeIndex = selectedIndex.coerceIn(0, weeks.lastIndex)
+    val weeks = engineWeeks.volumePoints()
+    val currentIndex = engineWeeks.indexOf(engineWeeks.currentWeek())
+    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
+    val safeIndex = (picked ?: currentIndex).coerceIn(0, weeks.lastIndex)
     val selected = weeks[safeIndex]
     val delta = selected.actualSets - selected.plannedSets
+    val ahead = safeIndex > currentIndex
     val deltaStr = when {
+        ahead -> "planned"
         delta == 0 -> "on plan"
         delta > 0 -> "+$delta vs plan"
         else -> "$delta vs plan"
     }
-    val deltaBg = if (delta >= 0) extended.successContainer else extended.amberContainer
-    val deltaFg = if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
+    val deltaBg = if (ahead) MaterialTheme.colorScheme.surfaceContainerHigh else if (delta >= 0) extended.successContainer else extended.amberContainer
+    val deltaFg = if (ahead) MaterialTheme.colorScheme.onSurfaceVariant else if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -798,7 +818,7 @@ private fun WorkingSetsPerWeekCard(
                 }
             }
 
-            val maxSets = (weeks.maxOfOrNull { maxOf(it.actualSets, it.plannedSets) } ?: 105).coerceAtLeast(100)
+            val maxSets = weeks.maxOf { maxOf(it.actualSets, it.plannedSets) }.coerceAtLeast(1)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -808,12 +828,12 @@ private fun WorkingSetsPerWeekCard(
             ) {
                 weeks.forEachIndexed { idx, pt ->
                     val isSelected = idx == safeIndex
-                    val actualFraction = (pt.actualSets.toFloat() / maxSets).coerceIn(0.22f, 1f)
-                    val plannedOffsetDp = (64f * (pt.plannedSets.toFloat() / maxSets).coerceIn(0.2f, 1f)).dp
+                    val actualFraction = (pt.actualSets.toFloat() / maxSets).coerceIn(0f, 1f)
+                    val plannedOffsetDp = (64f * (pt.plannedSets.toFloat() / maxSets).coerceIn(0f, 1f)).dp
                     Surface(
                         onClick = {
                             haptics.tick()
-                            onSelectWeek(idx)
+                            picked = idx
                         },
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
                         shape = RoundedCornerShape(12.dp),

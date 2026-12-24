@@ -1,6 +1,6 @@
 // Pursuit Iron — ui/screens/LiftDetailModules.kt
 //
-// Lift detail modules: percentile card, rep bests, session log and warm-up plan.
+// Lift detail modules: strength level, rep bests, session log and warm-up plan.
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
@@ -54,13 +54,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.GymProfile
-import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
-import io.github.extracteddeath.pursuitiron.model.LiftPercentileSummary
+import io.github.extracteddeath.pursuitiron.engine.levelOf
+import io.github.extracteddeath.pursuitiron.engine.missingText
+import iron.shared.StrengthView
+import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import androidx.compose.runtime.LaunchedEffect
+import iron.shared.WarmupPlan
 import io.github.extracteddeath.pursuitiron.model.LiftSessionLogEntry
 import io.github.extracteddeath.pursuitiron.model.RepBucketStat
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WarmupPreset
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import io.github.extracteddeath.pursuitiron.model.formatWeightDisplay
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
@@ -72,114 +77,87 @@ import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** This lift's level from the engine, or what is still needed to show one. */
 @Composable
-fun LiftPercentileCard(
-    percentile: LiftPercentileSummary,
-    prefs: TrainingPreferences,
-    modifier: Modifier = Modifier,
-) {
+fun LiftLevelCard(strength: StrengthView?, exercise: WorkoutExercise, prefs: TrainingPreferences, modifier: Modifier = Modifier) {
+    val level = strength?.levelOf(exercise)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("lift_percentile_card"),
+        modifier = modifier.fillMaxWidth().testTag("lift_level_card"),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (level == null) {
+                Text(
+                    if (strength != null && !strength.needsBodyWeight && !strength.needsSex) "No strength level for this lift yet. Levels cover the main barbell lifts and close dumbbell versions, once logged."
+                    else strength.missingText(),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                return@Column
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularScoreRing(
-                    fraction = percentile.percentile / 100f,
-                    centerText = "${percentile.percentile}th",
-                    size = 76.dp,
+                    fraction = level.score / 100f, centerText = "${level.score}", size = 76.dp,
                     ringColor = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("STRENGTH LEVEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(level.level + (level.ratio?.let { " · ${"%.2f".format(it)}× bodyweight" } ?: ""), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "STRENGTH PERCENTILE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "${percentile.tier} · ${"%.2f".format(percentile.bwRatio)}× BW",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = "Est. 1RM ${formatWeightDisplay(percentile.e1rmLbs, prefs.weightUnit)} · Top ${100 - percentile.percentile + 1}% for your bodyweight",
+                        "Est. 1RM ${formatWeightDisplay(level.load, prefs.weightUnit)}" + (level.related?.let { " · read as $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Progress to ${percentile.nextTier}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = "+${formatWeightDisplay(percentile.lbsToNextTier, prefs.weightUnit)} to go",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            val toGo = level.toGo
+            if (level.nextLevel != null && toGo != null) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Progress to ${level.nextLevel}", style = MaterialTheme.typography.labelSmall)
+                    Text("+${formatWeightDisplay(toGo, prefs.weightUnit)} to go", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 }
                 LinearProgressIndicator(
-                    progress = { percentile.progressToNext.coerceIn(0.05f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(50)),
+                    progress = { level.within },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                 )
-            }
+            } else Text("Top level reached.", style = MaterialTheme.typography.bodySmall)
+            Text("A benchmark by bodyweight, sex and age, not a ranking against other people.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
+
+/** Asks the engine for warm-ups to a working weight (null: just the weights to pick from). */
+/** The engine's records and trend for a lift, or null when it has none. */
+typealias LiftInfoLookup = suspend (WorkoutExercise) -> iron.shared.LiftInfo?
+
+typealias WarmupLookup = suspend (WorkoutExercise, Double?, WarmupPreset) -> WarmupPlan?
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiftWarmupCalculatorCard(
     exercise: WorkoutExercise,
-    defaultWorkingWeightLbs: Int,
+    /** The lift's own weight to start from, or null when it has none yet. */
+    startingLoadLbs: Double?,
     activeGym: GymProfile?,
     prefs: TrainingPreferences,
+    warmups: WarmupLookup,
     modifier: Modifier = Modifier,
 ) {
-    val barWeight = activeGym?.barWeights?.barbellLbs ?: 45
-    val initialWeight = remember(exercise.id, defaultWorkingWeightLbs) {
-        defaultWorkingWeightLbs.coerceAtLeast(if (exercise.usesBarbell) barWeight + 20 else 25)
-    }
-    var workingWeightLbs by remember(exercise.id) { mutableIntStateOf(initialWeight) }
+    var load by remember(exercise.id) { mutableStateOf(startingLoadLbs) }
     var preset by remember(exercise.id, prefs.warmupPreset) { mutableStateOf(prefs.warmupPreset) }
-    val step = if (prefs.plateRoundingStepLbs >= 5f) 5 else 5
-
-    val warmups = remember(workingWeightLbs, barWeight, preset, prefs.includeBarOnlyWarmup, prefs.plateRoundingStepLbs, exercise.usesBarbell) {
-        LiftAnalyticsEngine.calculateWarmups(
-            workingWeightLbs = workingWeightLbs,
-            barWeightLbs = barWeight,
-            preset = preset,
-            includeBarOnlyFirst = prefs.includeBarOnlyWarmup,
-            roundingStepLbs = prefs.plateRoundingStepLbs,
-            usesBarbell = exercise.usesBarbell,
-        )
+    var plan by remember(exercise.id, activeGym) { mutableStateOf<WarmupPlan?>(null) }
+    var ready by remember(exercise.id, activeGym) { mutableStateOf(false) }
+    LaunchedEffect(exercise.id, activeGym, load, preset, prefs.includeBarOnlyWarmup) {
+        plan = warmups(exercise, load, preset)
+        ready = true
     }
+    val loads = plan?.loads.orEmpty()
+    val shown = load?.let { l -> loads.lastOrNull { it <= l } ?: loads.firstOrNull() }
+    val lighter = shown?.let { s -> loads.lastOrNull { it < s } }
+    val heavier = if (shown == null) loads.getOrNull(loads.size / 4) else loads.firstOrNull { it > shown }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -199,32 +177,30 @@ fun LiftWarmupCalculatorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Warmup calculator", style = MaterialTheme.typography.titleMedium)
+                    Text("Warm-up calculator", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (exercise.usesBarbell) {
-                            "${activeGym?.name ?: "Gym"} · ${barWeight} lb bar"
-                        } else {
-                            "Auto-scaled ramp sets"
-                        },
+                        text = plan?.bar?.let { "${activeGym?.name ?: "Gym"} · ${formatLoadDisplay(it, prefs.weightUnit)} bar" } ?: "Rounded to your gym's weights",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = { workingWeightLbs = (workingWeightLbs - step).coerceAtLeast(if (exercise.usesBarbell) barWeight else 10) },
+                        onClick = { load = lighter },
+                        enabled = lighter != null,
                         modifier = Modifier.testTag("warmup_weight_minus"),
                     ) {
                         Icon(Icons.Filled.Remove, contentDescription = "Decrease working weight")
                     }
                     Text(
-                        text = formatWeightDisplay(workingWeightLbs, prefs.weightUnit),
+                        text = shown?.let { formatLoadDisplay(it, prefs.weightUnit) } ?: "—",
                         style = MonoStatMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.widthIn(min = 64.dp),
                     )
                     IconButton(
-                        onClick = { workingWeightLbs = (workingWeightLbs + step).coerceAtMost(995) },
+                        onClick = { load = heavier },
+                        enabled = heavier != null,
                         modifier = Modifier.testTag("warmup_weight_plus"),
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = "Increase working weight")
@@ -247,7 +223,17 @@ fun LiftWarmupCalculatorCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                warmups.forEach { set ->
+                val sets = plan?.sets.orEmpty()
+                if (ready && sets.isEmpty()) Text(
+                    text = when {
+                        plan == null -> "No weights are set up for this lift at this gym."
+                        shown == null -> "Tap + to pick your working weight."
+                        else -> "No lighter weight here, so no warm-up sets."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                sets.forEachIndexed { n, set ->
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surface,
@@ -273,7 +259,7 @@ fun LiftWarmupCalculatorCard(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
-                                            text = "W${set.step}",
+                                            text = "W${n + 1}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
@@ -281,16 +267,16 @@ fun LiftWarmupCalculatorCard(
                                     }
                                 }
                                 Column {
-                                    Text(set.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(when (set.step) { "empty_bar" -> "Empty bar"; "primer" -> "Primer set"; else -> "Ramp set" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "${set.percentOfWorking}% · Rest ${set.restLabel}",
+                                        text = "${set.percent}% · Rest ${formatRestDuration(set.restSeconds)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
                             Text(
-                                text = "${formatWeightDisplay(set.weightLbs, prefs.weightUnit)} × ${set.reps}",
+                                text = "${formatLoadDisplay(set.load, prefs.weightUnit)} × ${set.reps}",
                                 style = MonoStatSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -300,7 +286,8 @@ fun LiftWarmupCalculatorCard(
                 }
             }
 
-            if (exercise.usesBarbell) {
+            val bar = plan?.bar
+            if (bar != null && shown != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "WORKING LOAD PLATE BREAKDOWN",
@@ -308,8 +295,8 @@ fun LiftWarmupCalculatorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     InlineBarbellPlates(
-                        totalWeightLbs = workingWeightLbs,
-                        barWeightLbs = barWeight,
+                        totalWeightLbs = shown.roundToInt(),
+                        barWeightLbs = bar.roundToInt(),
                         platePairsOwned = activeGym?.platePairsOwned,
                         centered = true,
                     )
@@ -632,14 +619,17 @@ fun LiftSessionHistoryList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         sessions.forEach { session ->
+            val drift = session.avgRirDrift ?: 0f
             val driftText = when {
-                abs(session.avgRirDrift) < 0.2f -> "On target"
-                session.avgRirDrift > 0f -> "+${"%.1f".format(session.avgRirDrift)} RIR easier"
-                else -> "${"%.1f".format(session.avgRirDrift)} RIR harder"
+                session.avgRirDrift == null -> "Not rated"
+                abs(drift) < 0.2f -> "On target"
+                drift > 0f -> "+${"%.1f".format(drift)} RIR easier"
+                else -> "${"%.1f".format(drift)} RIR harder"
             }
             val (driftBg, driftFg) = when {
-                abs(session.avgRirDrift) < 0.2f -> extended.successContainer to extended.onSuccessContainer
-                session.avgRirDrift > 0f -> extended.amberContainer to extended.onAmberContainer
+                session.avgRirDrift == null -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                abs(drift) < 0.2f -> extended.successContainer to extended.onSuccessContainer
+                drift > 0f -> extended.amberContainer to extended.onAmberContainer
                 else -> extended.dangerContainer to extended.onDangerContainer
             }
 
@@ -684,7 +674,7 @@ fun LiftSessionHistoryList(
                                 }
                             }
                             Text(
-                                text = "${session.sessionName} · Vol ${formatWeightDisplay(session.totalVolumeLbs, prefs.weightUnit)} · e1RM ${formatWeightDisplay(session.topE1rm, prefs.weightUnit)}",
+                                text = "${session.sessionName} · Vol ${formatWeightDisplay(session.totalVolumeLbs, prefs.weightUnit)}" + if (session.topE1rm > 0) " · e1RM ${formatWeightDisplay(session.topE1rm, prefs.weightUnit)}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -716,7 +706,7 @@ fun LiftSessionHistoryList(
                                     modifier = Modifier.width(24.dp),
                                 )
                                 Text(
-                                    text = "${formatWeightDisplay(set.weightLbs, prefs.weightUnit)} × ${set.reps} @ ${set.rir} RIR",
+                                    text = "${formatLoadDisplay(set.loadLbs, prefs.weightUnit)} × ${set.reps}" + (set.rir?.let { " @ $it RIR" } ?: ""),
                                     style = MonoStatSmall,
                                     fontWeight = FontWeight.Medium,
                                 )

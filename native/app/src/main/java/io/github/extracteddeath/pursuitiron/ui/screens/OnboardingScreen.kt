@@ -118,6 +118,7 @@ fun OnboardingScreen(
     onUpdateDumbbells: (DumbbellInventory) -> Unit,
     onAdjustPlatePairs: (Double, Int) -> Unit,
     onToggleMachine: (String) -> Unit,
+    onApplyGymPreset: (String) -> Unit,
     onAddCustomMachine: (String, String) -> Unit,
     onOpenCycleBuilder: () -> Unit,
     onComplete: (ProgramMode?, String?) -> Unit,
@@ -317,6 +318,7 @@ fun OnboardingScreen(
                                 onUpdateDumbbells = onUpdateDumbbells,
                                 onAdjustPlatePairs = onAdjustPlatePairs,
                                 onToggleMachine = onToggleMachine,
+                                onApplyGymPreset = onApplyGymPreset,
                                 onAddCustomMachine = onAddCustomMachine,
                                 onSkipGymSetup = {
                                     haptics.tick()
@@ -561,12 +563,12 @@ private fun BodyStandardsOnboardingStep(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "LIVE CALIBRATION PREVIEW",
+                    text = "USED FOR YOUR STRENGTH LEVELS",
                     style = MaterialTheme.typography.labelSmall,
                     color = extended.onAmberContainer,
                 )
                 Text(
-                    text = "${profile.gender.standardLabel}, age ${profile.age}, $displayBw · ${uiState.computedStrengthTier} (${uiState.computedStrengthScore})",
+                    text = "${profile.gender.standardLabel}, age ${profile.age}, $displayBw",
                     style = MaterialTheme.typography.titleSmall,
                     color = extended.onAmberContainer,
                 )
@@ -606,15 +608,16 @@ private fun GymOnboardingStep(
     onUpdateDumbbells: (DumbbellInventory) -> Unit,
     onAdjustPlatePairs: (Double, Int) -> Unit,
     onToggleMachine: (String) -> Unit,
+    onApplyGymPreset: (String) -> Unit,
     onAddCustomMachine: (String, String) -> Unit,
     onSkipGymSetup: () -> Unit,
 ) {
     val activeGym = uiState.activeGym
     val haptics = rememberPursuitHaptics()
-    var showBars by remember { mutableStateOf(true) }
+    var showBars by remember { mutableStateOf(false) }
     var showDumbbells by remember { mutableStateOf(false) }
     var showPlates by remember { mutableStateOf(false) }
-    var showMachines by remember { mutableStateOf(false) }
+    var showMachines by remember { mutableStateOf(true) }
     var newStationName by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -694,6 +697,50 @@ private fun GymOnboardingStep(
             onSelectGymType = onSelectGymType,
         )
 
+        // What the gym has, item by item. It decides which exercises programs use,
+        // so it comes before bar weights, dumbbells and plates.
+        CollapsibleGymSection(
+            title = "Equipment",
+            summary = "${activeGym.machines.count { it.enabled }} of ${activeGym.machines.size} items · programs only use these",
+            expanded = showMachines,
+            onToggle = { showMachines = !showMachines },
+            tag = "onboarding_gym_machines_toggle",
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GymGearPicker(gym = activeGym, onPreset = onApplyGymPreset, onToggle = onToggleMachine, tagPrefix = "onboarding")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newStationName,
+                        onValueChange = { newStationName = it.take(30) },
+                        placeholder = { Text("Add station (e.g. Belt squat)") },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("onboarding_gym_custom_station_input"),
+                    )
+                    Button(
+                        onClick = {
+                            if (newStationName.isNotBlank()) {
+                                onAddCustomMachine(newStationName.trim(), "Machines")
+                                newStationName = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("onboarding_gym_add_station_button"),
+                    ) {
+                        Text("Add")
+                    }
+                }
+            }
+        }
+
         // Collapsible Bar Weights
         CollapsibleGymSection(
             title = "Bar weights",
@@ -734,68 +781,6 @@ private fun GymOnboardingStep(
                 gym = activeGym,
                 onAdjustPlatePairs = onAdjustPlatePairs,
             )
-        }
-
-        // Collapsible Machines & Equipment
-        CollapsibleGymSection(
-            title = "Machines & equipment",
-            summary = "${activeGym.machines.count { it.enabled }} of ${activeGym.machines.size} enabled",
-            expanded = showMachines,
-            onToggle = { showMachines = !showMachines },
-            tag = "onboarding_gym_machines_toggle",
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                activeGym.machines.groupBy { it.category }.forEach { (category, machines) ->
-                    Text(
-                        text = category.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        machines.forEach { machine ->
-                            SelectablePill(
-                                label = machine.name,
-                                selected = machine.enabled,
-                                onClick = { onToggleMachine(machine.id) },
-                                tag = "onboarding_machine_${machine.id}",
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = newStationName,
-                        onValueChange = { newStationName = it.take(30) },
-                        placeholder = { Text("Add station (e.g. Belt squat)") },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("onboarding_gym_custom_station_input"),
-                    )
-                    Button(
-                        onClick = {
-                            if (newStationName.isNotBlank()) {
-                                onAddCustomMachine(newStationName.trim(), "Machines")
-                                newStationName = ""
-                            }
-                        },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("onboarding_gym_add_station_button"),
-                    ) {
-                        Text("Add")
-                    }
-                }
-            }
         }
     }
 }

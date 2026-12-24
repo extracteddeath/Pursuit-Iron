@@ -8,6 +8,7 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {auditProgram} from './program-audit.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
@@ -1289,6 +1290,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The program these choices would create, week by week in planWeeks'
         // shape. Nothing is saved; creating it afterwards builds the same one.
+        // The program these choices would create, checked against the program
+        // audit's rules (every day, week, block and the cycle together), with
+        // the per-week numbers the review screen shows. Nothing is saved.
+        auditPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+        },
         previewPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;

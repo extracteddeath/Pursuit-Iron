@@ -15,7 +15,7 @@ const MAX_AWARDS=600;
 function normalize(input){
     if(!input||!Array.isArray(input.days)||!Array.isArray(input.targets)||
         !Array.isArray(input.options)||!integer(input.days.length,1,6)||
-        !integer(input.targets.length,1,100)||!integer(input.options.length,1,600))
+        !integer(input.targets.length,1,160)||!integer(input.options.length,1,600))
         return null;
     if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
     if(input.workingSetFloor!==undefined&&!integer(input.workingSetFloor,1,3600))return null;
@@ -592,6 +592,13 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     }
     // Lexicographic target deficit improvement, then useful dose per
     // additional second, then stable option ID. No reward for filler.
+    // Builder plans (days with a session range) leave headroom: work that
+    // only adds preferred dose may not take any muscle past halfway between
+    // its preferred dose and its maximum. The rest is room for sets the
+    // lifter adds, not volume spent because a compound credits it too.
+    const headroom=days.some(d=>d.minimumSeconds>0);
+    const pastHeadroom=(o,n)=>headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
+        return /^(fractional|direct)\./.test(key)&&t.max>t.preferred&&dose.get(key)+credit*n>t.preferred+(t.max-t.preferred)/2;});
     function better(a,b){
         if(!b)return true;
         // Roster first (added lifts on an unchanged schedule): exercises the
@@ -645,6 +652,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const n=counts.get(o.id)?1:o.minimumVisitSets;
             candidatesChecked++;
             const a=trial(o,n);
+            if(a&&a.minimumGain===0&&a.dayGain===0&&a.compoundGain===0&&pastHeadroom(o,n))continue;
             if(a&&(a.minimumGain>0||a.preferredGain>0)&&better(a,winner))winner=a;
         }
         if(!winner)break;
@@ -652,8 +660,9 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     }
     // Session range (Builder plans): a day below the lower bound of its
     // session range keeps adding useful work, sets on exercises it already
-    // has before new exercises, up to each muscle's weekly maximum and the
-    // day's own exercise, barbell and time limits. Muscles still below
+    // has before new exercises, up to halfway between each muscle's
+    // preferred dose and its maximum and the day's own exercise, barbell
+    // and time limits. Muscles still below
     // their preferred dose and prioritised muscles come first.
     filling=true;
     if(targets.every(t=>dose.get(t.id)>=t.min)&&[...dayState.values()].every(d=>d.visits>=d.minVisits))while(awards<MAX_AWARDS){
@@ -665,6 +674,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const short=d.minimumSeconds&&d.seconds<d.minimumSeconds,below=workingSets<(input.workingSetFloor??0);
             if((!short&&!below)||o.balanceOnly)continue;
             const old=counts.get(o.id),n=old?1:o.minimumVisitSets;
+            if(!below&&pastHeadroom(o,n))continue;
             candidatesChecked++;
             const a=trial(o,n);if(!a)continue;
             let value=0;

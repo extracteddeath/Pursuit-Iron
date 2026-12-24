@@ -222,13 +222,13 @@ export function normalizeBuilderChoices(q){
             q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined)))
             return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
         const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};
-        const reference=referenceAthleteBounds(athlete);
+        const reference=referenceAthleteBounds(athlete,{builder:true});
         if(reference.status!=='bounds_ready')return fail('DIRECT_MINIMUM_REFERENCE_UNAVAILABLE');
         reviewedDoseBounds=Object.entries(direct).sort(([a],[b])=>a.localeCompare(b)).map(([m,n])=>{
             const original=reference.bounds.find(t=>t.id==='direct.'+m),min=n*1000;
             return original?{id:original.id,min,preferred:Math.max(min,original.preferred),max:original.max}:null;
         });
-        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds});
+        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds},{builder:true});
         if(checked.status!=='bounds_ready')return fail(checked.reason);
     }
     const perPhaseCap=q.phases.some(p=>p.maximumAccessorySets!==undefined);
@@ -329,7 +329,9 @@ export function normalizeBuilderChoices(q){
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
-            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
+            // Up to five sets of one accessory for higher volume or an
+            // advanced lifter, four otherwise (program audit DAY_LIFT_SETS).
+            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'||q.experience==='advanced'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{

@@ -5710,6 +5710,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             }
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
         }
+        // A Builder plan built at a share of its minimums records that share,
+        // so every rebuild of it (commit, edits, renewals) builds the same doses.
+        const share=result?.assumptions?.coverageSharePermille;
+        if(Number.isInteger(share)&&request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined)
+            request={...request,construction:{...request.construction,input:{...request.construction.input,coverageSharePermille:share}}};
         if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
             // A new recipe must describe the entire original block.
             // A partial swap must not claim the original block-wide
@@ -5737,6 +5742,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 ...(generatedPairReview?{generatedPairReview}:{}),
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
+                ...(Number.isInteger(result.assumptions?.coverageSharePermille)?{coverageSharePermille:result.assumptions.coverageSharePermille}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
                 ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}

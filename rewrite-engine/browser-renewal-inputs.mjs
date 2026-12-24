@@ -78,7 +78,7 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
             exit.phase==='recovery'?history.at(-2):exit;
         if(!productive)return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
         const original=verifiedLegacyProductiveBounds?{status:'bounds_ready',bounds:verifiedLegacyProductiveBounds}:
-            recipe.kind==='automatic'?withBuilderBounds(referenceAthleteBounds(recipe.input.athlete),recipe.input,catalog,productive):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
+            recipe.kind==='automatic'?withBuilderBounds(referenceAthleteBounds(recipe.input.athlete,{builder:recipe.input.visitBalance==='session_budget_v1'}),recipe.input,catalog,productive):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
         if(original.status!=='bounds_ready')return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
         const derived=deriveProductiveRenewalConstraints(productive,catalog,original.bounds);
         if(derived.status!=='productive_renewal_constraints_ready')return derived;

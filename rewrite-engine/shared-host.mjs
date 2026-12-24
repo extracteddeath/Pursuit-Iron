@@ -539,6 +539,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
         return {status:'schedule_changed',operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
     };
+    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,rest:plan.preferences?.adaptiveRestEnabled===true}:null;
     // One Coach setting, reviewed and accepted in one call: the host's control
     // is the lifter's acceptance.
     const coachSetting=async(s,args)=>{
@@ -1231,6 +1232,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read(),w=s?.view?.activeWorkout;
             if(!w)return {status:'no_advice',reason:'NO_ACTIVE_WORKOUT'};
             return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
+        },
+        // Whether this program gives that advice: nextSet is next-set coaching,
+        // rest is adaptive rest. Null without a program.
+        workoutReviews:async()=>reviewsOf((await session.read())?.view?.plan),
+        // Turns either on or off for the workouts still to come. An answer left
+        // out stays as it is. The host's switch is the lifter's acceptance.
+        setWorkoutReviews:async({nextSet,rest}={})=>{
+            const s=await session.read(),now=reviewsOf(s?.view?.plan);
+            if(!now)return {status:'workout_reviews_not_changed',reason:'NO_PROGRAM'};
+            const to={nextSet:nextSet??now.nextSet,rest:rest??now.rest};
+            if(typeof to.nextSet!=='boolean'||typeof to.rest!=='boolean')return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            if(to.nextSet===now.nextSet&&to.rest===now.rest)return {status:'workout_reviews_changed',...now};
+            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,adaptiveRestEnabled:to.rest}});
+            return r.ok?{status:'workout_reviews_changed',...to}:{status:'workout_reviews_not_changed',reason:r.reason};
         },
         // Apply one piece of advice: kind live (the next set) or rest (this countdown).
         useAdvice:async({kind,adviceId}={})=>{

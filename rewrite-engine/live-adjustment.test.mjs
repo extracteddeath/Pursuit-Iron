@@ -179,3 +179,24 @@ test('portable tuning review binds both independent decisions to one immutable r
     assert.deepEqual(restoreWorkout(accepted).state,accepted);
     console.log('M3E_PORTABLE_TUNING_FRAME',JSON.stringify({exactRevision:true,logicalClock:true,scope:true,serializable:true,reviewOnly:true,staleRefused:true,independentChoices:true,coldReplay:true}));
 });
+test('a set that beats its reps with more in reserve than planned gets a heavier next set, or more reps where no heavier weight fits',()=>{
+    const at=reps=>start({targets:Array.from({length:4},()=>({kind:'working',load:100,reps,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}))});
+    // 8 reps at 5 in reserve for a target of 8 at 2: capacity 100 x (30+8+5) fits 107.5 x (30+8+2); the grid makes 105.
+    let s=complete(at(8),0,actual(8,5)),r=advice(s);
+    assert.equal(r.reason,'suggest_load_increase');
+    assert.deepEqual(r.advice.to,{load:105,reps:8});
+    assert.equal(r.advice.earnedProgression,false);
+    s=apply(s,'accept_live_advice',{rowId:s.rows[1].id,adviceId:r.advice.id});
+    assert.equal(s.rows[1].target.load,105);assert.equal(s.rows[1].issuedTarget.load,100);
+    // Far too light: one step is at most 10% heavier.
+    assert.deepEqual(advice(complete(at(8),0,actual(15,5))).advice.to,{load:110,reps:8});
+    // A small margin the grid can't make heavier: more reps, up to the range's top.
+    r=advice(complete(at(10),0,actual(10,4)));
+    assert.equal(r.reason,'suggest_rep_increase');
+    assert.deepEqual(r.advice.to,{load:100,reps:12});
+    // Already at the range's top with no heavier step: keep the target.
+    assert.equal(advice(complete(at(12),0,actual(12,4))).reason,'RETAIN_CURRENT_TARGET');
+    // On the planned effort, or short of the reps: no increase.
+    assert.notEqual(advice(complete(at(8),0,actual(8,2))).reason,'suggest_load_increase');
+    assert.notEqual(advice(complete(at(8),0,actual(7,5))).reason,'suggest_load_increase');
+});

@@ -1009,6 +1009,19 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     w=await ask('useAdvice',{kind:'live',adviceId:a.live.id});
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     assert.equal(w.exercises.find(q=>q.slotId===e.slotId).sets.find(x=>x.rowId===a.live.rowId).target.load,a.live.to.load);
+    // A set that beats its reps with more in reserve than planned gets a heavier next set.
+    const other=w.exercises.find(q=>q.slotId!==e.slotId&&q.sets.filter(x=>x.kind==='working').length>=2&&
+        q.sets.every(x=>x.kind!=='working'||x.status==='pending')&&q.sets.find(x=>x.kind==='working').target.load>0);
+    assert.ok(other,'another lift with a weight to work from');
+    {
+        for(const x of other.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+        const t=other.sets.find(x=>x.kind==='working');
+        w=await ask('logSet',{rowId:t.rowId,load:t.target.load,reps:t.target.reps+2,rir:t.target.rir+3});
+        const up=await ask('workoutAdvice',{slotId:other.slotId});
+        assert.equal(up.status,'advice_ready',JSON.stringify(up));
+        assert.ok(up.live.to.load>up.live.from.load||up.live.to.reps>up.live.from.reps,JSON.stringify(up.live));
+        assert.match(up.live.why,/^Your last set beat its reps with more in reserve than planned/);
+    }
 });
 
 test('the live logger keeps a lift\'s pinned note and the workout\'s note',{timeout:900000},async()=>{

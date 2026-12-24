@@ -26,7 +26,8 @@ export function validateLivePolicy(p,unit){
 }
 
 // Advice is a pure projection of current session evidence, not stored
-// state. No automatic mutation, no increases, no borrowed set history.
+// state. No automatic mutation, no borrowed set history, and nothing earned
+// for the plan: an increase is for the rest of today's sets only.
 // A user may accept one exact recommendation through the revisioned
 // reducer; accepted targets are explicit manual decisions.
 export function reviewLiveAdjustment(state,slotId){
@@ -62,6 +63,21 @@ export function reviewLiveAdjustment(state,slotId){
             action='suggest_load_reduction';
             load=lower/100;reps=policy.reps[0];sources=[previous,source];
         }
+    }
+    // The last set matched or beat its reps with more in reserve than
+    // planned: the next set is too light to land in the planned effort.
+    // Estimate today's capacity the way the engine does elsewhere
+    // (load x (30 + reps + reserve)) and solve it for the next set's reps at
+    // the planned reserve. One step is at most 10% heavier, on a weight the
+    // equipment makes. Where no heavier weight fits, aim for more reps, up
+    // to the top of the rep range.
+    if(!action&&int(source.target.reps,1,100)&&source.actual.reps>=source.target.reps&&source.actual.rir>policy.rir){
+        const want=Math.floor(base*(30+source.actual.reps+source.actual.rir)/(30+pending.target.reps+policy.rir));
+        const heavier=loadAtOrBelow(inventory.loads,Math.min(want,Math.floor(base*1100/1000)));
+        const more=Math.min(policy.reps[1],source.actual.reps+source.actual.rir-policy.rir);
+        if(heavier!==null&&heavier>base){action='suggest_load_increase';load=heavier/100;}
+        else if(more>pending.target.reps){action='suggest_rep_increase';reps=more;}
+        else return hold('RETAIN_CURRENT_TARGET');
     }
     if(!action){
         const capacity=source.actual.reps+source.actual.rir-policy.rir;

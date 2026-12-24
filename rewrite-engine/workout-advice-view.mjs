@@ -3,6 +3,8 @@
 // Applying it changes today only; the program is not changed.
 export const ADVICE_WHY=Object.freeze({suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',
     suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
+    suggest_load_increase:'Your last set beat its reps with more in reserve than planned.',
+    suggest_rep_increase:'Your last set beat its reps with more in reserve than planned, and no heavier weight fits.',
     REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'});
 const why=(r,x)=>ADVICE_WHY[r?.reason]??ADVICE_WHY[x?.action]??'Based on your recorded sets · today only';
 export function workoutAdviceView(r){

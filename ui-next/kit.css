@@ -96,6 +96,11 @@
 .nx-outline .name{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nx-outline .tag{font-size:12px;color:var(--osv)}
 .nx-outline .dose{font-size:14px;font-weight:700}
+.nx-outlook{padding:14px 18px 12px;display:flex;flex-direction:column;gap:4px}
+.nx-outlook .hd{font-size:16px}
+.nx-outlook .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--schh)}
+.nx-outlook .row:first-of-type{margin-top:6px}
+.nx-outlook .name{min-width:0}
 /* Week */
 .nx-weekh{display:flex;justify-content:space-between;align-items:baseline}
 .nx-weekh h3{font-size:18px}

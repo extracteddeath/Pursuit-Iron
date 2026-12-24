@@ -10,9 +10,9 @@ import {readTheme} from '../theme.js';
 import {readProfile,readUnit,savePreferredUnit} from './Onboarding.js';
 import {exerciseName} from '../models/today.mjs';
 import {readStrengthSelected} from './StrengthStandards.js';
+import {youStats} from '../../rewrite-engine/you-stats-view.mjs';
 
 const num=n=>Number(n).toLocaleString('en-US');
-const MILESTONES=[1,10,25,50,100,150,200,300,500,750,1000];
 // A count of weeks, or a dash when the engine has no number for it.
 export const weeksText=n=>Number.isFinite(n)?n+(n===1?' wk':' wks'):'—';
 const EXP={beginner:'Beginner',novice:'Novice',intermediate:'Intermediate',advanced:'Advanced',elite:'Elite'};
@@ -29,12 +29,13 @@ export class YouAdapter extends Adapter{
             this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1})),
             this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev}))]);
-        this.d={str,prof,gyms,inj,hist:hist?.status==='training_history_ready'?hist:null,
-            streak:perf?.overview?.status==='ready'?perf.overview.streakWeeks:null};this.forceUpdate();
+        const h=hist?.status==='training_history_ready'?hist:null,finished=(h?.workouts??[]).map(w=>w.finishedAt).filter(Number.isFinite);
+        this.d={str,prof,gyms,inj,hist:h,
+            you:youStats({achievements:str?.achievements,overview:perf?.overview,estimated:str?.estimated,lastFinishedAt:finished.length?Math.max(...finished):null})};this.forceUpdate();
     }
     renderVals(){
         const {str,prof,gyms,inj}=this.d,s=this.screen,prefs=s.view?.plan?.preferences??{};
-        const ach=str?.achievements,lvl=ach?.level,stats=ach?.stats;
+        const ach=str?.achievements,lvl=ach?.level;
         const unit=prof?.displayUnit??str?.displayUnit??'lb',P=prof?.profile;
         // Latest weigh-in in the display unit (weights carry their own mass unit).
         const conv=m=>m.unit===unit?m.value:unit==='kg'?m.value*0.45359237:m.value/0.45359237;
@@ -49,7 +50,8 @@ export class YouAdapter extends Adapter{
         const weak=ready&&st.patterns?.length?st.patterns.reduce((x,y)=>y.score<x.score?y:x):null;
         const wr=weak&&st.selected?.find(x=>x.scope===weak.scope);
         const R=n=>Math.round(n);
-        const stats3=[[stats?num(stats.n):'—','workouts'],[stats?num(stats.prs):'—',stats?.prs===1?'all-time PR':'all-time PRs'],[weeksText(stats?.best),'best streak']];
+        const Y=this.d.you??youStats(),cnt=n=>n===null?'—':num(n);
+        const stats3=[[cnt(Y.workouts),'workouts'],[cnt(Y.records),Y.records===1?'all-time PR':'all-time PRs'],[weeksText(Y.bestStreakWeeks),'best streak']];
         const person=readProfile(),displayName=typeof person?.name==='string'&&person.name.trim()?person.name.trim().slice(0,60):'You';
         const rows=[
             {t:'Personal details',v:'Edit',href:'Onboarding.dc.html?profile=1'},
@@ -60,20 +62,18 @@ export class YouAdapter extends Adapter{
         ].map((r,i)=>({fg:'var(--osv)',...r,line:i?'1px solid var(--schh)':'0'}));
         // Android layout (layouts/You.js).
         const go=(n,p)=>()=>this.ctx.go(n,p);
-        const finished=(this.d.hist?.workouts??[]).map(w=>w.finishedAt).filter(Number.isFinite);
-        const n=stats?.n??0,target=MILESTONES.find(m=>m>n)??(Math.floor(n/250)+1)*250;
-        const bestE=(str?.estimated?.rows??[]).filter(r=>r.has&&Number.isFinite(r.val)).sort((a,b)=>b.val-a.val)[0];
+        const n=Y.workouts??0,target=Y.milestone.target,bestE=Y.bestE1rm;
         const bwDisplay=bw?conv(bw.mass):null;
-        const last=finished.length?new Date(Math.max(...finished)).toLocaleDateString('en-US',{month:'short',day:'numeric'}):null;
+        const last=Y.lastWorkoutAt!==null?new Date(Y.lastWorkoutAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):null;
         const layout={
             settings:go('Settings'),editProfile:go('Onboarding',{profile:'1'}),standards:go('StrengthStandards'),
-            tiles:[{v:stats?num(stats.n):'—',l:'workouts logged'},{v:stats?num(stats.totalSets??0):'—',l:'working sets'},
-                {v:weeksText(this.d.streak),l:'current streak'},{v:stats?num(stats.prs):'—',l:'all-time PRs'}],
+            tiles:[{v:cnt(Y.workouts),l:'workouts logged'},{v:cnt(Y.workingSets),l:'working sets'},
+                {v:weeksText(Y.currentStreakWeeks),l:'current streak'},{v:cnt(Y.records),l:'all-time PRs'}],
             std:{score:ready?st.overall:null,ratios:ready&&bwDisplay?(st.selected??[]).slice(0,3).map(x=>({lift:exerciseName(s,x.identity.exerciseId).replace(/^(Barbell|Back) /,''),
                 ratio:(x.sourceLoad/bwDisplay).toFixed(2)+'×',tier:x.level??''})):[]},
-            mile:{count:num(n)+' / '+num(target)+' workouts',progress:n/target,
-                tiles:[{v:num(target),l:'workouts milestone'},{v:weeksText(stats?.best),l:'longest streak'},
-                    {v:bestE?num(Math.round(bestE.val)):'—',l:bestE?'best e1RM · '+bestE.label:'best e1RM'}]},
+            mile:{count:num(n)+' / '+num(target)+' workouts',progress:Y.milestone.progress,
+                tiles:[{v:num(target),l:'workouts milestone'},{v:weeksText(Y.bestStreakWeeks),l:'longest streak'},
+                    {v:bestE?num(bestE.value):'—',l:bestE?'best e1RM · '+bestE.lift:'best e1RM'}]},
             rows:[
                 {badge:'WH',t:'Workout history',s:n?num(n)+' workouts'+(last?' · last '+last:''):'No workouts yet',trail:'Open',go:go('HistoryList')},
                 {badge:'GY',t:'Gyms and equipment',s:gym?gym.label+' active':'Set up your gym',trail:'Configure',go:go('Gyms')},

@@ -2322,7 +2322,11 @@ function reviewFreestyleLiveSet(workspace,request){
 }
 export function reviewScheduledLiveSetAddition(workspace,request){
     if(workspace?.activeWorkout?.issuance?.freestyle)return reviewFreestyleLiveSet(workspace,request);
-    const c=liveAdditionContext(workspace,request),q=request?.choice;
+    // outsidePlan: a set the lifter did beyond what today's plan has room
+    // for (time or weekly sets). Logged as extra work, with no plan audit;
+    // it was never part of prescribed progression either way.
+    const outside=request?.outsidePlan===true;
+    const c=liveAdditionContext(workspace,request,{outsidePlan:outside}),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
     if(!q||Object.keys(q).sort().join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');
     if(hasManualAmplifierHold(c.state,q.slotId))return fail('MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK');
@@ -2342,6 +2346,21 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     const stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
     if(stock?.status!=='inventory_ready'||stock.unit!==base.actual.unit||base.actual.load<=0||
         !stock.loads.includes(loadHundredths(base.actual.load)))return fail('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    if(outside){
+        const target={load:base.actual.load,reps:base.issuedTarget.reps,rir:Math.max(1,base.issuedTarget.rir??1),unit:base.actual.unit,
+            restSeconds:base.issuedTarget.restSeconds};
+        if(!int(target.reps,1,100)||!int(target.rir,1,10)||!int(original.activeSeconds,1,600))return fail('SUPPLEMENTAL_SET_TARGET_UNRESOLVED');
+        const beforeSets=c.state.rows.filter(r=>r.kind==='working').length,
+            beforeSeconds=Math.max(1,c.week.audit?.days?.find(d=>d.dayId===c.day.dayId)?.seconds??1),
+            afterSeconds=beforeSeconds+original.activeSeconds+target.restSeconds;
+        const review={status:'live_set_addition_review',policyVersion:'manual-supplemental-set-v1',
+            workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,
+            slotId:q.slotId,baseRowId:base.id,identity:structuredClone(base.identity),target,inventory:structuredClone(b.binding.inventory),
+            outsidePlan:true,audit:{beforeSets,afterSets:beforeSets+1,activeSeconds:original.activeSeconds,beforeSeconds,afterSeconds,maximumSeconds:afterSeconds},
+            mayAutoApply:false};
+        const valid=reviewLiveSetAddition(c.state,review);
+        return valid.status==='live_set_addition_ready'?review:fail(valid.reason);
+    }
     const auditShape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const sourceAudit=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
@@ -2631,7 +2650,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     }
     if(event.type==='add_live_set'){
         const reviewed=reviewScheduledLiveSetAddition(workspace,{expectedWorkspaceRevision:workspace.revision,
-            expectedRevision:state.revision,choice:{slotId:event.review?.slotId}});
+            expectedRevision:state.revision,choice:{slotId:event.review?.slotId},...(event.review?.outsidePlan===true?{outsidePlan:true}:{})});
         if(reviewed.status!=='live_set_addition_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(event.review))
             return fail(reviewed.reason??'EXACT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED',reviewed);
     }

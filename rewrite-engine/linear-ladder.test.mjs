@@ -53,8 +53,10 @@ test('bodyweight-only ladder progresses reps without treating body mass as exter
     assert.deepEqual(reviewProgression(r).targets.map(t=>[t.load,t.reps]),[[0,10],[0,10],[0,10]]);
     r.history[0].sets.forEach(s=>{s.reps=12;s.rir=2;});
     assert.equal(reviewProgression(r).reason,'BODYWEIGHT_LADDER_COMPLETE');
+    // A hard miss has no lighter load to move to: repeat the lowest rung in range.
     r.history[0].sets.forEach(s=>{s.reps=5;s.rir=0;});
-    assert.equal(reviewProgression(r).reason,'BODYWEIGHT_REGRESSION_REVIEW_REQUIRED');
+    assert.equal(reviewProgression(r).reason,'LADDER_REPEAT_RUNG');
+    assert.deepEqual(reviewProgression(r).targets.map(t=>[t.load,t.reps]),[[0,8],[0,8],[0,8]]);
     r.history=[];
     assert.equal(reviewProgression(r).reason,'EXPLICIT_CALIBRATION');
     r.inventory.loads=[0,5];

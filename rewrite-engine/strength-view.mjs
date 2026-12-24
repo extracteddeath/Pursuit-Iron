@@ -14,6 +14,17 @@ export function strengthSelections(dashboard){
     }
     return pick;
 }
+// The strength dashboard as the web Strength screens read it: each standard
+// on its own equipment, and each lift's first scope. read(extra) returns
+// readStrengthDashboard with those extra fields.
+export async function readStrengthSelected(read){
+    let d=await read({});
+    if(d?.status==='strength_dashboard_ready'){
+        const ls=Object.fromEntries(Object.entries(d.lifts?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
+        d=await read({standardSelections:strengthSelections(d),liftSelections:ls});
+    }
+    return d;
+}
 // The lifts a related estimate is read as.
 const REFERENCE={'bb-bench':'bench press','inc-bb-bench':'incline bench press','decline-bench':'decline bench press',ohp:'overhead press','seated-ohp':'seated overhead press','bb-row':'barbell row','stiff-deadlift':'stiff-leg deadlift'};
 const toGo=(row,load)=>row.nextMilestone?{level:row.nextMilestone.level,load:row.nextMilestone.load,toGo:Math.max(0,Math.ceil(row.nextMilestone.load-load))}:null;

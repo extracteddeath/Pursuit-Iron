@@ -1009,6 +1009,19 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     w=await ask('useAdvice',{kind:'live',adviceId:a.live.id});
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     assert.equal(w.exercises.find(q=>q.slotId===e.slotId).sets.find(x=>x.rowId===a.live.rowId).target.load,a.live.to.load);
+    // A set that beats its reps with more in reserve than planned gets a heavier next set.
+    const other=w.exercises.find(q=>q.slotId!==e.slotId&&q.sets.filter(x=>x.kind==='working').length>=2&&
+        q.sets.every(x=>x.kind!=='working'||x.status==='pending')&&q.sets.find(x=>x.kind==='working').target.load>0);
+    assert.ok(other,'another lift with a weight to work from');
+    {
+        for(const x of other.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
+        const t=other.sets.find(x=>x.kind==='working');
+        w=await ask('logSet',{rowId:t.rowId,load:t.target.load,reps:t.target.reps+2,rir:t.target.rir+3});
+        const up=await ask('workoutAdvice',{slotId:other.slotId});
+        assert.equal(up.status,'advice_ready',JSON.stringify(up));
+        assert.ok(up.live.to.load>up.live.from.load||up.live.to.reps>up.live.from.reps,JSON.stringify(up.live));
+        assert.match(up.live.why,/^Your last set beat its reps with more in reserve than planned/);
+    }
 });
 
 test('the live logger keeps a lift\'s pinned note and the workout\'s note',{timeout:900000},async()=>{
@@ -1149,11 +1162,14 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     assert.equal(await ask('workoutReviews'),null,'no program, nothing to switch');
     assert.equal((await ask('setWorkoutReviews',{rest:true})).reason,'NO_PROGRAM');
     assert.equal((await ask('createPlanFromChoices',CHOICES)).status,'transaction_committed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,rest:false});
+    // Next-set coaching starts on; lighter weights under double progression start off.
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
     const days=async()=>(await ask('planWeeks')).weeks.map(w=>w.days.map(d=>d.preview)),before=await days();
-    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:false,rest:true});
-    assert.equal((await ask('setWorkoutReviews',{nextSet:true})).status,'workout_reviews_changed');
-    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,rest:true},'each switch leaves the other alone');
+    assert.deepEqual(await ask('setWorkoutReviews',{rest:true}),{status:'workout_reviews_changed',nextSet:true,lighter:false,rest:true});
+    assert.equal((await ask('setWorkoutReviews',{lighter:true})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:true,rest:true},'each switch leaves the others alone');
+    assert.equal((await ask('setWorkoutReviews',{nextSet:false,lighter:false})).status,'workout_reviews_changed');
+    assert.deepEqual(await ask('workoutReviews'),{nextSet:false,lighter:false,rest:true});
     assert.deepEqual(await days(),before,'the program itself stays the same');
     assert.equal((await ask('setWorkoutReviews',{nextSet:'yes'})).reason,'EXPLICIT_ANSWER_REQUIRED');
     assert.equal((await ask('startWorkout',{})).status,'workout_ready');

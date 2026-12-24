@@ -1781,7 +1781,8 @@ function startWorkout(workspace,request,shadow){
                     (!p.strengthScheme.curve||p.strengthScheme.curve.week===1))?{warmupsEnabled:plan.preferences.includeWarmups!==false&&
                     (p.loadingMode??'external_load')==='external_load'}:{}),
             ...(liveEligible?{livePolicy:{enabled:plan.preferences.liveAdjustmentEnabled===true,
-                ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
+                ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),
+                ...(plan.preferences.lighterLoadsEnabled===true?{lighterLoads:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(injuryReturn?{injuryReturn:structuredClone(injuryReturn)}:{}),
@@ -2334,7 +2335,7 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     const rows=c.state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working');
     const original=c.day.exercises.find(e=>e.slotId===q.slotId);
     if(!ex||!original||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||
-        ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||ex.progressionContext?.straightCurve||
+        ex.amplifierHold||ex.amplifierReentry||ex.progressionContext?.straightCurve||
         c.week.protectedSlotIds?.includes(q.slotId)||!rows.length||rows.length!==original.sets||rows.length>=20||
         rows.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||r.issuedTarget.repBridge||
             r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage||

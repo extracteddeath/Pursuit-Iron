@@ -539,7 +539,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const after=await session.read(),undo=await session.readPlanUndo({workspaceRevision:after.workspaceRevision});
         return {status:'schedule_changed',operationId:undo?.status==='plan_undo_available'?undo.operationId:null};
     };
-    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,rest:plan.preferences?.adaptiveRestEnabled===true}:null;
+    const reviewsOf=plan=>plan?{nextSet:plan.preferences?.liveAdjustmentEnabled===true,lighter:plan.preferences?.lighterLoadsEnabled===true,
+        rest:plan.preferences?.adaptiveRestEnabled===true}:null;
     // One Coach setting, reviewed and accepted in one call: the host's control
     // is the lifter's acceptance.
     const coachSetting=async(s,args)=>{
@@ -552,7 +553,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const reviewChoices=async choices=>{
         // The split's own defaults first, as the web builder applies them
         // (for example PHAT's power-day lifts). Authored lifts are kept.
-        const {mainLifts,...given}=choices??{};
+        // Next-set coaching is on unless the choices turn it off, as in the
+        // web builder; lighter weights under double progression stay off.
+        const {mainLifts,...raw}=choices??{};
+        const given=raw&&typeof raw==='object'&&raw.liveAdjustmentEnabled===undefined?{...raw,liveAdjustmentEnabled:true}:raw;
         const seeded=typeof given.split==='string'?
             editBuilderTopology({...given,split:null,anchors:Array.isArray(given.anchors)?given.anchors:[]},given.split,given.count):null;
         const q=seeded?.split?seeded:given;
@@ -1234,17 +1238,19 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
         },
         // Whether this program gives that advice: nextSet is next-set coaching,
+        // lighter lets it suggest a weight under what double progression set,
         // rest is adaptive rest. Null without a program.
         workoutReviews:async()=>reviewsOf((await session.read())?.view?.plan),
         // Turns either on or off for the workouts still to come. An answer left
         // out stays as it is. The host's switch is the lifter's acceptance.
-        setWorkoutReviews:async({nextSet,rest}={})=>{
+        setWorkoutReviews:async({nextSet,lighter,rest}={})=>{
             const s=await session.read(),now=reviewsOf(s?.view?.plan);
             if(!now)return {status:'workout_reviews_not_changed',reason:'NO_PROGRAM'};
-            const to={nextSet:nextSet??now.nextSet,rest:rest??now.rest};
-            if(typeof to.nextSet!=='boolean'||typeof to.rest!=='boolean')return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
-            if(to.nextSet===now.nextSet&&to.rest===now.rest)return {status:'workout_reviews_changed',...now};
-            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,adaptiveRestEnabled:to.rest}});
+            const to={nextSet:nextSet??now.nextSet,lighter:lighter??now.lighter,rest:rest??now.rest};
+            if(['nextSet','lighter','rest'].some(k=>typeof to[k]!=='boolean'))return {status:'workout_reviews_not_changed',reason:'EXPLICIT_ANSWER_REQUIRED'};
+            if(['nextSet','lighter','rest'].every(k=>to[k]===now[k]))return {status:'workout_reviews_changed',...now};
+            const r=await coachSetting(s,{kind:'configure_workout_reviews',workoutReviews:{liveAdjustmentEnabled:to.nextSet,
+                ...(to.lighter!==now.lighter||now.lighter?{lighterLoadsEnabled:to.lighter}:{}),adaptiveRestEnabled:to.rest}});
             return r.ok?{status:'workout_reviews_changed',...to}:{status:'workout_reviews_not_changed',reason:r.reason};
         },
         // Apply one piece of advice: kind live (the next set) or rest (this countdown).

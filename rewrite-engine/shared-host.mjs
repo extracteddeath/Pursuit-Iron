@@ -8,6 +8,8 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {auditProgram} from './program-audit.mjs';
+import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
@@ -1305,6 +1307,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The program these choices would create, week by week in planWeeks'
         // shape. Nothing is saved; creating it afterwards builds the same one.
+        // The program these choices would create, checked against the program
+        // audit's rules (every day, week, block and the cycle together), with
+        // the per-week numbers the review screen shows. Nothing is saved.
+        // The cycle review screen for these choices (cycle-review.mjs): sets
+        // each week, sets by muscle for one week against its range, the lifts
+        // behind each number and the audit's notes. Both apps render it as is.
+        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>{const r=await reviewChoices(choices);if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});},
+        auditPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+        },
         previewPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;

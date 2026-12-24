@@ -267,7 +267,7 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
     const deficits=revisedComparison.doseLoss.filter(d=>targetIds.has(d.id));
     if(!includeExecutableCandidate&&deficits.length&&topologyReview.explicitlyReviewed&&input.phases[0].phase==='hypertrophy_accumulation'&&
         !(input.athlete.reviewedDoseBounds??[]).length){
-        const reference=referenceAthleteBounds(input.athlete);
+        const reference=referenceAthleteBounds(input.athlete,{builder:input.visitBalance==='session_budget_v1'});
         if(reference.status==='bounds_ready'){
             const proposed=reference.bounds.filter(b=>deficits.some(d=>d.id===b.id)).map(b=>({
                 id:b.id,min:b.min,max:b.max,preferred:Math.min(b.max,Math.max(b.preferred,Math.ceil(baseline.dose[b.id]*1000/850)))

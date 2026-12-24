@@ -38,16 +38,17 @@ export class ProgramLibraryAdapter extends Adapter{
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         const act=(t,go,href)=>({t,href:href??'',isLink:!!href,isBtn:!href,go});
+        const manage=act('Manage',()=>this.ctx.go('Plan',{programs:'1'}));
         const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
             return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,publicSplitName(p.split)??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
                 bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
-                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Change anything',()=>this.ctx.go('HandProgram',{edit:'1'})),act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[])]};});
+                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Change anything',()=>this.ctx.go('HandProgram',{edit:'1'})),act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[]),manage]};});
         const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
             acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
         const c=S.code;
         return {
             tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,
-            mine:[{n:'Build by hand',tag:'NEW',d:'Your own days, exercises, sets and reps',bg:'var(--tc)',fg:'var(--otc)',acts:[act('Start',()=>this.ctx.go('HandProgram'))]},...plans,...routines],
+            mine:[...plans,...routines],
             tf:['All','Named','Splits'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
             tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],go:()=>this.ctx.go('Builder',{split:t[0]})})),
             code:S.code,setCode:e=>set({code:e.target.value.trim()}),codeOk:c.length>=4,codeBad:c.length>0&&c.length<10&&S.code.length>=6,

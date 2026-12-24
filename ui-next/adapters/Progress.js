@@ -23,7 +23,7 @@ const scopeEx=s=>{try{return JSON.parse(s)[0];}catch{return null;}};
 const monday=civilMonday;
 
 export class ProgressAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:ctx.params?.tab??'ov',len:'in'};this.d={};}
+    constructor(ctx){super(ctx);this.state={tab:ctx.params?.tab??'ov',len:'in'};this.d={};this.loading=true;}
     mount(){void this.load();}
     unmount(){this.loadGeneration=(this.loadGeneration??0)+1;}
     async load(){
@@ -41,7 +41,7 @@ export class ProgressAdapter extends Adapter{
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
             str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null};
-        this.forceUpdate();
+        this.loading=false;this.forceUpdate();
     }
     // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
     // actual: complete measured engine duration). Last 4 of each; needs 2+ to show.
@@ -140,7 +140,7 @@ export class ProgressAdapter extends Adapter{
             bwAvg:(()=>{const cut=(weights.at(-1)?.at??0)-7*86400000,w=weights.filter(x=>x.at>cut);return w.length?num(Math.round(w.reduce((a,x)=>a+x.value,0)/w.length*10)/10)+' '+unit:'';})(),
             scoreN:stdOk&&Number.isFinite(str.standards.overall)?Math.round(str.standards.overall):null,scoreTier:stdOk?str.standards.overallLevel??'':''};
         return {
-            layout,
+            layout,loading:this.loading,
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
             ov,volTab:tab==='vol',body:tab==='body',hi:tab==='hi',
             ...this.timeVals(workouts),

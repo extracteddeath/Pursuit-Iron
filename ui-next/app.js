@@ -14,6 +14,7 @@ import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
+import {queueSession} from './models/session-queue.mjs';
 import {ProgramEditorScreen} from './screens/program-editor.js';
 import {HandProgramScreen} from './screens/hand-program.js';
 import {BuilderEquipmentScreen} from './screens/builder-equipment.js';
@@ -21,8 +22,7 @@ import {ShareScreen} from './screens/share.js';
 import {CycleEditorScreen} from './screens/cycle-editor.js';
 import {builderCycleDefaults} from './adapters/Builder.js';
 import {StrengthScreen} from './screens/strength.js';
-import {LibraryScreen} from './screens/library.js';
-import {BoardView} from './board.js';
+import {BoardView,loadBoard} from './board.js';
 import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
@@ -77,7 +77,26 @@ function useAppUpdate(){
     return {ready:!!worker,applying,apply};
 }
 
-export function NextApp({session,initial,initialRoute}){
+// The tabs a lifter opens next: their numbers and code are fetched once the
+// first screen has settled, so they open complete.
+const NEXT_TABS=['You','Progress','Exercises'];
+function useTabsAhead(session,screen,ready){
+    const key=ready?JSON.stringify([screen?.workspaceRevision,screen?.selectedPlanId]):null;
+    useEffect(()=>{
+        if(!key)return;let live=true;
+        const t=setTimeout(async()=>{
+            loadBoard('Plan').catch(()=>{});
+            for(const name of NEXT_TABS){
+                loadBoard(name).catch(()=>{});if(!live)return;
+                try{await new ADAPTERS[name]({session:session.ahead,screen,go(){},refresh:async()=>screen,params:{}}).load();}catch{/* the tab reads for itself when opened */}
+            }
+        },1200);
+        return ()=>{live=false;clearTimeout(t);};
+    },[session,key]);
+}
+
+export function NextApp({session:engine,initial,initialRoute}){
+    const session=useMemo(()=>queueSession(engine),[engine]);
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const theme=usePalette(),wide=useWide(),update=useAppUpdate();
@@ -137,6 +156,7 @@ export function NextApp({session,initial,initialRoute}){
     quickStartRef.current=quickStart;
     useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
     const {route,params}=nav;
+    useTabsAhead(session,screen,!!screen?.view?.plan&&!screen.selectionLocked&&route!=='Workout');
     const ctx=useMemo(()=>({session,screen,go,refresh,wide,params,toast:setSnack}),[session,screen,go,refresh,wide,params]);
     let body,chrome=false;
     // First run: no saved program at all → onboarding instead of Today.
@@ -149,7 +169,6 @@ export function NextApp({session,initial,initialRoute}){
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
-    else if(route==='LibraryManage')body=h(LibraryScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
     else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh,onRewrite:()=>go('HandProgram',{edit:'1'})});
     else if(route==='HandProgram')body=h(HandProgramScreen,{key:params.edit?'edit':'new',session,screen,params,onBack:()=>go('back'),

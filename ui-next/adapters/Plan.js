@@ -3,7 +3,10 @@
 // show completed sessions as dots; days come from the selected week's
 // sessions, dated from the calendar when it has dates. "Weekly sets" uses the
 // engine's own audit ledgers (direct and fractional credit, minimum = MEV tick).
+import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {Sheet} from '../kit.js';
+import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
 import {muscleRows} from '../models/muscle-rows.mjs';
 
@@ -14,9 +17,30 @@ const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
 export class PlanAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={wk:null,open:null,menu:false,sel:null};}
+    // Your programs opens over the tab: Plan?programs=1, from the menu or any link.
+    overlay(){
+        const go=(n,p)=>this.ctx.go(n,p);
+        if(this.ctx.params?.programs)return h(ProgramSwitcher,{session:this.session,screen:this.screen,go,refresh:()=>this.ctx.refresh(),
+            onClose:()=>{this.state={...this.state,wk:null,open:null,sel:null};go('Plan');}});
+        if(!this.state.menu)return null;
+        // Drawn here and not by the board, whose menu sits under the tab bar.
+        const close=()=>this.setState({menu:false}),lib=this.screen?.library?.find(p=>p.id===this.screen.selectedPlanId);
+        return h(Sheet,{title:lib?.name??'Programs',label:'Program',onClose:close},h('div',{className:'nx-gr'},this.menuRows().map(([title,sub,to,params])=>
+            h('button',{key:title,type:'button',className:'nx-li',style:{width:'100%',textAlign:'left'},onClick:()=>{close();go(to,params);}},
+                h('span',{className:'b'},h('span',{className:'t'},title),h('span',{className:'s'},sub))))));
+    }
+    // Edit program is the button beside this menu. Everything about this
+    // program is here once; everything about the others is in Your programs.
+    menuRows(){
+        const s=this.screen,ready=s?.status==='training_screen_ready',n=s?.library?.length??0;
+        return [['Your programs',n>1?'Switch, archive or delete · '+n+' saved':'Switch, archive, delete or import','Plan',{programs:'1'}],
+            ['Create a program','Let the app build it, start from a template or write your own','Builder',{}],
+            ...(ready?[['Program details','Block, weekly volume, main lifts and muscles','ProgramDetail',{}],
+                ['Update or restart','Fit the rest to your results, start again from week 1, or copy it','OptimizeRefresh',{}]]:[])];
+    }
     renderVals(){
         const st=this.state,s=this.screen;
-        if(s?.status!=='training_screen_ready')return {phase:'No program selected',days:[],weeks:[],dose:[],acts:[],planName:'Plan',planSub:'Choose or build a program',blockLbl:''};
+        if(s?.status!=='training_screen_ready')return {phase:'No program selected',days:[],weeks:[],dose:[],planName:'Plan',planSub:'Choose or build a program',blockLbl:'', menu:false,acts:[],openMenu:()=>this.setState({menu:true})};
         const v=s.view,plan=v.plan,entries=plan.calendar?.entries??[];
         const lib=s.library?.find(p=>p.id===s.selectedPlanId);
         const nextWeekId=v.nextSession?.weekId;
@@ -57,17 +81,7 @@ export class PlanAdapter extends Adapter{
             planName:lib?.name??plan.preferences?.name??'Program',
             planSub:[SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(Boolean).join(' · '),
             blockLbl:week?'Block '+blockN.get(week.blockId):'',
-            menu:st.menu,openMenu:()=>this.setState({menu:true}),closeMenu:()=>this.setState({menu:false}),
-            acts:[['Program details','Block, weekly volume, main lifts and muscles at a glance','M4 5h16v14H4zM8 9h8M8 13h5','ProgramDetail.dc.html','var(--sch)'],
-                ['Adjust targets','Sets, reps, RIR and rest in this program, week by week','M4 20h4L19 9l-4-4L4 16zM14 6l4 4','Program.dc.html','var(--pc)'],
-                ['Change anything','Add, remove, swap or reorder any exercise or day, then save a new version','M4 7h10M4 12h16M4 17h7M17 4v6M14 7h6','HandProgram.dc.html?edit=1','var(--pc)'],
-                ['Optimize','Re-check this block against your history and goals','M4 17l6-6 4 4 6-8','OptimizeRefresh.dc.html?optimize=1','var(--pc)'],
-                ['Restart from week 1','Start this program again as a new copy · every workout you logged is kept','M4 12a8 8 0 1 0 3-6.2M4 4v4h4','OptimizeRefresh.dc.html?restart=1','var(--tc)'],
-                ['Compare blocks','Weekly sets, days and session length side by side','M4 6h16M4 12h10M4 18h6','BlockCompare.dc.html','var(--sch)'],
-                ['New program','Start from goal, schedule and split','M12 5v14M5 12h14','Builder.dc.html','var(--tc)'],
-                ['Build by hand','Write your own days, exercises, sets and reps','M12 5v14M5 12h14','HandProgram.dc.html','var(--tc)'],
-                ['All programs','Your programs, routines, templates and codes','M4 6h16M4 12h16M4 18h10','ProgramLibrary.dc.html','var(--sch)']]
-                .map((a,k)=>({t:a[0],d:a[1],icon:a[2],href:a[3],tint:a[4],line:k?'1px solid var(--schh)':'0'})),
+            menu:false,acts:[],openMenu:()=>this.setState({menu:true}),
             phase:week?phaseTitle(week.phase)+' · week '+week.weekInBlock+(week.status==='planned'&&!entries.some(e=>e.weekId===week.id)?' · draft':''):'',
             days,sel:sel?{...sel,today:sel.isToday}:{},dose,
             weeks:plan.weeks.map((w,i)=>{const on=i===wk,n=w.sessions.length,c=entries.filter(e=>e.weekId===w.id&&e.status==='completed').length;

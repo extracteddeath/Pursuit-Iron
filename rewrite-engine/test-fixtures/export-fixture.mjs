@@ -182,7 +182,7 @@ async function liveAdviceProposal(stage){
     if(stage!=='proposal')throw Error('Unknown live advice fixture stage');
     const today='2026-12-14',initial={revision:0,plans:[]};
     const {prefs,input}=highVolumeOrdinaryConstruction();
-    const preferences={...prefs,liveAdjustmentEnabled:true,adaptiveRestEnabled:true,includeWarmups:false};
+    const preferences={...prefs,liveAdjustmentEnabled:true,lighterLoadsEnabled:true,adaptiveRestEnabled:true,includeWarmups:false};
     const review=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'live-advice',preferences,
         construction:{kind:'explicit',preferences,input},calendar:{},recordConstructionRecipe:true});

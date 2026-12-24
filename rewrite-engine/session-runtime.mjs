@@ -678,6 +678,8 @@ export function reviewManualWarmupChange(state,q){
     return refuse('ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
 }
 // Reorder whole, unstarted ordinary slots, not row identities or prescriptions.
+// Any straight-set lift can move, main lifts included: the lifter decides the
+// order of what's left. Schemes, techniques, groups and started lifts stay put.
 export function reviewLiveExerciseOrder(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='direction,slotId'||!key(q.slotId)||![-1,1].includes(q.direction)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
@@ -686,7 +688,7 @@ export function reviewLiveExerciseOrder(state,q){
     if(i<0||j<0||j>=slots.length)return refuse('LIVE_ORDER_ADJACENT_SLOT_REQUIRED');
     const eligible=slot=>{
         const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.freestyle?workoutExerciseBySlot(state,slot):state.issuance.exercises.find(e=>e.identity.slotId===slot);
-        return (ex?.role==='hypertrophy_isolation'||state.issuance.freestyle&&ex?.role==='hypertrophy_compound')&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
+        return ['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex?.role)&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
             !ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&!ex.strengthScheme&&!ex.manualEffort&&
             !ex.progressionContext?.straightCurve&&!state.executionGroups?.some(g=>g.optionIds.includes(slot))&&
             !state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slot)&&

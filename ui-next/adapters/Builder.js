@@ -89,14 +89,18 @@ function rulesSummary(a){
 function WeekReview({plan,screen,priorities}){
  const [index,select]=useState(0),w=plan.weeks[index]??plan.weeks[0];
  const A={...ADV_DEFAULTS,...builderDraft.adv};
- const rows=w.audit.ledgers.filter(l=>l.id.startsWith('direct.')).map(l=>({key:l.id.slice(7),sets:l.actual/1000}))
+ // Back shows as its parts (lats, upper back, lower back), never as a whole.
+ const rows=w.audit.ledgers.filter(l=>l.id.startsWith('direct.')&&l.id!=='direct.back').map(l=>({key:l.id.slice(7),sets:l.actual/1000}))
    .sort((a,b)=>(priorities[b.key]===1)-(priorities[a.key]===1)||b.sets-a.sets||a.key.localeCompare(b.key));
  const max=Math.max(1,...rows.map(r=>r.sets));
  const card={background:'var(--scl)',padding:'0 14px',borderRadius:18};
  const line={display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:46};
  return h('section',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:8,fontSize:14,lineHeight:1.45}},
- h('select',{'aria-label':'Preview week',value:index,onChange:e=>select(Number(e.target.value)),style:{...card,color:'var(--os)',fontWeight:700,minHeight:52,width:'100%',minWidth:0}},
- plan.weeks.map((week,i)=>h('option',{key:i,value:i},'Week '+(i+1)+' · '+words(week.phase).replace(' accumulation','')+' · '+week.audit.workingSets+' sets'))),
+ // Week picker: the app's own chips, one per week, with the chosen week's phase and sets below.
+ h('div',{role:'radiogroup','aria-label':'Preview week',className:'nx-chips',style:{flexWrap:'nowrap',overflowX:'auto',paddingBottom:2}},
+ plan.weeks.map((week,i)=>h('button',{key:i,type:'button',role:'radio',className:'nx-chip','aria-checked':i===index?'true':'false',
+   'aria-label':'Week '+(i+1)+', '+words(week.phase).replace(' accumulation','')+', '+week.audit.workingSets+' sets',onClick:()=>select(i),style:{flex:'none'}},h('span',null,'W'+(i+1))))),
+ h('strong',null,'Week '+(index+1)+' · '+words(w.phase).replace(' accumulation','')+' · '+w.audit.workingSets+' sets'),
  h('small',null,'Tap a day for exercises, sets and reps.'),
  ...w.sessions.map((s,i)=>h('details',{key:index+':'+s.dayId,style:card},
  h('summary',{style:{cursor:'pointer',padding:'14px 0'}},h('strong',null,(i+1)+' · '+(INTENT[s.intent]??words(s.intent))),
@@ -106,7 +110,7 @@ function WeekReview({plan,screen,priorities}){
  h('strong',{style:{textAlign:'right',minWidth:78}},doseText(e)))))),
  ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'),
  h('h3',{style:{margin:'12px 0 0'}},'Weekly direct sets'),
- h('small',null,'Week '+(index+1)+' · Lats and upper back overlap with Back. Zero means no direct sets.'),
+ h('small',null,'Week '+(index+1)+' · Zero means no direct sets.'),
  h('div',{style:card},rows.map(r=>h('div',{key:r.key,style:{display:'grid',gridTemplateColumns:'minmax(95px, 38%) 1fr 32px',gap:8,alignItems:'center',minHeight:36}},
  h('span',null,LABEL[r.key]??words(r.key)),h('div',{style:{height:8,background:'var(--schh)',borderRadius:9}},
  h('div',{style:{height:'100%',width:r.sets/max*100+'%',background:priorities[r.key]===1?'var(--p)':'var(--osv)',borderRadius:9}})),
@@ -153,9 +157,12 @@ function rankSplits(keys,S){
   return {k,score,issue,reason:issue||(named?'Method sets its own lifts':upper+' bench days · '+lower+' squat days')+(focus.length?' · '+hits+' priority matches':'')};
  }).sort((a,b)=>b.score-a.score);
 }
+// A workout still open (minimized) blocks creating; say so before the setup, not at the end.
+const OPEN_WORKOUT='You have a workout open. You can set this program up now; finish or end the workout before you create it.';
 function startOptions(a){
  const S=a.state;
  return h('section',{style:{display:'grid',gap:10}},
+  a.screen?.view?.activeWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),
  options('Setup path',!!S.quick,[[true,'Quick setup'],[false,'Guided setup']],quick=>a.edit({quick})),
  h('small',null,S.quick?'Choose your goal and schedule. Review the suggested split and edit any setting before saving.':'Choose your goal, schedule, split and priorities. Every setting stays editable.'),
  // The gym is set up once. With one saved, a new program uses it and only names it.
@@ -264,13 +271,14 @@ export class BuilderAdapter extends Adapter{
         const pill=on=>({r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
         const rv=S.review&&S.review!=='pending'?S.review:null;
         const preview=rv?'':S.review==='pending'?'Checking every week…':S.msg||'';
+        const openWorkout=!!this.screen?.view?.activeWorkout;
         const weeks=this.choices().phases.reduce((n,p)=>n+p.weeks,0),splits=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(S.days));
         const ranked=[2,3,4].includes(step)?rankSplits(splits,S):[];
         return {
             start:step===0?startOptions(this):null,fit:[2,3,4].includes(step)?suggestion(this,ranked):null,
             step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:rv.proposal.plan,screen:this.screen,priorities:S.mus}):null,
-            overview:step===5?h("div",{style:{display:"grid",gap:8}},rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),overview(rv?.proposal?.plan)):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
+            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),overview(rv?.proposal?.plan)):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
             jump:n=>{this.returning=true;this.edit({step:n});},
             links:step===5?h('div',{style:{display:'grid',gap:6}},...[[0,['Fixed program','Cycle','Auto Coach'][S.kind]],[1,['Hypertrophy','Strength','Powerbuilding'][S.goal]+' · '+['New','Intermediate','Advanced'][S.exp]],[3,publicSplitName(S.split)],[4,Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>(v===1?'+ ':'− ')+LABEL[k]).join(', ')||'Muscle priorities']].map(([n,t])=>h('button',{key:n,onClick:()=>{this.returning=true;this.edit({step:n})},style:{display:'flex',gap:10,justifyContent:'space-between',background:'var(--scl)',padding:13,borderRadius:16,color:'var(--os)',textAlign:'left',fontSize:15}},t,h('span',{style:{color:'var(--p)'}},'Edit')))):null,
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
@@ -298,7 +306,7 @@ export class BuilderAdapter extends Adapter{
                     tap:()=>set({mus:{...S.mus,[k]:(v+1)%3}})};}),
             sum:[{v:S.days+'×',l:'per week'},{v:S.exact?S.len+' min':duration(S.len).split(' min')[0]+' min',l:S.exact?'hard cap':'cap '+S.len+' min'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.filter(p=>p.phase!=='recovery').length)}:{v:'Ongoing',l:'blocks you approve'}],
             focusCount:Object.values(S.mus).filter(v=>v===1).length,
-            preview:'',create:()=>void this.create(),createOff:!rv||this.busy,createOp:rv&&!this.busy?'1':'.5'
+            preview:'',create:()=>void this.create(),createOff:!rv||this.busy||openWorkout,createOp:rv&&!this.busy&&!openWorkout?'1':'.5'
         };
     }
 }

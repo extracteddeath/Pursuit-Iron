@@ -36,6 +36,10 @@ import iron.shared.focusNextBlock
 import iron.shared.logMeasurement
 import iron.shared.measurements
 import iron.shared.previewProgram
+import iron.shared.setWorkoutReviews
+import iron.shared.useAdvice
+import iron.shared.workoutAdvice
+import iron.shared.workoutReviews
 import iron.shared.discardLive
 import iron.shared.finishLive
 import iron.shared.liveSwapOptions
@@ -240,7 +244,11 @@ data class PursuitUiState(
     val themePalette: ThemePalette = ThemePalette.Lime,
     val comfortMotion: Boolean = false,
     val keepScreenOn: Boolean = true,
-    val adaptiveRest: Boolean = true,
+    // Suggestions during a workout. The active program's own answers when the engine has it.
+    val nextSetCoaching: Boolean = false,
+    val adaptiveRest: Boolean = false,
+    /** The program that still has to take these two over: the engine changes them only between weeks. */
+    val reviewsOwed: String? = null,
     val stepperWeightEntry: Boolean = true,
     val trainingPrefs: TrainingPreferences = TrainingPreferences(),
     /** Set only on what Today draws, when the engine says today is a rest day. */
@@ -558,6 +566,9 @@ data class PursuitUiState(
         }
 }
 
+/** The engine's answer when a training week has started. */
+private const val BETWEEN_WEEKS = "WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN"
+
 private const val QUICK_WORKOUT = "Quick workout"
 
 @OptIn(FlowPreview::class)
@@ -632,6 +643,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
             _uiState.update { it.withCoachMode(it.engineCoach(_engineCoach.value)) }
+            if (today?.program != null) followReviews()
             _engineSchedule.value = if (today?.program == null) null else runCatching { engine().schedule() }.getOrNull()
         }
     }
@@ -656,7 +668,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String?, undo: (() -> Unit)? = null) {
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
         val state = _uiState.value
-        val request = builder.request(draft, state.userProfile.experience)
+        val request = builder.request(draft, state.userProfile.experience)?.copy(nextSetCoaching = state.nextSetCoaching, adaptiveRest = state.adaptiveRest)
         val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
         val undoLabel = if (undo == null) null else "Undo"
         if (created != null) postNotice(if (note == null) created else "$created. $note", undoLabel, undo)
@@ -828,6 +840,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         .onFailure { android.util.Log.w("PursuitEngine", "live workout", it) }.getOrNull() ?: return@withLock
                     liveStarted = s.hasActiveWorkout
                     android.util.Log.i("PursuitEngine", "live workout: ${s.loggedSetsCount} logged, ${if (sync.complete) "in step" else "not in step"}${if (sync.reasons.isEmpty()) "" else " (${sync.reasons.joinToString()})"}")
+                    loadAdvice(sync)
                     if (sync.starts.isNotEmpty()) _uiState.update { now ->
                         now.copy(workoutExercises = now.workoutExercises.map { ex ->
                             ex.copy(sets = ex.sets.map { set -> sync.starts[set.id]?.takeIf { !set.isLogged && set.weightLbs == 0 }?.let(set::withLoad) ?: set })
@@ -1618,8 +1631,95 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 "comfort" -> s.copy(comfortMotion = !s.comfortMotion)
                 "keepScreenOn" -> s.copy(keepScreenOn = !s.keepScreenOn)
                 "adaptiveRest" -> s.copy(adaptiveRest = !s.adaptiveRest)
+                "nextSetCoaching" -> s.copy(nextSetCoaching = !s.nextSetCoaching)
                 "stepperEntry" -> s.copy(stepperWeightEntry = !s.stepperWeightEntry)
                 else -> s
+            }
+        }
+    }
+
+    /** Adaptive rest or next-set coaching, for the active program and the ones made after it. */
+    fun toggleWorkoutReview(key: String) {
+        if (programLocked()) return
+        toggleSetting(key)
+        val s = _uiState.value
+        if (s.enginePlans[s.activeProgramId] == null) return
+        viewModelScope.launch(Dispatchers.Default) {
+            when (val refused = giveReviews(s)) {
+                null -> _uiState.update { it.copy(reviewsOwed = null) }
+                BETWEEN_WEEKS -> {
+                    _uiState.update { it.copy(reviewsOwed = s.activeProgramId) }
+                    postNotice("Saved. It changes when this training week is done")
+                }
+                else -> {
+                    toggleSetting(key)
+                    postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
+                }
+            }
+        }
+    }
+
+    private suspend fun giveReviews(s: PursuitUiState): String? {
+        val refused = runCatching { engine().setWorkoutReviews(s.nextSetCoaching, s.adaptiveRest) }.getOrElse { "ENGINE_UNAVAILABLE" }
+        android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
+        return refused
+    }
+
+    /** The switches show what the active program does, or what it will do once its week is done. */
+    private suspend fun followReviews() {
+        val s = _uiState.value
+        if (s.reviewsOwed == s.activeProgramId) {
+            if (giveReviews(s) == BETWEEN_WEEKS) return
+            _uiState.update { it.copy(reviewsOwed = null) }
+        }
+        val r = runCatching { engine().workoutReviews() }.getOrNull() ?: return
+        _uiState.update { it.copy(nextSetCoaching = r.nextSet, adaptiveRest = r.rest) }
+    }
+
+    // The engine's suggestions for the open lift, until answered.
+    private val _advice = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.LoggerAdvice?>(null)
+    val advice: StateFlow<io.github.extracteddeath.pursuitiron.engine.LoggerAdvice?> = _advice.asStateFlow()
+
+    /** Asks for the open lift's suggestions once its latest set is in the engine. */
+    private suspend fun loadAdvice(sync: io.github.extracteddeath.pursuitiron.engine.LiveSync) {
+        val s = _uiState.value
+        val lift = s.activeExercise
+        val slot = sync.slots[lift.id]
+        if (slot == null || !s.nextSetCoaching && !s.adaptiveRest || lift.sets.none { it.isLogged }) { _advice.value = null; return }
+        val found = runCatching { engine().workoutAdvice(slot) }.getOrNull()
+        val sets = sync.rows.entries.associate { (set, row) -> row to set }
+        _advice.value = found?.let { io.github.extracteddeath.pursuitiron.engine.LoggerAdvice(lift.id, sets[it.nextSet?.rowId], sets[it.rest?.rowId], it) }
+    }
+
+    /** Keeps the plan as it is: one suggestion goes away, the other stays. */
+    fun keepAsPlanned(nextSet: Boolean) = _advice.update { a ->
+        a?.copy(advice = if (nextSet) a.advice.copy(nextSet = null) else a.advice.copy(rest = null))?.takeIf { it.advice.nextSet != null || it.advice.rest != null }
+    }
+
+    /** Applies one suggestion in the engine, then in the logger. Today only. */
+    fun useAdvice(nextSet: Boolean) {
+        val a = _advice.value ?: return
+        val live = a.advice.nextSet
+        val rest = a.advice.rest
+        val id = (if (nextSet) live?.id else rest?.id) ?: return
+        keepAsPlanned(nextSet)
+        viewModelScope.launch(Dispatchers.Default) {
+            val refused = liveLock.withLock { runCatching { engine().useAdvice(nextSet, id) }.getOrElse { "ENGINE_UNAVAILABLE" } }
+            if (refused != null) {
+                android.util.Log.i("PursuitEngine", "advice: $refused")
+                postNotice("Not applied. The plan stays as it is")
+                return@launch
+            }
+            if (nextSet && live != null) {
+                _uiState.update { s ->
+                    s.copy(workoutExercises = s.workoutExercises.map { ex ->
+                        ex.copy(sets = ex.sets.map { if (it.id == a.nextSetId && !it.isLogged) it.withLoad(live.toLbs).copy(reps = live.toReps) else it })
+                    })
+                }
+                postNotice("Next set updated · today only")
+            } else if (rest != null) {
+                if (_uiState.value.isRestRunning) adjustRestTimer(rest.proposedSeconds - rest.plannedSeconds)
+                postNotice("Rest updated for this countdown")
             }
         }
     }

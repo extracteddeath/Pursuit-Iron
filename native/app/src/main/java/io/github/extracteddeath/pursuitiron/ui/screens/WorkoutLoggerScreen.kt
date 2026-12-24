@@ -185,6 +185,9 @@ fun WorkoutLoggerScreen(
     onConfirmResetTimer: () -> Unit = {},
     onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
     onApplyAdaptiveRest: (Int) -> Unit = {},
+    advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
+    onUseAdvice: (nextSet: Boolean) -> Unit = {},
+    onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
     onApplyPercentageScheme: (PercentageSchemeConfig) -> Unit = {},
     onClearPercentageScheme: () -> Unit = {},
     onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
@@ -426,6 +429,9 @@ fun WorkoutLoggerScreen(
                             onOpenSetTypeSheet = onOpenSetTypeSheet,
                             onApplyLiveAdjustment = onApplyLiveAdjustment,
                             onApplyAdaptiveRest = onApplyAdaptiveRest,
+                            advice = advice,
+                            onUseAdvice = onUseAdvice,
+                            onKeepAsPlanned = onKeepAsPlanned,
                             onApplySchemeReview = onApplySchemeReview,
                             onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                             onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
@@ -613,6 +619,9 @@ fun WorkoutLoggerScreen(
                         onOpenSetTypeSheet = onOpenSetTypeSheet,
                         onApplyLiveAdjustment = onApplyLiveAdjustment,
                         onApplyAdaptiveRest = onApplyAdaptiveRest,
+                        advice = advice,
+                        onUseAdvice = onUseAdvice,
+                        onKeepAsPlanned = onKeepAsPlanned,
                         onApplySchemeReview = onApplySchemeReview,
                         onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                         onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
@@ -774,6 +783,9 @@ private fun WorkoutLoggerBody(
     onOpenSetTypeSheet: (String) -> Unit,
     onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
     onApplyAdaptiveRest: (Int) -> Unit = {},
+    advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
+    onUseAdvice: (nextSet: Boolean) -> Unit = {},
+    onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
     onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
     onApplyInjuryLightenLoad: (Int) -> Unit = {},
     onApplyReadinessRirBuffer: (Int) -> Unit = {},
@@ -1282,6 +1294,11 @@ private fun WorkoutLoggerBody(
                             }
                         }
                     }
+                }
+
+                // In the engine's workout the suggestions are the engine's.
+                if (advice != null && advice.exerciseId == activeExercise.id) {
+                    EngineAdviceCard(advice, activeExercise, onUseAdvice, onKeepAsPlanned)
                 }
 
                 // Live Autoregulation / Adaptive Rest opt-in banner (rewrite-engine live-adjustment.mjs)

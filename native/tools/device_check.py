@@ -426,11 +426,41 @@ shot('history')
 expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
 tap(TABS['you'])
 
+# Next-set coaching belongs to the program, and is still on after a restart.
+def coaching():
+    tap('#you_settings_icon_button', settle=3)
+    # Slow, short drags: a fling runs past the switch, and the screen's bottom edge is Android's own.
+    for _ in range(16):
+        at = find('#settings_next_set_switch', wait=0)
+        if at and at[1] < 1900:
+            break
+        adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '1200'); time.sleep(1)
+    else:
+        problems.append('no next-set coaching switch')
+    return next((n.get('checked') for n in nodes() if n.get('resource-id', '').endswith('settings_next_set_switch')), None)
+
+
+if coaching() != 'false':
+    problems.append('next-set coaching starts off')
+tap('#settings_next_set_switch', settle=20)
+shot('coaching-on')
+# A workout is done, so the week has started: the engine waits and the app keeps the choice.
+said = [x.split('): ', 1)[-1] for x in adb('logcat', '-d', '-v', 'brief', '-s', 'PursuitEngine:I').splitlines() if 'coaching o' in x or 'suggestions refused' in x]
+print('-- next-set coaching:', said, flush=True)
+if not said:
+    problems.append('the engine was never asked about next-set coaching')
+back(); tap(TABS['you'])
+
 # A cold start must come back to the same place.
 adb('shell', 'am', 'force-stop', APP)
 launch()
 shot('after-restart')
 alive('restart')
+time.sleep(20)
+on = coaching()
+print(f'-- next-set coaching after a restart: {on}', flush=True)
+if on != 'true':
+    problems.append(f'next-set coaching after a restart: {on}')
 
 crash = adb('logcat', '-d', '-b', 'crash')
 if APP in crash:

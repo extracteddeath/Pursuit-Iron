@@ -7,6 +7,7 @@ import {writeFileSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {gearSetups} from '../../rewrite-engine/gym-gear.mjs';
+import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
 
 const GROUP={chest:'Chest',back:'Back',traps:'Back',lower_back:'Back',neck:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
     side_delts:'Shoulders',front_delts:'Shoulders',rear_delts:'Shoulders',biceps:'Arms',triceps:'Arms',forearms:'Arms',core:'Core'};
@@ -16,6 +17,8 @@ const PATTERN={chest_adduction:'ChestIsolation',horizontal_pull:'HorizontalPull'
     shrug:'ForearmTrap',wrist_flexion:'ForearmTrap',wrist_extension:'ForearmTrap',wrist_deviation:'ForearmTrap',grip:'ForearmTrap',neck:'Neck'};
 const ATTACHMENT={rope:'Rope',dual_rope:'Rope',straight_bar:'StraightBar',ez_bar:'EzBar',v_bar:'VBar',handle:'SingleHandle',lat_bar:'LatBar',neutral_grip:'MagGrip',ankle_strap:'Cuff'};
 const muscle=m=>({core:'Core',lower_back:'Low back'})[m]??m.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+
+const ORDER=new Map([...EXERCISES].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id)).map((e,i)=>[e.id,i]));
 
 function entry(e){
     const setups=gearSetups(e),first=setups?.[0]??e.equipment,need=new Set(first),has=(...k)=>k.some(x=>need.has(x));
@@ -31,7 +34,13 @@ function entry(e){
     return {id:e.id,name:e.name,group:GROUP[primary[0]],pattern,equipment:type,angle,attachment:ATTACHMENT[attached]??'None',primary:primary.map(muscle),secondary:role('secondary').map(muscle),
         reps,rest:e.flags.barbell&&e.flags.compound?180:e.flags.compound?120:75,
         // Any one setup is enough, in the gym's item names; null: no gym item stands for it yet.
-        setups};
+        setups,
+        // The words search looks in besides the name (rankExercises), and the place in its name order.
+        aliases:[e.aliases??[]].flat(Infinity).join(' '),direct:Object.entries(e.muscles).filter(([,m])=>m.role==='primary'||m.credit===1).map(([m])=>m).join(' '),
+        other:[e.movementFamily,e.legacyPart,e.legacySubregion,...Object.keys(e.muscles),e.equipment,e.equipmentAlternatives].flat(Infinity).filter(Boolean).join(' '),order:ORDER.get(e.id)};
 }
 const out=process.argv[2];mkdirSync(dirname(out),{recursive:true});
 writeFileSync(out,JSON.stringify(EXERCISES.map(entry)));
+// What the engine finds for some searches, for ExerciseLibraryTest.
+const SEARCHES=['bench','db bench','barbell bench press','Cable biceps','rope','incline  DB','lats','hams','abs','flye','squat smith','45° back','skull','row chest-supported','zzz','kettlebell'];
+if(process.argv[3])writeFileSync(process.argv[3],JSON.stringify(Object.fromEntries(SEARCHES.map(q=>[q,rankExercises(EXERCISES,q).map(e=>e.id)]))));

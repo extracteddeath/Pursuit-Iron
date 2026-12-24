@@ -341,7 +341,7 @@ private fun ExercisesHeaderAndFilter(
         OutlinedTextField(
             value = query,
             onValueChange = onSearchChanged,
-            placeholder = { Text("Search $totalCatalogCount exercises, patterns, attachments") },
+            placeholder = { Text("Search $totalCatalogCount exercises") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {

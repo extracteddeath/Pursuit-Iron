@@ -19,6 +19,7 @@ import iron.shared.catalog
 import iron.shared.fitGymGear
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,13 @@ class ExerciseLibraryTest {
         assertEquals(gym.name, here.size, ExerciseCatalog.availableCountInGym(gym))
       }
     }
+  }
+
+  @Test
+  fun searchFindsWhatTheEngineFinds() {
+    val expected = Json.decodeFromString<Map<String, List<String>>>(File(System.getProperty("pursuit.exercise.searches")).readText())
+    assertTrue(expected.size > 10)
+    for ((query, ids) in expected) assertEquals(query, ids, ExerciseCatalog.search(query).map { it.id })
   }
 
   @Test

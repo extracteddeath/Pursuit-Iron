@@ -539,7 +539,8 @@ data class PursuitUiState(
 
     val filteredLibraryExercises: List<WorkoutExercise>
         get() {
-            val q = exerciseSearchQuery.trim().lowercase()
+            val q = exerciseSearchQuery.trim()
+            val found = if (q.isEmpty()) emptyMap() else ExerciseCatalog.search(q).withIndex().associate { (i, ex) -> ex.id to i }
             return allExercises.filter { ex ->
                 val matchesCat = when (exerciseCategory) {
                     ExerciseCategory.All -> true
@@ -553,15 +554,11 @@ data class PursuitUiState(
                     val cat = ExerciseCatalog.findByIdOrName(ex.catalogId, ex.name)
                     cat == null || ExerciseCatalog.isAvailableInGym(cat, activeGym)
                 }
-                val matchesQuery = q.isEmpty() ||
-                    ex.name.lowercase().contains(q) ||
-                    ex.subtitle.lowercase().contains(q) ||
-                    ex.equipment.lowercase().contains(q) ||
-                    (ex.pattern?.label?.lowercase()?.contains(q) == true) ||
-                    ex.primaryMuscles.any { it.lowercase().contains(q) }
+                // A lift of the lifter's own is found by its name.
+                val matchesQuery = q.isEmpty() || ex.catalogId in found || ex.name.contains(q, ignoreCase = true)
                 matchesCat && matchesBench && matchesAttachment && matchesGym && matchesQuery
-                // As on the web: today's lifts, then favourites, then by name.
-            }.sortedWith(compareBy({ !it.isToday }, { !it.isFavorite }, { it.name }))
+                // As on the web: the best match, then today's lifts, favourites and names.
+            }.sortedWith(compareBy({ found[it.catalogId] ?: 0 }, { !it.isToday }, { !it.isFavorite }, { it.name }))
         }
 }
 

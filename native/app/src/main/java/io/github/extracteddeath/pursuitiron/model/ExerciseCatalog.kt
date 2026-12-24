@@ -79,6 +79,10 @@ data class CatalogExercise(
     val attachment: CableAttachment = CableAttachment.None,
     /** What it needs, in the gym's item names: any one of these. Null when no gym item stands for it yet. */
     val setups: List<List<String>>? = null,
+    /** Search words by weight, as the engine's search reads them: name, id and aliases, direct muscles, the rest. */
+    val searchWords: List<List<String>> = emptyList(),
+    /** Place in the engine's name order. */
+    val nameOrder: Int = 0,
     val defaultSets: Int = 3,
     val defaultRepsLow: Int = 8,
     val defaultRepsHigh: Int = 12,
@@ -161,6 +165,7 @@ object ExerciseCatalog {
                 id = e.id, name = e.name, category = ExerciseCategory.valueOf(e.group), pattern = MovementPattern.valueOf(e.pattern),
                 primaryMuscles = e.primary, secondaryMuscles = e.secondary, equipment = EquipmentType.valueOf(e.equipment),
                 benchAngle = BenchAngle.valueOf(e.angle), attachment = CableAttachment.valueOf(e.attachment), setups = e.setups,
+                searchWords = listOf(e.name, e.id + " " + e.aliases, e.direct, e.other).map(::words), nameOrder = e.order,
                 defaultRepsLow = e.reps.first(), defaultRepsHigh = e.reps.last(), defaultRestSec = e.rest,
             ).let { x -> LegacyLifts.cues[e.id]?.let { x.copy(coachingCue = it) } ?: x }
         }
@@ -170,6 +175,7 @@ object ExerciseCatalog {
     private class CatalogEntry(
         val id: String, val name: String, val group: String, val pattern: String, val equipment: String, val angle: String, val attachment: String,
         val primary: List<String>, val secondary: List<String>, val reps: List<Int>, val rest: Int, val setups: List<List<String>>? = null,
+        val aliases: String, val direct: String, val other: String, val order: Int,
     )
 
     private val byId: Map<String, CatalogExercise> by lazy { all.associateBy { it.id.lowercase() } }
@@ -198,6 +204,41 @@ object ExerciseCatalog {
         val wanted = name?.let(::spelledOut)?.ifBlank { null } ?: return null
         return byName[wanted] ?: byName.entries.filter { (n, _) -> n in wanted || wanted in n }.minByOrNull { (n, _) -> kotlin.math.abs(n.length - wanted.length) }?.value
     }
+
+    private fun words(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKD).replace(Regex("[\\u0300-\\u036f]"), "").lowercase()
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().split(' ').filter { it.isNotEmpty() }
+
+    private val synonyms = mapOf(
+        "db" to listOf("dumbbell"), "bb" to listOf("barbell"), "lat" to listOf("lats", "pulldown"), "lats" to listOf("lat", "pulldown"),
+        "delts" to listOf("deltoid", "shoulder", "delt"), "shoulders" to listOf("shoulder", "delts", "delt"), "quads" to listOf("quadriceps"),
+        "hams" to listOf("hamstrings"), "abs" to listOf("core", "abdominal"), "flye" to listOf("fly"), "pulldowns" to listOf("pulldown"),
+    )
+
+    /**
+     * The lifts a search finds, best match first: the engine's search
+     * (rankExercises in discovery-trends.mjs), run here so results keep up with
+     * typing. ExerciseLibraryTest compares the two.
+     */
+    fun search(query: String): List<CatalogExercise> {
+        val terms = words(query)
+        val phrase = terms.joinToString(" ")
+        return all.mapNotNull { ex ->
+            val name = ex.searchWords[0].joinToString(" ")
+            var score = when {
+                terms.isEmpty() -> 0
+                name == phrase -> 500
+                name.startsWith(phrase) -> 180
+                phrase in name -> 100
+                else -> 0
+            }
+            for (term in terms) {
+                val variants = listOf(term) + synonyms[term].orEmpty()
+                score += SEARCH_WEIGHTS.filterIndexed { i, _ -> ex.searchWords[i].any { word -> variants.any(word::startsWith) } }.maxOrNull() ?: return@mapNotNull null
+            }
+            ex to score
+        }.sortedWith(compareBy({ -it.second }, { it.first.nameOrder })).map { it.first }
+    }
+    private val SEARCH_WEIGHTS = listOf(20, 16, 12, 5)
 
     // One gym is asked about hundreds of lifts at a time.
     @Volatile private var lastGym: Pair<GymProfile, Set<String>>? = null
@@ -323,16 +364,9 @@ object ContextualSwapEngine {
         val contextualAttachments = contextPool.map { it.attachment }.filter { it != CableAttachment.None }.distinct()
             .sortedBy { it.ordinal }
 
-        val q = query.trim().lowercase()
+        val found = if (query.isBlank()) null else ExerciseCatalog.search(query).map { it.id }.toSet()
         val filtered = candidates.filter { ex ->
-            val matchesQuery = q.isEmpty() ||
-                ex.name.lowercase().contains(q) ||
-                ex.pattern.label.lowercase().contains(q) ||
-                ex.equipment.label.lowercase().contains(q) ||
-                ex.benchAngle.label.lowercase().contains(q) ||
-                ex.attachment.label.lowercase().contains(q) ||
-                ex.primaryMuscles.any { it.lowercase().contains(q) } ||
-                ex.secondaryMuscles.any { it.lowercase().contains(q) }
+            val matchesQuery = found == null || ex.id in found
             val matchesGym = !onlyInGym || ExerciseCatalog.isAvailableInGym(ex, activeGym)
             val matchesAngle = selectedBenchAngles.isEmpty() || ex.benchAngle in selectedBenchAngles
             val matchesAttachment = selectedAttachments.isEmpty() || ex.attachment in selectedAttachments

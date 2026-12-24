@@ -376,12 +376,26 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const building=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
             const kept=policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
                 blockRows.every(r=>currentOptions.has(r.optionId))?blockRows:null;
-            const heldRoster=kept&&archivedStrengthCeiling===null?constructWeek({...contract,
-                options:contract.options.filter(o=>kept.some(r=>r.optionId===o.id)).map(o=>{
-                    const r=kept.find(x=>x.optionId===o.id),n=Math.min(o.maximumSets,Math.max(r.sets,o.minimumVisitSets));
-                    // A kept row is required now, whatever earned it its place.
-                    const {fillOnly,...required}=o;
-                    return {...required,requiredSets:Math.max(o.requiredSets,n)};})}):null;
+            const keptOptions=less=>contract.options.filter(o=>kept.some(r=>r.optionId===o.id)).map(o=>{
+                const r=kept.find(x=>x.optionId===o.id),n=Math.min(o.maximumSets,Math.max(r.sets-less,o.minimumVisitSets));
+                // A kept row is required now, whatever earned it its place;
+                // the rows already stood together last week, so no family
+                // limit separates them now.
+                const {fillOnly,exclusiveGroup,...required}=o;
+                return {...required,requiredSets:Math.max(o.requiredSets,n)};});
+            let heldRoster=kept&&archivedStrengthCeiling===null?constructWeek({...contract,options:keptOptions(0)}):null;
+            // A week whose days are already full (a main lift's sets or rest
+            // grew) can't climb. It keeps the same lifts: first at the previous
+            // week's dose, then one set fewer where a lift has to give one,
+            // rather than reshuffling the week's lifts.
+            if(heldRoster&&heldRoster.status!=='constructed_for_review'&&previousLedger!==null){
+                const held=contract.targets.map(t=>{const before=previousLedger.get(t.id);
+                    return Number.isInteger(before)&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
+                for(const less of [0,1]){
+                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
+                    if(r.status==='constructed_for_review'){heldRoster=r;break;}
+                }
+            }
             if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
             else if(archivedStrengthCeiling!==null&&contract.targets.length<100){
                 const id='construction.archived_strength_sets';

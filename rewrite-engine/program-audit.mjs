@@ -49,20 +49,23 @@ const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
 import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
+import {regionalCredit} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
 // engine's common share of its minimum.
 const FAIR_SHARE_SLACK=.9,TAPER_RATIO=.75;
 const SMALL_RANGE={front_delts:0,core:.4,traps:.6,forearms:.6,neck:.5};
 
-// One lift's credit to each muscle; back is split into lats and upper back
-// by the catalog's own region, and counts toward back as a whole too.
+// One lift's credit to each muscle; back also counts toward its regions.
 function credits(ex){
     const out=[];
     for(const [m,v] of Object.entries(ex?.muscles??{})){
         const credit=Math.min(1,v?.credit??0);if(!(credit>0))continue;
         out.push({muscle:m,credit,primary:v.role==='primary'});
-        if(m==='back')out.push({muscle:ex.legacyPart==='lats'?'lats':'upper_back',credit,primary:v.role==='primary'});
+        // Back's regions as the engine credits them: a pulldown is all lats
+        // and some upper back, a row the other way round.
+        if(m==='back')for(const region of ['lats','upper_back']){const c=regionalCredit(ex,region);
+            if(c>0)out.push({muscle:region,credit:c,primary:v.role==='primary'&&c>=1});}
     }
     return out;
 }
@@ -88,11 +91,14 @@ export function weekDose(week,catalog){
 export function muscleRange(prefs,phase,muscle){
     const band=AUDIT_BANDS[prefs.experience]??AUDIT_BANDS.intermediate;
     const p=PHASE_VOLUME[phase]??1,a=APPROACH[prefs.volumeApproach]??1;
-    const pri=prefs.musclePriorities?.[muscle]??(MAJOR.includes(muscle)?'normal':null);
+    // Lats and upper back take back's priority unless set on their own.
+    const pri=prefs.musclePriorities?.[muscle]??(['lats','upper_back'].includes(muscle)?prefs.musclePriorities?.back??'normal':MAJOR.includes(muscle)?'normal':null);
     if(!pri)return null;
     const m=PRIORITY[pri]??1;
     // Lats and upper back each carry part of back's range.
-    const part=['lats','upper_back'].includes(muscle)?.4:1;
+    // (a row also trains the lats, a pulldown the upper back: their parts
+    // overlap, so each region's target and ceiling are more than a share).
+    const region=['lats','upper_back'].includes(muscle),part=region?.4:1,partTarget=region?.55:1,partMax=region?.7:1;
     // Front delts, abs, traps, forearms and neck get much of their work from
     // the big lifts, so they take a smaller direct range (as the engine).
     const small=SMALL_RANGE[muscle]??1;
@@ -100,7 +106,7 @@ export function muscleRange(prefs,phase,muscle){
     // The upper end is a recovery ceiling, not a phase target: only peak and
     // recovery weeks lower it.
     const ceiling=['peak','recovery'].includes(phase)?Math.max(p,.6):1;
-    return {min:r1(min*p*Math.min(a,1)*part),target:r1(band.target*p*a*m*part*small),max:r1(band.max*ceiling*a*m*part)};
+    return {min:r1(min*p*Math.min(a,1)*part),target:r1(band.target*p*a*m*partTarget*small),max:r1(band.max*ceiling*a*m*partMax)};
 }
 
 // Every rule, every day and week, and every block and the cycle together.

@@ -13,7 +13,7 @@ const milli=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1&&
 const regions={chest:'chest',lats:'back',upper_back:'back',side_delts:'side_delts',
     rear_delts:'rear_delts',biceps:'biceps',triceps:'triceps',quads:'quads',
     hamstrings:'hamstrings',glutes:'glutes',calves:'calves',core:'core'};
-function regionalCredit(ex,region){
+export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
     if(region==='side_delts')return family==='lateral_raise'||sub==='side_delts'?1:0;
     if(region==='rear_delts')return family==='rear_delt'||sub==='rear_delts'?1:0;

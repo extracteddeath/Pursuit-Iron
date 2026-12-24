@@ -1632,8 +1632,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val refused = runCatching {
                 if (key == "adaptiveRest") engine().setWorkoutReviews(rest = s.adaptiveRest) else engine().setWorkoutReviews(nextSet = s.nextSetCoaching)
             }.getOrElse { "ENGINE_UNAVAILABLE" }
+            android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
             if (refused == null) return@launch
-            android.util.Log.i("PursuitEngine", "workout reviews: $refused")
             toggleSetting(key)
             postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
         }

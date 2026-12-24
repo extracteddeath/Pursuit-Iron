@@ -419,6 +419,8 @@ def coaching():
     tap('#you_settings_icon_button', settle=3)
     if find('#settings_next_set_switch', wait=5, scroll=6) is None:
         problems.append('no next-set coaching switch')
+    # Clear of the bottom edge, where Android's own gestures take the tap.
+    adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '400'); time.sleep(2)
     return next((n.get('checked') for n in nodes() if n.get('resource-id', '').endswith('settings_next_set_switch')), None)
 
 
@@ -426,6 +428,8 @@ if coaching() != 'false':
     problems.append('next-set coaching starts off')
 tap('#settings_next_set_switch', settle=20)
 shot('coaching-on')
+if 'next-set coaching on' not in adb('logcat', '-d', '-s', 'PursuitEngine:I'):
+    problems.append('the engine did not turn next-set coaching on')
 back(); tap(TABS['you'])
 
 # A cold start must come back to the same place.
@@ -436,7 +440,7 @@ alive('restart')
 time.sleep(20)
 on = coaching()
 print(f'-- next-set coaching after a restart: {on}', flush=True)
-if on != 'true' or 'workout reviews:' in adb('logcat', '-d', '-s', 'PursuitEngine:I'):
+if on != 'true':
     problems.append(f'next-set coaching after a restart: {on}')
 
 crash = adb('logcat', '-d', '-b', 'crash')

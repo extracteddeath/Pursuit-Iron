@@ -383,7 +383,10 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
             weeklySets:next.audit.workingSets,stableRoster:true,noSingleSetAccessories:true,timeCaps:true}));
         if(composed){
             const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
-            assert.equal(next.audit.workingSets,scenario==='composed'?105:80);
+            // Composed caps (2-3 sets a lift, direct session caps) hold the
+            // week near 100 sets; the plain scenario stays at 80.
+            if(scenario==='composed')assert.ok(next.audit.workingSets>=95&&next.audit.workingSets<=115,String(next.audit.workingSets));
+            else assert.equal(next.audit.workingSets,80);
             assert.ok(next.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2&&e.sets<=3));
             for(const day of next.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
                 assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);

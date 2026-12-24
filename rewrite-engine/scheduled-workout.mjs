@@ -2283,10 +2283,13 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     const toRow=e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
         prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}});
     day.exercises.push(...(c.state.liveAddedExercises??[]).map(toRow));
-    const before=auditFixedSwapWeek(candidate,c.auditCatalog);
+    // A lift added mid-workout is beyond the day's planned exercise count:
+    // time and dose still bound it, the construction's visit cap doesn't.
+    const added=(c.state.liveAddedExercises??[]).length;
+    const before=auditFixedSwapWeek(candidate,c.auditCatalog,{splitVisits:{[c.day.dayId]:added}});
     if(before?.status!=='pass')return fail('LIVE_ADDITION_EXISTING_AUDIT_REQUIRED');
     day.exercises.push({slotId:q.slotId,exerciseId:q.exerciseId,sets:q.sets,activeSeconds,setupSeconds,prescription:{role:option.role,restSeconds:q.restSeconds}});
-    const after=auditFixedSwapWeek(candidate,option.customCatalog?[...c.auditCatalog,option.customCatalog.entry]:c.auditCatalog);
+    const after=auditFixedSwapWeek(candidate,option.customCatalog?[...c.auditCatalog,option.customCatalog.entry]:c.auditCatalog,{splitVisits:{[c.day.dayId]:added+1}});
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+q.sets)return fail('LIVE_ADDITION_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
         choice:structuredClone(q),identity,inventory:structuredClone(b.binding.inventory),role:option.role,activeSeconds,setupSeconds,
@@ -2369,7 +2372,8 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
     day.exercises.push(...(c.state.liveAddedExercises??[]).map(e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,
         sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}})));
-    const before=auditFixedSwapWeek(candidate,c.auditCatalog);
+    const added={splitVisits:{[c.day.dayId]:(c.state.liveAddedExercises??[]).length}};
+    const before=auditFixedSwapWeek(candidate,c.auditCatalog,added);
     if(before?.status!=='pass')return fail('SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED');
     const row=day.exercises.find(e=>e.slotId===q.slotId);
     row.sets+=1;
@@ -2378,7 +2382,7 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     // The supplemental set can use the final actual load, but may not
     // demand greater rep work than the audited ordinary prescription.
     if(!int(target.reps,1,100)||!int(target.rir,1,10))return fail('SUPPLEMENTAL_SET_TARGET_UNRESOLVED');
-    const after=auditFixedSwapWeek(candidate,c.auditCatalog);
+    const after=auditFixedSwapWeek(candidate,c.auditCatalog,added);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+1)return fail('SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_set_addition_review',policyVersion:'manual-supplemental-set-v1',
         workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,

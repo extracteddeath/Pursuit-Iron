@@ -854,7 +854,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the
             // preferred dose ramps across the block.
             ...(input.visitBalance==='session_budget_v1'&&Object.hasOwn(BUILDER_MINIMUM_LEVEL,p.phase)&&
-                phaseCurve.entryPermille<BUILDER_MINIMUM_LEVEL[p.phase]?{minimumDoseCurve:curve(Math.min(phaseCurve.exitPermille,BUILDER_MINIMUM_LEVEL[p.phase]))}:{}),
+                phaseCurve.entryPermille<BUILDER_MINIMUM_LEVEL[p.phase]?{minimumDoseCurve:curve(p.weeklyVolumeRamp==='flat'?BUILDER_MINIMUM_LEVEL[p.phase]:Math.min(phaseCurve.exitPermille,BUILDER_MINIMUM_LEVEL[p.phase]))}:{}),
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
@@ -1455,7 +1455,7 @@ function reviewBudgeted(input,focusedChestPhaseExperiment){
 // 6-10 hard sets (Remmert et al. 2025; Pelland et al. 2024 fractional
 // counting), so more weekly sets go on another day. Back is lats plus upper
 // back and carries no single cap. Program audit DAY_MUSCLE_OVERLOAD.
-const SESSION_CAP_MUSCLES=Object.freeze(['chest','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves']);
+export const SESSION_CAP_MUSCLES=Object.freeze(['chest','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves','traps']);
 const SESSION_CAP_MILLISETS=10000;
 // Each Builder day also holds its main patterns, at least two working sets
 // of each (a press on a push day, a row and a pulldown on a pull day, a squat

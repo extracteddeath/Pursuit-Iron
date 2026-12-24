@@ -48,7 +48,7 @@ const BUILDING=new Set(['foundation','hypertrophy_accumulation','mixed_accumulat
 const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession:10,sameFamilyPerDay:3,
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
-import {DAY_INTENT_MUSCLES} from './automatic-intent.mjs';
+import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
 // engine's common share of its minimum.
@@ -142,7 +142,9 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             // D3 sets for one muscle in one session
             const perMuscle={};
             for(const e of s.exercises)for(const c of credits(byId.get(e.exerciseId)))if(c.muscle!=='back')perMuscle[c.muscle]=(perMuscle[c.muscle]??0)+e.sets*c.credit;
-            for(const [m,n] of Object.entries(perMuscle))if(n>LIMITS.musclePerSession+.01&&!['lats','upper_back'].includes(m))
+            // The muscles the builder caps per session; forearms, front delts, traps
+            // and core take most of their sets indirectly from other lifts.
+            for(const [m,n] of Object.entries(perMuscle))if(n>LIMITS.musclePerSession+.01&&SESSION_CAP_MUSCLES.includes(m))
                 v('DAY_MUSCLE_OVERLOAD',{week,dayId:s.dayId,muscle:m,sets:r1(n),cap:LIMITS.musclePerSession});
             // D4 working sets per lift
             for(const e of s.exercises){
@@ -225,4 +227,13 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             v('CYCLE_PHASE_VOLUME_ORDER',{blockId:b.blockId,phase:b.phase,mean:r1(mean(b)),previous:r1(mean(a)),previousPhase:a.phase});
     }
     return {status:violations.length?'program_audit_failed':'program_audit_passed',violations,weeks:summary};
+}
+// The rules every Builder plan must pass whatever its split and time: each
+// day valid (time, lifts, patterns, per-session dose), each week at its
+// minimums with direct arm and delt work, each block steady. Tests check
+// these in place of pinned set counts.
+export const CORE_RULES=Object.freeze(['DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
+    'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
+export function coreViolations(plan,catalog,options){
+    return auditProgram(plan,catalog,options).violations.filter(v=>CORE_RULES.includes(v.rule));
 }

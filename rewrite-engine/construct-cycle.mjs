@@ -165,6 +165,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
         previousPhase=input.predecessorWeek.phase??null;
         if(previousPhase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
     }
+    let lastBuildingRows=null;
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
         const alternating=block.alternatingUpperLower!==undefined,parityVisits=new Map();
@@ -406,7 +407,13 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)&&!source&&
                     contract.days.every(d=>blockRoster.has(d.id)&&blockRoster.get(d.id)<=d.maxVisits&&blockRoster.get(d.id)>=(d.minVisits??0));
                 const held=steady?constructWeek({...contract,days:contract.days.map(d=>d.maximumSeconds>2400?{...d,minVisits:blockRoster.get(d.id)}:d)}):null;
-                baseline=held?.status==='constructed_for_review'?held:constructWeek(contract);
+                // A peak tapers: a lift kept from the last building week keeps
+                // at most its sets there (the taper cuts lifts and sets; it
+                // never grows a kept accessory to fill the time).
+                const taper=!held&&block.phase==='peak'&&policy.varyExercises===true&&!source&&lastBuildingRows!==null?
+                    constructWeek({...contract,options:contract.options.map(o=>{const prev=lastBuildingRows.get(o.id);
+                        return prev!==undefined&&o.maximumSets>prev?{...o,maximumSets:Math.max(prev,o.minimumVisitSets,o.requiredSets??0)}:o;})}):null;
+                baseline=held?.status==='constructed_for_review'?held:taper?.status==='constructed_for_review'?taper:constructWeek(contract);
             }
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
@@ -664,6 +671,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             };
             if(blockRoster===null)blockRoster=new Map(result.proposal.audit.days.map(d=>[d.dayId,d.visits]));
             blockRows=result.proposal.rows.map(r=>({optionId:r.optionId,sets:r.sets}));
+            if(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase))
+                lastBuildingRows=new Map(blockRows.map(r=>[r.optionId,r.sets]));
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 // Persist the reviewed limits separately from measured audit
                 // totals. Legacy weeks without provenance require review.

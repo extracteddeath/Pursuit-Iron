@@ -1248,3 +1248,28 @@ test('a program written by hand is saved as written, trained through its deload,
     const now=(await ask('handProgramDraft')).draft;
     assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
 });
+
+test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    const state={kind:1,goal:2,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv={equipment:'full'};
+    const {splits}=await ask('builderSplitChoices',{state,adv});
+    const options=(await ask('builderOptions')).splits.filter(x=>x.id!=='custom'&&x.counts.includes(5)).map(x=>x.id).sort();
+    assert.deepEqual(splits.map(x=>x.id).sort(),options,'every split for five days');
+    assert.deepEqual([splits[0].id,splits[0].recommended,splits.filter(x=>x.recommended).length],['ulppl',true,1]);
+    assert.deepEqual(splits[0].days,['Upper','Lower','Push','Pull','Legs']);
+    // The days it shows are the days the program gets.
+    const draft={state,adv},{model}=await ask('builderLiftChoices',draft),{choices}=await ask('builderRequest',draft);
+    assert.deepEqual(model.days.map(d=>d.lifts!=='Accessory work only'),['d1','d2','d3','d4','d5'].map(id=>choices.anchors.some(a=>a.dayId===id)));
+    assert.equal(model.summary,'Bench press 2× · Squat 1× · Deadlift 1×');
+    // The default lifts bend to a gym with no barbell; that is no problem to report.
+    const bare={state,adv:{equipment:'dumbbell'}},none=(await ask('builderLiftChoices',bare)).model;
+    assert.deepEqual([none.warnings,none.days.every(d=>d.lifts==='Accessory work only')],[[],true]);
+    assert.equal((await ask('builderSplitChoices',bare)).splits[0].issue,'');
+    // The athlete's own lifts don't bend: both steps say so before the engine refuses.
+    const own={...bare,lifts:{...none.chosen,squat:{on:true,imp:'priority',n:1,variant:0}}};
+    assert.match((await ask('builderLiftChoices',own)).model.warnings.join(),/unavailable on day/);
+    const far={state,adv,lifts:{...model.chosen,squat:{on:true,imp:'normal',n:3,variant:0}}};
+    assert.match((await ask('builderLiftChoices',far)).model.refused.text,/Squat: only 2 fitting days/);
+    assert.equal((await ask('builderRequest',far)).reason,'MAIN_LIFT_UNPLACED');
+});

@@ -202,6 +202,7 @@ for i in range(12):
         expect('the main lifts on the last step', r'Bench press 2× · Squat 1× · Deadlift 1×')
         # The last step: the engine's own program, before it is created.
         if find('Your program', wait=60, scroll=8):
+            adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
             expect('the program before it is created', 'Week 1', r'\d+ lifts · \d+ sets · about \d+ min')
         else:

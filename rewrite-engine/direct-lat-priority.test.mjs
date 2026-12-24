@@ -257,7 +257,7 @@ test('separate reviewed direct regional minima and per-block accessory caps pres
         anchors:[],excludedExerciseIds:[],directMinimumSets:{lats:2,upper_back:3}};
     const n=normalizeBuilderChoices(q);
     assert.equal(n.status,'builder_ready',JSON.stringify(n));
-    const reference=referenceAthleteBounds({experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities});
+    const reference=referenceAthleteBounds({experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities},{builder:true});
     assert.deepEqual(n.preferences.reviewedDoseBounds,n.input.athlete.reviewedDoseBounds);
     assert.deepEqual(n.preferences.reviewedDoseBounds.map(x=>[x.id,x.min]),[['direct.lats',2000],['direct.upper_back',3000]]);
     for(const t of n.preferences.reviewedDoseBounds)assert.equal(t.max,reference.bounds.find(x=>x.id===t.id).max);

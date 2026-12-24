@@ -414,11 +414,30 @@ shot('history')
 expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
 tap(TABS['you'])
 
+# Next-set coaching belongs to the program: the engine keeps it, and gives it back after a restart.
+def coaching():
+    tap('#you_settings_icon_button', settle=3)
+    if find('#settings_next_set_switch', wait=5, scroll=6) is None:
+        problems.append('no next-set coaching switch')
+    return next((n.get('checked') for n in nodes() if n.get('resource-id', '').endswith('settings_next_set_switch')), None)
+
+
+if coaching() != 'false':
+    problems.append('next-set coaching starts off')
+tap('#settings_next_set_switch', settle=20)
+shot('coaching-on')
+back(); tap(TABS['you'])
+
 # A cold start must come back to the same place.
 adb('shell', 'am', 'force-stop', APP)
 launch()
 shot('after-restart')
 alive('restart')
+time.sleep(20)
+on = coaching()
+print(f'-- next-set coaching after a restart: {on}', flush=True)
+if on != 'true' or 'workout reviews:' in adb('logcat', '-d', '-s', 'PursuitEngine:I'):
+    problems.append(f'next-set coaching after a restart: {on}')
 
 crash = adb('logcat', '-d', '-b', 'crash')
 if APP in crash:

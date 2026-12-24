@@ -158,7 +158,7 @@ class EngineLiveTest {
       repeat(3) {
         val live = EngineLive()
         var now = exercises()
-        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.withLoad(if (s.load > 0) s.load else 30.0).copy(reps = 10, rir = 2, rirRated = true, isLogged = true) }) }
+        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.withLoad(if (s.load > 0) s.load else 50.0).copy(reps = 10, rir = 2, rirRated = true, isLogged = true) }) }
         val done = live.sync(engine, now, null)
         assertTrue(done.toString(), done.complete)
         assertNull(engine.finishLive())
@@ -168,7 +168,7 @@ class EngineLiveTest {
       var found: Pair<Int, WorkoutAdvice>? = null
       for (i in now.indices) {
         if (now[i].sets.size < 3) continue
-        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.withLoad(if (s.load > 0) s.load else 30.0).copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
+        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.withLoad(if (s.load > 0) s.load else 50.0).copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
         val sync = live.sync(engine, now, null)
         val advice = engine.workoutAdvice(sync.slots.getValue(now[i].id)) ?: continue
         if (advice.nextSet == null) continue

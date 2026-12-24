@@ -145,36 +145,33 @@ class EngineLiveTest {
       engine.start(bundle)
       engine.registerHostGym(HostGym("home", "Home", gear, 45.0, mapOf(45.0 to 3, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2), null, 5.0, 80.0, 5.0))
       assertNull(engine.workoutReviews())
-      assertNull(engine.createProgram(BuilderRequest("Advice", BuilderRequest.Kind.Fixed, BuilderRequest.Goal.Hypertrophy, "full_body", days = 3, minutes = 60, blockWeeks = 4, equipment = gear, adaptiveRest = true)))
-      assertEquals(WorkoutReviews(nextSet = false, rest = true), engine.workoutReviews())
+      assertNull(engine.createProgram(BuilderRequest("Advice", BuilderRequest.Kind.Fixed, BuilderRequest.Goal.Hypertrophy, "full_body", days = 3, minutes = 60, blockWeeks = 4, equipment = gear, nextSetCoaching = false, adaptiveRest = true)))
+      assertEquals(WorkoutReviews(nextSet = false, lighter = false, rest = true), engine.workoutReviews())
       assertNull(engine.setWorkoutReviews(nextSet = true))
-      assertEquals(WorkoutReviews(nextSet = true, rest = true), engine.workoutReviews())
-      // The next workout at the engine's weights, or 50 lb where it has none yet. Bodyweight lifts stay at 0.
+      assertEquals(WorkoutReviews(nextSet = true, lighter = false, rest = true), engine.workoutReviews())
+      // The next workout at the engine's weights, or 50 lb where it has none yet: bodyweight lifts too, which once closed week 2.
       suspend fun exercises(): List<WorkoutExercise> {
         val today = engine.today()
         val preview = checkNotNull(engine.previewWorkout()) { "the engine has no next workout" }
         return PursuitUiState().let { it.copy(enginePlans = mapOf(it.activeProgramId to today.program!!.planId!!)) }.withEngineToday(today).workoutExercises.map { ex ->
-          val planned = preview[ex.id]
-          val free = planned?.firstOrNull()?.load == 0.0
-          EngineTargets.apply(ex, planned).let { e -> e.copy(sets = e.sets.map { if (free || it.load > 0) it else it.withLoad(50.0) }) }
+          EngineTargets.apply(ex, preview[ex.id]).let { e -> e.copy(sets = e.sets.map { if (it.load > 0) it else it.withLoad(50.0) }) }
         }
       }
       repeat(3) {
         val live = EngineLive()
         var now = exercises()
-        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.copy(reps = if (s.load > 0) 10 else s.reps, rir = 2, rirRated = true, isLogged = true) }) }
+        now = now.map { ex -> ex.copy(sets = ex.sets.map { s -> s.copy(reps = 10, rir = 2, rirRated = true, isLogged = true) }) }
         val done = live.sync(engine, now, null)
         assertTrue(done.toString(), done.complete)
         assertNull(engine.finishLive())
-        // Once a week has started these wait for its end; the app keeps the choice until then.
-        if (it == 0) assertEquals("WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN", engine.setWorkoutReviews(nextSet = false))
+        // They change mid-week too.
+        if (it == 0) assertNull(engine.setWorkoutReviews(lighter = true))
       }
-      assertNull("between weeks they change", engine.setWorkoutReviews(rest = false))
       val live = EngineLive()
       var now = exercises()
       var found: Pair<Int, WorkoutAdvice>? = null
       for (i in now.indices) {
-        if (now[i].sets.size < 3 || now[i].sets[0].load == 0.0) continue
+        if (now[i].sets.size < 3) continue
         now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k < 2) s.copy(reps = 4, rir = 2, rirRated = true, isLogged = true) else s }) }
         val sync = live.sync(engine, now, null)
         val advice = engine.workoutAdvice(sync.slots.getValue(now[i].id)) ?: continue
@@ -188,6 +185,14 @@ class EngineLiveTest {
       assertTrue(next.toString(), next.toLbs < next.fromLbs && next.toReps > 0 && next.why.isNotEmpty())
       assertNull(engine.useAdvice(true, next.id))
       assertEquals(next.toLbs, live.sync(engine, now, null).starts.getValue(now[at].sets[2].id), 0.01)
+
+      // A set well over its reps with effort to spare brings a harder next one on another lift.
+      val harder = now.indices.filter { it > at && now[it].sets.size >= 2 }.firstNotNullOfOrNull { i ->
+        now = now.mapIndexed { n, ex -> if (n != i) ex else ex.copy(sets = ex.sets.mapIndexed { k, s -> if (k == 0) s.copy(reps = s.reps + 4, rir = 4, rirRated = true, isLogged = true) else s }) }
+        val sync = live.sync(engine, now, null)
+        sync.slots[now[i].id]?.let { engine.workoutAdvice(it) }?.nextSet?.takeIf { it.toLbs > it.fromLbs || it.toReps > it.fromReps }
+      }
+      assertTrue("no lift got a harder next set", harder != null && harder.why.isNotEmpty())
     }
   }
 }

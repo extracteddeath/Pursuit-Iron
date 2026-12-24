@@ -3831,6 +3831,9 @@ function WorkoutAdvicePanel({review,active,busy,onAccept,onClose}){
     const explanations={
         suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort. A smaller available weight may help.',
         suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort. Keep the weight and use the reviewed rep count.',
+        LIGHTER_WEIGHTS_OFF:'Your last two matching sets missed the rep range. Lighter weights below double progression are off for this program.',
+        suggest_load_increase:'Your last set beat its reps with more in reserve than planned. A heavier weight keeps the next set at the planned effort.',
+        suggest_rep_increase:'Your last set beat its reps with more in reserve than planned, and no heavier weight fits. Aim for more reps at the same weight.',
         REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned. Try a longer rest before your next set.',
         COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED:'Log a comparable set with actual effort before reviewing a change.',
         COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED:'Two matching sets with actual effort are needed.',

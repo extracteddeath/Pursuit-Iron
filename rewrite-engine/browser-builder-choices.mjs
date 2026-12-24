@@ -192,7 +192,7 @@ export function normalizeBuilderChoices(q){
             !BUILDER_PRIORITY_LEVELS.includes(v))||
         !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
         (q.automaticPairing!==undefined&&!['none','ordered_sequence','superset'].includes(q.automaticPairing)||q.automaticPairing==='superset'&&!q.allowSupersets)||
-        !['liveAdjustmentEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
+        !['liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
         !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
@@ -321,6 +321,7 @@ export function normalizeBuilderChoices(q){
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
+        ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
     const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},

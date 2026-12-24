@@ -144,7 +144,10 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             loadHundredths(row.load)===null||
             !(row.rir===null||int(row.rir,0,10))))
             return refused('INVALID_PERFORMED_SET');
-        positions.set(row.position,row);
+        // A bodyweight ladder progresses at bodyweight. Weight the lifter
+        // added on their own is extra effort; the ladder reads the set at
+        // bodyweight and the next rung holds there.
+        positions.set(row.position,bodyweight&&row.status==='performed'&&row.load!==0?{...row,load:0}:row);
     }
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');

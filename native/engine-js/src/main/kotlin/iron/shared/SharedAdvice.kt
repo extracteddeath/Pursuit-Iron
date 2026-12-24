@@ -18,7 +18,7 @@ import kotlinx.serialization.json.put
 
 private const val LB_PER_KG = 2.20462262185
 
-/** A lighter weight or fewer reps for the set at [rowId]. Weights are pounds. */
+/** Another weight or other reps for the set at [rowId]: down after misses, up after an easy set. Weights are pounds. */
 data class NextSetAdvice(val id: String, val rowId: String, val fromLbs: Double, val fromReps: Int, val toLbs: Double, val toReps: Int, val why: String)
 
 /** Another length for the rest before the set at [rowId]. */
@@ -26,8 +26,8 @@ data class RestAdvice(val id: String, val rowId: String, val plannedSeconds: Int
 
 data class WorkoutAdvice(val nextSet: NextSetAdvice?, val rest: RestAdvice?)
 
-/** What the program suggests during a workout. */
-data class WorkoutReviews(val nextSet: Boolean, val rest: Boolean)
+/** What the program suggests during a workout. [lighter] lets [nextSet] go under the weight double progression set. */
+data class WorkoutReviews(val nextSet: Boolean, val lighter: Boolean, val rest: Boolean)
 
 private fun JsonElement?.obj() = this as? JsonObject
 private fun JsonObject.value(k: String) = (this[k] as? JsonPrimitive)?.takeUnless { it is JsonNull }
@@ -64,9 +64,9 @@ suspend fun SharedEngine.useAdvice(nextSet: Boolean, id: String): String? =
 
 /** Null without a program. */
 suspend fun SharedEngine.workoutReviews(): WorkoutReviews? =
-  ask("workoutReviews")?.let { WorkoutReviews(it.value("nextSet")?.booleanOrNull == true, it.value("rest")?.booleanOrNull == true) }
+  ask("workoutReviews")?.let { WorkoutReviews(it.value("nextSet")?.booleanOrNull == true, it.value("lighter")?.booleanOrNull == true, it.value("rest")?.booleanOrNull == true) }
 
 /** Turns a suggestion on or off for the workouts still to come; null leaves one as it is. Null when done, else the engine's reason. */
-suspend fun SharedEngine.setWorkoutReviews(nextSet: Boolean? = null, rest: Boolean? = null): String? =
-  ask("setWorkoutReviews", buildJsonObject { nextSet?.let { put("nextSet", it) }; rest?.let { put("rest", it) } })
+suspend fun SharedEngine.setWorkoutReviews(nextSet: Boolean? = null, lighter: Boolean? = null, rest: Boolean? = null): String? =
+  ask("setWorkoutReviews", buildJsonObject { nextSet?.let { put("nextSet", it) }; lighter?.let { put("lighter", it) }; rest?.let { put("rest", it) } })
     .let { if (it?.str("status") == "workout_reviews_changed") null else it?.str("reason")?.ifBlank { null } ?: "REFUSED" }

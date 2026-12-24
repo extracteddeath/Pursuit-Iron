@@ -484,7 +484,7 @@ fun SettingsScreen(
                             checked = prefs.autoStartRestTimer,
                             onToggle = { onUpdateTrainingPrefs { it.copy(autoStartRestTimer = !it.autoStartRestTimer) } },
                             tag = "settings_auto_rest_switch",
-                            shape = groupedCardShape(0, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(0, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Rest haptics",
@@ -492,7 +492,7 @@ fun SettingsScreen(
                             checked = prefs.restAlertHaptics,
                             onToggle = { onUpdateTrainingPrefs { it.copy(restAlertHaptics = !it.restAlertHaptics) } },
                             tag = "settings_rest_haptics_switch",
-                            shape = groupedCardShape(1, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(1, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Keep screen on",
@@ -500,15 +500,23 @@ fun SettingsScreen(
                             checked = uiState.keepScreenOn,
                             onToggle = { onToggleSetting("keepScreenOn") },
                             tag = "settings_keep_screen_switch",
-                            shape = groupedCardShape(2, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(2, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Next-set coaching",
-                            subtitle = "Suggests a change mid-workout when sets miss; you approve",
+                            subtitle = "Suggests a change mid-workout when a set misses or is easier than planned; you approve",
                             checked = uiState.nextSetCoaching,
                             onToggle = { onToggleReview("nextSetCoaching") },
                             tag = "settings_next_set_switch",
-                            shape = groupedCardShape(3, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(3, 7, outer = 22.dp, inner = 6.dp),
+                        )
+                        SettingsSwitchCard(
+                            title = "Lighter weights",
+                            subtitle = "Lets next-set coaching go under the weight double progression set",
+                            checked = uiState.lighterWeights,
+                            onToggle = { onToggleReview("lighterWeights") },
+                            tag = "settings_lighter_switch",
+                            shape = groupedCardShape(4, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Adaptive rest",
@@ -516,7 +524,7 @@ fun SettingsScreen(
                             checked = uiState.adaptiveRest,
                             onToggle = { onToggleReview("adaptiveRest") },
                             tag = "settings_adaptive_rest_switch",
-                            shape = groupedCardShape(4, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(5, 7, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "+/- weight entry",
@@ -524,7 +532,7 @@ fun SettingsScreen(
                             checked = uiState.stepperWeightEntry,
                             onToggle = { onToggleSetting("stepperEntry") },
                             tag = "settings_stepper_entry_switch",
-                            shape = groupedCardShape(5, 6, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(6, 7, outer = 22.dp, inner = 6.dp),
                         )
                     }
                 }

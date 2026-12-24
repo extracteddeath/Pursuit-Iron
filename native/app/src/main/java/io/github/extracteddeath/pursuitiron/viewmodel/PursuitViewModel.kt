@@ -245,10 +245,9 @@ data class PursuitUiState(
     val comfortMotion: Boolean = false,
     val keepScreenOn: Boolean = true,
     // Suggestions during a workout. The active program's own answers when the engine has it.
-    val nextSetCoaching: Boolean = false,
+    val nextSetCoaching: Boolean = true,
+    val lighterWeights: Boolean = false,
     val adaptiveRest: Boolean = false,
-    /** The program that still has to take these two over: the engine changes them only between weeks. */
-    val reviewsOwed: String? = null,
     val stepperWeightEntry: Boolean = true,
     val trainingPrefs: TrainingPreferences = TrainingPreferences(),
     /** Set only on what Today draws, when the engine says today is a rest day. */
@@ -566,9 +565,6 @@ data class PursuitUiState(
         }
 }
 
-/** The engine's answer when a training week has started. */
-private const val BETWEEN_WEEKS = "WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN"
-
 private const val QUICK_WORKOUT = "Quick workout"
 
 @OptIn(FlowPreview::class)
@@ -668,7 +664,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private fun linkEngineProgram(programId: String, draft: BuilderDraft, created: String?, undo: (() -> Unit)? = null) {
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
         val state = _uiState.value
-        val request = builder.request(draft, state.userProfile.experience)?.copy(nextSetCoaching = state.nextSetCoaching, adaptiveRest = state.adaptiveRest)
+        val request = builder.request(draft, state.userProfile.experience)?.copy(nextSetCoaching = state.nextSetCoaching, lighterWeights = state.lighterWeights, adaptiveRest = state.adaptiveRest)
         val note = builder.refusal(draft)?.let { "Preview only: $it" } ?: builder.omission(draft)
         val undoLabel = if (undo == null) null else "Undo"
         if (created != null) postNotice(if (note == null) created else "$created. $note", undoLabel, undo)
@@ -1632,48 +1628,32 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 "keepScreenOn" -> s.copy(keepScreenOn = !s.keepScreenOn)
                 "adaptiveRest" -> s.copy(adaptiveRest = !s.adaptiveRest)
                 "nextSetCoaching" -> s.copy(nextSetCoaching = !s.nextSetCoaching)
+                "lighterWeights" -> s.copy(lighterWeights = !s.lighterWeights)
                 "stepperEntry" -> s.copy(stepperWeightEntry = !s.stepperWeightEntry)
                 else -> s
             }
         }
     }
 
-    /** Adaptive rest or next-set coaching, for the active program and the ones made after it. */
+    /** Adaptive rest, next-set coaching or its lighter weights, for the active program and the ones made after it. */
     fun toggleWorkoutReview(key: String) {
         if (programLocked()) return
         toggleSetting(key)
         val s = _uiState.value
         if (s.enginePlans[s.activeProgramId] == null) return
         viewModelScope.launch(Dispatchers.Default) {
-            when (val refused = giveReviews(s)) {
-                null -> _uiState.update { it.copy(reviewsOwed = null) }
-                BETWEEN_WEEKS -> {
-                    _uiState.update { it.copy(reviewsOwed = s.activeProgramId) }
-                    postNotice("Saved. It changes when this training week is done")
-                }
-                else -> {
-                    toggleSetting(key)
-                    postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
-                }
-            }
+            val refused = runCatching { engine().setWorkoutReviews(s.nextSetCoaching, s.lighterWeights, s.adaptiveRest) }.getOrElse { "ENGINE_UNAVAILABLE" }
+            android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
+            if (refused == null) return@launch
+            toggleSetting(key)
+            postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
         }
     }
 
-    private suspend fun giveReviews(s: PursuitUiState): String? {
-        val refused = runCatching { engine().setWorkoutReviews(s.nextSetCoaching, s.adaptiveRest) }.getOrElse { "ENGINE_UNAVAILABLE" }
-        android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
-        return refused
-    }
-
-    /** The switches show what the active program does, or what it will do once its week is done. */
+    /** The switches show what the active program does. */
     private suspend fun followReviews() {
-        val s = _uiState.value
-        if (s.reviewsOwed == s.activeProgramId) {
-            if (giveReviews(s) == BETWEEN_WEEKS) return
-            _uiState.update { it.copy(reviewsOwed = null) }
-        }
         val r = runCatching { engine().workoutReviews() }.getOrNull() ?: return
-        _uiState.update { it.copy(nextSetCoaching = r.nextSet, adaptiveRest = r.rest) }
+        _uiState.update { it.copy(nextSetCoaching = r.nextSet, lighterWeights = r.lighter, adaptiveRest = r.rest) }
     }
 
     // The engine's suggestions for the open lift, until answered.

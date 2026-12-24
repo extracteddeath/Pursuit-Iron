@@ -132,6 +132,9 @@ fun ProgramBuilderScreen(
     enginePreview: PreviewState,
     /** Asks for the engine's program again; called on the last step and after each change there. */
     onPreview: () -> Unit,
+    /** The engine's split ranking and main lifts for the draft, or null before the first answer. */
+    guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
+    onGuide: () -> Unit,
     finalCtaLabel: String = "Create & Activate",
     footerNote: String = "Cycle setup saves on this device",
     modifier: Modifier = Modifier,
@@ -151,6 +154,7 @@ fun ProgramBuilderScreen(
         step = target.coerceIn(0, reviewStep - 1)
     }
     androidx.compose.runtime.LaunchedEffect(step == reviewStep, draft.copy(name = "")) { if (step == reviewStep) onPreview() }
+    androidx.compose.runtime.LaunchedEffect(draft.copy(name = "")) { onGuide() }
     val returnToReview: () -> Unit = {
         haptics.confirm()
         editingFromReview = false
@@ -189,19 +193,7 @@ fun ProgramBuilderScreen(
         )
     }
 
-    val compatibleSplits = remember(
-        draft.constraints.daysPerWeek,
-        draft.goal,
-        draft.constraints.volumeStyle,
-        draft.constraints.muscleFocus,
-    ) {
-        ProgramCatalog.compatibleSplitsFor(
-            daysPerWeek = draft.constraints.daysPerWeek,
-            goal = draft.goal,
-            volumeStyle = draft.constraints.volumeStyle,
-            muscleFocus = draft.constraints.muscleFocus,
-        )
-    }
+    val splitCount = ProgramSplit.forDays(draft.constraints.daysPerWeek).size
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -531,24 +523,9 @@ fun ProgramBuilderScreen(
                                 )
                                 DaysPerWeekWithCompatCard(
                                     daysPerWeek = draft.constraints.daysPerWeek,
-                                    compatibleCount = compatibleSplits.size,
+                                    compatibleCount = splitCount,
                                     onSelectDays = { days ->
-                                        val splitsForDay = ProgramCatalog.compatibleSplitsFor(
-                                            days,
-                                            draft.goal,
-                                            draft.constraints.volumeStyle,
-                                            draft.constraints.muscleFocus,
-                                        )
-                                        val nextSplit = if (splitsForDay.any { it.split == draft.split }) draft.split else splitsForDay.first().split
-                                        onUpdateDraft {
-                                            it.copy(
-                                                split = nextSplit,
-                                                constraints = it.constraints.copy(
-                                                    daysPerWeek = days,
-                                                    trainingWeekdays = ProgramCatalog.defaultWeekdaysFor(days),
-                                                ),
-                                            )
-                                        }
+                                        onUpdateDraft { it.onDays(ProgramCatalog.defaultWeekdaysFor(days)) }
                                     },
                                 )
                                 WeekdaySchedulePickerCard(
@@ -570,14 +547,7 @@ fun ProgramBuilderScreen(
                                             } else {
                                                 next.add(day)
                                             }
-                                            val nextCount = next.size.coerceIn(2, 6)
-                                            cur.copy(
-                                                constraints = cur.constraints.copy(
-                                                    trainingWeekdays = next.toSortedSet(),
-                                                    daysPerWeek = nextCount,
-                                                    flexibleSchedule = false,
-                                                ),
-                                            )
+                                            cur.onDays(next.toSortedSet()).let { it.copy(constraints = it.constraints.copy(flexibleSchedule = false)) }
                                         }
                                     },
                                 )
@@ -588,12 +558,18 @@ fun ProgramBuilderScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 WizardStepHeader(
                                     title = "Choose your split",
-                                    subtitle = "${compatibleSplits.size} compatible splits ranked for ${draft.constraints.daysPerWeek} days/week.",
+                                    subtitle = "Ranked by schedule, goal, focus muscles and main-lift fit for ${draft.constraints.daysPerWeek} days a week.",
+                                )
+                                BuilderLiftsCard(
+                                    lifts = guide?.lifts,
+                                    onChange = { next -> onUpdateDraft { it.copy(constraints = it.constraints.copy(mainLifts = next)) } },
+                                    edited = draft.constraints.mainLifts != null,
                                 )
                                 RankedSplitSelector(
-                                    options = compatibleSplits,
-                                    selectedSplit = draft.split,
-                                    onSelect = { split -> onUpdateDraft { it.copy(split = split) } },
+                                    options = guide?.splits.orEmpty(),
+                                    days = draft.constraints.daysPerWeek,
+                                    selected = draft.split,
+                                    onSelect = { split -> onUpdateDraft { it.copy(split = split, splitPicked = true) } },
                                 )
                             }
                         }
@@ -720,6 +696,14 @@ fun ProgramBuilderScreen(
                                             onClick = { jumpFromReview(2) },
                                             testTag = "review_edit_split",
                                         )
+                                        guide?.lifts?.let { lifts ->
+                                            ReviewJumpRow(
+                                                label = "Strength lifts",
+                                                value = lifts.summary,
+                                                onClick = { jumpFromReview(2) },
+                                                testTag = "review_edit_lifts",
+                                            )
+                                        }
                                         ReviewJumpRow(
                                             label = "Focus & reductions",
                                             value = focusSummary,
@@ -1153,53 +1137,6 @@ fun DaysPerWeekWithCompatCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-fun RankedSplitSelector(
-    options: List<io.github.extracteddeath.pursuitiron.model.RankedSplitOption>,
-    selectedSplit: ProgramSplit,
-    onSelect: (ProgramSplit) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberPursuitHaptics()
-    val extended = LocalPursuitColors.current
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        options.forEach { option ->
-            val selected = option.split == selectedSplit
-            Surface(
-                onClick = {
-                    haptics.tick()
-                    onSelect(option.split)
-                },
-                shape = MaterialTheme.shapes.extraLarge,
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(
-                    if (selected) 1.5.dp else 1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ranked_split_${option.split.name.lowercase()}"),
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(option.split.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        ExpressiveChipBadge(
-                            text = "${option.rankLabel} · ${option.score}%",
-                            containerColor = if (option.isRecommended) extended.amberContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (option.isRecommended) extended.onAmberContainer else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Text(option.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
         }
     }
 }

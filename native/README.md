@@ -100,6 +100,8 @@ unsigned. Nothing here publishes.
 - The builder sends the web builder's own draft (`iron/shared/SharedBuilder.kt`), so the same picks
   make the same program in both apps and a refusal uses the web's words. The last step shows the
   engine's program before it is created (`previewProgram`).
+- The split step's ranking and the Strength lifts card are the engine's answers (`SharedBuilderGuide.kt`,
+  `builder-guide.mjs`), the same ones the web draws. `ProgramSplit` lists the engine's splits; a test compares them.
 - Advanced options are the web's (`AdvancedOptions`, `BuilderOptions`). One that doesn't fit the
   program is hidden and not sent. The web's readiness review isn't on Android yet.
 - A record badge in the engine's workout is the engine's answer (`setRecords`), by the recap's rules.

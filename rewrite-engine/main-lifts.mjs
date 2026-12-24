@@ -1,7 +1,6 @@
 // Main lifts for strength and powerbuilding programs: which of squat, bench,
 // deadlift and overhead press run as main lifts, how often, and on which days.
-// Same rules as the web builder's Strength lifts step
-// (ui-next/models/strength-lifts.mjs). Without main lifts the engine has no
+// The Strength lifts step in both apps (builder-guide.mjs) shows them. Without main lifts the engine has no
 // exact lift to load heavily, so strength and peak blocks keep 8-rep work.
 import {builderDays} from './browser-builder-choices.mjs';
 

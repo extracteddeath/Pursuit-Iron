@@ -16,6 +16,7 @@ import io.github.extracteddeath.pursuitiron.model.AdvancedOptions
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExperienceLevel
+import io.github.extracteddeath.pursuitiron.model.MainLiftChoice
 import io.github.extracteddeath.pursuitiron.model.MuscleFocusState
 import io.github.extracteddeath.pursuitiron.model.MuscleGroupOption
 import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
@@ -25,13 +26,16 @@ import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingVolume
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.BuilderLift
 import iron.shared.GraalRuntime
 import iron.shared.MemoryStore
 import iron.shared.SharedEngine
 import iron.shared.BuilderRequest
 import iron.shared.createProgram
 import iron.shared.PlanPreview
+import iron.shared.liftChoices
 import iron.shared.previewProgram
+import iron.shared.splitChoices
 import iron.shared.today
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -54,6 +58,60 @@ class EngineBuilderTest {
   fun splitsTheEngineDoesNotHaveStayOnThePreview() {
     assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.AnteriorPosterior), ExperienceLevel.Intermediate))
     assertNull(EngineBuilder.request(BuilderDraft(split = ProgramSplit.UpperFocused), ExperienceLevel.Intermediate))
+  }
+
+  /** The builder's split list is the engine's: the same splits, names and days. */
+  @Test
+  fun everyEngineSplitIsOffered() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      for (days in 2..6) {
+        val draft = BuilderDraft().onDays(ProgramCatalog.defaultWeekdaysFor(days))
+        val splits = engine.splitChoices(EngineBuilder.guide(draft, ExperienceLevel.Intermediate))
+        assertEquals("$days days", ProgramSplit.forDays(days).map { Triple(it.engineId, it.label, it.method) }.toSet(), splits.map { Triple(it.id, it.name, it.method) }.toSet())
+        assertTrue(splits.first().recommended)
+        assertEquals("$days days a week", days, splits.first().days.size)
+      }
+    }
+  }
+
+  @Test
+  fun aSplitGivesWayWhenItDoesNotRunOnTheDaysPicked() {
+    val picked = BuilderDraft(split = ProgramSplit.UpperLower, splitPicked = true).onDays(setOf(1, 2, 4, 5))
+    assertEquals(ProgramSplit.UpperLower to true, picked.split to picked.splitPicked)
+    val five = BuilderDraft(split = ProgramSplit.ULPPL, splitPicked = true).onDays(setOf(1, 3, 5))
+    assertEquals(Triple(ProgramSplit.FullBody, false, 3), Triple(five.split, five.splitPicked, five.constraints.daysPerWeek))
+    // Every split makes one outline day per training day.
+    for (split in ProgramSplit.entries) for (days in split.days) {
+      val program = ProgramCatalog.generateProgram(BuilderDraft(split = split).onDays(ProgramCatalog.defaultWeekdaysFor(days)).copy(split = split), "p")
+      assertEquals(split.label, days, program.dayDrafts.size)
+    }
+  }
+
+  /** Main lifts picked here are the program's, on the days the step showed, and a frequency that can't fit is said before the last step. */
+  @Test
+  fun mainLiftsReachTheEngine() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(deloadAtEndOfBlock = false))
+      fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
+      fun with(lifts: Map<String, BuilderLift>) = draft.copy(constraints = draft.constraints.copy(mainLifts = lifts.mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant) }))
+      val before = engine.liftChoices(request(draft))
+      assertEquals("Bench press 2× · Squat 1× · Deadlift 1×", before.summary)
+      assertEquals(null, before.refused)
+      val own = with(before.chosen + mapOf("deadlift" to BuilderLift(), "ohp" to BuilderLift(on = true, importance = "priority")))
+      val after = engine.liftChoices(request(own))
+      assertEquals("Bench press 2× · Squat 1× · Overhead press 1×", after.summary)
+      val week = (engine.previewProgram(request(own)) as PlanPreview.Ready).weeks.weeks.first()
+      after.days.forEachIndexed { i, (day, lifts) ->
+        val names = week.days[i].preview.map { it.first }
+        if ("Overhead press" in lifts) assertTrue("$day: $lifts in $names", "Barbell Overhead Press" in names)
+      }
+      val often = engine.liftChoices(request(with(before.chosen + ("squat" to BuilderLift(on = true, perWeek = 3)))))
+      assertTrue(often.refused!!.text, often.refused!!.text.contains("only 2 fitting days"))
+      // A saved program keeps them.
+      assertEquals(own.constraints.mainLifts, ProgramCatalog.draftOf(ProgramCatalog.generateProgram(own, "p")).constraints.mainLifts)
+    }
   }
 
   /** The blocks as the engine runs them, deload weeks included. */

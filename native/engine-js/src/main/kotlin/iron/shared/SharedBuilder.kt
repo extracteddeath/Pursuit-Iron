@@ -37,6 +37,9 @@ data class BuilderOptions(
   val minimumSets: Map<String, Int> = emptyMap(),
 )
 
+/** One of the big four as a main lift: importance is the engine's id, variant the lift used after the week's first day. */
+data class BuilderLift(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0)
+
 data class BuilderRequest(
   val name: String,
   val kind: Kind,
@@ -59,6 +62,8 @@ data class BuilderRequest(
   val allowBodyweight: Boolean = true,
   val allowSupersets: Boolean = true,
   val options: BuilderOptions = BuilderOptions(),
+  /** The lifter's own main lifts by the engine's key, or null for the goal's defaults. */
+  val lifts: Map<String, BuilderLift>? = null,
   /** Suggestions during the workout; they never change the program. */
   val nextSetCoaching: Boolean = true,
   val lighterWeights: Boolean = false,
@@ -92,6 +97,11 @@ data class BuilderRequest(
     }
     blocks?.let { list ->
       putJsonArray("blocks") { list.forEach { b -> addJsonObject { put("phase", b.phase); put("weeks", b.weeks); put("deload", b.deload) } } }
+    }
+    lifts?.let { own ->
+      putJsonObject("lifts") {
+        own.forEach { (key, x) -> putJsonObject(key) { put("on", x.on); put("imp", x.importance); put("n", x.perWeek); put("variant", x.variant) } }
+      }
     }
     putJsonObject("equip") { putJsonArray("list") { equipment.forEach { add(it) } } }
   }

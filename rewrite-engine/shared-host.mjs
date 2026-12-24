@@ -13,6 +13,7 @@ import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
+import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -1074,6 +1075,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=reviewBuilderRequest(draft);
             return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
         },
+        // The builder's split and Strength lifts steps for a draft, as the web
+        // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
+        builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
+        builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
         // Builds and selects the program for a builder draft, exactly as the web
         // builder does: the same request, the same checks of the reviewed
         // program (equipment, time cap) and the same words when it can't.

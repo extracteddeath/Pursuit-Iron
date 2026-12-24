@@ -526,6 +526,7 @@ fun PursuitIronRoot(
                     ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
                         uiState = uiState,
                         engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
+                        programDetail = viewModel::programDetail,
                         onBack = viewModel::closeOverlay,
                         onSelectBlockTab = viewModel::selectProgramBlockTab,
                         onSelectDay = viewModel::selectEditorDay,

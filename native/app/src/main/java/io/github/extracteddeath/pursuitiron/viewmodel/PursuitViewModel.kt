@@ -44,6 +44,7 @@ import iron.shared.removeMeasurement
 import iron.shared.setRecords
 import iron.shared.planWeeks
 import iron.shared.youStats
+import iron.shared.programDetail
 import iron.shared.schedule
 import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
@@ -788,6 +789,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         }
+    }
+
+    /** The engine's Program detail (the web screen's values) for the main lift at [lift], or null without one. */
+    suspend fun programDetail(lift: Int): iron.shared.ProgramDetail? = withContext(Dispatchers.Default) {
+        runCatching { engine().programDetail(lift) }.getOrNull()
     }
 
     /** The engine's records and trend for a lift, or null when it has none of it. */

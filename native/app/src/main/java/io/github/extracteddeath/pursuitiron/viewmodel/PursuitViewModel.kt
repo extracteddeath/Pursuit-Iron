@@ -245,6 +245,8 @@ data class PursuitUiState(
     // Suggestions during a workout. The active program's own answers when the engine has it.
     val nextSetCoaching: Boolean = false,
     val adaptiveRest: Boolean = false,
+    /** The program that still has to take these two over: the engine changes them only between weeks. */
+    val reviewsOwed: String? = null,
     val stepperWeightEntry: Boolean = true,
     val trainingPrefs: TrainingPreferences = TrainingPreferences(),
     /** Set only on what Today draws, when the engine says today is a rest day. */
@@ -562,6 +564,9 @@ data class PursuitUiState(
         }
 }
 
+/** The engine's answer when a training week has started. */
+private const val BETWEEN_WEEKS = "WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN"
+
 private const val QUICK_WORKOUT = "Quick workout"
 
 @OptIn(FlowPreview::class)
@@ -631,8 +636,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
             _uiState.update { it.withCoachMode(it.engineCoach(_engineCoach.value)) }
-            // The switches show what this program does.
-            if (today?.program != null) runCatching { engine().workoutReviews() }.getOrNull()?.let { r -> _uiState.update { it.copy(nextSetCoaching = r.nextSet, adaptiveRest = r.rest) } }
+            if (today?.program != null) followReviews()
             _engineSchedule.value = if (today?.program == null) null else runCatching { engine().schedule() }.getOrNull()
         }
     }
@@ -1629,14 +1633,35 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val s = _uiState.value
         if (s.enginePlans[s.activeProgramId] == null) return
         viewModelScope.launch(Dispatchers.Default) {
-            val refused = runCatching {
-                if (key == "adaptiveRest") engine().setWorkoutReviews(rest = s.adaptiveRest) else engine().setWorkoutReviews(nextSet = s.nextSetCoaching)
-            }.getOrElse { "ENGINE_UNAVAILABLE" }
-            android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
-            if (refused == null) return@launch
-            toggleSetting(key)
-            postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
+            when (val refused = giveReviews(s)) {
+                null -> _uiState.update { it.copy(reviewsOwed = null) }
+                BETWEEN_WEEKS -> {
+                    _uiState.update { it.copy(reviewsOwed = s.activeProgramId) }
+                    postNotice("Saved. It changes when this training week is done")
+                }
+                else -> {
+                    toggleSetting(key)
+                    postNotice(if (refused == "CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED") "Not available for a program with your own lifts" else "Couldn't change this for your program")
+                }
+            }
         }
+    }
+
+    private suspend fun giveReviews(s: PursuitUiState): String? {
+        val refused = runCatching { engine().setWorkoutReviews(s.nextSetCoaching, s.adaptiveRest) }.getOrElse { "ENGINE_UNAVAILABLE" }
+        android.util.Log.i("PursuitEngine", refused?.let { "workout suggestions refused: $it" } ?: "next-set coaching ${if (s.nextSetCoaching) "on" else "off"}, adaptive rest ${if (s.adaptiveRest) "on" else "off"}")
+        return refused
+    }
+
+    /** The switches show what the active program does, or what it will do once its week is done. */
+    private suspend fun followReviews() {
+        val s = _uiState.value
+        if (s.reviewsOwed == s.activeProgramId) {
+            if (giveReviews(s) == BETWEEN_WEEKS) return
+            _uiState.update { it.copy(reviewsOwed = null) }
+        }
+        val r = runCatching { engine().workoutReviews() }.getOrNull() ?: return
+        _uiState.update { it.copy(nextSetCoaching = r.nextSet, adaptiveRest = r.rest) }
     }
 
     // The engine's suggestions for the open lift, until answered.

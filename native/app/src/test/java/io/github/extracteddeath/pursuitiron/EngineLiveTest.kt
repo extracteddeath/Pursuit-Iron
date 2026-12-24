@@ -166,7 +166,10 @@ class EngineLiveTest {
         val done = live.sync(engine, now, null)
         assertTrue(done.toString(), done.complete)
         assertNull(engine.finishLive())
+        // Once a week has started these wait for its end; the app keeps the choice until then.
+        if (it == 0) assertEquals("WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN", engine.setWorkoutReviews(nextSet = false))
       }
+      assertNull("between weeks they change", engine.setWorkoutReviews(rest = false))
       val live = EngineLive()
       var now = exercises()
       var found: Pair<Int, WorkoutAdvice>? = null

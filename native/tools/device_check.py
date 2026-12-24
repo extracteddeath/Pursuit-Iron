@@ -414,7 +414,7 @@ shot('history')
 expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
 tap(TABS['you'])
 
-# Next-set coaching belongs to the program: the engine keeps it, and gives it back after a restart.
+# Next-set coaching belongs to the program, and is still on after a restart.
 def coaching():
     tap('#you_settings_icon_button', settle=3)
     if find('#settings_next_set_switch', wait=5, scroll=6) is None:
@@ -428,8 +428,11 @@ if coaching() != 'false':
     problems.append('next-set coaching starts off')
 tap('#settings_next_set_switch', settle=20)
 shot('coaching-on')
-if 'next-set coaching on' not in adb('logcat', '-d', '-s', 'PursuitEngine:I'):
-    problems.append('the engine did not turn next-set coaching on')
+# A workout is done, so the week has started: the engine waits and the app keeps the choice.
+said = [x.split('): ', 1)[-1] for x in adb('logcat', '-d', '-v', 'brief', '-s', 'PursuitEngine:I').splitlines() if 'coaching o' in x or 'suggestions refused' in x]
+print('-- next-set coaching:', said, flush=True)
+if not said:
+    problems.append('the engine was never asked about next-set coaching')
 back(); tap(TABS['you'])
 
 # A cold start must come back to the same place.

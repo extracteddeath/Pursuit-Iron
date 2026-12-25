@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
@@ -88,6 +89,8 @@ fun PlanScreen(
     onOpenProgramSwitcher: () -> Unit,
     onOpenProgramBuilder: () -> Unit,
     onOpenTemplates: () -> Unit,
+    /** The engine's Program detail for the main lift at that index, as the web shows it. */
+    programDetail: suspend (Int) -> iron.shared.ProgramDetail? = { null },
     modifier: Modifier = Modifier,
 ) {
     if (!uiState.hasProgram) {
@@ -101,8 +104,39 @@ fun PlanScreen(
     // The engine's weeks when it built this program: open on the current one,
     // any other can be browsed. Otherwise the program's own days, without volume.
     val linked = engineWeeks.isNotEmpty()
+    if (!linked && uiState.planDays.isEmpty()) {
+        // Only the engine plans a program's days, as on the web: until it holds this one, there are none to show.
+        val refused = uiState.activeProgramId in uiState.engineRefused
+        Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Plan", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text(activeProgram.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text(
+                if (refused) "The engine can't build this program from its settings. Create a program it can build, or pick another of yours."
+                else "The engine is setting this program up. Its weeks show here once it's ready.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("plan_not_in_engine"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenProgramSwitcher) { Text("Your programs") }
+                OutlinedButton(onClick = onOpenProgramBuilder) { Text("Create a program") }
+            }
+        }
+        return
+    }
     val weekCount = if (linked) engineWeeks.size else activeProgram.constraints.blockWeeks.coerceIn(4, 8)
     var browsedWeek by rememberSaveable(activeProgram.id) { mutableStateOf<Int?>(null) }
+    var showDetails by rememberSaveable(activeProgram.id) { mutableStateOf(false) }
+    if (showDetails && engineWeeks.isNotEmpty()) {
+        // Program details, from the engine's weeks, as the web's Plan menu opens them.
+        EngineProgramDetailsSheet(
+            programName = activeProgram.name,
+            weeks = engineWeeks,
+            unsaved = false,
+            choices = io.github.extracteddeath.pursuitiron.model.ProgramVolumeEngine.howBuilt(activeProgram, engineWeeks.first().days.size).filter { it.first !in setOf("BLOCK", "DELOAD") },
+            detail = programDetail,
+            onDismiss = { showDetails = false },
+        )
+    }
     val weekNumber = (if (linked) browsedWeek ?: engineWeeks.currentWeek()?.week ?: 1 else uiState.selectedWeek).coerceIn(1, weekCount)
     val shownWeek = engineWeeks.getOrNull(weekNumber - 1)
     val planDays = shownWeek?.days?.mapIndexed { i, d -> d.planDay(i, schedule?.today?.takeIf { schedule.fixed }) } ?: uiState.planDays
@@ -123,6 +157,8 @@ fun PlanScreen(
             item {
                 PlanTopHeader(
                     program = activeProgram,
+                    shownWeek = shownWeek,
+                    onDetails = if (linked) ({ showDetails = true }) else null,
                     savedCount = uiState.savedPrograms.size,
                     onSwitchProgram = onOpenProgramSwitcher,
                     onNewProgram = onOpenProgramBuilder,
@@ -351,6 +387,10 @@ fun PlanScreen(
 @Composable
 private fun PlanTopHeader(
     program: TrainingProgram,
+    /** The engine's week on show; null for a program it doesn't hold, which has no days to share. */
+    shownWeek: PlanWeek?,
+    /** Opens Program details; null for a program the engine doesn't hold. */
+    onDetails: (() -> Unit)?,
     savedCount: Int,
     onSwitchProgram: () -> Unit,
     onNewProgram: () -> Unit,
@@ -376,13 +416,13 @@ private fun PlanTopHeader(
                 val haptics = rememberPursuitHaptics()
                 val shareProgram: () -> Unit = {
                     val shareText = buildString {
-                        appendLine("${program.name} — ${program.split.label}")
-                        appendLine("${program.durationWeeks} weeks · ${program.dayDrafts.size} days/wk · Block ${program.currentBlock}")
-                        if (program.phases.isNotEmpty()) {
-                            appendLine("Phases: ${program.phases.joinToString(" → ") { "${it.name} (${it.weeks}w)" }}")
-                        }
-                        program.dayDrafts.forEach { day ->
-                            appendLine("• ${day.name}: ${day.exercises.take(4).joinToString(", ") { "${it.name} (${it.prescriptionLabel})" }}")
+                        // What the engine plans, as Plan shows it: the phone keeps no days of its own.
+                        appendLine(program.name)
+                        if (shownWeek != null) {
+                            appendLine("Week ${shownWeek.week} of ${program.durationWeeks} · ${shownWeek.phase} · ${shownWeek.days.size} days")
+                            shownWeek.days.forEach { day ->
+                                appendLine("• ${day.title}: ${day.preview.take(4).joinToString(", ") { (name, dose) -> "$name ($dose)" }}")
+                            }
                         }
                     }
                     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -400,7 +440,15 @@ private fun PlanTopHeader(
                     menuTestTag = "plan_edit_split_menu_button",
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    menuActions = listOf(
+                    menuActions = listOfNotNull(
+                        onDetails?.let {
+                            SplitMenuAction(
+                                label = "Program details",
+                                icon = Icons.Filled.Info,
+                                testTag = "plan_split_details",
+                                onClick = it,
+                            )
+                        },
                         SplitMenuAction(
                             label = "Your programs",
                             icon = Icons.Filled.UnfoldMore,

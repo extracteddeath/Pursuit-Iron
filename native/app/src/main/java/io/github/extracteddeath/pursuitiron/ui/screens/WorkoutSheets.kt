@@ -66,7 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.extracteddeath.pursuitiron.R
-import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
+import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.PinnedSetup
@@ -442,7 +442,7 @@ fun TodayLineupSheet(
     onSelectExercise: (Int) -> Unit,
     onAddExercise: () -> Unit = {},
     onSwapExercise: (WorkoutExercise) -> Unit = {},
-    onApplyShortSession: (CoachGuardrails.ShortSessionPlan) -> Unit = {},
+    onApplyShortSession: (ShortSession.ShortSessionPlan) -> Unit = {},
     /** The engine planned this workout, so what fits in less time is its answer. */
     engineWorkout: Boolean = false,
     preview: iron.shared.SessionPreview? = null,

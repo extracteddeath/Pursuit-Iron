@@ -137,13 +137,11 @@ import io.github.extracteddeath.pursuitiron.ui.screens.OnboardingScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.PinnedSetupSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
-import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
 import iron.shared.HandDraft
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgressScreen
-import io.github.extracteddeath.pursuitiron.ui.screens.ProgressionPickerSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.SearchScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.SetTypeMenuSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.SettingsScreen
@@ -261,6 +259,8 @@ fun PursuitIronRoot(
                 onSave = { viewModel.completeOnboarding(null, null) },
                 enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                 onPreview = viewModel::previewBuilder,
+                onExclude = viewModel::excludeExercise,
+                onInclude = viewModel::unbanExercise,
                 onReviewWeek = viewModel::reviewWeek,
                 guide = viewModel.builderGuide.collectAsStateWithLifecycle().value,
                 onGuide = viewModel::guideBuilder,
@@ -403,8 +403,6 @@ fun PursuitIronRoot(
                         onSetRestPreset = viewModel::setRestPreset,
                         onToggleSparkline = viewModel::toggleSparklineExpanded,
                         onJumpToSupersetPartner = viewModel::jumpToSupersetPartner,
-                        onApplySmartAlertAction = viewModel::applySmartAlertAction,
-                        onDismissSmartAlert = viewModel::dismissSmartAlert,
                         onToggleTargetWhy = viewModel::toggleTargetWhyExpanded,
                         onOpenProgressionRules = { viewModel.openProgressionRulesSheet(true) },
                         onCloseProgressionRules = { viewModel.openProgressionRulesSheet(false) },
@@ -428,12 +426,9 @@ fun PursuitIronRoot(
                         onToggleTimerPaused = viewModel::toggleWorkoutTimerPaused,
                         onOpenResetTimerDialog = viewModel::openResetTimerDialog,
                         onConfirmResetTimer = viewModel::resetWorkoutTimer,
-                        onApplyLiveAdjustment = viewModel::applyLiveAdjustment,
-                        onApplyAdaptiveRest = viewModel::applyAdaptiveRest,
                         advice = viewModel.advice.collectAsStateWithLifecycle().value,
                         onUseAdvice = viewModel::useAdvice,
                         onKeepAsPlanned = viewModel::keepAsPlanned,
-                        onApplyInjuryLightenLoad = viewModel::applyInjuryLightenLoad,
                         sharedTransitionScope = sharedScope,
                         animatedContentScope = overlayAnimatedScope,
                     )
@@ -527,75 +522,6 @@ fun PursuitIronRoot(
                         onOpenAddInjury = { viewModel.openAddInjurySheet(true) },
                     )
 
-                    ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
-                        uiState = uiState,
-                        engineWeeks = uiState.engineWeeks(viewModel.engineWeeks.collectAsStateWithLifecycle().value),
-                        programDetail = viewModel::programDetail,
-                        onBack = viewModel::closeOverlay,
-                        onSelectBlockTab = viewModel::selectProgramBlockTab,
-                        onSelectDay = viewModel::selectEditorDay,
-                        onToggleExpandExercise = viewModel::toggleEditorExerciseExpanded,
-                        onAdjustExercise = { exId, setsD, lowD, highD, rirLowD, rirHighD, restD ->
-                            viewModel.adjustEditorExercise(
-                                exId = exId,
-                                setsDelta = setsD,
-                                repsLowDelta = lowD,
-                                repsHighDelta = highD,
-                                restDelta = restD,
-                                rirLowDelta = rirLowD,
-                                rirHighDelta = rirHighD,
-                            )
-                        },
-                        onOpenProgressionPicker = { viewModel.openProgressionPicker(it) },
-                        onResetExercise = viewModel::resetEditorExercise,
-                        onAddDay = viewModel::addEditorDay,
-                        onRenameDay = viewModel::renameEditorDay,
-                        onDuplicateDay = viewModel::duplicateEditorDay,
-                        onDeleteDay = viewModel::deleteEditorDay,
-                        onMoveDay = viewModel::moveEditorDay,
-                        onOpenAddExercise = {
-                            viewModel.openSwapper(mode = SwapperMode.AddToEditorDay)
-                        },
-                        onOpenSwapExercise = { draft ->
-                            viewModel.openSwapper(
-                                mode = SwapperMode.ReplaceInEditor,
-                                sourceExerciseId = draft.catalogId?.ifBlank { null } ?: draft.id,
-                                sourceExerciseName = draft.name,
-                                editorExerciseId = draft.id,
-                            )
-                        },
-                        onMoveExercise = viewModel::moveEditorExercise,
-                        onDuplicateExercise = viewModel::duplicateEditorExercise,
-                        onDeleteExercise = viewModel::deleteEditorExercise,
-                        onToggleSuperset = viewModel::togglePairSuperset,
-                        onUndoAll = viewModel::undoProgramEdits,
-                        onSave = viewModel::saveProgramEdits,
-                        onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
-                        onBanExerciseGlobally = { draft ->
-                            viewModel.banExerciseGlobally(
-                                editorExerciseId = draft.id,
-                                catalogId = draft.catalogId,
-                                exerciseName = draft.name,
-                                autoSwapInEditor = true,
-                            )
-                        },
-                        onUnbanExercise = viewModel::unbanExercise,
-                        onClearAllBans = viewModel::clearAllBans,
-                        onSavePinnedNote = viewModel::savePinnedSetupNote,
-                        onApplyProgramSettings = { goal, phases, weeks, autoTargets, style, bbLimit, supersets, deload ->
-                            viewModel.applyProgramSettings(
-                                goal = goal,
-                                updatedPhases = phases,
-                                blockWeeks = weeks,
-                                autoSetRepTargets = autoTargets,
-                                volumeStyle = style,
-                                barbellLimit = bbLimit,
-                                allowSupersets = supersets,
-                                deloadAtEnd = deload,
-                            )
-                        },
-                    )
-
                     ActiveOverlay.ProgramBuilder -> ProgramBuilderScreen(
                         uiState = uiState,
                         onBack = viewModel::closeOverlay,
@@ -603,6 +529,8 @@ fun PursuitIronRoot(
                         onSave = viewModel::saveBuiltProgram,
                         enginePreview = viewModel.planPreview.collectAsStateWithLifecycle().value,
                         onPreview = viewModel::previewBuilder,
+                        onExclude = viewModel::excludeExercise,
+                        onInclude = viewModel::unbanExercise,
                         onReviewWeek = viewModel::reviewWeek,
                         onBuildByHand = { viewModel.openHandProgram(edit = false) },
                         onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
@@ -1095,19 +1023,6 @@ fun PursuitIronRoot(
         )
     }
 
-    val progressionTargetId = uiState.progressionPickerExerciseId
-    val progressionTarget = progressionTargetId?.let { id ->
-        uiState.programDayDrafts.flatMap { it.exercises }.find { it.id == id }
-    }
-    if (progressionTarget != null) {
-        ProgressionPickerSheet(
-            exerciseName = progressionTarget.name,
-            selectedMethod = progressionTarget.progression,
-            onSelect = { method -> viewModel.setEditorExerciseProgression(progressionTarget.id, method) },
-            onDismiss = { viewModel.openProgressionPicker(null) },
-        )
-    }
-
     if (uiState.showBodyweightSheet) {
         val currentBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
         LogBodyweightSheet(
@@ -1228,16 +1143,14 @@ private fun MainTabHost(
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
                 onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },
-                // A program the engine holds is changed in the engine, as on the web (Change anything);
+                // A program is changed in the engine, as on the web (Change anything);
                 // the phone's own editor only ever changed the phone's copy.
-                onOpenProgramEditor = {
-                    if (uiState.activeProgramId in uiState.enginePlans) viewModel.openHandProgram(edit = true)
-                    else viewModel.openOverlay(ActiveOverlay.ProgramEditor)
-                },
+                onOpenProgramEditor = { viewModel.openHandProgram(edit = true) },
                 onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                 onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
                 onOpenProgramBuilder = { viewModel.openNewProgramBuilder() },
                 onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
+                programDetail = viewModel::programDetail,
             )
 
             AppTab.Progress -> ProgressScreen(

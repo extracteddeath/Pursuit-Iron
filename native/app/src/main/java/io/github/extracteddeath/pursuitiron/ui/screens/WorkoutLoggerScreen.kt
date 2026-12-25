@@ -97,12 +97,10 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Bolt
-import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
+import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.ProgressionEngine
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
-import io.github.extracteddeath.pursuitiron.model.SmartAlertAction
-import io.github.extracteddeath.pursuitiron.model.StrengthSchemes
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.PrCelebrationBurstOverlay
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
@@ -156,8 +154,6 @@ fun WorkoutLoggerScreen(
     onSetRestPreset: (Int) -> Unit = {},
     onToggleSparkline: () -> Unit = {},
     onJumpToSupersetPartner: () -> Unit = {},
-    onApplySmartAlertAction: (SmartAlertAction) -> Unit = {},
-    onDismissSmartAlert: (String) -> Unit = {},
     onToggleTargetWhy: () -> Unit = {},
     onOpenProgressionRules: () -> Unit = {},
     onCloseProgressionRules: () -> Unit = {},
@@ -181,12 +177,9 @@ fun WorkoutLoggerScreen(
     onToggleTimerPaused: () -> Unit = {},
     onOpenResetTimerDialog: (Boolean) -> Unit = {},
     onConfirmResetTimer: () -> Unit = {},
-    onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
-    onApplyAdaptiveRest: (Int) -> Unit = {},
     advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
     onUseAdvice: (nextSet: Boolean) -> Unit = {},
     onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
-    onApplyInjuryLightenLoad: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
@@ -386,8 +379,6 @@ fun WorkoutLoggerScreen(
                             onToggleWarmups = onToggleWarmups,
                             onToggleSparkline = onToggleSparkline,
                             onJumpToSupersetPartner = onJumpToSupersetPartner,
-                            onApplySmartAlertAction = onApplySmartAlertAction,
-                            onDismissSmartAlert = onDismissSmartAlert,
                             onSelectSet = onSelectSet,
                             onToggleLogSet = onToggleLogSet,
                             onAdjustWeight = onAdjustWeight,
@@ -421,12 +412,9 @@ fun WorkoutLoggerScreen(
                             onOpenPinnedSetup = onOpenPinnedSetup,
                             onToggleSetupChip = onToggleSetupChip,
                             onOpenSetTypeSheet = onOpenSetTypeSheet,
-                            onApplyLiveAdjustment = onApplyLiveAdjustment,
-                            onApplyAdaptiveRest = onApplyAdaptiveRest,
                             advice = advice,
                             onUseAdvice = onUseAdvice,
                             onKeepAsPlanned = onKeepAsPlanned,
-                            onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                             onOpenSwapExercise = onOpenSwapExercise,
                             modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
                         )
@@ -574,8 +562,6 @@ fun WorkoutLoggerScreen(
                         onToggleWarmups = onToggleWarmups,
                         onToggleSparkline = onToggleSparkline,
                         onJumpToSupersetPartner = onJumpToSupersetPartner,
-                        onApplySmartAlertAction = onApplySmartAlertAction,
-                        onDismissSmartAlert = onDismissSmartAlert,
                         onSelectSet = onSelectSet,
                         onToggleLogSet = onToggleLogSet,
                         onAdjustWeight = onAdjustWeight,
@@ -609,12 +595,9 @@ fun WorkoutLoggerScreen(
                         onOpenPinnedSetup = onOpenPinnedSetup,
                         onToggleSetupChip = onToggleSetupChip,
                         onOpenSetTypeSheet = onOpenSetTypeSheet,
-                        onApplyLiveAdjustment = onApplyLiveAdjustment,
-                        onApplyAdaptiveRest = onApplyAdaptiveRest,
                         advice = advice,
                         onUseAdvice = onUseAdvice,
                         onKeepAsPlanned = onKeepAsPlanned,
-                        onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
                         onOpenSwapExercise = onOpenSwapExercise,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -724,8 +707,6 @@ private fun WorkoutLoggerBody(
     onToggleWarmups: () -> Unit,
     onToggleSparkline: () -> Unit,
     onJumpToSupersetPartner: () -> Unit,
-    onApplySmartAlertAction: (SmartAlertAction) -> Unit,
-    onDismissSmartAlert: (String) -> Unit,
     onSelectSet: (Int) -> Unit,
     onToggleLogSet: (String) -> Unit,
     onAdjustWeight: (String, Int) -> Unit,
@@ -759,12 +740,9 @@ private fun WorkoutLoggerBody(
     onOpenPinnedSetup: () -> Unit,
     onToggleSetupChip: () -> Unit,
     onOpenSetTypeSheet: (String) -> Unit,
-    onApplyLiveAdjustment: (RewriteEngineRules.LiveAdjustmentAdvice) -> Unit = {},
-    onApplyAdaptiveRest: (Int) -> Unit = {},
     advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
     onUseAdvice: (nextSet: Boolean) -> Unit = {},
     onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
-    onApplyInjuryLightenLoad: (Int) -> Unit = {},
     onOpenSwapExercise: (WorkoutExercise) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -773,7 +751,6 @@ private fun WorkoutLoggerBody(
     val haptics = rememberPursuitHaptics()
     val partner = uiState.activeSupersetPartner
     val sparkline = uiState.activeSparklineInfo
-    val smartAlert = uiState.activeSmartAlert
     val engineEval = uiState.activeEngineEvaluation
     val bottomPadding = if (uiState.restPillVisible) 108.dp else 24.dp
 
@@ -1110,17 +1087,6 @@ private fun WorkoutLoggerBody(
             item(key = "coach_tip_${activeExercise.id}") { CoachTipCard(tip) }
         }
 
-        // Conditional Smart Auto-Progression / Fatigue Alert Banner
-        if (smartAlert != null) {
-            item(key = "smart_alert_${smartAlert.id}") {
-                SmartCoachAlertBanner(
-                    alert = smartAlert,
-                    onAction = onApplySmartAlertAction,
-                    onDismiss = { onDismissSmartAlert(smartAlert.id) },
-                )
-            }
-        }
-
         // Pixel-aligned Column Labels + optional Warm-ups Toggle
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1155,158 +1121,10 @@ private fun WorkoutLoggerBody(
                     }
                     Spacer(modifier = Modifier.width(SetTableMetrics.checkGap + SetTableMetrics.checkSlotWidth))
                 }
-                // Wave 3: Injury restriction guardrail (injury-adjustment.mjs, always opt-in)
-                val injuryAdvice = engineEval.injuryRestriction
-                if (injuryAdvice != null) {
-                    val isSwap = injuryAdvice.impact == CoachGuardrails.InjuryImpact.SwapRecommended
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (isSwap) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f) else extended.amberContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSwap) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else extended.amberAccent.copy(alpha = 0.45f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("injury_guardrail_banner"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = injuryAdvice.headline,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isSwap) MaterialTheme.colorScheme.onErrorContainer else extended.onAmberContainer,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = injuryAdvice.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = (if (isSwap) MaterialTheme.colorScheme.onErrorContainer else extended.onAmberContainer).copy(alpha = 0.85f),
-                                )
-                            }
-                            if (isSwap) {
-                                SlimActionChip(
-                                    selected = true,
-                                    onClick = { haptics.confirm(); onOpenSwapExercise(activeExercise) },
-                                    modifier = Modifier.testTag("injury_swap_button"),
-                                ) {
-                                    Text(
-                                        text = "Swap lift",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            } else if (injuryAdvice.impact == CoachGuardrails.InjuryImpact.LightenLoad && injuryAdvice.proposedWeightLbs != null) {
-                                SlimActionChip(
-                                    selected = true,
-                                    onClick = { haptics.confirm(); onApplyInjuryLightenLoad(injuryAdvice.proposedWeightLbs) },
-                                    modifier = Modifier.testTag("injury_lighten_button"),
-                                ) {
-                                    Text(
-                                        text = "${injuryAdvice.proposedWeightLbs} lb",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // In the engine's workout the suggestions are the engine's.
                 if (advice != null && advice.exerciseId == activeExercise.id) {
                     EngineAdviceCard(advice, activeExercise, onUseAdvice, onKeepAsPlanned)
                 }
-
-                // Live Autoregulation / Adaptive Rest opt-in banner (rewrite-engine live-adjustment.mjs)
-                val liveAdj = engineEval.liveAdjustment
-                val adaptRest = engineEval.adaptiveRestAdvice
-                if (liveAdj != null || adaptRest != null) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = extended.amberContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, extended.amberAccent.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("live_autoregulation_banner"),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (liveAdj != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(
-                                            text = liveAdj.headline,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = extended.onAmberContainer,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            text = liveAdj.detail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = extended.onAmberContainer.copy(alpha = 0.85f),
-                                        )
-                                    }
-                                    SlimActionChip(
-                                        selected = true,
-                                        onClick = { haptics.confirm(); onApplyLiveAdjustment(liveAdj) },
-                                        containerColor = extended.amberAccent,
-                                        modifier = Modifier.testTag("live_autoreg_apply_button"),
-                                    ) {
-                                        Text(
-                                            text = liveAdj.actionLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.surface,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                            if (adaptRest != null) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = adaptRest.reason,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = extended.onAmberContainer,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    )
-                                    SlimActionChip(
-                                        selected = false,
-                                        onClick = { haptics.confirm(); onApplyAdaptiveRest(adaptRest.extraSeconds) },
-                                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                        modifier = Modifier.testTag("adaptive_rest_apply_button"),
-                                    ) {
-                                        Text(
-                                            text = "+${adaptRest.extraSeconds}s rest",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
 
                 // The warm-ups the engine's plan issues before this lift.
                 val warmupRows = activeExercise.warmups
@@ -1376,7 +1194,6 @@ private fun WorkoutLoggerBody(
         // Sets List
         itemsIndexed(activeExercise.sets, key = { _, s -> s.id }) { idx, set ->
             val isActive = idx == uiState.activeSetIndex && !set.isLogged
-            val setAdvice = engineEval.perSetAdvice[set.id]
             if (isActive) {
                 val resolvedBarWeight = ProgressionEngine.resolveBarWeightLbs(activeExercise, uiState.activeGym.barWeights)
                 val recordProfile = uiState.recordFor(activeExercise)
@@ -1390,7 +1207,6 @@ private fun WorkoutLoggerBody(
                     exercise = activeExercise,
                     platePairsOwned = uiState.activeGym.platePairsOwned,
                     barWeightLbsOverride = resolvedBarWeight,
-                    progressionAdvice = setAdvice,
                     recordProfile = recordProfile,
                     askEngine = askEngine,
                     engineRecord = engineRecord,
@@ -1419,7 +1235,6 @@ private fun WorkoutLoggerBody(
                 CompactSetRow(
                     set = set,
                     showLast = uiState.showLastInsteadOfTarget,
-                    progressionAdvice = setAdvice,
                     onClickRow = { haptics.tick(); onSelectSet(idx) },
                     onToggleLog = { if (!set.isLogged) haptics.confirm() else haptics.tick(); onToggleLogSet(set.id) },
                     onOpenSetType = { onOpenSetTypeSheet(set.id) },

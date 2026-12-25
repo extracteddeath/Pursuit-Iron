@@ -4,8 +4,6 @@
 //  * the six web ranges, with 60–90 kept as a range (84 fits, 90:01 doesn't);
 //  * a 75-minute ceiling only when the lifter sets it, and it survives a save;
 //  * a range saved by an earlier build reads back unchanged, never switched;
-//  * the five-day ULPPL fixture (one barbell lift a day, no bodyweight, no
-//    pairs) plans every day inside its range;
 //  * history never merges two lifts by name.
 
 package io.github.extracteddeath.pursuitiron
@@ -50,7 +48,7 @@ class SessionBoundsTest {
         assertFalse(c.sessionBounds.fits(84 * 60))
         assertTrue(c.sessionBounds.isCustomMax)
 
-        val program = ProgramCatalog.generateProgram(BuilderDraft(constraints = c), id = "p")
+        val program = ProgramCatalog.record(BuilderDraft(constraints = c), id = "p")
         val state = PursuitUiState(savedPrograms = listOf(program), activeProgramId = "p")
         val reopened = StateStore.decodeBackup(StateStore.encode(state, 0L), 0L)
         assertEquals(75, reopened.activeProgram.constraints.customMaxMinutes)
@@ -60,7 +58,7 @@ class SessionBoundsTest {
     @Test
     fun legacySavedRangeIsNotSwitched() {
         val state = PursuitUiState(
-            savedPrograms = listOf(ProgramCatalog.generateProgram(BuilderDraft(constraints = ProgramConstraints(sessionLength = SessionLengthPool.Extended60To90)), id = "p")),
+            savedPrograms = listOf(ProgramCatalog.record(BuilderDraft(constraints = ProgramConstraints(sessionLength = SessionLengthPool.Extended60To90)), id = "p")),
             activeProgramId = "p",
         )
         val json = String(StateStore.encode(state, 0L))
@@ -68,25 +66,6 @@ class SessionBoundsTest {
         val reopened = StateStore.decodeBackup(json.encodeToByteArray(), 0L)
         assertEquals(SessionLengthPool.Extended60To90, reopened.activeProgram.constraints.sessionLength)
         assertTrue(reopened.activeProgram.constraints.sessionLength.isLegacy)
-    }
-
-    @Test
-    fun ulpplFixturePlansEveryDayInsideItsRange() {
-        val c = ProgramConstraints(
-            daysPerWeek = 5,
-            sessionLength = SessionLengthPool.From60To90,
-            barbellLimit = BarbellLimit.MaxOne,
-            allowBodyweight = false,
-            allowSupersets = false,
-        )
-        val program = ProgramCatalog.generateProgram(BuilderDraft(split = ProgramSplit.ULPPL, constraints = c), id = "ulppl")
-        assertEquals(5, program.dayDrafts.size)
-        program.dayDrafts.forEach { day ->
-            val secs = PlanTime.seconds(day.exercises)
-            assertTrue("${day.name} plans ${secs / 60} min, over ${c.sessionBounds.label}", c.sessionBounds.fits(secs))
-        }
-        // The plan cards show the same number the bound is checked against.
-        program.planDays.zip(program.dayDrafts).forEach { (plan, day) -> assertEquals(PlanTime.minutes(day.exercises), plan.durationMin) }
     }
 
     @Test

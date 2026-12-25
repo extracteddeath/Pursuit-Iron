@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.model.AdvancedOptions
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
+import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgramConstraints
 
 private val CAP_MUSCLES = listOf(
@@ -36,7 +38,15 @@ private val MINIMUM_MUSCLES = listOf("lats" to "Lats", "upper_back" to "Upper ba
 private val PAIRINGS = listOf("none" to "Off, you choose", "superset" to "Supersets", "ordered_sequence" to "Ordered sequence")
 
 @Composable
-internal fun BuilderAdvancedCard(draft: BuilderDraft, constraints: ProgramConstraints, onUpdate: (ProgramConstraints) -> Unit) {
+internal fun BuilderAdvancedCard(
+    draft: BuilderDraft,
+    constraints: ProgramConstraints,
+    onUpdate: (ProgramConstraints) -> Unit,
+    /** Lifts the engine leaves out of every program, as the web's Exclude exercises. */
+    excluded: Set<String> = emptySet(),
+    onExclude: (String) -> Unit = {},
+    onInclude: (String) -> Unit = {},
+) {
     val a = constraints.advanced
     fun set(next: AdvancedOptions) = onUpdate(constraints.copy(advanced = next))
     var open by rememberSaveable { mutableStateOf(false) }
@@ -70,6 +80,7 @@ internal fun BuilderAdvancedCard(draft: BuilderDraft, constraints: ProgramConstr
                 }
             } else Note("Weekly ramp and set caps need a fixed Hypertrophy program without a deload week.")
             if (minimums) MuscleSets("Weekly minimums", "The fewest direct sets a week for a muscle. Up to 4 muscles.", MINIMUM_MUSCLES, a.minimumSets, "adv_min") { set(a.copy(minimumSets = it)) }
+            Excluded(excluded, onExclude, onInclude)
             if (a != AdvancedOptions()) TextButton(onClick = { set(AdvancedOptions()) }, modifier = Modifier.testTag("adv_reset")) { Text("Reset advanced options") }
         }
     }
@@ -108,5 +119,30 @@ private fun MuscleSets(title: String, detail: String, muscles: List<Pair<String,
             label = name, valueLabel = "$n sets", tagPrefix = "${tag}_$id",
             onMinus = { onChange(sets + (id to (n - 1).coerceAtLeast(2))) }, onPlus = { onChange(sets + (id to (n + 1).coerceAtMost(20))) },
         )
+    }
+}
+
+/** The web's Exclude exercises: search the catalog, leave a lift out, or bring it back. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Excluded(excluded: Set<String>, onExclude: (String) -> Unit, onInclude: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val names = excluded.associateWith { ExerciseCatalog.findByIdOrName(it, it)?.name ?: it }
+    Text("Exclude exercises", style = MaterialTheme.typography.titleSmall)
+    Note(if (excluded.isEmpty()) "Search the catalog to leave out a specific exercise." else "${excluded.size} excluded from your programs")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        names.entries.sortedBy { it.value }.forEach { (id, name) ->
+            TextButton(onClick = { onInclude(id) }, modifier = Modifier.testTag("adv_include_$id")) { Text("Remove exclusion · $name") }
+        }
+    }
+    OutlinedTextField(
+        value = query, onValueChange = { query = it }, singleLine = true,
+        label = { Text("Search exercises") }, modifier = Modifier.fillMaxWidth().testTag("adv_exclude_search"),
+    )
+    val results = if (query.isBlank()) emptyList() else ExerciseCatalog.search(query.trim()).filter { it.id !in excluded }.take(20)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        results.forEach { lift ->
+            TextButton(onClick = { onExclude(lift.id); query = "" }, enabled = excluded.size < 100, modifier = Modifier.testTag("adv_exclude_${lift.id}")) { Text("Exclude ${lift.name}") }
+        }
     }
 }

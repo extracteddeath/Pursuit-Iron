@@ -16,7 +16,7 @@ import iron.shared.PlannedLift
 import iron.shared.PlannedSet
 import iron.shared.SessionLength
 import iron.shared.SessionPreview
-import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
+import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.WarmupTarget
 
 object EngineTargets {
@@ -73,16 +73,16 @@ object EngineTargets {
   }.ifEmpty { exercises }
 
   /** The engine's shorter version of a workout under way. Logged sets always stay. */
-  fun shorter(exercises: List<WorkoutExercise>, whole: SessionPreview, length: SessionLength): CoachGuardrails.ShortSessionPlan {
+  fun shorter(exercises: List<WorkoutExercise>, whole: SessionPreview, length: SessionLength): ShortSession.ShortSessionPlan {
     val left = length.keep.toMutableMap()
     val picks = exercises.filter { ':' in it.id }.map { ex ->
       val working = ex.sets.filter { it.type.countsTowardProgression }
       val room = left[ex.slotId] ?: 0
       val kept = if (length.status == "shorter") maxOf(working.count { it.isLogged }, minOf(working.size, room)) else working.size
       left[ex.slotId] = (room - kept).coerceAtLeast(0)
-      CoachGuardrails.ShortSessionSelection(ex.id, ex.name, working.size, kept, CoachGuardrails.ShortSessionReason.Ordinary)
+      ShortSession.ShortSessionSelection(ex.id, ex.name, working.size, kept, ShortSession.ShortSessionReason.Ordinary)
     }
-    return CoachGuardrails.ShortSessionPlan(
+    return ShortSession.ShortSessionPlan(
       maximumMinutes = length.minutes, originalSeconds = whole.seconds, estimatedSeconds = length.seconds ?: whole.seconds,
       omittedSets = picks.sumOf { it.omittedSets }, protectedCount = picks.count { it.selectedSets > 0 }, selections = picks,
       exceedsBudgetWithProtectedOnly = length.status !in setOf("fits", "shorter"),

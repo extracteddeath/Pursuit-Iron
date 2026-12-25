@@ -132,6 +132,9 @@ fun ProgramBuilderScreen(
     enginePreview: PreviewState,
     /** Asks for the engine's program again; called on the last step and after each change there. */
     onPreview: () -> Unit,
+    /** Leaves a lift out of every program the engine builds, or brings it back. */
+    onExclude: (String) -> Unit = {},
+    onInclude: (String) -> Unit = {},
     /** The engine's split ranking and main lifts for the draft, or null before the first answer. */
     guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
     onGuide: () -> Unit,
@@ -617,6 +620,9 @@ fun ProgramBuilderScreen(
                                     draft = draft,
                                     constraints = draft.constraints,
                                     onUpdate = { next -> onUpdateDraft { it.copy(constraints = next) } },
+                                    excluded = uiState.bannedExerciseIds,
+                                    onExclude = onExclude,
+                                    onInclude = onInclude,
                                 )
                             }
                         }

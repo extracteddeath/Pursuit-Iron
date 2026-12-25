@@ -144,7 +144,7 @@ class PersistenceTest {
 
     @Test
     fun anOlderSaveLosesTheSamplesAndKeepsTheRest() {
-        val own = ProgramCatalog.generateProgram(BuilderDraft(), id = "mine")
+        val own = ProgramCatalog.record(BuilderDraft(), id = "mine")
         val old = PursuitUiState(
             savedPrograms = listOf(own.copy(id = "pursuit_default"), own), activeProgramId = "pursuit_default",
             workoutExercises = SampleWorkout.exercises, activeOverlay = ActiveOverlay.WorkoutLogger,

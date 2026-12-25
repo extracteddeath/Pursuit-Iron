@@ -74,7 +74,6 @@ import io.github.extracteddeath.pursuitiron.model.AdviceTone
 import io.github.extracteddeath.pursuitiron.model.DropStage
 import io.github.extracteddeath.pursuitiron.model.EngineEvaluation
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
-import io.github.extracteddeath.pursuitiron.model.ProgressionSetAdvice
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
@@ -234,41 +233,6 @@ internal fun TargetContextWhyStrip(
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun ProgressionMicroBadge(
-    advice: ProgressionSetAdvice,
-    modifier: Modifier = Modifier,
-) {
-    val badge = advice.badge ?: return
-    val extended = LocalPursuitColors.current
-    val bg = when (advice.tone) {
-        AdviceTone.Positive -> extended.successContainer
-        AdviceTone.Amber -> extended.amberContainer
-        AdviceTone.Accent -> MaterialTheme.colorScheme.primaryContainer
-        AdviceTone.Neutral -> MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val fg = when (advice.tone) {
-        AdviceTone.Positive -> extended.onSuccessContainer
-        AdviceTone.Amber -> extended.onAmberContainer
-        AdviceTone.Accent -> MaterialTheme.colorScheme.onPrimaryContainer
-        AdviceTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = bg,
-        modifier = modifier,
-    ) {
-        Text(
-            text = badge,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.25.sp),
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-        )
     }
 }
 

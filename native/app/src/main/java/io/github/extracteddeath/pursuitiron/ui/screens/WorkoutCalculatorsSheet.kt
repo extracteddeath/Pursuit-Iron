@@ -57,12 +57,8 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.BarWeightConfig
 import io.github.extracteddeath.pursuitiron.model.GymProfile
-import io.github.extracteddeath.pursuitiron.model.PercentageScheme
-import io.github.extracteddeath.pursuitiron.model.PercentageSchemeConfig
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
-import io.github.extracteddeath.pursuitiron.model.StrengthSchemes
-import io.github.extracteddeath.pursuitiron.model.TexasDayType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.calculateInventoryBarbellPlates
 import io.github.extracteddeath.pursuitiron.model.estimateOneRepMax

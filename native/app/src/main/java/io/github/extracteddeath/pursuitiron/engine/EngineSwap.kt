@@ -65,7 +65,7 @@ object EngineSwap {
       initials = option.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       equipment = option.equipment.joinToString(", ") { words(it) }, usesBarbell = catalog?.barbell ?: ("barbell" in option.equipment),
       primaryMuscles = catalog?.primaryMuscles?.map(words) ?: planned.primaryMuscles, secondaryMuscles = catalog?.secondaryMuscles?.map(words) ?: planned.secondaryMuscles,
-      warmups = emptyList(), tip = null, amplifier = null, coachingCue = "", techniqueCues = emptyList(), percentageScheme = null, supersetBadge = null, supersetNote = null,
+      warmups = emptyList(), tip = null, amplifier = null, coachingCue = "", techniqueCues = emptyList(), supersetBadge = null, supersetNote = null,
       sets = planned.sets.mapIndexed { n, s ->
         s.copy(id = "${id}_$n", number = n + 1, weightLbs = 0, exactLbs = null, lastWeightLbs = 0, lastReps = 0, targetLabel = s.targetLabel.replace(Regex("^[0-9.]+ lb · "), ""))
       },

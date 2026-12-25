@@ -1,12 +1,8 @@
 // Pursuit Iron — model/RewriteEngineRules.kt
 //
-// Load rounding, effort-adjusted e1RM, warm-up ramps, technique eligibility,
-// live adjustment and progression auto-selection, as the logger consumes them.
-//
-// STATUS: unverified re-implementation. :engine already has exact loads per slot
-// (ScheduledIssuance.ExactStock) and amplifier/technique replay; load-inventory
-// rounding, strength-loading, warm-up policy and progression-selection are not
-// ported yet. See native/ENGINE-MAP.md.
+// The loads a gym can make (for drop sets the lifter adds) and which lifts take
+// lengthened partials. Every lift's weights, reps and progression are the
+// engine's; nothing here advises on a set.
 
 package io.github.extracteddeath.pursuitiron.model
 
@@ -14,51 +10,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/**
- * Screen-side re-implementation (not parity tested) of rules from rewrite-engine/:
- * - load-inventory.mjs (equipment-aware available load rounding)
- * - strength-loading.mjs (effort-adjusted Epley numerator + reliability gates)
- * - technique-policy.mjs (myo-reps, drop-set ceilings, lengthened partials eligibility)
- * - live-adjustment.mjs (rep-cap, 2-miss load drop, adaptive rest — always explicit opt-in)
- * - progression-selection.mjs (deterministic auto-selection decision tree)
- */
 object RewriteEngineRules {
-
-    sealed class LiveAdjustmentAdvice {
-        abstract val targetSetId: String
-        abstract val targetSetNumber: Int
-        abstract val headline: String
-        abstract val detail: String
-        abstract val actionLabel: String
-
-        data class RepCap(
-            override val targetSetId: String,
-            override val targetSetNumber: Int,
-            val fromReps: Int,
-            val toReps: Int,
-            override val headline: String,
-            override val detail: String,
-            override val actionLabel: String = "Cap at $toReps",
-        ) : LiveAdjustmentAdvice()
-
-        data class LoadReduction(
-            override val targetSetId: String,
-            override val targetSetNumber: Int,
-            val fromWeightLbs: Int,
-            val toWeightLbs: Int,
-            val resetReps: Int,
-            override val headline: String,
-            override val detail: String,
-            override val actionLabel: String = "Drop to $toWeightLbs lb",
-        ) : LiveAdjustmentAdvice()
-    }
-
-    data class AdaptiveRestAdvice(
-        val extraSeconds: Int,
-        val currentRestSeconds: Int,
-        val proposedRestSeconds: Int,
-        val reason: String,
-    )
 
     private val lengthenedBiasKeys = listOf(
         "cable fly",
@@ -75,24 +27,6 @@ object RewriteEngineRules {
     )
 
     // --- strength-loading.mjs ---
-
-    /**
-     * Exact effort-adjusted Epley numerator in (lb * 30).
-     * Rejects high-rep / high-RIR / extrapolated observations (reps > 10, rir > 4, reps + rir > 12)
-     * so progression gating never treats endurance guesses as strength capacity.
-     */
-    fun estimateStrengthNumerator(weightLbs: Int, reps: Int, rir: Int): Int? {
-        if (weightLbs <= 0 || reps !in 1..10 || rir !in 0..4 || reps + rir > 12) return null
-        return weightLbs * (30 + reps + rir)
-    }
-
-    fun estimateEffortAdjustedE1rm(weightLbs: Int, reps: Int, rir: Int): Int? {
-        val numerator = estimateStrengthNumerator(weightLbs, reps, rir) ?: return null
-        return (numerator / 30f).roundToInt()
-    }
-
-    fun isReliableForStrengthProgression(reps: Int, rir: Int): Boolean =
-        reps in 1..10 && rir in 0..4 && reps + rir <= 12
 
     // --- load-inventory.mjs ---
 
@@ -133,21 +67,6 @@ object RewriteEngineRules {
     fun loadAtOrBelow(availableLoads: List<Int>, ceilingLbs: Int): Int? =
         availableLoads.lastOrNull { it <= ceilingLbs }
 
-    /** Returns the lowest physically available load > currentLbs, or null if at max inventory. */
-    fun nextLoadAbove(availableLoads: List<Int>, currentLbs: Int): Int? =
-        availableLoads.firstOrNull { it > currentLbs }
-
-    fun isPrimaryCompound(exercise: WorkoutExercise): Boolean {
-        val name = exercise.name.lowercase()
-        return exercise.usesBarbell && (
-            name.contains("squat") ||
-                name.contains("bench") ||
-                name.contains("deadlift") ||
-                name.contains("overhead press") ||
-                name.contains("ohp")
-            )
-    }
-
     // --- technique-policy.mjs ---
 
     /**
@@ -184,121 +103,6 @@ object RewriteEngineRules {
 
     // --- live-adjustment.mjs ---
 
-    private fun isStandardPrescriptionRow(set: ExerciseSet): Boolean =
-        set.type == SetType.Working && !set.isAmrap
-
-    /**
-     * Pure projection of current session evidence (mayAutoApply = false):
-     * - 2 consecutive hard misses at the same load -> suggest gentle lower load (>= 90% of current)
-     * - Single fatigued same-load set -> suggest rep cap from (reps + rir - targetRir)
-     */
-    fun reviewLiveAdjustment(
-        exercise: WorkoutExercise,
-        availableLoads: List<Int>,
-    ): LiveAdjustmentAdvice? {
-        val working = exercise.sets.filter { isStandardPrescriptionRow(it) }
-        val pending = working.firstOrNull { !it.isLogged } ?: return null
-        val pendingIdx = working.indexOfFirst { it.id == pending.id }
-        if (pendingIdx <= 0) return null
-
-        val source = working[pendingIdx - 1]
-        if (!source.isLogged || source.weightLbs != pending.weightLbs || pending.weightLbs <= 0) return null
-
-        val minReps = ProgressionEngine.parseRepFloor(pending.targetLabel, pending.reps)
-        val maxReps = ProgressionEngine.parseRepCeiling(pending.targetLabel, max(minReps, pending.reps))
-        val targetRir = pending.targetRir
-
-        fun isHardMiss(s: ExerciseSet): Boolean {
-            val sFloor = ProgressionEngine.parseRepFloor(s.targetLabel, s.reps)
-            return s.isLogged && s.weightLbs == pending.weightLbs && s.reps < sFloor && s.rir <= s.targetRir
-        }
-
-        // Check 2 consecutive hard misses first
-        val prior = working.getOrNull(pendingIdx - 2)
-        if (prior != null && isHardMiss(prior) && isHardMiss(source)) {
-            val lower = loadAtOrBelow(availableLoads, pending.weightLbs - 1)
-                ?.takeIf { it > 0 && it * 100 >= pending.weightLbs * 90 }
-            if (lower != null) {
-                return LiveAdjustmentAdvice.LoadReduction(
-                    targetSetId = pending.id,
-                    targetSetNumber = pending.number,
-                    fromWeightLbs = pending.weightLbs,
-                    toWeightLbs = lower,
-                    resetReps = minReps,
-                    headline = "2 hard misses · lighten Set ${pending.number}?",
-                    detail = "Last two sets at ${pending.weightLbs} lb fell short at target RIR. Dropping to $lower lb × $minReps protects quality.",
-                )
-            }
-        }
-
-        // Single-set capacity rep cap
-        val capacity = source.reps + source.rir - targetRir
-        val cap = capacity.coerceAtMost(maxReps)
-        if (cap in minReps until pending.reps) {
-            return LiveAdjustmentAdvice.RepCap(
-                targetSetId = pending.id,
-                targetSetNumber = pending.number,
-                fromReps = pending.reps,
-                toReps = cap,
-                headline = "Fatigue detected · cap Set ${pending.number} at $cap reps?",
-                detail = "Set ${source.number} (${source.reps} @ ${source.rir} RIR) indicates ~$cap reps left in the tank at $targetRir RIR.",
-            )
-        }
-        return null
-    }
-
-    /**
-     * Adaptive rest recommendation after 2 consecutive hard misses at the same load.
-     * Adds up to +30s capped at 300s (compound) or 180s (isolation).
-     */
-    fun reviewAdaptiveRest(exercise: WorkoutExercise): AdaptiveRestAdvice? {
-        val working = exercise.sets.filter { isStandardPrescriptionRow(it) }
-        val pending = working.firstOrNull { !it.isLogged } ?: return null
-        val pendingIdx = working.indexOfFirst { it.id == pending.id }
-        if (pendingIdx < 2) return null
-
-        val prior = working[pendingIdx - 2]
-        val source = working[pendingIdx - 1]
-        if (!prior.isLogged || !source.isLogged) return null
-        if (prior.weightLbs != pending.weightLbs || source.weightLbs != pending.weightLbs) return null
-
-        val minReps = ProgressionEngine.parseRepFloor(pending.targetLabel, pending.reps)
-        val bothHardMisses =
-            prior.reps < minReps && prior.rir <= prior.targetRir &&
-                source.reps < minReps && source.rir <= source.targetRir
-        if (!bothHardMisses) return null
-
-        val isCompound = isPrimaryCompound(exercise) || exercise.usesBarbell
-        val maximum = if (isCompound) 300 else 180
-        val current = exercise.defaultRestSeconds.coerceIn(30, maximum)
-        if (current >= maximum) return null
-        val extra = (maximum - current).coerceAtMost(30)
-        return AdaptiveRestAdvice(
-            extraSeconds = extra,
-            currentRestSeconds = current,
-            proposedRestSeconds = current + extra,
-            reason = "2 hard misses at ${pending.weightLbs} lb · +${extra}s recovery buffer",
-        )
-    }
-
     // --- progression-selection.mjs ---
 
-    fun selectAutoProgressionMethod(
-        exercise: WorkoutExercise,
-        experience: ExperienceLevel,
-        hasReliableE1rm: Boolean,
-        isBodyweight: Boolean = false,
-    ): ProgressionMethod {
-        if (isBodyweight) return ProgressionMethod.RepLadder
-        if (experience != ExperienceLevel.Beginner && hasReliableE1rm && isPrimaryCompound(exercise)) {
-            return ProgressionMethod.E1rmAuto
-        }
-        if (experience == ExperienceLevel.Beginner && exercise.usesBarbell) {
-            return ProgressionMethod.LinearLp
-        }
-        if (!exercise.usesBarbell && exercise.category in setOf(ExerciseCategory.Chest, ExerciseCategory.Back, ExerciseCategory.Legs)) {
-            return ProgressionMethod.DynamicDouble
-        }
-        return ProgressionMethod.DoubleProgression
-    }
 }

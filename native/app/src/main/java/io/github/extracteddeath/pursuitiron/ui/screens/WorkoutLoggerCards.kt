@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
-import io.github.extracteddeath.pursuitiron.model.ProgressionSetAdvice
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
@@ -98,7 +97,6 @@ internal fun ActiveSetExpandedCard(
     exercise: WorkoutExercise,
     platePairsOwned: Map<Double, Int>,
     barWeightLbsOverride: Int = exercise.barWeightLbs,
-    progressionAdvice: ProgressionSetAdvice? = null,
     recordProfile: LiftRecordProfile? = null,
     /** In the engine's workout the engine names the record ([engineRecord], null for none), not the phone. */
     askEngine: Boolean = false,
@@ -220,9 +218,6 @@ internal fun ActiveSetExpandedCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(set.targetLabel, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (set.type != SetType.WarmUp && progressionAdvice?.badge != null) {
-                                ProgressionMicroBadge(advice = progressionAdvice)
-                            }
                         }
                         Text(
                             text = set.note ?: set.type.title,
@@ -828,7 +823,6 @@ private fun QuickFillPill(text: String, onClick: () -> Unit) {
 internal fun CompactSetRow(
     set: ExerciseSet,
     showLast: Boolean,
-    progressionAdvice: ProgressionSetAdvice? = null,
     onClickRow: () -> Unit,
     onToggleLog: () -> Unit,
     onOpenSetType: () -> Unit = {},
@@ -953,9 +947,6 @@ internal fun CompactSetRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (set.type != SetType.WarmUp && progressionAdvice?.badge != null && !set.isLogged) {
-                        ProgressionMicroBadge(advice = progressionAdvice)
-                    }
                 }
                 val prTagText = if (set.prTypes.isNotEmpty()) {
                     set.prTypes.joinToString(" · ") { it.shortBadge }

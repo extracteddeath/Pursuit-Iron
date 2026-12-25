@@ -27,7 +27,6 @@ enum class ActiveOverlay {
     Search,
     StrengthStandards,
     InjuryJournal,
-    ProgramEditor,
     ProgramBuilder,
     ProgramTemplates,
     HandProgram,
@@ -331,7 +330,6 @@ data class WorkoutExercise(
     val equipmentType: EquipmentType? = null,
     val defaultRestSeconds: Int = 120,
     val progressionType: ProgressionMethod? = null,
-    val percentageScheme: PercentageSchemeConfig? = null,
     /** The engine's id of this lift when it is done instead of a planned one. */
     val swappedTo: String? = null,
     /** The engine's id of a lift added to its workout for the day; null when it has none. */

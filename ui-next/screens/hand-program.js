@@ -52,7 +52,8 @@ function Picker({title,gear,one,used,onPick,onClose}){
             return h(Li,{key:e.id,role:'button',tabIndex:0,'data-hand-pick':e.id,'aria-disabled':has?'true':undefined,onClick:()=>{if(!has)onPick(e.id);},style:{cursor:'pointer',opacity:has?.55:1},
                 title:e.name,sub:Object.entries(e.muscles??{}).filter(([,c])=>c.role==='primary').map(([m])=>m.replace(/_/g,' ')).join(', '),
                 trail:has?'✓ added':one?'':'+'});})),
-        !fit.length&&h(Note,null,'No exercise matches.'+(hidden?' '+hidden+' need equipment your gym doesn\'t have.':'')),
+        // A search never hides a match without saying so.
+        (!fit.length||q.trim()&&hidden>0)&&h(Note,null,[!fit.length&&'No exercise matches.',hidden>0&&(hidden===1?'1 match needs':hidden+' matches need')+' equipment your gym doesn\'t have. Turn off “Only what my gym has” to see '+(hidden===1?'it.':'them.')].filter(Boolean).join(' ')),
         fit.length>more&&h(OutlineButton,{onClick:()=>setMore(more+60)},'Show more'),
         !one&&h(Button,{kind:'filled',full:true,onClick:onClose,style:{position:'sticky',bottom:0,flex:'none',minHeight:52}},'Done'));
 }

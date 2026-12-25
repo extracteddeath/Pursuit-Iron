@@ -1,6 +1,7 @@
 package iron.shared
 
 import java.io.File
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -144,6 +145,36 @@ class SharedEngineTest {
       assertEquals(4, d.wave.size)
       assertTrue(d.wave.first().current && d.weeks.first().current)
       assertTrue(d.lifts.isNotEmpty() && d.muscles.isNotEmpty())
+    }
+  }
+
+  /** Changing an answer while the engine works on the last one cancels that question; the engine must live on. */
+  @Test
+  fun aCancelledQuestionFinishesSavesAndLeavesTheEngineWorking() = runBlocking {
+    val store = MemoryStore()
+    val calls = mutableListOf<String>()
+    val slow = object : JsRuntime {
+      override suspend fun evaluate(script: String): String {
+        if (script.startsWith("PursuitEngine.open")) return """{"methods":["a"]}"""
+        if (!script.startsWith("PursuitEngine.call")) return "loaded"
+        val method = script.substringAfter("(\"").substringBefore("\"")
+        calls += method
+        kotlinx.coroutines.delay(200)
+        return """{"result":{"was":"$method"},"saved":"after $method"}"""
+      }
+      override fun close() {}
+    }
+    SharedEngine(slow, store, today = "2026-12-14").use { engine ->
+      engine.start("")
+      val first = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { engine.call("first") }
+      kotlinx.coroutines.delay(80)
+      val waiting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { engine.call("waiting") }
+      kotlinx.coroutines.delay(40)
+      waiting.cancel(); first.cancel(); first.join(); waiting.join()
+      assertEquals("the started call saved its change", "after first", store.read())
+      assertEquals(null, engine.broken)
+      assertTrue(engine.call("next").ok)
+      assertEquals(listOf("first", "next"), calls)
     }
   }
 }

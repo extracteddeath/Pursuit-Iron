@@ -215,10 +215,10 @@ for i in range(12):
         expect('the advanced option on the last step', 'Advanced options')
         expect('the main lifts on the last step', r'Bench press 2× · Squat 1× · Deadlift 1×')
         # The last step: the engine's own program, before it is created.
-        if find('Your program', wait=60, scroll=8):
+        if find('Sets each week', wait=60, scroll=8):
             adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
-            expect('the program before it is created', 'Week 1', r'\d+ lifts · \d+ sets · about \d+ min')
+            expect('the program before it is created', r'Week 1 · \w+', r'\d+ lifts · \d+ sets · \d+ min')
         else:
             problems.append('no program on the last step')
 shot('today-building')
@@ -498,6 +498,43 @@ on = coaching()
 print(f'-- next-set coaching after a restart: {on}', flush=True)
 if on != 'false':
     problems.append(f'next-set coaching after a restart: {on}')
+
+# Create a program holds every way to make one. One written by hand is saved as
+# typed, becomes the current program, and can be deleted and brought back.
+back(); tap(TABS['plan'])
+tap('#plan_edit_split_menu_button')
+shot('plan-menu')
+tap('Create a program', settle=6)
+shot('create-a-program')
+if tap('#builder_by_hand', settle=5):
+    shot('by-hand-empty')
+    tap('#hand_save_button', settle=8)
+    shot('by-hand-not-ready')
+    tap('#hand_name'); adb('shell', 'input', 'text', 'SekuFit'); back()
+    # Sheets and dialogs have no test tags to find, only their words.
+    tap('#hand_add_lifts', settle=4)
+    tap('Search exercises'); adb('shell', 'input', 'text', 'leg%sextension'); time.sleep(3)
+    expect('a search says what the gym hides', "equipment your gym doesn't have")
+    adb('shell', 'input', 'keyevent', *['KEYCODE_DEL'] * 14); adb('shell', 'input', 'text', 'barbell%scurl'); time.sleep(3)
+    tap('Barbell Curl', settle=6)
+    shot('by-hand-picker')
+    tap('Done', settle=3)
+    if tap('#hand_lift_.*', scroll=4, settle=3):
+        tap('More Sets', settle=3)
+        shot('by-hand-lift')
+        tap('Done', scroll=4)
+    tap('#hand_save_button', settle=30)
+    shot('by-hand-saved')
+    expect('the program written by hand is current', 'SekuFit', 'Barbell Curl', '4 × ')
+    tap('#plan_program_switcher_card', scroll=0, settle=4)
+    shot('your-programs')
+    tap('Delete SekuFit', settle=3)
+    shot('delete')
+    tap('Delete', settle=2)
+    tap('Undo', settle=12)
+    back()
+    shot('delete-undone')
+    alive('programs by hand')
 
 crash = adb('logcat', '-d', '-b', 'crash')
 if APP in crash:

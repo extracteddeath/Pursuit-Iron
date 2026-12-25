@@ -369,10 +369,12 @@ data class TrainingProgram(
     val phases: List<CyclePhase> = emptyList(),
     val templateId: String? = null,
     val isBuiltIn: Boolean = false,
+    /** Written by hand: nothing here is generated, so nothing rebuilds it. */
+    val handWritten: Boolean = false,
 ) {
     val durationWeeks: Int
         get() = phases.sumOf { it.weeks }.takeIf { it > 0 }
-            ?: if (constraints.deloadAtEndOfBlock) 5 else 4
+            ?: if (handWritten) constraints.blockWeeks else if (constraints.deloadAtEndOfBlock) 5 else 4
 
     val badgeSummary: List<String>
         get() = buildList {

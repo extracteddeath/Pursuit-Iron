@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Tune
@@ -391,7 +392,8 @@ fun ProgramSwitcherSheet(
     onSwitchProgram: (String) -> Unit,
     onNewProgram: () -> Unit,
     onBrowseTemplates: () -> Unit,
-    onEditActive: () -> Unit,
+    onChangeAnything: () -> Unit,
+    onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
     onRefresh: (String) -> Unit = {},
     onRestart: (String) -> Unit = {},
@@ -400,6 +402,17 @@ fun ProgramSwitcherSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var previewId by remember { mutableStateOf<String?>(null) }
     var confirmRestartId by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    confirmDeleteId?.let { id ->
+        val name = uiState.savedPrograms.find { it.id == id }?.name ?: return@let
+        AlertDialog(
+            onDismissRequest = { confirmDeleteId = null },
+            title = { Text("Delete $name?") },
+            text = { Text("The program goes away. Every workout you've logged stays in your history.") },
+            confirmButton = { TextButton(onClick = { confirmDeleteId = null; onDelete(id) }, modifier = Modifier.testTag("switcher_delete_confirm")) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("Cancel") } },
+        )
+    }
     previewId?.let { id ->
         uiState.savedPrograms.find { it.id == id }?.let { program ->
             RefreshPreviewDialog(program = program, onApply = { previewId = null; onRefresh(id) }, onDismiss = { previewId = null })
@@ -428,9 +441,9 @@ fun ProgramSwitcherSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Your programs & cycles", style = MaterialTheme.typography.headlineMedium)
+                Text("Your programs", style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    text = "Switch anytime or build a new cycle with custom rules",
+                    text = "Tap one to train it. Your place in each is kept.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -503,6 +516,11 @@ fun ProgramSwitcherSheet(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
+                                if (uiState.savedPrograms.size > 1) {
+                                    IconButton(onClick = { confirmDeleteId = prog.id }, modifier = Modifier.testTag("switcher_delete_${prog.id}")) {
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete ${prog.name}")
+                                    }
+                                }
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -517,7 +535,13 @@ fun ProgramSwitcherSheet(
                                 }
                             }
                             if (isActive) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (uiState.enginePlans[prog.id] != null) {
+                                        FilledTonalButton(onClick = onChangeAnything, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_change_anything")) {
+                                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(" Change anything", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
                                     FilledTonalButton(onClick = { previewId = prog.id }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
                                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Refresh", style = MaterialTheme.typography.labelMedium)
@@ -550,7 +574,7 @@ fun ProgramSwitcherSheet(
                         .testTag("switcher_new_program_button"),
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("  New cycle", style = MaterialTheme.typography.labelLarge)
+                    Text("  Create a program", style = MaterialTheme.typography.labelLarge)
                 }
                 OutlinedButton(
                     onClick = onBrowseTemplates,
@@ -564,19 +588,6 @@ fun ProgramSwitcherSheet(
                     Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text("  Templates", style = MaterialTheme.typography.labelLarge)
                 }
-            }
-
-            OutlinedButton(
-                onClick = onEditActive,
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("switcher_edit_active_button"),
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("  Edit active program", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

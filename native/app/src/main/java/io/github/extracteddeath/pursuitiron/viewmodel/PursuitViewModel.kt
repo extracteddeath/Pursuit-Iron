@@ -8,6 +8,12 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.handLift
+import iron.shared.handProgramDraft
+import iron.shared.removePlan
+import iron.shared.reviewHandProgram
+import iron.shared.saveHandProgram
+import iron.shared.undoRemovePlan
 import iron.shared.checkIn
 import iron.shared.createCustomLift
 import iron.shared.customLifts
@@ -238,6 +244,8 @@ data class PursuitUiState(
     val enginePending: Map<String, PendingEngineOps> = emptyMap(),
     /** Programs the engine turned down, so opening the app doesn't try them again. */
     val engineRefused: Set<String> = emptySet(),
+    /** The program being written by hand, kept until it is saved or started over. */
+    val handDraft: iron.shared.HandDraft? = null,
     val builderDraft: BuilderDraft = BuilderDraft(),
     val showProgramSwitcherSheet: Boolean = false,
     val templateFilterGoal: TrainingGoal? = null,
@@ -1091,7 +1099,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // A program made in setup was once never sent to the engine: send it now.
             val s = _uiState.value
             if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready && s.hasProgram && !s.hasActiveWorkout &&
-                s.activeProgramId !in s.enginePlans && s.activeProgramId !in s.enginePending && s.activeProgramId !in s.engineRefused
+                !s.activeProgram.handWritten && s.activeProgramId !in s.enginePlans && s.activeProgramId !in s.enginePending && s.activeProgramId !in s.engineRefused
             ) linkEngineProgram(s.activeProgramId, ProgramCatalog.draftOf(s.activeProgram), null)
         }
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
@@ -1494,6 +1502,178 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
         syncEngineProgram(target.id)
         postNotice("Switched to ${target.name}")
+    }
+
+    /** [target] opened as the active program, on its next day. */
+    private fun PursuitUiState.opened(target: TrainingProgram): PursuitUiState {
+        val nextDay = target.planDays.find { it.isToday } ?: target.planDays.lastOrNull()
+        return copy(
+            activeProgramId = target.id, programDayDrafts = target.dayDrafts, planDays = target.planDays,
+            selectedPlanDayId = nextDay?.id ?: selectedPlanDayId,
+            selectedEditorDayId = target.dayDrafts.firstOrNull()?.id ?: selectedEditorDayId,
+            expandedEditorExerciseId = target.dayDrafts.firstOrNull()?.exercises?.firstOrNull()?.id,
+            selectedWeek = target.currentWeek.coerceIn(1, target.constraints.blockWeeks.coerceAtLeast(1)),
+            workoutTitle = nextDay?.title ?: workoutTitle, programDirty = false,
+        )
+    }
+
+    /** Deletes a program from the phone and the engine. Its workouts stay in history. */
+    fun deleteProgram(programId: String) {
+        val prev = _uiState.value
+        val gone = prev.savedPrograms.find { it.id == programId } ?: return
+        val active = programId == prev.activeProgram.id
+        if (active && programLocked()) return
+        val next = if (active) prev.savedPrograms.firstOrNull { it.id != programId } else prev.activeProgram
+        if (next == null) { postNotice("This is your only program. Create another one first."); return }
+        // A copy that was never opened still needs the engine's plan to copy from.
+        val copied = prev.enginePending.any { (id, owed) -> id != programId && owed.sourceProgramId == programId }
+        val planId = prev.enginePlans[programId].takeIf { !copied }
+        _uiState.update { s ->
+            val left = s.copy(savedPrograms = s.savedPrograms.filterNot { it.id == programId },
+                enginePlans = if (copied) s.enginePlans else s.enginePlans - programId, enginePending = s.enginePending - programId)
+            if (active) left.opened(next) else left
+        }
+        val removal = viewModelScope.launch(Dispatchers.Default) {
+            runCatching {
+                val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+                if (active) _uiState.value.enginePlans[next.id]?.let { engine.selectPlan(it) }
+                if (planId != null) engine.removePlan(planId)
+            }
+            // A copy taking over may still owe the engine its own plan.
+            if (active) syncEngineProgram(next.id)
+            refreshEngineToday()
+        }
+        postNotice("Deleted ${gone.name}", "Undo") {
+            val i = prev.savedPrograms.indexOf(gone)
+            _uiState.update { s ->
+                val back = s.copy(savedPrograms = s.savedPrograms.toMutableList().apply { add(i.coerceAtMost(size), gone) },
+                    enginePlans = prev.enginePlans[programId]?.let { s.enginePlans + (programId to it) } ?: s.enginePlans,
+                    enginePending = prev.enginePending[programId]?.let { s.enginePending + (programId to it) } ?: s.enginePending)
+                if (active) back.opened(gone) else back
+            }
+            viewModelScope.launch(Dispatchers.Default) {
+                removal.join()
+                val back = planId == null || runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).undoRemovePlan(planId) }.getOrDefault(false)
+                if (!back) postNotice("${gone.name} is back on this phone, but the engine couldn't restore it")
+                if (active) syncEngineProgram(programId)
+                refreshEngineToday()
+            }
+        }
+    }
+
+    // A program written by hand ------------------------------------------------
+
+    private val _hand = MutableStateFlow(io.github.extracteddeath.pursuitiron.engine.HandState())
+    val hand: StateFlow<io.github.extracteddeath.pursuitiron.engine.HandState> = _hand.asStateFlow()
+    private var handJob: Job? = null
+
+    /** Opens the screen. An unfinished draft comes back unless it belongs to something else. */
+    fun openHandProgram(edit: Boolean) {
+        val s = _uiState.value
+        val planId = s.enginePlans[s.activeProgramId]
+        if (edit && planId == null) { postNotice("The engine is still building this program. Try again in a moment."); return }
+        val kept = s.handDraft?.takeIf { it.started && it.replaces == if (edit) planId else null }
+        _hand.value = io.github.extracteddeath.pursuitiron.engine.HandState(resumed = kept != null)
+        if (kept != null || !edit) { showHandDraft(kept ?: iron.shared.HandDraft()); return }
+        loadHandDraft(planId!!)
+    }
+
+    private fun loadHandDraft(planId: String) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val draft = runCatching { engine().let { if (it.selectPlan(planId)) it.handProgramDraft() else null } }.getOrNull()
+            if (draft == null) postNotice("This program can't be changed by hand") else showHandDraft(draft)
+        }
+    }
+
+    private fun showHandDraft(draft: iron.shared.HandDraft) {
+        _uiState.update { it.copy(handDraft = draft, showProgramSwitcherSheet = false, activeOverlay = ActiveOverlay.HandProgram) }
+        checkHandDraft()
+    }
+
+    fun handStartOver() {
+        val planId = _uiState.value.handDraft?.replaces
+        _hand.value = io.github.extracteddeath.pursuitiron.engine.HandState()
+        if (planId != null) loadHandDraft(planId) else showHandDraft(iron.shared.HandDraft())
+    }
+
+    fun keepHandDraft() = _hand.update { it.copy(resumed = false) }
+
+    fun updateHandDraft(change: (iron.shared.HandDraft) -> iron.shared.HandDraft) {
+        _uiState.update { s -> s.handDraft?.let { s.copy(handDraft = change(it)) } ?: s }
+        _hand.update { it.copy(failed = emptyList()) }
+        checkHandDraft()
+    }
+
+    // What is wrong with the draft, each day's length and what its lifts allow.
+    private fun checkHandDraft() {
+        handJob?.cancel()
+        handJob = viewModelScope.launch(Dispatchers.Default) {
+            // Typing asks once, when it pauses.
+            kotlinx.coroutines.delay(200)
+            val draft = _uiState.value.handDraft ?: return@launch
+            runCatching {
+                val engine = engine()
+                val missing = draft.days.flatMap { d -> d.lifts.map { it.exerciseId } }.distinct().filter { it !in _hand.value.lifts }
+                val infos = missing.mapNotNull { id -> engine.handLift(id, draft.goal)?.let { id to it } }.toMap()
+                val review = engine.reviewHandProgram(draft)
+                if (isActive) _hand.update { it.copy(review = review, lifts = it.lifts + infos) }
+            }
+        }
+    }
+
+    fun addHandLift(day: Int, exerciseId: String) = withHandLift(exerciseId) { info -> updateHandDraft { it.addLift(day, info.lift) } }
+
+    /** The new lift keeps the sets, effort and rest, and the reps and method it can also use. */
+    fun swapHandLift(day: Int, at: Int, exerciseId: String) = withHandLift(exerciseId) { info ->
+        updateHandDraft { d ->
+            d.setLift(day, at) { old ->
+                old.copy(exerciseId = exerciseId,
+                    reps = if (old.reps.first() >= info.reps.first() && old.reps.last() <= info.reps.last()) old.reps else info.lift.reps,
+                    method = if (info.methods.any { it.first() == old.method }) old.method else info.lift.method)
+            }
+        }
+    }
+
+    private fun withHandLift(exerciseId: String, use: (iron.shared.HandLiftInfo) -> Unit) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val goal = _uiState.value.handDraft?.goal ?: return@launch
+            val info = runCatching { engine().handLift(exerciseId, goal) }.getOrNull()
+            if (info == null) { postNotice("That exercise can't be added here"); return@launch }
+            _hand.update { it.copy(lifts = it.lifts + (exerciseId to info)) }
+            use(info)
+        }
+    }
+
+    fun saveHandProgram() {
+        val state = _uiState.value
+        val draft = state.handDraft ?: return
+        if (_hand.value.busy || programLocked()) return
+        _hand.update { it.copy(busy = true, tried = true, failed = emptyList()) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val asked = runCatching {
+                val engine = engineWithGym(state)
+                val review = engine.reviewHandProgram(draft)
+                review to if (review.ready) engine.saveHandProgram(draft) else null
+            }.getOrNull()
+            val saved = asked?.second as? iron.shared.HandSaved.Saved
+            if (saved == null) {
+                val why = if (asked == null) listOf("The program wasn't saved. Your draft is still here; try again.") else (asked.second as? iron.shared.HandSaved.Refused)?.problems.orEmpty()
+                _hand.update { it.copy(busy = false, review = asked?.first ?: it.review, failed = why) }
+                return@launch
+            }
+            // A new version takes its old one's place on the phone; the engine archives that one.
+            val old = draft.replaces?.let { plan -> state.enginePlans.entries.find { it.value == plan }?.key }
+            val program = io.github.extracteddeath.pursuitiron.model.HandPrograms.program(draft, asked!!.first, old ?: "hand_${System.currentTimeMillis()}")
+            lastEngineChange = null
+            _uiState.update { s ->
+                val programs = if (old != null && s.savedPrograms.any { it.id == old }) s.savedPrograms.map { if (it.id == old) program else it } else listOf(program) + s.savedPrograms
+                s.copy(savedPrograms = programs, enginePlans = s.enginePlans + (program.id to saved.planId), enginePending = s.enginePending - program.id,
+                    engineRefused = s.engineRefused - program.id, handDraft = null, activeOverlay = ActiveOverlay.None, activeTab = AppTab.Plan).opened(program)
+            }
+            _hand.value = io.github.extracteddeath.pursuitiron.engine.HandState()
+            postNotice(if (old == null) "${program.name} is saved and is now your program" else "Saved a new version of ${program.name}, starting at week 1")
+            refreshEngineToday()
+        }
     }
 
     fun openNewProgramBuilder(mode: ProgramMode = ProgramMode.AutoCoach) {

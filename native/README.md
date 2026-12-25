@@ -60,6 +60,10 @@ unsigned. Nothing here publishes.
   the engine didn't build shows no volume there, not sample numbers.
 - Coach is the engine's (`engine/EngineCoach.kt`, `ui/screens/CoachScreen.kt`): block
   evidence, permissions, decisions, and the next block to approve or decline.
+- A program can be written by hand, or the current one changed in any way and saved as a
+  new version (`ui/screens/HandProgramScreen.kt`, `iron/shared/SharedHandProgram.kt`). The
+  engine checks, times and saves it, as on the web. Create a program on Plan holds every
+  way to make one, and Your programs switches and deletes.
 - Every new program, setup's first one included, is sent to the engine. One the
   engine turned down is remembered and not tried again at each launch.
 - Today shows the workout under way, else the engine's next session, else the

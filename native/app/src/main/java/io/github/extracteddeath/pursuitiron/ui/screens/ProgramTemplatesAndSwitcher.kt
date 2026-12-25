@@ -593,13 +593,9 @@ fun ProgramSwitcherSheet(
     }
 }
 
-/**
- * Shows what Refresh changes before anything is replaced: exercises added and
- * removed, and prescription changes, day by day.
- */
+/** Says what Refresh does before the engine does it; Undo follows. */
 @Composable
 private fun RefreshPreviewDialog(program: TrainingProgram, onApply: () -> Unit, onDismiss: () -> Unit) {
-    val changes = remember(program) { ProgramOperations.diff(program, ProgramOperations.refreshed(program)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Refresh ${program.name}?") },
@@ -609,26 +605,13 @@ private fun RefreshPreviewDialog(program: TrainingProgram, onApply: () -> Unit, 
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    "Rebuilds the program from its settings with the current program logic. Your place in the cycle and your workout history stay.",
+                    "The engine rebuilds the weeks still to come from this program's settings with its current logic. Your place in the cycle and your workout history stay, and you can undo it.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (changes.isEmpty()) {
-                    Text("Nothing would change.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("refresh_no_changes"))
-                } else {
-                    Text(
-                        "Edits you made to this program are replaced.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    changes.groupBy { it.day }.forEach { (day, lines) ->
-                        Text(day.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
-                        lines.forEach { Text(it.text, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onApply, enabled = changes.isNotEmpty(), modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
+            TextButton(onClick = onApply, modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

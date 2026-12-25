@@ -101,13 +101,10 @@ class EngineTargetsTest {
   }
 
   @Test
-  fun theEngineNotThePreviewRulesAdvisesOnItsLifts() {
+  fun theLiftCardNamesTheEnginesMethodAndAdvisesNothing() {
     val lift = PursuitUiState().activeExercise.copy(id = "d1:barbell_bench", setSummary = "3 × 4–6", progressionMethod = "Double progression · weight set in workout")
     val state = PursuitUiState(workoutExercises = listOf(EngineTargets.apply(lift, listOf(PlannedSet(null, "lb", 4, 3, 180, false)))))
-    val local = state.activeEngineEvaluation
-    assertEquals("nothing is a cap before it is logged", emptyList<String>(), local.perSetAdvice.values.map { it.badge }.filter { it == "CAP HIT" })
     val engine = state.copy(engineWorkoutPlanId = "plan").activeEngineEvaluation
-    assertEquals(0, engine.perSetAdvice.size)
     assertEquals("Double" to "Double progression", engine.shortBadge to engine.whyHeadline)
   }
 
@@ -147,9 +144,8 @@ class EngineTargetsTest {
     val lift = engineLift("d1:row", 3).let { ex -> ex.copy(sets = ex.sets.mapIndexed { n, s -> if (n == 2) s else s.copy(isLogged = true, reps = if (n == 0) 14 else 2, rir = if (n == 0) 5 else 0, rirRated = true) }) }
     val state = PursuitUiState(workoutExercises = listOf(lift, lift.copy(id = "d1:curl")), engineWorkoutPlanId = "plan")
     assertEquals("Chase reps.", state.activeTip?.title)
-    assertEquals(null, state.activeSmartAlert)
-    assertEquals(listOf(null, null), state.activeEngineEvaluation.let { listOf(it.liveAdjustment, it.adaptiveRestAdvice) })
-    assertEquals(0, state.sessionReadiness.recommendedRirBuffer)
+    // The card only shows figures: the engine's method name, with no advice of the phone's own.
+    assertEquals("Your next weight and reps for this lift come from the sets you log here.", state.activeEngineEvaluation.whyDetail)
     assertEquals("done", null, state.copy(workoutExercises = listOf(engineLift("d1:row", 2, logged = 2))).activeTip)
     assertEquals("not the program's", null, state.copy(engineWorkoutPlanId = null).activeTip)
   }

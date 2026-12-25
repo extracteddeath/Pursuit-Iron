@@ -63,9 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.LiveSessionMetrics
-import io.github.extracteddeath.pursuitiron.model.SmartAlert
-import io.github.extracteddeath.pursuitiron.model.SmartAlertAction
-import io.github.extracteddeath.pursuitiron.model.SmartAlertKind
 import io.github.extracteddeath.pursuitiron.model.SparklineSeriesInfo
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -510,99 +507,6 @@ internal fun CoachTipCard(tip: iron.shared.LoggerTip, modifier: Modifier = Modif
             Column(modifier = Modifier.weight(1f)) {
                 Text(tip.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text(tip.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SmartCoachAlertBanner(
-    alert: SmartAlert,
-    onAction: (SmartAlertAction) -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val extended = LocalPursuitColors.current
-    val haptics = rememberPursuitHaptics()
-    val isFatigue = alert.kind == SmartAlertKind.Fatigue
-    val bg = if (isFatigue) extended.amberContainer else extended.successContainer
-    val fg = if (isFatigue) extended.onAmberContainer else extended.onSuccessContainer
-    val accent = if (isFatigue) extended.amberAccent else extended.successAccent
-    val icon = if (isFatigue) Icons.Filled.WarningAmber else Icons.Filled.AutoAwesome
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = bg,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("smart_alert_banner_${alert.kind.name.lowercase()}"),
-    ) {
-        Column(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = accent.copy(alpha = 0.2f),
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-                    }
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(alert.title, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.Bold)
-                    Text(alert.message, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.9f))
-                }
-                IconButton(
-                    onClick = { haptics.tick(); onDismiss() },
-                    modifier = Modifier.testTag("smart_alert_dismiss"),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Dismiss alert", tint = fg.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { haptics.confirm(); onAction(alert.primaryAction) },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("smart_alert_primary_action"),
-                ) {
-                    Text(alert.primaryActionLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
-                val secLabel = alert.secondaryActionLabel
-                val secAction = alert.secondaryAction
-                if (secLabel != null && secAction != null) {
-                    OutlinedButton(
-                        onClick = { haptics.tick(); onAction(secAction) },
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("smart_alert_secondary_action"),
-                    ) {
-                        Text(secLabel, color = fg, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                }
             }
         }
     }

@@ -123,7 +123,7 @@ import io.github.extracteddeath.pursuitiron.model.ContextualSwapEngine
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.DropStage
 import io.github.extracteddeath.pursuitiron.model.DumbbellInventory
-import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
+import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.EngineEvaluation
 import io.github.extracteddeath.pursuitiron.model.EquipmentType
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
@@ -136,7 +136,6 @@ import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.InjuryEntry
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
-import io.github.extracteddeath.pursuitiron.model.PercentageSchemeConfig
 import io.github.extracteddeath.pursuitiron.model.PinnedSetup
 import io.github.extracteddeath.pursuitiron.model.PlanDayItem
 import io.github.extracteddeath.pursuitiron.model.PrEvent
@@ -149,12 +148,10 @@ import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.StartingGyms
-import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SessionRecapSummary
 import io.github.extracteddeath.pursuitiron.model.SetType
-import io.github.extracteddeath.pursuitiron.model.StrengthSchemes
 import io.github.extracteddeath.pursuitiron.model.ToolsTab
 import io.github.extracteddeath.pursuitiron.model.TrainingGoal
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
@@ -164,8 +161,6 @@ import io.github.extracteddeath.pursuitiron.model.UserProfile
 import io.github.extracteddeath.pursuitiron.model.WeekDayCell
 import io.github.extracteddeath.pursuitiron.model.WeightUnit
 import io.github.extracteddeath.pursuitiron.model.LiveSessionMetrics
-import io.github.extracteddeath.pursuitiron.model.SmartAlert
-import io.github.extracteddeath.pursuitiron.model.SmartAlertAction
 import io.github.extracteddeath.pursuitiron.model.SparklineSeriesInfo
 import io.github.extracteddeath.pursuitiron.model.SupersetPartnerInfo
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
@@ -319,7 +314,6 @@ data class PursuitUiState(
     val restPillVisible: Boolean = true,
     val restPillExpanded: Boolean = false,
     val sparklineExpanded: Boolean = false,
-    val dismissedSmartAlertIds: Set<String> = emptySet(),
     val activeRestPauseSetId: String? = null,
     val restPauseDurationSec: Int = 15,
     val restPauseSecondsRemaining: Int = 0,
@@ -445,8 +439,6 @@ data class PursuitUiState(
     val activeTip: iron.shared.LoggerTip?
         get() = activeExercise.takeIf { ex -> isEngineLift(ex) && ex.sets.any { !it.isLogged } }?.tip
 
-    val activeSmartAlert: SmartAlert?
-        get() = if (isEngineLift(activeExercise) || isQuickLift(activeExercise)) null else WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
@@ -454,37 +446,9 @@ data class PursuitUiState(
             return WorkoutFocusEngine.buildSparklineSeries(e1rms, recordFor(activeExercise))
         }
 
+    /** The lift card's figures; every lift's targets and progression are the engine's, as on the web. */
     val activeEngineEvaluation: EngineEvaluation
-        get() {
-            return ProgressionEngine.evaluate(
-                exercise = activeExercise,
-                weekNumber = selectedWeek,
-                recordProfile = recordFor(activeExercise),
-                gym = activeGym,
-                activeInjuries = injuries,
-            ).let { local ->
-                // The engine that built this workout sets the next weight and reps, so the
-                // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
-                if (!(isEngineLift(activeExercise) || isQuickLift(activeExercise)) || activeExercise.percentageScheme != null) local
-                else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
-                    local.copy(
-                        shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
-                        whyDetail = "Your next weight and reps for this lift come from the sets you log here.", perSetAdvice = emptyMap(),
-                        liveAdjustment = null, adaptiveRestAdvice = null, repFlexBridge = null,
-                        // An injury changes this workout through the engine (Something hurt), as on the web.
-                        injuryRestriction = null,
-                    )
-                }
-            }
-        }
-
-    val sessionReadiness: CoachGuardrails.ReadinessAssessment
-        get() = CoachGuardrails.reviewSessionReadiness(
-            mood = selectedMood,
-            // How a workout the engine planned went is the engine's to judge.
-            exercises = if (engineWorkoutPlanId != null) emptyList() else workoutExercises,
-            activeInjuries = injuries,
-        )
+        get() = ProgressionEngine.card(activeExercise, recordFor(activeExercise))
 
     val sessionRecapSummary: SessionRecapSummary
         get() {
@@ -1101,9 +1065,22 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (!state.hasProgram) { startQuickWorkout(); return }
         val shown = state.copy(todaySwaps = null).withEngineToday(today)
         if (shown === state) {
-            val day = ProgramWorkout.nextDay(state.activeProgram)
-            _uiState.update { it.fresh(day?.name ?: it.activeProgram.name, day?.let { d -> ProgramWorkout.exercises(d, it.workoutHistory) }.orEmpty()) }
-            openOverlay(ActiveOverlay.WorkoutLogger)
+            // Only the engine runs a program's workouts, as on the web; the phone has no plan of its own.
+            val id = state.activeProgramId
+            val name = state.activeProgram.name
+            when {
+                id in state.engineRefused -> postNotice("The engine can't run $name. Create a program it can build, or start a quick workout")
+                _engineBuilding.value == id || id in state.enginePending -> postNotice("$name is still being set up in the engine; try again in a moment")
+                id !in state.enginePlans && state.activeProgram.handWritten -> postNotice("$name isn't in the engine yet. Open it with Change anything and save it")
+                id !in state.enginePlans -> {
+                    linkEngineProgram(id, ProgramCatalog.draftOf(state.activeProgram), null)
+                    postNotice("Setting $name up in the engine; try again in a moment")
+                }
+                else -> {
+                    refreshEngineToday()
+                    postNotice("Getting today's workout from the engine; try again in a moment")
+                }
+            }
             return
         }
         viewModelScope.launch {
@@ -1479,7 +1456,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             current.builderDraft
         }
 
-        val generated = ProgramCatalog.generateProgram(
+        val generated = ProgramCatalog.record(
             draft = draft,
             id = "prog_${System.currentTimeMillis()}",
         )
@@ -1635,7 +1612,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun openHandProgram(edit: Boolean) {
         val s = _uiState.value
         val planId = s.enginePlans[s.activeProgramId]
-        if (edit && planId == null) { postNotice("The engine is still building this program. Try again in a moment."); return }
+        if (edit && planId == null) {
+            postNotice(
+                if (s.activeProgramId in s.engineRefused) "The engine can't build ${s.activeProgram.name}, so there's nothing to change. Create a program it can build"
+                else "The engine is still building this program. Try again in a moment.",
+            )
+            return
+        }
         val kept = s.handDraft?.takeIf { it.started && it.replaces == if (edit) planId else null }
         _hand.value = io.github.extracteddeath.pursuitiron.engine.HandState(resumed = kept != null)
         if (kept != null || !edit) { showHandDraft(kept ?: iron.shared.HandDraft()); return }
@@ -1774,7 +1757,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prevActiveId = _uiState.value.activeProgramId
         val prevPrograms = _uiState.value.savedPrograms
         val draft = _uiState.value.builderDraft
-        val generated = ProgramCatalog.generateProgram(draft, id = "prog_${System.currentTimeMillis()}")
+        val generated = ProgramCatalog.record(draft, id = "prog_${System.currentTimeMillis()}")
         _uiState.update { s ->
             val nextDay = generated.planDays.find { it.isToday } ?: generated.planDays.lastOrNull()
             s.copy(
@@ -1806,7 +1789,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (programLocked()) return
         val tpl = ProgramCatalog.templates.find { it.id == templateId } ?: return
         val draft = tpl.draft()
-        val generated = ProgramCatalog.generateProgram(draft, id = "tpl_${tpl.id}_${System.currentTimeMillis()}")
+        val generated = ProgramCatalog.record(draft, id = "tpl_${tpl.id}_${System.currentTimeMillis()}")
         val prevPrograms = _uiState.value.savedPrograms
         val prevActiveId = _uiState.value.activeProgramId
         _uiState.update { s ->
@@ -2009,394 +1992,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // Plan & Program Editor
     fun selectWeek(week: Int) = _uiState.update { it.copy(selectedWeek = week) }
     fun selectPlanDay(dayId: String) = _uiState.update { it.copy(selectedPlanDayId = dayId) }
-    fun selectProgramBlockTab(idx: Int) = _uiState.update { it.copy(programBlockTab = idx) }
-    fun selectEditorDay(dayId: String) = _uiState.update { it.copy(selectedEditorDayId = dayId, expandedEditorExerciseId = null) }
-    fun toggleEditorExerciseExpanded(id: String) = _uiState.update {
-        it.copy(expandedEditorExerciseId = if (it.expandedEditorExerciseId == id) null else id)
-    }
-
-    fun adjustEditorExercise(
-        exId: String,
-        setsDelta: Int = 0,
-        repsLowDelta: Int = 0,
-        repsHighDelta: Int = 0,
-        rirDelta: Int = 0,
-        restDelta: Int = 0,
-        rirLowDelta: Int = rirDelta,
-        rirHighDelta: Int = rirDelta,
-    ) {
-        val prevSnapshot = _uiState.value.programDayDrafts
-        _uiState.update { s ->
-            s.copy(
-                programDirty = true,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    if (day.id != s.selectedEditorDayId) day
-                    else day.copy(
-                        exercises = day.exercises.map { ex ->
-                            if (ex.id != exId) ex
-                            else {
-                                val nextLow = (ex.repsLow + repsLowDelta).coerceIn(1, 30)
-                                val nextHigh = (ex.repsHigh + repsHighDelta).coerceIn(nextLow, 40)
-                                val nextRirLow = (ex.rirLow + rirLowDelta).coerceIn(0, 5)
-                                val nextRirHigh = (ex.rirHigh + rirHighDelta).coerceIn(nextRirLow, 5)
-                                ex.copy(
-                                    sets = (ex.sets + setsDelta).coerceIn(1, 10),
-                                    repsLow = nextLow,
-                                    repsHigh = nextHigh,
-                                    rir = nextRirLow,
-                                    rirLow = nextRirLow,
-                                    rirHigh = nextRirHigh,
-                                    restSeconds = (ex.restSeconds + restDelta).coerceIn(30, 360),
-                                    isEdited = true,
-                                )
-                            }
-                        },
-                    )
-                },
-            )
-        }
-        if (setsDelta != 0 || rirDelta != 0 || rirLowDelta != 0 || rirHighDelta != 0) {
-            postNotice("Updated program prescription", "Undo") {
-                _uiState.update { it.copy(programDayDrafts = prevSnapshot) }
-            }
-        }
-    }
-
-    // Power Program Editor: Day CRUD, Reorder, Lift CRUD, Reorder & Supersets
-    fun addEditorDay(name: String) {
-        val trimmed = name.trim().take(24).ifBlank { "Day ${_uiState.value.programDayDrafts.size + 1}" }
-        val newId = "day_${System.currentTimeMillis()}"
-        _uiState.update { s ->
-            s.copy(
-                programDayDrafts = s.programDayDrafts + ProgramDayDraft(id = newId, name = trimmed, exercises = emptyList()),
-                selectedEditorDayId = newId,
-                programDirty = true,
-            )
-        }
-        postNotice("Added day \"$trimmed\"")
-    }
-
-    fun renameEditorDay(dayId: String, name: String) {
-        val trimmed = name.trim().take(24)
-        if (trimmed.isBlank()) return
-        _uiState.update { s ->
-            s.copy(
-                programDayDrafts = s.programDayDrafts.map { if (it.id == dayId) it.copy(name = trimmed) else it },
-                programDirty = true,
-            )
-        }
-        postNotice("Renamed day to \"$trimmed\"")
-    }
-
-    fun duplicateEditorDay(dayId: String) {
-        val prev = _uiState.value.programDayDrafts
-        val source = prev.find { it.id == dayId } ?: return
-        val newDayId = "day_${System.currentTimeMillis()}"
-        val copy = source.copy(
-            id = newDayId,
-            name = "${source.name} (Copy)".take(28),
-            exercises = source.exercises.mapIndexed { idx, ex ->
-                ex.copy(id = "${newDayId}_ex_$idx", isEdited = true)
-            },
-        )
-        _uiState.update { s ->
-            val idx = s.programDayDrafts.indexOfFirst { it.id == dayId }.coerceAtLeast(0)
-            val next = s.programDayDrafts.toMutableList().apply { add(idx + 1, copy) }
-            s.copy(programDayDrafts = next, selectedEditorDayId = newDayId, programDirty = true)
-        }
-        postNotice("Duplicated ${source.name}", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev, selectedEditorDayId = dayId) }
-        }
-    }
-
-    fun deleteEditorDay(dayId: String) {
-        val prev = _uiState.value.programDayDrafts
-        if (prev.size <= 1) {
-            postNotice("At least one training day is required")
-            return
-        }
-        val removed = prev.find { it.id == dayId } ?: return
-        _uiState.update { s ->
-            val next = s.programDayDrafts.filterNot { it.id == dayId }
-            s.copy(
-                programDayDrafts = next,
-                selectedEditorDayId = if (s.selectedEditorDayId == dayId) next.first().id else s.selectedEditorDayId,
-                programDirty = true,
-            )
-        }
-        postNotice("Removed ${removed.name}", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev, selectedEditorDayId = dayId) }
-        }
-    }
-
-    fun moveEditorDay(dayId: String, direction: Int) {
-        _uiState.update { s ->
-            val list = s.programDayDrafts.toMutableList()
-            val idx = list.indexOfFirst { it.id == dayId }
-            val target = idx + direction
-            if (idx == -1 || target !in list.indices) return@update s
-            val moved = list.removeAt(idx)
-            list.add(target, moved)
-            s.copy(programDayDrafts = list, programDirty = true)
-        }
-    }
-
-    fun moveEditorExercise(exId: String, direction: Int) {
-        _uiState.update { s ->
-            s.copy(
-                programDirty = true,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    if (day.id != s.selectedEditorDayId) day
-                    else {
-                        val list = day.exercises.toMutableList()
-                        val idx = list.indexOfFirst { it.id == exId }
-                        val target = idx + direction
-                        if (idx == -1 || target !in list.indices) day
-                        else {
-                            val moved = list.removeAt(idx)
-                            list.add(target, moved)
-                            day.copy(exercises = list)
-                        }
-                    }
-                },
-            )
-        }
-    }
-
-    fun duplicateEditorExercise(exId: String) {
-        val prev = _uiState.value.programDayDrafts
-        val newId = "ex_${System.currentTimeMillis()}"
-        _uiState.update { s ->
-            s.copy(
-                programDirty = true,
-                expandedEditorExerciseId = newId,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    if (day.id != s.selectedEditorDayId) day
-                    else {
-                        val idx = day.exercises.indexOfFirst { it.id == exId }
-                        if (idx == -1) day
-                        else {
-                            val src = day.exercises[idx]
-                            val next = day.exercises.toMutableList()
-                            next.add(idx + 1, src.copy(id = newId, isEdited = true, supersetGroupId = null))
-                            day.copy(exercises = next)
-                        }
-                    }
-                },
-            )
-        }
-        postNotice("Duplicated lift", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev) }
-        }
-    }
-
-    fun deleteEditorExercise(exId: String) {
-        val prev = _uiState.value.programDayDrafts
-        var removedName = "exercise"
-        _uiState.update { s ->
-            s.copy(
-                programDirty = true,
-                expandedEditorExerciseId = if (s.expandedEditorExerciseId == exId) null else s.expandedEditorExerciseId,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    if (day.id != s.selectedEditorDayId) day
-                    else {
-                        val found = day.exercises.find { it.id == exId }
-                        if (found != null) removedName = found.name
-                        day.copy(exercises = day.exercises.filterNot { it.id == exId })
-                    }
-                },
-            )
-        }
-        postNotice("Removed $removedName", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev) }
-        }
-    }
-
-    fun togglePairSuperset(exId: String) {
-        val prev = _uiState.value.programDayDrafts
-        var message = "Updated superset pairing"
-        _uiState.update { s ->
-            s.copy(
-                programDirty = true,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    if (day.id != s.selectedEditorDayId) day
-                    else {
-                        val idx = day.exercises.indexOfFirst { it.id == exId }
-                        if (idx == -1) return@map day
-                        val current = day.exercises[idx]
-                        if (current.supersetGroupId != null) {
-                            val group = current.supersetGroupId
-                            message = "Unpaired superset $group"
-                            day.copy(
-                                exercises = day.exercises.map { ex ->
-                                    if (ex.supersetGroupId == group) ex.copy(supersetGroupId = null, isEdited = true) else ex
-                                },
-                            )
-                        } else if (idx < day.exercises.lastIndex) {
-                            val usedLetters = day.exercises.mapNotNull { it.supersetGroupId }.toSet()
-                            val nextLetter = listOf("A", "B", "C", "D", "E").firstOrNull { it !in usedLetters } ?: "S"
-                            val partnerId = day.exercises[idx + 1].id
-                            message = "Paired ${current.name} + ${day.exercises[idx + 1].name} ($nextLetter)"
-                            day.copy(
-                                exercises = day.exercises.map { ex ->
-                                    if (ex.id == current.id || ex.id == partnerId) ex.copy(supersetGroupId = nextLetter, isEdited = true) else ex
-                                },
-                            )
-                        } else {
-                            message = "Move lift above another exercise to pair a superset"
-                            day
-                        }
-                    }
-                },
-            )
-        }
-        postNotice(message, "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev) }
-        }
-    }
-
-    fun openProgressionPicker(exId: String?) = _uiState.update { it.copy(progressionPickerExerciseId = exId) }
-
-    fun setEditorExerciseProgression(exId: String, method: ProgressionMethod) {
-        val prev = _uiState.value.programDayDrafts
-        _uiState.update { s ->
-            s.copy(
-                progressionPickerExerciseId = null,
-                programDirty = true,
-                programDayDrafts = s.programDayDrafts.map { day ->
-                    day.copy(
-                        exercises = day.exercises.map { ex ->
-                            if (ex.id == exId) ex.copy(progression = method, isEdited = true) else ex
-                        },
-                    )
-                },
-            )
-        }
-        postNotice("Progression set to ${method.title}", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prev) }
-        }
-    }
-
-    fun resetEditorExercise(exId: String) {
-        val prevSnapshot = _uiState.value.programDayDrafts
-        val baseDays = _uiState.value.activeProgram.dayDrafts
-        val baseEx = baseDays.flatMap { it.exercises }.find { it.id == exId } ?: return
-        _uiState.update { s ->
-            val updated = s.programDayDrafts.map { day ->
-                day.copy(
-                    exercises = day.exercises.map { ex ->
-                        if (ex.id == exId) baseEx.copy(isEdited = false) else ex
-                    },
-                )
-            }
-            s.copy(
-                programDayDrafts = updated,
-                programDirty = updated != baseDays,
-            )
-        }
-        postNotice("Reset ${baseEx.name} to default", "Undo") {
-            _uiState.update { it.copy(programDayDrafts = prevSnapshot, programDirty = true) }
-        }
-    }
-
-    fun undoProgramEdits() {
-        _uiState.update {
-            it.copy(
-                programDayDrafts = it.activeProgram.dayDrafts,
-                programDirty = false,
-            )
-        }
-        postNotice("Program edits reverted")
-    }
-
-    fun saveProgramEdits() {
-        val activeName = _uiState.value.activeProgram.name
-        _uiState.update { s ->
-            val cleanedDrafts = s.programDayDrafts.map { day ->
-                day.copy(exercises = day.exercises.map { it.copy(isEdited = false) })
-            }
-            val updatedPrograms = s.savedPrograms.map { prog ->
-                if (prog.id == s.activeProgramId) prog.copy(dayDrafts = cleanedDrafts) else prog
-            }
-            s.copy(
-                savedPrograms = updatedPrograms,
-                programDayDrafts = cleanedDrafts,
-                programDirty = false,
-                activeOverlay = ActiveOverlay.None,
-            )
-        }
-        postNotice("Program changes saved to $activeName")
-    }
-
-    fun banExerciseGlobally(
-        editorExerciseId: String,
-        catalogId: String?,
-        exerciseName: String,
-        autoSwapInEditor: Boolean = true,
-    ) {
-        val state = _uiState.value
-        val prevBans = state.bannedExerciseIds
-        val prevDrafts = state.programDayDrafts
-        val prevPrograms = state.savedPrograms
-        val resolvedCatalog = ExerciseCatalog.findByIdOrName(catalogId, exerciseName)
-        val banKey = resolvedCatalog?.id ?: catalogId?.ifBlank { null } ?: exerciseName.lowercase()
-        val nextBans = prevBans + banKey
-
-        val replacement = if (autoSwapInEditor) {
-            ContextualSwapEngine.findBestReplacement(
-                source = resolvedCatalog,
-                activeGym = state.activeGym,
-                bannedIds = nextBans,
-            )
-        } else null
-
-        _uiState.update { s ->
-            val updatedDrafts = s.programDayDrafts.map { day ->
-                day.copy(
-                    exercises = day.exercises.mapNotNull { ex ->
-                        val matches = ex.id == editorExerciseId ||
-                            (resolvedCatalog != null && ex.catalogId.equals(resolvedCatalog.id, ignoreCase = true)) ||
-                            ex.name.equals(exerciseName, ignoreCase = true)
-                        if (!matches) {
-                            ex
-                        } else if (replacement != null) {
-                            ex.copy(
-                                name = replacement.name,
-                                catalogId = replacement.id,
-                                isEdited = true,
-                            )
-                        } else {
-                            null
-                        }
-                    },
-                )
-            }
-            val updatedPrograms = s.savedPrograms.map { prog ->
-                if (prog.id == s.activeProgramId) prog.copy(dayDrafts = updatedDrafts) else prog
-            }
-            s.copy(
-                bannedExerciseIds = nextBans,
-                programDayDrafts = updatedDrafts,
-                savedPrograms = updatedPrograms,
-                programDirty = true,
-                expandedEditorExerciseId = if (s.expandedEditorExerciseId == editorExerciseId) null else s.expandedEditorExerciseId,
-            )
-        }
-
-        val message = if (replacement != null) {
-            "Banned $exerciseName globally · swapped to ${replacement.name}"
-        } else {
-            "Banned $exerciseName globally"
-        }
-        postNotice(message, "Undo") {
-            _uiState.update {
-                it.copy(
-                    bannedExerciseIds = prevBans,
-                    programDayDrafts = prevDrafts,
-                    savedPrograms = prevPrograms,
-                )
-            }
-        }
+    /** Leaves a lift out of every program the engine builds from now on, as the web's Exclude exercises. */
+    fun excludeExercise(id: String) {
+        val prev = _uiState.value.bannedExerciseIds
+        if (id in prev) return
+        _uiState.update { it.copy(bannedExerciseIds = prev + id) }
+        val name = ExerciseCatalog.findByIdOrName(id, id)?.name ?: id
+        postNotice("$name is left out of new programs", "Undo") { _uiState.update { it.copy(bannedExerciseIds = prev) } }
     }
 
     fun unbanExercise(banKey: String) {
@@ -2404,16 +2006,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(bannedExerciseIds = s.bannedExerciseIds - banKey)
         }
         val display = ExerciseCatalog.findByIdOrName(banKey, banKey)?.name ?: banKey
-        postNotice("Unbanned $display")
-    }
-
-    fun clearAllBans() {
-        val prev = _uiState.value.bannedExerciseIds
-        if (prev.isEmpty()) return
-        _uiState.update { it.copy(bannedExerciseIds = emptySet()) }
-        postNotice("Cleared ${prev.size} banned exercise${if (prev.size == 1) "" else "s"}", "Undo") {
-            _uiState.update { it.copy(bannedExerciseIds = prev) }
-        }
+        postNotice("$display can be in new programs again")
     }
 
     fun savePinnedSetupNote(key: String, note: String) {
@@ -2424,141 +2017,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(pinnedSetupNotes = next)
         }
         postNotice(if (clean.isEmpty()) "Removed pinned note" else "Pinned note saved")
-    }
-
-    fun applyProgramSettings(
-        goal: TrainingGoal,
-        updatedPhases: List<CyclePhase>,
-        blockWeeks: Int,
-        autoSetRepTargets: Boolean,
-        volumeStyle: TrainingVolume,
-        barbellLimit: BarbellLimit,
-        allowSupersets: Boolean,
-        deloadAtEnd: Boolean,
-    ) {
-        // A program the engine built is rebuilt by the engine from these settings,
-        // as the web rebuilds one; the phone's own rebuild is only for one it holds alone.
-        val before = _uiState.value
-        val enginePlan = before.enginePlans[before.activeProgramId]
-        if (enginePlan != null && programLocked()) return
-        val prevPrograms = _uiState.value.savedPrograms
-        val prevDrafts = _uiState.value.programDayDrafts
-        val prevSelectedWeek = _uiState.value.selectedWeek
-
-        _uiState.update { s ->
-            val prog = s.activeProgram
-            val oldStyle = prog.constraints.volumeStyle
-            val setsStyleDelta = volumeStyle.setsDelta - oldStyle.setsDelta
-            val rirStyleDelta = volumeStyle.rirOffset - oldStyle.rirOffset
-            val effectiveWeeks = if (updatedPhases.size > 1) {
-                updatedPhases.sumOf { it.weeks }.coerceIn(4, 16)
-            } else {
-                blockWeeks.coerceIn(4, 8)
-            }
-            val repTarget = goal.defaultRepRange
-
-            val rebuiltDrafts = s.programDayDrafts.mapIndexed { _, day ->
-                val maxBb = barbellLimit.maxPerDay
-                var bbUsed = 0
-                val firstPhaseGoal = updatedPhases.firstOrNull()?.let {
-                    io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine.resolveGoalFromTag(it.focusTag, goal)
-                } ?: goal
-                val firstPhaseDeload = updatedPhases.firstOrNull()?.let {
-                    io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine.isDeloadTag(it.focusTag, it.name)
-                } ?: false
-                val updatedExercises = day.exercises.mapIndexed { exIdx, ex ->
-                    val cat = ExerciseCatalog.findByIdOrName(ex.catalogId, ex.name)
-                    var nextName = ex.name
-                    var nextCatId = ex.catalogId
-                    if (cat?.usesBarbell == true && maxBb != null) {
-                        if (bbUsed >= maxBb) {
-                            val alt = ContextualSwapEngine.findBestReplacement(
-                                source = cat,
-                                activeGym = s.activeGym,
-                                bannedIds = s.bannedExerciseIds + cat.id,
-                            )
-                            if (alt != null && !alt.usesBarbell) {
-                                nextName = alt.name
-                                nextCatId = alt.id
-                            }
-                        } else {
-                            bbUsed++
-                        }
-                    }
-                    val resolvedCat = ExerciseCatalog.findByIdOrName(nextCatId, nextName)
-                    val role = io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine.classifyLiftRole(nextName, exIdx, resolvedCat)
-                    val autoSpec = io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine.prescriptionForRole(
-                        goal = firstPhaseGoal,
-                        role = role,
-                        volumeStyle = volumeStyle,
-                        autoCoachEnabled = prog.constraints.autoCoachEnabled,
-                        isDeload = firstPhaseDeload,
-                    )
-                    val keepNatural = resolvedCat != null && io.github.extracteddeath.pursuitiron.model.GoalPrescriptionEngine.isNaturalCatalogPattern(resolvedCat.pattern)
-                    val nextSets = (ex.sets + setsStyleDelta).coerceIn(1, 8)
-                    val nextRepLow = if (autoSetRepTargets && !keepNatural) autoSpec.repsLow else ex.repsLow
-                    val nextRepHigh = if (autoSetRepTargets && !keepNatural) autoSpec.repsHigh else ex.repsHigh
-                    val nextRirLow = if (autoSetRepTargets) autoSpec.rirLow else (ex.rirLow + rirStyleDelta).coerceIn(0, 4)
-                    val nextRirHigh = if (autoSetRepTargets) autoSpec.rirHigh else (ex.rirHigh + rirStyleDelta).coerceIn(nextRirLow, 5)
-                    val nextProgression = if (autoSetRepTargets) autoSpec.progression else ex.progression
-
-                    ex.copy(
-                        name = nextName,
-                        catalogId = nextCatId,
-                        sets = nextSets,
-                        repsLow = nextRepLow,
-                        repsHigh = nextRepHigh.coerceAtLeast(nextRepLow),
-                        rir = nextRirLow,
-                        rirLow = nextRirLow,
-                        rirHigh = nextRirHigh,
-                        progression = nextProgression,
-                        supersetGroupId = if (allowSupersets) ex.supersetGroupId else null,
-                        isEdited = false,
-                    )
-                }
-                day.copy(exercises = updatedExercises)
-            }
-
-            val nextConstraints = prog.constraints.copy(
-                blockWeeks = blockWeeks.coerceIn(4, 8),
-                autoSetRepTargets = autoSetRepTargets,
-                volumeStyle = volumeStyle,
-                barbellLimit = barbellLimit,
-                allowSupersets = allowSupersets,
-                deloadAtEndOfBlock = deloadAtEnd,
-            )
-            val updatedProgram = prog.copy(
-                goal = goal,
-                phases = updatedPhases,
-                constraints = nextConstraints,
-                dayDrafts = rebuiltDrafts,
-            )
-            s.copy(
-                savedPrograms = s.savedPrograms.map { if (it.id == prog.id) updatedProgram else it },
-                programDayDrafts = rebuiltDrafts,
-                selectedWeek = s.selectedWeek.coerceIn(1, effectiveWeeks),
-                programDirty = false,
-            )
-        }
-        val undo = {
-            _uiState.update {
-                it.copy(
-                    savedPrograms = prevPrograms,
-                    programDayDrafts = prevDrafts,
-                    selectedWeek = prevSelectedWeek,
-                    enginePlans = if (enginePlan != null) it.enginePlans + (before.activeProgramId to enginePlan) else it.enginePlans,
-                )
-            }
-            // The engine's program before the change is still in its library: it becomes the program again.
-            if (enginePlan != null) viewModelScope.launch(Dispatchers.Default) {
-                runCatching { engine().selectPlan(enginePlan) }
-                refreshEngineToday()
-            }
-            Unit
-        }
-        val now = _uiState.value
-        if (enginePlan != null) linkEngineProgram(now.activeProgramId, ProgramCatalog.draftOf(now.activeProgram), "Rebuilt ${now.activeProgram.name} with the new settings", undo)
-        else postNotice("Program settings saved & rebuilt", "Undo", undo)
     }
 
     // Gyms & Plate Inventory
@@ -3434,73 +2892,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // Smart Progression & Fatigue Alert Actions
-    fun applySmartAlertAction(action: SmartAlertAction) {
-        val ex = _uiState.value.activeExercise
-        val prevExercises = _uiState.value.workoutExercises
-        val alertId = _uiState.value.activeSmartAlert?.id
-        when (action) {
-            is SmartAlertAction.AdjustRemainingLoad -> {
-                _uiState.update { s ->
-                    val exIdx = s.activeExerciseIndex
-                    val updated = s.workoutExercises.mapIndexed { idx, item ->
-                        if (idx != exIdx) item
-                        else item.copy(
-                            sets = item.sets.map { set ->
-                                if (!set.isLogged) {
-                                    set.copy(weightLbs = (set.weightLbs + action.deltaLbs).coerceIn(5, 1200))
-                                } else set
-                            },
-                        )
-                    }
-                    s.copy(
-                        workoutExercises = updated,
-                        dismissedSmartAlertIds = if (alertId != null) s.dismissedSmartAlertIds + alertId else s.dismissedSmartAlertIds,
-                    )
-                }
-                val sign = if (action.deltaLbs > 0) "+" else ""
-                postNotice("Remaining sets adjusted $sign${action.deltaLbs} lb", "Undo") {
-                    _uiState.update { it.copy(workoutExercises = prevExercises) }
-                }
-            }
-            is SmartAlertAction.AddRestSeconds -> {
-                _uiState.update { s ->
-                    val curBonus = s.activeExerciseRestBonusSec[ex.id] ?: 0
-                    val nextBonus = (curBonus + action.deltaSec).coerceIn(0, 180)
-                    val nextRemaining = if (s.restPillVisible) (s.restSecondsRemaining + action.deltaSec).coerceIn(0, 600) else s.restSecondsRemaining
-                    s.copy(
-                        activeExerciseRestBonusSec = s.activeExerciseRestBonusSec + (ex.id to nextBonus),
-                        restSecondsRemaining = nextRemaining,
-                        restTotalSeconds = maxOf(s.restTotalSeconds, nextRemaining),
-                        dismissedSmartAlertIds = if (alertId != null) s.dismissedSmartAlertIds + alertId else s.dismissedSmartAlertIds,
-                    )
-                }
-                postNotice("Added +${action.deltaSec}s rest for ${ex.name}")
-            }
-            SmartAlertAction.SkipRemainingSets -> {
-                _uiState.update { s ->
-                    val exIdx = s.activeExerciseIndex
-                    val updated = s.workoutExercises.mapIndexed { idx, item ->
-                        if (idx != exIdx) item
-                        else item.copy(sets = item.sets.filter { it.isLogged })
-                    }
-                    s.copy(
-                        workoutExercises = updated,
-                        activeSetIndex = 0,
-                        dismissedSmartAlertIds = if (alertId != null) s.dismissedSmartAlertIds + alertId else s.dismissedSmartAlertIds,
-                    )
-                }
-                postNotice("Skipped remaining sets on ${ex.name}", "Undo") {
-                    _uiState.update { it.copy(workoutExercises = prevExercises) }
-                }
-            }
-        }
-    }
-
-    fun dismissSmartAlert(alertId: String) {
-        _uiState.update { it.copy(dismissedSmartAlertIds = it.dismissedSmartAlertIds + alertId) }
-    }
-
     // Quick Rest-Pause Cluster Logging (15-20s mini-rest inside sticky rest pill)
     fun startRestPause(setId: String, durationSec: Int = _uiState.value.restPauseDurationSec) {
         val safeSec = durationSec.coerceIn(10, 30)
@@ -3938,59 +3329,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun applyLiveAdjustment(advice: RewriteEngineRules.LiveAdjustmentAdvice) {
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ex.copy(
-                        sets = ex.sets.map { st ->
-                            if (st.id != advice.targetSetId || st.isLogged) st
-                            else when (advice) {
-                                is RewriteEngineRules.LiveAdjustmentAdvice.RepCap ->
-                                    st.copy(reps = advice.toReps)
-                                is RewriteEngineRules.LiveAdjustmentAdvice.LoadReduction ->
-                                    st.copy(weightLbs = advice.toWeightLbs, reps = advice.resetReps)
-                            }
-                        },
-                    )
-                },
-            )
-        }
-        val msg = when (advice) {
-            is RewriteEngineRules.LiveAdjustmentAdvice.RepCap ->
-                "Capped Set ${advice.targetSetNumber} at ${advice.toReps} reps"
-            is RewriteEngineRules.LiveAdjustmentAdvice.LoadReduction ->
-                "Adjusted Set ${advice.targetSetNumber} to ${advice.toWeightLbs} lb × ${advice.resetReps}"
-        }
-        postNotice(msg, "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applyAdaptiveRest(extraSeconds: Int) {
-        val safe = extraSeconds.coerceIn(10, 60)
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            val nextDefault = (s.activeExercise.defaultRestSeconds + safe).coerceAtMost(300)
-            s.copy(
-                restSecondsRemaining = if (s.isRestRunning) (s.restSecondsRemaining + safe).coerceAtMost(600) else s.restSecondsRemaining,
-                restTotalSeconds = if (s.isRestRunning) maxOf(s.restTotalSeconds, s.restSecondsRemaining + safe) else s.restTotalSeconds,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id == exId) {
-                        ex.copy(
-                            defaultRestSeconds = nextDefault,
-                            sets = ex.sets.map { st -> if (st.isLogged) st else st.copy(restSeconds = st.restSeconds?.let { (it + safe).coerceAtMost(600) }) },
-                        )
-                    } else ex
-                },
-            )
-        }
-        postNotice("Added +${safe}s recovery rest for remaining sets")
-    }
-
     // Rest timer
     fun startRestTimer(seconds: Int = _uiState.value.restSecondsRemaining) {
         restJob?.cancel()
@@ -4089,9 +3427,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun openProgressionRulesSheet(show: Boolean) {
         val s = _uiState.value
+        // How a lift progresses is the engine's: a lift it didn't plan has no rules of the phone's own to change.
+        if (show && !s.isEngineLift(s.activeExercise)) return
         _uiState.update { it.copy(showProgressionRulesSheet = show) }
         _progression.value = null
-        if (!show || !s.isEngineLift(s.activeExercise)) return
+        if (!show) return
         val slot = s.activeExercise.slotId
         viewModelScope.launch(Dispatchers.Default) {
             val options = runCatching { engine().progressionOptions(slot) }.getOrNull()
@@ -4159,77 +3499,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         return r.changed
     }
 
-    fun switchActiveExerciseProgression(method: ProgressionMethod) {
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            val profile = s.recordFor(s.activeExercise)
-            s.copy(
-                showProgressionRulesSheet = false,
-                targetWhyExpanded = true,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ProgressionEngine.applyEngineToExercise(ex, method, s.selectedWeek, profile)
-                },
-            )
-        }
-        postNotice("Switched to ${method.shortTitle}", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applyPercentageScheme(config: PercentageSchemeConfig) {
-        val prev = _uiState.value.workoutExercises
-        val gym = _uiState.value.activeGym
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                showProgressionRulesSheet = false,
-                targetWhyExpanded = true,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else rebuildExerciseForScheme(ex, config, gym)
-                },
-            )
-        }
-        postNotice("Applied ${config.shortTag} (${config.scheme.basisKind.shortLabel} ${config.basisLbs} lb)", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun clearPercentageScheme() {
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                showProgressionRulesSheet = false,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ex.copy(
-                        percentageScheme = null,
-                        progressionMethod = (ex.progressionType ?: ProgressionMethod.Auto).title,
-                    )
-                },
-            )
-        }
-        postNotice("Cleared percentage scheme", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applySchemeReviewNextSession(review: StrengthSchemes.SchemeReview) {
-        val active = _uiState.value.activeExercise
-        val current = active.percentageScheme ?: return
-        val nextConfig = current.copy(
-            basisLbs = review.proposedBasisLbs,
-            week = review.nextWeek ?: current.week,
-            gzclpStage = review.proposedStage ?: current.gzclpStage,
-        )
-        applyPercentageScheme(nextConfig)
-    }
-
     // Wave 3: Coaching, Injury Guardrails & Short-Session Trimmer (all opt-in with Undo)
-    fun applyShortSessionPlan(plan: CoachGuardrails.ShortSessionPlan) {
+    fun applyShortSessionPlan(plan: ShortSession.ShortSessionPlan) {
         if (plan.omittedSets <= 0) return
         val prev = _uiState.value.workoutExercises
         val byId = plan.selections.associateBy { it.exerciseId }
@@ -4257,99 +3528,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         postNotice("Trimmed to ~${plan.estimatedMinutes}m (−${plan.omittedSets} sets)", "Undo") {
             _uiState.update { it.copy(workoutExercises = prev) }
         }
-    }
-
-    fun applyInjuryLightenLoad(weightLbs: Int) {
-        val safeWeight = weightLbs.coerceAtLeast(5)
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ex.copy(
-                        sets = ex.sets.map { st ->
-                            if (!st.isLogged && st.type.countsTowardProgression) st.copy(weightLbs = safeWeight) else st
-                        },
-                    )
-                },
-            )
-        }
-        postNotice("Lightened pending sets to $safeWeight lb", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applyReadinessRirBuffer(extraRir: Int) {
-        val buffer = extraRir.coerceIn(1, 2)
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            s.copy(
-                workoutExercises = s.workoutExercises.mapIndexed { idx, ex ->
-                    // Protect primary compound & active percentage scheme lifts
-                    if (idx == 0 || RewriteEngineRules.isPrimaryCompound(ex) || ex.percentageScheme != null) ex
-                    else ex.copy(
-                        sets = ex.sets.map { st ->
-                            if (!st.isLogged && st.type.countsTowardProgression) {
-                                val nextRir = (st.rir + buffer).coerceAtMost(4)
-                                st.copy(
-                                    rir = nextRir,
-                                    targetRir = (st.targetRir + buffer).coerceAtMost(4),
-                                    targetRirLow = (st.targetRirLow + buffer).coerceAtMost(4),
-                                    targetRirHigh = (st.targetRirHigh + buffer).coerceAtMost(4),
-                                )
-                            } else st
-                        },
-                    )
-                },
-            )
-        }
-        postNotice("Added +$buffer RIR buffer on secondary sets", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    private fun rebuildExerciseForScheme(
-        ex: WorkoutExercise,
-        config: PercentageSchemeConfig,
-        gym: GymProfile,
-    ): WorkoutExercise {
-        val inventory = RewriteEngineRules.buildLoadInventory(ex, gym)
-        val targets = StrengthSchemes.resolveTargets(config, inventory)
-        val loggedWarmups = ex.sets.filter { it.type == SetType.WarmUp && it.isLogged }
-        val loggedWorking = ex.sets.filter { it.type.countsTowardProgression && it.isLogged }
-        val templateLast = ex.sets.firstOrNull { it.type.countsTowardProgression }
-        val remainingTargets = targets.drop(loggedWorking.size)
-
-        val rebuiltRemaining = remainingTargets.mapIndexed { offset, resolved ->
-            val seqNum = loggedWorking.size + offset + 1
-            ExerciseSet(
-                id = "${ex.id}_${config.scheme.id}_${config.safeWeek}_${config.safeStage}_$seqNum",
-                number = seqNum,
-                targetLabel = resolved.targetLabel,
-                weightLbs = resolved.weightLbs,
-                reps = resolved.reps,
-                rir = resolved.rir,
-                targetRir = resolved.rir,
-                targetRirLow = resolved.rir,
-                targetRirHigh = resolved.rir,
-                lastWeightLbs = templateLast?.lastWeightLbs ?: resolved.weightLbs,
-                lastReps = templateLast?.lastReps ?: resolved.reps,
-                type = if (resolved.amrap) SetType.ToFailure else SetType.Working,
-                isAmrap = resolved.amrap,
-                amrapTargetReps = if (resolved.amrap) resolved.reps else null,
-                isUserAdded = false,
-            )
-        }
-        val mergedWorking = (loggedWorking + rebuiltRemaining).mapIndexed { idx, s -> s.copy(number = idx + 1) }
-        val mergedAll = loggedWarmups + mergedWorking
-        val repHint = targets.firstOrNull()?.let { "${targets.size}×${it.targetLabel}" } ?: ex.setSummary
-        return ex.copy(
-            percentageScheme = config,
-            progressionMethod = config.shortTag,
-            setSummary = repHint,
-            sets = mergedAll,
-        )
     }
 
     fun openCalculatorsSheet(setId: String?) = _uiState.update { it.copy(showCalculatorsSheetForSetId = setId) }
@@ -4748,7 +3926,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeExerciseIndex = 0,
                 activeSetIndex = 0,
                 workoutEffort = WorkoutEffort.Right,
-                dismissedSmartAlertIds = emptySet(),
                 workoutExercises = emptyList(),
             )
         }

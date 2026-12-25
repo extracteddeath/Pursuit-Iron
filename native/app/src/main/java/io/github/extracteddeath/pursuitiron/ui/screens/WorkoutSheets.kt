@@ -66,7 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.extracteddeath.pursuitiron.R
-import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
+import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.PinnedSetup
@@ -442,7 +442,7 @@ fun TodayLineupSheet(
     onSelectExercise: (Int) -> Unit,
     onAddExercise: () -> Unit = {},
     onSwapExercise: (WorkoutExercise) -> Unit = {},
-    onApplyShortSession: (CoachGuardrails.ShortSessionPlan) -> Unit = {},
+    onApplyShortSession: (ShortSession.ShortSessionPlan) -> Unit = {},
     /** The engine planned this workout, so what fits in less time is its answer. */
     engineWorkout: Boolean = false,
     preview: iron.shared.SessionPreview? = null,
@@ -458,11 +458,12 @@ fun TodayLineupSheet(
     var selectedBudgetMinutes by remember { mutableStateOf<Int?>(null) }
     val shortPlan = remember(exercises, selectedBudgetMinutes, preview) {
         selectedBudgetMinutes?.let { min ->
-            if (!engineWorkout) CoachGuardrails.reviewShortSession(exercises, min)
+            // Only the engine shortens a workout, from its own plan, as on the web.
+            if (!engineWorkout) null
             else preview?.lengths?.find { it.minutes == min }?.let { io.github.extracteddeath.pursuitiron.engine.EngineTargets.shorter(exercises, preview, it) }
         }
     }
-    val budgets = if (engineWorkout) preview?.lengths.orEmpty().map { it.minutes }.sorted() else listOf(25, 35, 45, 60)
+    val budgets = if (engineWorkout) preview?.lengths.orEmpty().map { it.minutes }.sorted() else emptyList()
     val latestExercises by rememberUpdatedState(exercises)
     val latestReorder by rememberUpdatedState(onReorderExercise)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

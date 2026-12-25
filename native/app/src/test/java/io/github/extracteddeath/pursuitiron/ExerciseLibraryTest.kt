@@ -61,11 +61,6 @@ class ExerciseLibraryTest {
     assertEquals("barbell_bench", ExerciseCatalog.sameLift("Bench Press")?.id)
     assertEquals("db-bench", ExerciseCatalog.findByIdOrName(null, "DB Bench Press")?.id)
     assertEquals(null, ExerciseCatalog.findByIdOrName(null, "Zzz"))
-    // Every lift the phone's outlines name is in the library.
-    val named = ProgramCatalog.templates.flatMap { t ->
-      ProgramCatalog.generateProgram(io.github.extracteddeath.pursuitiron.model.BuilderDraft(split = t.split, goal = t.goal, constraints = t.constraints), "p").dayDrafts.flatMap { it.exercises }
-    }
-    assertEquals(emptyList<String>(), named.filter { it.catalogId !in ids }.map { it.name }.distinct())
   }
 
   @Test

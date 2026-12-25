@@ -123,10 +123,10 @@ class EngineBuilderTest {
     assertEquals(ProgramSplit.UpperLower to true, picked.split to picked.splitPicked)
     val five = BuilderDraft(split = ProgramSplit.ULPPL, splitPicked = true).onDays(setOf(1, 3, 5))
     assertEquals(Triple(ProgramSplit.FullBody, false, 3), Triple(five.split, five.splitPicked, five.constraints.daysPerWeek))
-    // Every split makes one outline day per training day.
+    // Every split keeps its training days on the record the engine builds from.
     for (split in ProgramSplit.entries) for (days in split.days) {
-      val program = ProgramCatalog.generateProgram(BuilderDraft(split = split).onDays(ProgramCatalog.defaultWeekdaysFor(days)).copy(split = split), "p")
-      assertEquals(split.label, days, program.dayDrafts.size)
+      val program = ProgramCatalog.record(BuilderDraft(split = split).onDays(ProgramCatalog.defaultWeekdaysFor(days)).copy(split = split), "p")
+      assertEquals(split.label, days, program.constraints.trainingWeekdays.size)
     }
   }
 
@@ -152,7 +152,7 @@ class EngineBuilderTest {
       val often = engine.liftChoices(request(with(before.chosen + ("squat" to BuilderLift(on = true, perWeek = 3)))))
       assertTrue(often.refused!!.text, often.refused!!.text.contains("only 2 fitting days"))
       // A saved program keeps them.
-      assertEquals(own.constraints.mainLifts, ProgramCatalog.draftOf(ProgramCatalog.generateProgram(own, "p")).constraints.mainLifts)
+      assertEquals(own.constraints.mainLifts, ProgramCatalog.draftOf(ProgramCatalog.record(own, "p")).constraints.mainLifts)
     }
   }
 
@@ -222,20 +222,20 @@ class EngineBuilderTest {
     val drafts = ProgramCatalog.templates.map { templateDraft(it.id) } + BuilderDraft(cyclePresetId = "hypertrophy_spec") +
       BuilderDraft(mode = ProgramMode.CustomProgram) + custom(3, deload = true)
     for (draft in drafts) {
-      val again = ProgramCatalog.draftOf(ProgramCatalog.generateProgram(draft, "p"))
+      val again = ProgramCatalog.draftOf(ProgramCatalog.record(draft, "p"))
       fun of(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)?.let { listOf(it.kind, it.goal, it.split, it.blocks, it.threeBlocks) }
       assertEquals(draft.name, of(draft), of(again))
     }
   }
 
   @Test
-  fun todayShowsAProgramTheEngineHasNotBuiltAndAWorkoutUnderWay() {
-    val program = ProgramCatalog.generateProgram(BuilderDraft(), "p")
+  fun aProgramTheEngineHasNotBuiltShowsNoWorkoutOfThePhonesOwn() {
+    val program = ProgramCatalog.record(BuilderDraft(), "p")
     val made = PursuitUiState(savedPrograms = listOf(program), activeProgramId = "p")
-    assertTrue(made.workoutExercises.isEmpty())
+    assertTrue(program.dayDrafts.isEmpty() && program.planDays.isEmpty())
     val shown = made.forToday(null)
-    assertTrue(shown.workoutExercises.isNotEmpty() && shown.totalSetsCount > 0)
-    val first = shown.workoutExercises.first()
+    assertEquals(listOf(program.name, 0), listOf(shown.workoutTitle, shown.workoutExercises.size))
+    val first = SampleWorkout.exercises.first()
     // What a shorter workout leaves of a lift.
     val lift = first.copy(setSummary = "3 × 8–12", sets = List(3) { first.sets[0] })
     assertEquals(listOf(2, "2 × 8–12", null), listOf(lift.keeping(2)?.sets?.size, lift.keeping(2)?.setSummary, lift.keeping(0)))

@@ -1079,7 +1079,9 @@ fun PursuitIronRoot(
             selectedPart = uiState.hurtBodyPart,
             selectedSeverity = uiState.hurtSeverity,
             selectedAction = uiState.hurtAction,
-            onSelect = viewModel::selectHurtDetails,
+            lighterLbs = uiState.hurtLighterLbs,
+            onSelect = { part, severity, action -> viewModel.selectHurtDetails(part, severity, action) },
+            onLighter = viewModel::setHurtLighter,
             onSubmit = viewModel::submitHurtReport,
             onDismiss = { viewModel.openHurtSheet(false) },
         )

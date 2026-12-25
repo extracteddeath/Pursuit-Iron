@@ -110,6 +110,17 @@ suspend fun SharedEngine.addLive(exerciseId: String, sets: Int, first: LoggedSet
   put("exerciseId", exerciseId); put("load", first.loadLbs); put("sets", sets.coerceIn(1, 10)); put("reps", first.reps.coerceIn(1, 30)); first.rir?.let { put("rir", it) }
 }))
 
+/**
+ * Today's remaining sets of [slotId] changed for an open injury: cut as the
+ * injury's impact says, or, with [loadLbs], every remaining set lighter.
+ */
+suspend fun SharedEngine.protectLift(slotId: String, loadLbs: Double? = null): LiveChange = change(live("protectLift", buildJsonObject {
+  put("slotId", slotId); loadLbs?.let { put("load", it) }
+}))
+
+/** Puts today's last injury change back. */
+suspend fun SharedEngine.undoInjuryChange(): LiveChange = change(live("undoInjuryChange"))
+
 /** Saves the workout. Null when it is saved, else the engine's reason. */
 suspend fun SharedEngine.finishLive(): String? = live("finishWorkout").let { if (it.str("status") == "workout_finished") null else it.str("reason") ?: it.str("status") ?: "REFUSED" }
 

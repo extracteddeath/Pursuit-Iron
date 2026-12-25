@@ -302,13 +302,14 @@ fun AddInjurySheet(
     val haptics = rememberPursuitHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val locations = listOf("Left knee", "Right elbow", "Low back", "Shoulder", "Wrist", "Hip")
+    // The engine's injury journal: where, how bad, and what it does to the lifts that use that place.
+    val locations = io.github.extracteddeath.pursuitiron.viewmodel.INJURY_REGIONS.keys.toList()
     val severities = listOf("Mild", "Moderate", "Sharp")
-    val actions = listOf("Lighter today", "Swap lift", "Rest joint")
+    val actions = listOf("Keep training", "Fewer sets", "Stop the lift")
 
-    var selectedLocation by remember { mutableStateOf(locations.first()) }
-    var selectedSeverity by remember { mutableStateOf("Mild") }
-    var selectedAction by remember { mutableStateOf("Lighter today") }
+    var selectedLocation by remember { mutableStateOf("Knee") }
+    var selectedSeverity by remember { mutableStateOf("Moderate") }
+    var selectedAction by remember { mutableStateOf("Fewer sets") }
     var note by remember { mutableStateOf("") }
 
     ModalBottomSheet(

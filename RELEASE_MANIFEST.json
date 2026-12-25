@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1154,
+  "build": 1155,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
   "runtimeAggregate": "b5239d9dac7d619a2122e2ad111a107f570e87af1ebf5e5585cb9b9c6ef9c8ed",
@@ -312,10 +312,10 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "e30201cbdaa474beac8a43d3a68796790937b39db12fb9f445e336b3bcdf61cf",
-    "index.html": "2e12c56faefe049e84d14299677a1a5288e82a85b444b8537d726b58f5027972",
-    "sw.js": "6645f0b651c1e9e780ccc6584e569fea68905c06317257d1f2bc7d666a5407d1",
-    "BUILD_PROFILE.json": "0f889db0f5761a636288d92c788dc359a972f0d2c04657bc00bdba4f69e578f5",
+    "modules/App.js": "7aa14f3ce919293c223265706080df3f3544c56c6e9f6e5655df2277ef52f90a",
+    "index.html": "def3d89a10c75db63221f997162bd12dd0751c7e005707f4c26ae55e824cfa3e",
+    "sw.js": "f12d152c36be3577ad3a674e77ad912debe465d3f6cf3377edfa1ebd842d8de9",
+    "BUILD_PROFILE.json": "2a2b06fbb9b019cff0205e1229ff97d03b6bba23cbd62f5805ce2155e093202b",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -325,6 +325,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1154-reb40c85d0313ec1b",
-  "uiMilestone": "Build 1154 · Injuries in the shared engine on Android"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1155-r77cbb4f46cbd4b93",
+  "uiMilestone": "Build 1155 · Lift records and quick-workout lifts from the shared engine on Android"
 }

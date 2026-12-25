@@ -1315,3 +1315,38 @@ test('the cycle review for a builder draft is the web builder\'s review of the s
     const refused=await ask('cycleReviewFromDraft',{draft:{state:{}}});
     assert.notEqual(refused.status,'cycle_review_ready');
 });
+test('a quick workout runs in the engine like the web\'s: outside the program, logged, refused when the gym can\'t load it, finished into history',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.equal((await ask('startQuickWorkout',{lifts:[{exerciseId:'barbell_bench'}]})).status,'workout_not_started','no gym yet: nothing to load');
+    await ask('registerHostGym',HOME_GYM);
+    const q=await ask('quickOptions');
+    assert.equal(q.status,'quick_options_ready');assert.equal(q.active,false);
+    assert.ok(q.lifts.some(l=>l.exerciseId==='barbell_bench'&&l.name==='Barbell Bench Press'));
+    assert.equal(new Set(q.lifts.map(l=>l.exerciseId)).size,q.lifts.length,'each lift once');
+    assert.equal((await ask('startQuickWorkout',{lifts:[]})).reason,'NO_LIFTS');
+    assert.equal((await ask('startQuickWorkout',{lifts:[{exerciseId:'no_such_lift'}]})).reason,'LIFT_NOT_OFFERED');
+    // With a program: the quick workout leaves its next session where it was.
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,operation:'create_program'})).status,'transaction_committed');
+    const before=(await ask('previewWorkout')).exercises.map(x=>x.slotId);
+    let w=await ask('startQuickWorkout',{lifts:[{exerciseId:'barbell_bench',sets:2,reps:8},{exerciseId:'db_curl',sets:1,reps:12,rir:1}]});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.deepEqual(w.exercises.map(e=>[e.name,e.sets.length]),[['Barbell Bench Press',2],['Dumbbell Curl',1]]);
+    assert.deepEqual(w.exercises[1].sets[0].target,{load:null,unit:'lb',reps:12,rir:1,restSeconds:90},'the weight is left to the set logged');
+    assert.equal((await ask('startWorkout')).workoutId,w.workoutId,'one workout at a time: the quick one reopens');
+    assert.equal((await ask('workout')).workoutId,w.workoutId);
+    w=await ask('logSet',{rowId:w.next.rowId,load:135,reps:8,rir:2});
+    assert.deepEqual([w.status,w.logged,w.total],['workout_ready',1,3]);
+    const curl=w.exercises[1].sets[0].rowId;
+    assert.equal((await ask('logSet',{rowId:curl,load:135,reps:12})).status,'workout_not_changed','dumbbells stop at 75');
+    w=await ask('logSet',{rowId:curl,load:30,reps:12,rir:1});
+    w=await ask('editSet',{rowId:curl,load:30,reps:11,rir:1});
+    assert.deepEqual(w.exercises[1].sets[0].done,{load:30,unit:'lb',reps:11,rir:1});
+    assert.equal((await ask('finishWorkout',{})).status,'workout_finished');
+    assert.equal((await ask('workout')).status,'no_workout');
+    assert.deepEqual((await ask('previewWorkout')).exercises.map(x=>x.slotId),before,'the program is untouched');
+    const s=(await host.call('read')).result,h=(await host.call('readHistory',{workspaceRevision:s.workspaceRevision})).result;
+    assert.equal(h.workouts.length,1);
+    const info=await ask('liftInfo',{exerciseId:'barbell_bench'});
+    assert.ok(JSON.stringify(info).includes('135'),'the bench set counts toward its records: '+JSON.stringify(info).slice(0,300));
+});

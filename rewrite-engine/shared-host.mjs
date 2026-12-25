@@ -318,7 +318,7 @@ const LB_PER_KG=2.20462262185;
 // A load in the host's unit is recorded as entered when the unit matches.
 // Makes one swap in the workout under way; its sets still to do become the new lift's.
 async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
-    const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
+    const at={workspaceRevision:s.workspaceRevision,workoutRevision:liveView(s).activeWorkout.revision};
     const o=await session.readLiveSubstitutionOptions({...at,sourceSlotId});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
     const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads.includes(sets[0].load)));
@@ -340,7 +340,7 @@ async function addDuring(session,s,lift){
     return addOnce(session,await session.read(),lift,true);
 }
 async function addOnce(session,s,{exerciseId,sets},outsidePlan){
-    const at={workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision};
+    const at={workspaceRevision:s.workspaceRevision,workoutRevision:liveView(s).activeWorkout.revision};
     const o=await session.readLiveAdditionOptions({...at,...(outsidePlan?{outsidePlan:true}:{})});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
     const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
@@ -354,26 +354,29 @@ async function addOnce(session,s,{exerciseId,sets},outsidePlan){
     const r=await session.acceptLiveExerciseAddition({workspaceRevision:s.workspaceRevision,review,accepted:true});
     return r?.status==='training_ready'?{slotId:review.identity.slotId}:{reason:r?.reason??'ADDITION_REFUSED'};
 }
+// The workout under way is a quick workout's (freestyleView) or the program's
+// (view), as the engine itself reads it.
+const liveView=s=>s?.freestyleView??s?.view;
 // The workout under way as both loggers draw it: each lift's sets in the
 // engine's order, with the engine's own target for every set (it moves as
 // sets are logged), what was done, and the next set to do.
 function liveWorkoutView(s){
-    const w=s?.view?.activeWorkout;
-    if(s?.status!=='training_screen_ready')return {status:'workout_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+    const v=liveView(s),w=v?.activeWorkout;
+    if(s?.status!=='training_screen_ready'&&!s?.freestyleView)return {status:'workout_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     if(!w)return {status:'no_workout'};
     const lifts=[],by=new Map();
     for(const row of w.rows){
         const slotId=row.identity?.slotId,exerciseId=row.identity?.exerciseId;
         if(!by.has(slotId)){
             // The lift's pinned note, shown each time it comes up (the web's pin).
-            const pin=(s.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===exerciseId);
+            const pin=(v.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===exerciseId);
             const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pin?.text??null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
         const t=row.target??row.issuedTarget??{},a=row.actual;
         by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
             done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
             // What the logger fills in for a set to do (the web logger's own rule).
-            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals,(s.view.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,v.previousActuals,(v.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
     }
     const next=w.rows.find(r=>r.status==='pending');
     const working=w.rows.filter(r=>r.kind==='working');
@@ -390,13 +393,13 @@ const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exe
 // as the web logger does.
 async function liveEvent(session,type,extra={}){
     const attempt=async()=>{
-        const s=await session.read(),w=s?.view?.activeWorkout;
+        const s=await session.read(),w=liveView(s)?.activeWorkout;
         if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
         return session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type,...extra});
     };
     let r=await attempt();
     if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'){
-        const s=await session.read(),w=s?.view?.activeWorkout;
+        const s=await session.read(),w=liveView(s)?.activeWorkout;
         const rec=w&&await session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,
             choice:w.timer?'restart_remaining':'dismiss_countdown',accepted:true});
         if(rec?.status==='training_ready')r=await attempt();
@@ -410,7 +413,7 @@ async function liveResult(session,r){
 // workout()'s view with the rest countdown and the workout's time, from the
 // engine's clock as the web logger reads it (left and elapsed in seconds).
 async function liveWithRest(session,s){
-    const v=liveWorkoutView(s),w=s?.view?.activeWorkout;
+    const v=liveWorkoutView(s),w=liveView(s)?.activeWorkout;
     if(v.status!=='workout_ready')return v;
     const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
     return {...v,clock:{elapsedSeconds:Math.round(c.elapsedS),paused:c.paused,
@@ -1126,6 +1129,48 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
         // finishWorkout or discardWorkout. Each returns workout()'s view.
         workout:async()=>liveWithRest(session,await session.read()),
+        // A quick workout (the web's Quick workout): outside the program, and
+        // still in history, records and weekly volume. quickOptions lists the
+        // lifts the registered gyms can load and the saved routines.
+        quickOptions:async()=>{
+            const s=await session.read(),d=await session.readFreestyleDashboard({workspaceRevision:s?.workspaceRevision});
+            if(d?.status!=='freestyle_routines_ready')return {status:'quick_options_unavailable',reason:d?.reason??d?.status??'FREESTYLE_UNAVAILABLE'};
+            const seen=new Set(),lifts=[];
+            for(const o of d.options??[]){
+                if(seen.has(o.exerciseId))continue;seen.add(o.exerciseId);
+                lifts.push({exerciseId:o.exerciseId,name:exerciseName(s,o.exerciseId),unit:o.unit,anyWeight:!!o.requiresManualInventory});
+            }
+            return {status:'quick_options_ready',lifts,routines:(d.routines??[]).map(r=>({routineId:r.routineId??r.id,name:r.name??r.label??null})),
+                active:!!d.activeWorkout};
+        },
+        // Starts one with these lifts (each sets × reps at rir, the weight left
+        // to the first set logged), or a saved routine. One gym per workout: a
+        // lift goes on the first registered gym that can load it.
+        startQuickWorkout:async({lifts=[],routineId=null}={})=>{
+            let s=await session.read();
+            if(liveView(s)?.activeWorkout)return liveWithRest(session,s);
+            let args;
+            if(routineId)args={routineId};
+            else{
+                const d=await session.readFreestyleDashboard({workspaceRevision:s?.workspaceRevision});
+                if(d?.status!=='freestyle_routines_ready')return {status:'workout_not_started',reason:d?.reason??'FREESTYLE_UNAVAILABLE'};
+                const list=(Array.isArray(lifts)?lifts:[]).filter(l=>typeof l?.exerciseId==='string');
+                if(!list.length)return {status:'workout_not_started',reason:'NO_LIFTS'};
+                const gyms=[...new Set((d.options??[]).map(o=>o.gymId))];
+                const gym=gyms.find(g=>list.every(l=>d.options.some(o=>o.gymId===g&&o.exerciseId===l.exerciseId)));
+                if(!gym)return {status:'workout_not_started',reason:'LIFT_NOT_OFFERED',
+                    exerciseId:list.find(l=>!d.options.some(o=>o.exerciseId===l.exerciseId))?.exerciseId??null};
+                const int=(x,lo,hi,dflt)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi?x:dflt;
+                args={choices:list.map(l=>{const o=d.options.find(x=>x.gymId===gym&&x.exerciseId===l.exerciseId);
+                    return {exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,
+                        targets:Array.from({length:int(l.sets,1,10,3)},()=>({load:null,reps:int(l.reps,1,100,10),rir:int(l.rir,0,10,2),restSeconds:int(l.restSeconds,0,600,90),unit:o.unit}))};})};
+            }
+            const r=await session.reviewFreestyleStart({workspaceRevision:s.workspaceRevision,...args});
+            if(r?.status!=='freestyle_issuance_review')return {status:'workout_not_started',reason:r?.reason??r?.status??'START_REFUSED'};
+            const a=await session.acceptFreestyleStart({review:r,accepted:true});
+            if(!['training_ready','training_screen_ready'].includes(a?.status))return {status:'workout_not_started',reason:a?.reason??'START_REFUSED'};
+            return liveWithRest(session,await session.read());
+        },
         // Starts the next session (maximumMinutes: a shorter one). Most lifts
         // start with no weight: the first set logged sets it. A lift whose
         // scheme needs a first top set answers starting_load_required, with
@@ -1133,7 +1178,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         startWorkout:async({maximumMinutes=null,loads={}}={})=>{
             const s=await session.read();
             if(s?.status!=='training_screen_ready')return {status:'workout_not_started',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
-            if(s.view.activeWorkout)return liveWithRest(session,s);
+            if(liveView(s).activeWorkout)return liveWithRest(session,s);
             const ex=s.view.nextSession?.session?.exercises??[];
             if(!ex.length)return {status:'workout_not_started',reason:'NO_NEXT_SESSION'};
             const calibrations=[];let start;
@@ -1164,7 +1209,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // A logged set corrected.
         editSet:async({rowId,load,reps,rir=null}={})=>{
-            const s=await session.read(),row=s?.view?.activeWorkout?.rows.find(r=>r.id===rowId);
+            const s=await session.read(),row=liveView(s)?.activeWorkout?.rows.find(r=>r.id===rowId);
             if(!row||row.status!=='performed')return {status:'workout_not_changed',reason:'SET_NOT_LOGGED'};
             if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100)return {status:'workout_not_changed',reason:'INVALID_SET'};
             const rated=Number.isSafeInteger(rir)&&rir>=0&&rir<=10,actual={...row.actual,load,reps,rir:rated?rir:null};
@@ -1177,7 +1222,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // Saves the workout: sets not done are skipped (left out, not failed).
         // With no working set logged nothing is saved (nothing_logged): discard it instead.
         finishWorkout:async({note=''}={})=>{
-            let s=await session.read(),w=s?.view?.activeWorkout;
+            let s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'workout_not_finished',reason:'NO_ACTIVE_WORKOUT'};
             if(!w.rows.some(r=>r.kind==='working'&&r.status==='performed'))return {status:'nothing_logged'};
             const skipped=[];
@@ -1198,7 +1243,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // logger's Swap): each with the weights its equipment loads (empty when
         // any weight is entered).
         workoutSwapOptions:async({slotId}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
             const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
             if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
@@ -1208,14 +1253,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         swapInWorkout:async({slotId,exerciseId,load}={})=>{
             if(!Number.isFinite(load)||load<0)return {status:'workout_not_changed',reason:'STARTING_LOAD_REQUIRED'};
             const s=await session.read();
-            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            if(!liveView(s)?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const r=await swapDuring(session,s,slotId,{exerciseId,sets:[{load}]});
             return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
         // Lifts that can be added today (the web logger's Add exercise). When
         // the plan has no room, extra work outside the plan (outsidePlan true).
         workoutAddOptions:async()=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'add_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
             const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision},have=new Set(w.rows.map(r=>r.identity?.exerciseId));
             let o=await session.readLiveAdditionOptions(at),outsidePlan=false;
@@ -1232,7 +1277,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!Number.isFinite(load)||load<0||!Number.isSafeInteger(sets)||sets<1||sets>10||!Number.isSafeInteger(reps)||reps<1||reps>30)
                 return {status:'workout_not_changed',reason:'INVALID_ADDITION'};
             const s=await session.read();
-            if(!s?.view?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            if(!liveView(s)?.activeWorkout)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const r=await addDuring(session,s,{exerciseId,sets:Array.from({length:sets},()=>({load,reps,rir}))});
             return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
@@ -1240,7 +1285,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // When today's plan has no room left (time or weekly sets), the set
         // is logged as extra work beyond the plan (outsidePlan true).
         addSet:async({slotId}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const at={workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId};
             let rv=await session.reviewLiveSetAddition(at);
@@ -1253,13 +1298,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // A set still to do taken out of today's workout.
         removeSet:async({rowId}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             return liveResult(session,await session.removeLiveSet({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,rowId,accepted:true}));
         },
         // The rest countdown: change it by delta seconds (0–900 s left), or dismiss it.
         adjustRest:async({delta=0,dismiss=false}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w?.timer)return {status:'workout_not_changed',reason:'NO_REST_TIMER'};
             const c=loggerClockValues(w,s.workspaceRevision,await session.reviewClock());
             if(!c.ready)return {status:'workout_not_changed',reason:'WORKOUT_CLOCK_REVIEW_REQUIRED'};
@@ -1269,7 +1314,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // Next-set coaching and longer rest for a lift (with next-set coaching
         // or adaptive rest on in the program), after a working set is logged.
         workoutAdvice:async({slotId}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'no_advice',reason:'NO_ACTIVE_WORKOUT'};
             return workoutAdviceView(await session.reviewWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,slotId}));
         },
@@ -1291,7 +1336,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // Apply one piece of advice: kind live (the next set) or rest (this countdown).
         useAdvice:async({kind,adviceId}={})=>{
-            const s=await session.read(),w=s?.view?.activeWorkout;
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
             const r=await session.acceptWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,kind,adviceId,accepted:true});
             if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
@@ -1306,7 +1351,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await session.saveExerciseNote({workspaceRevision:s.workspaceRevision,exerciseId,
                 ...(pin?{noteId:pin.id,noteRevision:pin.revision}:{}),action:t?'save':'delete',text:t,pinned:true});
             if(r?.status&&/unresolved|refus|error/.test(r.status))return {status:'note_not_saved',reason:r.reason??r.status};
-            return s.view.activeWorkout?liveWithRest(session,await session.read()):{status:'note_saved'};
+            return liveView(s).activeWorkout?liveWithRest(session,await session.read()):{status:'note_saved'};
         },
         discardWorkout:async()=>{
             const r=await liveEvent(session,'discard_workout',{approved:true});

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
-  "sourceRun": "local re-freeze, Dec 25 2026 SekuFit peak detail: speed primer day, test-week primer, tempo squat back-off",
+  "sourceRun": "local re-freeze, Dec 25 2026: deadlift test-week primer 2 x 1, second-exposure primers at RIR 10",
   "scope": "standard executable phase, sessions and construction limits; no constrained outputs",
   "prescriptions": {
     "full_body:3:60": "5a8c9c96b0b5d007b6d58f78e72916b3145d3425ecb0a0635793af5d0aece309",

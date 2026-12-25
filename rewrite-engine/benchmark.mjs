@@ -24,7 +24,7 @@ async function sample(api,minutes){
     const w=apply.value.workspace,p=w.plans[0],weeks=p.weeks;
     assert.equal(weeks.length,18);
     const sets=weeks.map(x=>x.audit.workingSets);
-    assert.ok(sets[9]>=130&&sets[10]>=Math.ceil(sets[9]*.65)&&sets[17]<sets[15]);
+    assert.ok(sets[9]>=130&&sets[10]>=Math.ceil(sets[9]*.5)&&sets[17]<sets[15],String(sets));
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.audit.days.every(d=>d.seconds<=minutes*60)&&
         x.sessions.every(s=>s.exercises.every(e=>e.sets>=2))));
     const edit={...req,operation:'optimize',sourcePlanId:p.id,expectedPlanRevision:p.revision,

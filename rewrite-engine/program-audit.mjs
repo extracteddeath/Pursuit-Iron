@@ -12,14 +12,14 @@
 
 // Weekly sets per muscle in a building (hypertrophy) week, by experience.
 export const AUDIT_BANDS=Object.freeze({
-    novice:Object.freeze({min:6,target:8,max:12}),
-    intermediate:Object.freeze({min:8,target:12,max:16}),
-    advanced:Object.freeze({min:10,target:16,max:22})
+    novice:Object.freeze({min:4,target:8,max:12}),
+    intermediate:Object.freeze({min:6,target:10,max:16}),
+    advanced:Object.freeze({min:6,target:12,max:20})
 });
 // Volume relative to a building week, by phase.
 export const PHASE_VOLUME=Object.freeze({
-    foundation:.8,hypertrophy_accumulation:1,mixed_accumulation:.95,strength_accumulation:.8,
-    intensification:.7,peak:.55,maintenance:.65,recovery:.5
+    foundation:.8,hypertrophy_accumulation:1,mixed_accumulation:.95,strength_accumulation:.5,
+    intensification:.45,peak:.3,maintenance:.5,recovery:.4
 });
 const APPROACH=Object.freeze({minimalist:.75,balanced:1,high_volume:1.2});
 const PRIORITY=Object.freeze({maintenance:.65,normal:1,high:1.2,specialization:1.35,primary:1.45});

@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-ZDR2ARXZ.js",
-    "ui-next/mount.mjs": "modules/bundle/chunk-VG2Z6KZI.js"
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-U5UJ24RA.js",
+    "ui-next/mount.mjs": "modules/bundle/chunk-73H26FVG.js"
   },
   "inputs": {
-    "files": 514,
-    "aggregate": "c2a88221c4286cb4f8d46e1be708bd0d54f909fe253fe2d406d03fd4ae46a535"
+    "files": 515,
+    "aggregate": "c2af4f24aa8e9cb1f481c3f8653655e079db0b32ebe0ae3bbe42b1c2c5d4f4ac"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -235,6 +235,7 @@
     "rewrite-engine/program-audit.mjs",
     "rewrite-engine/program-detail-view.mjs",
     "rewrite-engine/program-integrity.mjs",
+    "rewrite-engine/program-library.mjs",
     "rewrite-engine/program-scenario.mjs",
     "rewrite-engine/program-sharing.mjs",
     "rewrite-engine/progression-selection.mjs",

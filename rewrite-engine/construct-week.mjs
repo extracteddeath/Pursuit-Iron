@@ -570,7 +570,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             compoundGain:before===0&&o.compound&&d.compounds<d.minCompoundVisits?1:0,
             // Under a shared exercise cap, keep a muscle on each day it needs
             // to stay trained twice a week (planBudgetedCycle's coverMuscles).
-            coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m)).length:0};
+            // A muscle still trained on fewer than two days counts double, so
+            // a second triceps day comes before a second rear-delt exercise.
+            coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m))
+                .reduce((n,m)=>n+([...dayState.values()].filter(x=>x.covered.has(m)).length<2?2:1),0):0};
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
@@ -600,6 +603,11 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const headroom=days.some(d=>d.minimumSeconds>0);
     const pastHeadroom=(o,n)=>headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
         return /^(fractional|direct)\./.test(key)&&t.max>t.preferred&&dose.get(key)+credit*n>t.preferred+(t.max-t.preferred)/2;});
+    // Builder plans spread the week: work counts for more on a day that
+    // still has room than on one that is nearly full, so one day does not
+    // carry the arms, neck and traps while another runs short.
+    const roomy=x=>{if(!headroom)return 1;const d=dayState.get(x.o.dayId);
+        return d.maximumSeconds>0?Math.max(0.5,Math.min(1.25,1.4-d.seconds/d.maximumSeconds)):1;};
     function better(a,b){
         if(!b)return true;
         // Roster first (added lifts on an unchanged schedule): exercises the
@@ -612,6 +620,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);
             if(left!==right)return left>right;
         }
+        if(headroom){const left=a.minimumGain*roomy(a),right=b.minimumGain*roomy(b);if(left!==right)return left>right;}
         if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
         // Builder plans vary the week: an exercise already on another day
         // counts for less than a different exercise of similar value, so a
@@ -621,7 +630,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         // is never a repeat: variety is chosen once, not rotated each week.
         const repeat=x=>input.varyExercises===true&&!(input.preferRosterContinuity===true&&x.o.retained)&&
             !counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
-        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1)*(x.o.awayFromHome?0.5:1);
+        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1)*(x.o.awayFromHome?0.5:1)*roomy(x);
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
@@ -676,6 +685,12 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             if((!short&&!below)||o.balanceOnly)continue;
             const old=counts.get(o.id),n=old?1:o.minimumVisitSets;
             if(!below&&pastHeadroom(o,n))continue;
+            // A Builder day fills toward each muscle's dose for this week and a
+            // little past it (15%), not to its maximum: the block adds sets week
+            // to week, so most time left in an early week stays time left
+            // (Haiden's SekuFit plan, Dec 25 2026).
+            if(!below&&headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
+                return credit>=500&&/^(fractional|direct)\./.test(key)&&t.preferred>0&&dose.get(key)+credit*n>t.preferred;}))continue;
             candidatesChecked++;
             const a=trial(o,n);if(!a)continue;
             let value=0;

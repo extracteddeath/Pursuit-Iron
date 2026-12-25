@@ -21,9 +21,9 @@ if(mode!==undefined&&!reviewedRelease)throw Error('Unknown acceptance mode');
 const disposition=JSON.parse(readFileSync(new URL('./focused-review-disposition.json',import.meta.url),'utf8'));
 const exceptions=disposition.exceptions;
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-if(disposition.schemaVersion!==1||Object.keys(baseline).length!==63||Object.keys(exceptions).length!==7||
+if(disposition.schemaVersion!==1||Object.keys(baseline).length!==64||Object.keys(exceptions).length!==6||
     Object.keys(exceptions).some(k=>Object.hasOwn(baseline,k))||
-    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==6||
+    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==5||
     Object.values(exceptions).filter(e=>e.status==='cycle_unresolved').length!==1)
     throw Error('Invalid reviewed outcome inventory');
 function refusalSignature(r){return {reason:r.reason,primary:{week:r.detail?.absoluteWeek,reason:r.detail?.result?.reason,unmet:r.detail?.result?.evidence?.unmet},
@@ -81,7 +81,7 @@ for(const minutes of durations){
     const q=measureProgramming(weeks,{catalog:EXERCISES,focus:focused,intents:days.map(d=>d.intent),
         maximumMinutes:minutes,barbellCap:2,excluded:input.excludedExerciseIds,equipment:input.equipment,
         eligible:catalogExerciseEligible,anchorsByPhase:Object.fromEntries(input.phases.map(p=>[p.phase,p.anchors.map(a=>({
-            day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))});
+            day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets,role:a.role??'primary_strength'}))]))});
     const prescriptions=measurePrescriptions(weeks,EXERCISES),issues=inOrder?[]:[{kind:'dayOrderChangedProgramming'}];
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
         'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])

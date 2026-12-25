@@ -449,3 +449,34 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 - Status changes: 20 cases move from constrained review to standard; upper_lower:4:90 moves from standard to constrained review. Totals are 63 standard, 6 constrained, 1 unresolved.
 - Volume moves from the focus muscles toward the muscles that were under their minimum: week-1 direct sets summed over the seven focus muscles rose in 17 cases, fell in 51 and stayed equal in 1 (forearms and traps fall most; chest and lats rise). ulppl:5:90 week 1 goes from 151 to 165 working sets. The program audit still places every focus muscle inside its weekly range.
 - focused-prescription-baseline.json and focused-review-disposition.json were rewritten from those outputs and the inventory counts in focused-release-quality.mjs are 63 / 7 (6 constrained, 1 unresolved). The strict gate is unchanged.
+
+## SekuFit programming rules baseline re-freeze (2026-12-25)
+
+- The owner sent a corrected SekuFit plan (ULPPL, 10/5/3 hypertrophy, strength and peak blocks) and asked that all blocks and programs follow it: main-lift sets are a ceiling, not a start; volume starts near MEV and climbs about a set every two to three weeks; a strength block drops to about two thirds of the last hypertrophy week; a peak keeps about a third. The shared engine now uses MEV-based bands (advanced 6/12/20), flatter phase curves, main lifts at 3 sets in hypertrophy, their full count in strength and 2 in a peak, RIR by phase and kind of lift (hypertrophy main 3 to 2, accessories 2 to 1; strength main 3 to 1; peak main 2 to 1, accessories 3 then 4), twice-weekly direct work for every major muscle and smaller neck and trap doses. All 14 matrices were rerun with --reviewed-release.
+- Status changes: upper_lower:4:90 moves from constrained review to standard; nothing moves the other way. Totals are 64 standard, 5 constrained, 1 unresolved (full_body:3:40, still refused, with a new refusal hash).
+- Week-1 working sets fall in 55 of 69 generated cases (they now start near MEV and ramp). The first strength week keeps a median 69% of the last hypertrophy week (56% to 102%); the last peak week keeps a median 36%. ulppl:5:90 goes from 165 flat to 126, 136, 144, 156 in hypertrophy, 97 in strength and 57, 46, 44 in the peak.
+- focused-prescription-baseline.json and focused-review-disposition.json were rewritten from those outputs and the inventory counts in focused-release-quality.mjs are 64 / 6 (5 constrained, 1 unresolved). The strict gate is unchanged.
+
+## SekuFit block rules baseline re-freeze (2026-12-25, later)
+
+- The owner approved the rest of the SekuFit plan's block structure: strength blocks follow each main lift's top sets with two back-off sets of a paused or tempo variation (on days of more than an hour with room under the barbell cap), the strength curve's top sets run RIR 3 to 1, second exposures keep the heavy day's effort, strength days are no longer padded to the session range and hold their dose through the block, and builder peaks run main lifts at three sets then two (top reps 3 then 2, RIR 2 then 1). Builder peaks on four or more non-full-body days become full-body days of a main lift and two two-set accessories.
+- The programming-quality measure counts a full-body peak week as matching the plan's schedule and expects the peak's later weeks at two main-lift sets.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.
+
+## SekuFit peak detail baseline re-freeze (2026-12-25, build 1149)
+
+- The owner approved the rest of the SekuFit peak: a full-body peak's day without a main lift is a speed primer (bench and squat, 3 x 2 with ten reps in reserve, about 70% of max); the last week of every builder peak is a test week of each primary lift's 2 x 2 primer (nine in reserve, about 72%) on its own day, with no accessories and no muscle minimums; squat back-off variations prefer a tempo squat; a back-off variation's first weight starts 10% under the day's top sets (12.5% on a deadlift) in both loggers.
+- Every peak taper on a strength curve now uses the primer's nine reps in reserve (it was four).
+- The programming-quality measure accepts the test week's subset of days and checks only primary anchors in it; the program audit skips muscle minimums in the test week and push/pull balance in peaks.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.
+
+## Deadlift primer baseline re-freeze (2026-12-25, build 1150)
+
+- The owner's SekuFit plan primes the deadlift with singles: a heavy hinge curve's test week is now 1 rep at RIR 10 (2 x 1, about 73%); other heavy primers stay 2 reps at RIR 9, both reps plus reserve of eleven. A moderate or light exposure's primer runs RIR 10, so it is never closer to failure than the heavy day's.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Six prescription hashes changed (cases with a second exposure in the test week); the strict gate is unchanged.
+
+## Optional speed day baseline re-freeze (2026-12-25, build 1151)
+
+- A full-body peak's speed primer day is titled "Speed primer (optional)", as the owner's SekuFit plan has it ("or full rest"); it can be skipped from the schedule like any day. Prescriptions are unchanged.
+- The owner kept the strength block at its 80 sets (against the plan's 76) as long as workout lengths, overall volume and balance hold; hypertrophy keeps its 111-set start, since a lower builder start broke the advanced high-volume lat floor and a saved program's rest reconstruction.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Prescription hashes of cases with a speed day changed for the session title; the strict gate is unchanged.

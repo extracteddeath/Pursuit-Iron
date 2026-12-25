@@ -165,6 +165,77 @@ async function upperLowerDraftFixture(stage){
         keepDraft:outcome(keep)}};
 }
 
+// The UI's shared cp5 export (ui-next/shared-fixtures/cp5-block2_draft.json.gz),
+// remade by the engine with real APIs from the choices that export records:
+// a 4-day Upper/Lower Auto Coach hypertrophy plan, 16 completed sessions,
+// block 2 approved through Coach and a future-block draft (75 -> 60 min,
+// never leg press). Regenerate it when the programming rules change:
+//   node rewrite-engine/test-fixtures/export-fixture.mjs cp5 block2_draft /tmp/cp5.json
+//   gzip -9 -n -c /tmp/cp5.json > ui-next/shared-fixtures/cp5-block2_draft.json.gz
+async function cp5Fixture(stage){
+    if(stage!=='block2_draft')throw Error('Unknown cp5 fixture stage');
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const {normalizeBuilderChoices}=await import('../browser-builder-choices.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('../scheduled-workout.mjs');
+    const {deriveBrowserRenewalInputs}=await import('../browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('../continuous-renewal.mjs');
+    const equipment=['barbell','bench','rack','dumbbell','machine','cable','inclinebench','leg_press','pullup_bar'];
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const choices={name:'T create_continuous',operation:'create_continuous',preset:'auto_coach',goal:'hypertrophy',
+        split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:75,barbellCap:2,
+        // Bodyweight lifts are left out: the fixture gym registers one loaded
+        // stock for every movement (the UI export's own bodyweight choice).
+        equipment,musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,
+        includeWarmups:true,automaticPairing:'none',strengthStyle:'top_backoff',anchors:[],excludedExerciseIds:[],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],scheduleMode:'flexible'};
+    const normalized=normalizeBuilderChoices(choices);
+    assert.equal(normalized.status,'builder_ready',JSON.stringify(normalized));
+    let w={revision:0,plans:[]};
+    const apply=async review=>{
+        assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3000));
+        const result=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
+        assert.equal(result.status,'operation_applied_for_persistence',JSON.stringify(result).slice(0,3000));w=result.workspace;
+    };
+    await apply(await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'cp5',preferences:normalized.preferences,configuration:normalized.configuration,
+        construction:{kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}},
+        calendar:normalized.calendar,recordConstructionRecipe:true}));
+    assert.equal(w.plans[0].weeks.length,4);
+    const date=i=>new Date(Date.parse('2026-11-16T12:00Z')+(Math.floor(i/4)*7+[0,1,3,5][i%4])*86400000).toISOString().slice(0,10);
+    for(let i=0;i<16;i++){
+        const today=date(i),p=w.plans[0],entry=calendarToday(p,today).next;
+        const session=p.weeks.find(x=>x.id===entry.weekId).sessions.find(x=>x.dayId===entry.dayId);
+        const workoutId='cp5-'+i;
+        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'home',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory,calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));w=started.workspace;
+        const event=(type,extra={})=>{
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));w=result.workspace;
+        };
+        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,
+            actual:{load:row.target.load,unit:'lb',reps:row.target.reps,rir:row.target.rir}});
+        event('finish');
+    }
+    const today='2026-12-14',source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'cp5-renewal');
+    assert.equal(w.finishedWorkouts.length,16);assert.ok(source.weeks.every(x=>x.status==='completed'));
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+    const renewal=await reviewContinuousRenewal(w,{planId:source.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(today+'T12:00Z'),
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,3000));
+    await apply(renewal.review);
+    assert.equal(w.plans[0].weeks[4].coachPhaseDecision?.nextPhase,'hypertrophy_accumulation');
+    const p=w.plans[0];
+    await apply(await reviewPlanOperation(w,{operation:'configure_future_intent',sourcePlanId:p.id,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+        futureIntent:{action:'save_draft',minutes:60,excludedExerciseIds:['leg_press']}}));
+    return fixtureSnapshot({workspace:w,today,scenario:'cp5',stage,serial:16,gymId:'home',variantPrefix:'',equipment,inventory});
+}
+
 async function readinessBoundary(stage){
     if(stage!=='completed_boundary')throw Error('Unknown readiness fixture stage');
     let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
@@ -386,6 +457,7 @@ export async function buildAcceptanceFixture(scenario,stage){
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
         scenario==='original_round'?await originalRoundFixture(stage):
         scenario==='upper_lower_draft'?await upperLowerDraftFixture(stage):
+        scenario==='cp5'?await cp5Fixture(stage):
         scenario==='readiness'?await readinessBoundary(stage):
         scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
         ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):

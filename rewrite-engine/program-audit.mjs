@@ -12,14 +12,14 @@
 
 // Weekly sets per muscle in a building (hypertrophy) week, by experience.
 export const AUDIT_BANDS=Object.freeze({
-    novice:Object.freeze({min:6,target:8,max:12}),
-    intermediate:Object.freeze({min:8,target:12,max:16}),
-    advanced:Object.freeze({min:10,target:16,max:22})
+    novice:Object.freeze({min:4,target:8,max:12}),
+    intermediate:Object.freeze({min:6,target:10,max:16}),
+    advanced:Object.freeze({min:6,target:12,max:20})
 });
 // Volume relative to a building week, by phase.
 export const PHASE_VOLUME=Object.freeze({
-    foundation:.8,hypertrophy_accumulation:1,mixed_accumulation:.95,strength_accumulation:.8,
-    intensification:.7,peak:.55,maintenance:.65,recovery:.5
+    foundation:.8,hypertrophy_accumulation:1,mixed_accumulation:.95,strength_accumulation:.5,
+    intensification:.45,peak:.3,maintenance:.5,recovery:.4
 });
 const APPROACH=Object.freeze({minimalist:.75,balanced:1,high_volume:1.2});
 const PRIORITY=Object.freeze({maintenance:.65,normal:1,high:1.2,specialization:1.35,primary:1.45});
@@ -102,7 +102,9 @@ export function muscleRange(prefs,phase,muscle){
     // Front delts, abs, traps, forearms and neck get much of their work from
     // the big lifts, so they take a smaller direct range (as the engine).
     const small=SMALL_RANGE[muscle]??1;
-    const min=(pri==='maintenance'?band.min*.5:band.min)*small;
+    // A peak's accessories serve the main lifts: the small muscles, already
+    // trained by them, have no floor of their own there (Haiden's SekuFit plan).
+    const min=phase==='peak'&&Object.hasOwn(SMALL_RANGE,muscle)?0:(pri==='maintenance'?band.min*.5:band.min)*small;
     // The upper end is a recovery ceiling, not a phase target: only peak and
     // recovery weeks lower it.
     const ceiling=['peak','recovery'].includes(phase)?Math.max(p,.6):1;
@@ -171,9 +173,12 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         const engineShare=constrained?.coverageSharePermille;
         const limited=!!constrained;
         const share=!limited?1:Number.isFinite(engineShare)&&engineShare>0?engineShare/1000:have/need;
+        // A peak's test week is the main lifts' primer and nothing else
+        // (Haiden's SekuFit plan): no muscle minimum applies to it.
+        const primer=phase==='peak'&&training>0&&(w.sessions??[]).every(s=>(s.exercises??[]).every(e=>e.prescription?.role==='primary_strength'));
         for(const [m,range] of ranged){
             const got=dose[m]?.sets??0,min=limited?r1(range.min*share*FAIR_SHARE_SLACK):range.min;
-            if(got<min-.01)v(limited?'WEEK_MUSCLE_UNFAIR_SHARE':'WEEK_MUSCLE_LOW',{week,phase,muscle:m,sets:got,min,...(limited?{share:r1(share)}:{})});
+            if(!primer&&got<min-.01)v(limited?'WEEK_MUSCLE_UNFAIR_SHARE':'WEEK_MUSCLE_LOW',{week,phase,muscle:m,sets:got,min,...(limited?{share:r1(share)}:{})});
             // A taper (peak) cuts each muscle to at most three quarters of its
             // last building week (Bosquet et al. 2007: cut volume 40-60%,
             // keep intensity), or to the peak ceiling where that is higher.
@@ -194,7 +199,9 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         }
         // W4 balance
         const pushes=(dose.chest?.sets??0)+(dose.front_delts?.sets??0)*.5,pulls=(dose.back?.sets??0);
-        if(pulls>0&&pushes>0&&(pushes/pulls<LIMITS.pushPull[0]||pushes/pulls>LIMITS.pushPull[1]))
+        // A peak follows its main lifts (a bench peak presses more than it
+        // pulls), so the balance check is for building and lighter weeks.
+        if(phase!=='peak'&&pulls>0&&pushes>0&&(pushes/pulls<LIMITS.pushPull[0]||pushes/pulls>LIMITS.pushPull[1]))
             v('WEEK_PUSH_PULL_BALANCE',{week,push:r1(pushes),pull:r1(pulls)});
         const q=dose.quads?.sets??0,h=dose.hamstrings?.sets??0;
         if(q>0&&h>0&&(q/h<LIMITS.quadHam[0]||q/h>LIMITS.quadHam[1]))v('WEEK_QUAD_HAM_BALANCE',{week,quads:q,hamstrings:h});

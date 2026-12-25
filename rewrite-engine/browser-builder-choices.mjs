@@ -43,6 +43,20 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'texas',key:'texas-recovery',label:'Texas Method · recovery',sets:2,weeks:[1],dayType:'tx_recovery',group:'texas-v1'},
     {scheme:'texas',key:'texas-intensity',label:'Texas Method · intensity',sets:1,weeks:[1],dayType:'tx_intensity',group:'texas-v1'}
 ].map(x=>Object.freeze({...x,key:x.key??x.scheme,tier:x.tier??'t1',role:x.tier==='t2'?'secondary_strength':'primary_strength',weeks:Object.freeze(x.weeks)})));
+// A main lift's chosen sets are its ceiling (Priority 5, Normal 4): a
+// hypertrophy or general block runs it as 3 sets of moderate reps, a strength
+// block at 3 top sets on its heavy day (the engine adds two back-off sets of
+// a close variation) and its full count on a second exposure, a peak at 3
+// in its first week and 2 after (Haiden's SekuFit plan, Dec 25 2026).
+// Named strength methods (SBD Power, Academy Prep, Strength Full Body,
+// Texas) keep their own reviewed main-lift dose.
+export const PLAIN_MAIN_LIFT_SPLITS=Object.freeze(['full_body','upper_lower','ppl','ulppl','pplul','hybrid','phul','phat','bro','arnold','ppla','ula','torso_limbs','custom']);
+export function mainLiftPhaseSets(sets,phase,role='primary_strength',split=null){
+    if(split!==null&&!PLAIN_MAIN_LIFT_SPLITS.includes(split))
+        return phase==='peak'?Math.min(2,sets):['strength_accumulation','intensification'].includes(phase)?sets:Math.min(3,sets);
+    return phase==='peak'?Math.min(3,sets):['strength_accumulation','intensification'].includes(phase)?
+        (role==='primary_strength'?Math.min(3,sets):sets):Math.min(3,sets);
+}
 export function builderPercentageOption(spec){
     return spec&&BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===spec.scheme&&x.tier===spec.tier&&x.stage===spec.stage&&x.dayType===spec.dayType);
 }
@@ -340,7 +354,13 @@ export function normalizeBuilderChoices(q){
             anchors:q.anchors.map(a=>{
                 const {percentageStages,...base}=a;
                 if(percentageStages){const stage=percentageStages[i];return {...base,sets:base.percentage.tier==='t2'?3:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}
-                return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
+                // A main lift's sets are its ceiling (Priority 5, Normal 4), not
+                // where every block starts: hypertrophy blocks run it as 3 sets of
+                // moderate reps, strength blocks at 3 top sets plus back-offs on
+                // the heavy day and its full count on a second exposure, a peak
+                // at 2 (Haiden's SekuFit plan, Dec 25 2026).
+                if(base.percentage!==undefined)return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
+                return {...base,sets:mainLiftPhaseSets(a.sets,p.phase,a.role??'primary_strength',q.split)};
             })}))};
     let configuration;
     if(q.operation==='create_continuous'){

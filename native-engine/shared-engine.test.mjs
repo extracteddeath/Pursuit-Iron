@@ -789,7 +789,8 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     assert.equal((await ask('createPlanFromChoices',q)).status,'transaction_committed');
     const made=await ask('planWeeks'),days=x=>x.weeks.map(w=>w.days.map(d=>[d.title,d.sets,d.minutes,d.preview]));
     assert.deepEqual(days(p),days(made),'the program created is the one previewed');
-    const exerciseId=(await ask('read')).view.nextSession.session.exercises.find(e=>/db_|dumbbell/.test(e.exerciseId)).exerciseId;
+    const first=(await ask('read')).view.nextSession.session.exercises;
+    const exerciseId=(first.find(e=>/db_|dumbbell/.test(e.exerciseId))??first.find(e=>e.prescription.loadingMode!=='bodyweight')).exerciseId;
     assert.deepEqual((await ask('setRecords',{exerciseId,set:{load:50,reps:8}})).records,[],'nothing to beat yet');
     const train=async load=>{const x=(await ask('read')).view.nextSession.session.exercises;
         const r=await ask('recordWorkout',{exercises:x.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:e.prescription.loadingMode==='bodyweight'?0:load,reps:e.prescription.loadingMode==='bodyweight'?e.prescription.reps[1]:8,rir:2}))}))});assert.equal(r.status,'workout_recorded',JSON.stringify(r));};
@@ -816,7 +817,8 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     assert.equal(asked.status,'builder_request_ready',JSON.stringify(asked).slice(0,300));
     assert.deepEqual(asked.choices,webRequest(draft),'the host sends exactly the web builder\'s request');
     assert.deepEqual(asked.choices.phases,[{phase:'hypertrophy_accumulation',weeks:4},{phase:'recovery',weeks:1},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve'}]);
-    assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance'});
+    // A priority bench brings chest into focus too (Haiden's SekuFit plan).
+    assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance',chest:'high'});
     assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',5],['inc-bb-bench',4]]);
     const made=(await host.call('createPlanFromDraft',draft)).result;
     assert.equal(made.status,'transaction_committed',JSON.stringify(made).slice(0,300));

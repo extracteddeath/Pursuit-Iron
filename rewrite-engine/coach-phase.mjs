@@ -253,7 +253,10 @@ export function auditCoachPhase(weeks,selection,previous){
             !rows.some(r=>r.dayId===a.dayId&&r.exerciseId===a.exerciseId&&r.role===a.role&&
                 r.sets===(peak?Math.max(1,Math.ceil(a.sets*.67)):a.sets))))
             return refuse('PHASE_STRENGTH_EXPOSURE_CHANGED',w.absoluteWeek);
-        if(sets*100<previousSets*(peak?45:65))return refuse('PHASE_PRODUCTIVE_DOSE_COLLAPSE',w.absoluteWeek);
+        // The same floors the constructor keeps between blocks: a strength
+        // block keeps at least half of the last week's sets, a peak 30%
+        // (automatic-intent minimumPreviousSetRatioPermille).
+        if(sets*100<previousSets*(peak?30:50))return refuse('PHASE_PRODUCTIVE_DOSE_COLLAPSE',w.absoluteWeek);
         if(peak&&((last!==null&&sets>last)||sets>=previousSets))return refuse('PEAK_TAPER_NOT_PROGRESSIVE',w.absoluteWeek);
         last=sets;previousWeek=w;
     }

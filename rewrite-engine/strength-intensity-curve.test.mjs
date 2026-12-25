@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileStrengthCurve} from './strength-intensity-curve.mjs';
+import {compileStrengthCurve,validStrengthCurve} from './strength-intensity-curve.mjs';
 import {compileTopBackoff,validStrengthScheme} from './strength-scheme.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
@@ -13,14 +13,20 @@ test('weekly strength and peak curves prescribe explicit rep/effort targets with
     const strength=Array.from({length:5},(_,i)=>make('strength_accumulation',i+1,5,'s'));
     const peak=Array.from({length:3},(_,i)=>make('peak',i+1,3,'p',2));
     assert.deepEqual(strength.map(s=>s.curve.topReps),[5,5,4,4,3]);
-    assert.deepEqual(peak.map(s=>s.curve.topReps),[2,1,1]);
-    assert.deepEqual(peak.map(s=>s.curve.topRir),[2,2,4]);
+    assert.deepEqual(peak.map(s=>s.curve.topReps),[3,2,2]);
+    assert.deepEqual(peak.map(s=>s.curve.topRir),[2,1,9]);
     assert.equal(peak[2].curve.stage,'taper');
     assert.ok([...strength,...peak].every(validStrengthScheme));
     assert.equal(strength[0].rows.length,3);
     const invalid=structuredClone(peak[1]);invalid.curve.topRir=0;
     assert.equal(validStrengthScheme(invalid),false);
     assert.equal(compileStrengthCurve({phase:'peak',week:4,weeks:3,blockId:'p'}),null);
+    // A deadlift's test-week primer is singles with ten in reserve (2 x 1 at about 73%).
+    const single=compileStrengthCurve({phase:'peak',week:3,weeks:3,blockId:'p',taperReps:1});
+    assert.deepEqual([single.topReps,single.topRir,single.stage,single.taperReps],[1,10,'taper',1]);
+    assert.equal(compileStrengthCurve({phase:'peak',week:2,weeks:3,blockId:'p',taperReps:1}).topReps,2,'only the test week');
+    assert.ok(validStrengthCurve(single,'peak'));
+    assert.equal(compileStrengthCurve({phase:'strength_accumulation',week:1,weeks:3,blockId:'s',taperReps:1}),null);
 });
 test('actual eight-week issued journey intensifies then tapers with exact-target simulated performance and fixed roster',()=>{
     const schemes=[...Array.from({length:5},(_,i)=>make('strength_accumulation',i+1,5,'s')),
@@ -55,14 +61,16 @@ test('actual eight-week issued journey intensifies then tapers with exact-target
             load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
         apply('finish');
     }
+    console.log('STRENGTH_CURVE_JOURNEY',JSON.stringify(trace));
     assert.ok(trace[4].load>trace[0].load);
-    assert.ok(trace[6].load>trace[4].load);
+    // The peak's heaviest week is at least the strength block's last load,
+    // for fewer reps (3 then 2 reps, Haiden's SekuFit plan).
+    assert.ok(trace[6].load>=trace[4].load&&trace[6].reps<trace[4].reps);
     assert.ok(trace[7].load<trace[6].load);
     assert.equal(trace[7].reason,'PEAK_TAPER_REDUCED_DEMAND');
     for(let i=1;i<trace.length;i++)assert.ok(trace[i].demand<=trace[i-1].demand+.001);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
     assert.equal(w.coachingReceipts.length,8);
-    console.log('STRENGTH_CURVE_JOURNEY',JSON.stringify(trace));
 });
 
 test('extended absence preserves top/backoff roles and straight curve targets through actual replay and resumed issuance',()=>{
@@ -117,7 +125,8 @@ test('extended absence preserves top/backoff roles and straight curve targets th
         invalid.exercises[0].interruptionReturn.targets[0].load=225;
         assert.equal(issueWorkout(invalid).reason,'INVALID_INTERRUPTION_RETURN_ISSUANCE');
         const returned=finish(issued,1);
-        assert.deepEqual(returned,style==='top_backoff'?[[200,4,3],[180,5,4],[180,5,4]]:[[190,4,3],[190,4,3],[190,4,3]]);
+        // A strength block's top sets reach RIR 1 by its end (3, 2, 1 over three weeks).
+        assert.deepEqual(returned,style==='top_backoff'?[[200,4,2],[180,5,3],[180,5,3]]:[[190,4,2],[190,4,2],[190,4,2]]);
         assert.deepEqual(w.coachingReceipts[0],before.coachingReceipts[0]);
         assert.equal(w.coachingReceipts[1].plannedWorkingSets,3);
         assert.ok(w.coachingReceipts[1].interruptionReturn);
@@ -264,8 +273,10 @@ for(const style of ['light_curve','default'])test(style+' peak exposure and redu
         assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
         apply('finish');
     }
-    assert.equal(trace[1].primary.rir,style==='default'?2:4);
-    assert.equal(trace[2].primary.rir,4);
+    // Peak week 2 runs RIR 1, a light exposure one RIR easier (Dec 25 2026 rules).
+    assert.equal(trace[1].primary.rir,2);
+    // A curve's test week is a primer: reps plus reserve of eleven (Dec 25 2026).
+    assert.equal(trace[2].primary.rir,style==='default'?4:10,'a light exposure primes with ten in reserve');
     if(style==='light_curve')assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
     assert.ok(trace[2].primary.load<=trace[1].primary.load);
     assert.equal(trace[2].accessory.rir,4);
@@ -277,7 +288,7 @@ for(const style of ['light_curve','default'])test(style+' peak exposure and redu
     const source=trace[1].primary;
     const expected=Math.floor(Math.min(source.load,source.load*(30+source.reps+source.rir)/(30+5+3))/5)*5;
     assert.equal(trace[3].primary.load,expected);
-    if(style==='light_curve')assert.ok(trace[3].primary.load>trace[2].primary.load);
+    if(style==='light_curve')assert.ok(trace[3].primary.load>=trace[2].primary.load);
     assert.equal(trace[3].accessory.load,trace[1].accessory.load);
     assert.equal(trace[3].accessory.rir,2);
     assert.equal(trace[3].accessory.sets,3);

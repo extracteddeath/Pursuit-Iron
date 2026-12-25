@@ -103,6 +103,16 @@ object EngineBuilder {
    * week after each block" is one recovery week; a block already followed by the
    * lifter's own recovery block gets no second one.
    */
+  /** The blocks the engine is asked for, in order, as the review's roadmap shows them; null when the goal and length say it all. */
+  fun roadmap(draft: BuilderDraft): List<BuilderBlock>? = blocks(draft)
+
+  /** A block's name, as the web's cycle editor calls it. */
+  fun blockName(phase: String) = when (phase) {
+    "foundation" -> "Foundation"; "hypertrophy_accumulation" -> "Hypertrophy"; "mixed_accumulation" -> "Mixed"
+    "strength_accumulation" -> "Strength"; "intensification" -> "Intensification"; "peak" -> "Peak"; "maintenance" -> "Maintain"
+    RECOVERY -> "Recovery"; else -> phase.replace('_', ' ').replaceFirstChar { it.uppercase() }
+  }
+
   private fun blocks(draft: BuilderDraft): List<BuilderBlock>? {
     val c = draft.constraints
     val single = listOf(goalPhase(draft.goal) to c.blockWeeks.coerceIn(1, 104))

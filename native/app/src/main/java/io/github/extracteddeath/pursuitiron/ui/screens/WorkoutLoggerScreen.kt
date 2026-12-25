@@ -1523,7 +1523,7 @@ private fun WorkoutLoggerBody(
             if (isActive) {
                 val resolvedBarWeight = ProgressionEngine.resolveBarWeightLbs(activeExercise, uiState.activeGym.barWeights)
                 val recordProfile = uiState.recordFor(activeExercise)
-                val askEngine = uiState.isEngineLift(activeExercise) || activeExercise.addedAs != null
+                val askEngine = uiState.isEngineLift(activeExercise) || activeExercise.addedAs != null || uiState.isQuickLift(activeExercise)
                 val engineRecord by androidx.compose.runtime.produceState<String?>(null, set.id, set.load, set.reps, askEngine) {
                     value = null
                     if (askEngine) { kotlinx.coroutines.delay(400); value = liveRecord(activeExercise, set) }

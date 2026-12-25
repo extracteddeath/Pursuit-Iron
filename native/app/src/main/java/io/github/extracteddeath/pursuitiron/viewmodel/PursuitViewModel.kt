@@ -397,9 +397,6 @@ data class PursuitUiState(
         ),
     )
 
-    val builderPreviewProgram: TrainingProgram
-        get() = ProgramCatalog.generateProgram(builderDraft, id = "preview")
-
     val rollingBodyweightAvg: Float
         get() = if (bodyweightHistory.isEmpty()) bodyweightLbs.toFloat()
         else bodyweightHistory.takeLast(7).map { it.weightLbs }.average().toFloat()
@@ -855,7 +852,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }.getOrDefault(emptyList())
     }
 
-    /** The record the open set would be with the weight and reps entered, or null. Asked in the engine's workout only. */
+    /** The record the open set would be with the weight and reps entered, or null. Asked in a workout the engine holds only. */
     suspend fun liveRecord(exercise: WorkoutExercise, set: io.github.extracteddeath.pursuitiron.model.ExerciseSet): String? = withContext(Dispatchers.Default) {
         if (set.load <= 0 || set.reps <= 0) return@withContext null
         val best = engineRecords(exercise, set).mapNotNull { io.github.extracteddeath.pursuitiron.engine.EngineHistory.recordTypes[it.metric] }
@@ -2439,6 +2436,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         allowSupersets: Boolean,
         deloadAtEnd: Boolean,
     ) {
+        // A program the engine built is rebuilt by the engine from these settings,
+        // as the web rebuilds one; the phone's own rebuild is only for one it holds alone.
+        val before = _uiState.value
+        val enginePlan = before.enginePlans[before.activeProgramId]
+        if (enginePlan != null && programLocked()) return
         val prevPrograms = _uiState.value.savedPrograms
         val prevDrafts = _uiState.value.programDayDrafts
         val prevSelectedWeek = _uiState.value.selectedWeek
@@ -2538,15 +2540,25 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 programDirty = false,
             )
         }
-        postNotice("Program settings saved & rebuilt", "Undo") {
+        val undo = {
             _uiState.update {
                 it.copy(
                     savedPrograms = prevPrograms,
                     programDayDrafts = prevDrafts,
                     selectedWeek = prevSelectedWeek,
+                    enginePlans = if (enginePlan != null) it.enginePlans + (before.activeProgramId to enginePlan) else it.enginePlans,
                 )
             }
+            // The engine's program before the change is still in its library: it becomes the program again.
+            if (enginePlan != null) viewModelScope.launch(Dispatchers.Default) {
+                runCatching { engine().selectPlan(enginePlan) }
+                refreshEngineToday()
+            }
+            Unit
         }
+        val now = _uiState.value
+        if (enginePlan != null) linkEngineProgram(now.activeProgramId, ProgramCatalog.draftOf(now.activeProgram), "Rebuilt ${now.activeProgram.name} with the new settings", undo)
+        else postNotice("Program settings saved & rebuilt", "Undo", undo)
     }
 
     // Gyms & Plate Inventory
@@ -3255,7 +3267,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // A record needs an earlier workout to beat: a lift's first workout only sets the mark.
             val hasPast = WorkoutHistory.hasLift(s.workoutHistory, catId)
             // In the engine's workout the engine names the records, as its recap will.
-            val engineRecords = (s.isEngineLift(ex) || ex.addedAs != null) && s.enginePlans[s.activeProgramId] == s.engineWorkoutPlanId
+            val engineRecords = (s.isEngineLift(ex) || ex.addedAs != null) && s.enginePlans[s.activeProgramId] == s.engineWorkoutPlanId || s.isQuickLift(ex)
             var nextProfiles = s.recordProfiles
             var reopened = false
             var nextEvents = s.prEvents

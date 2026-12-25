@@ -36,7 +36,10 @@ test('a fixed cycle may end with a one-week peak, and its peak week starts',{tim
         assert.equal(r.status,'workout_recorded',n+' '+JSON.stringify(r).slice(0,300));
     }
     const s=await call('read');
-    assert.equal(s.view.nextSession.session.exercises.some(x=>x.prescription.strengthScheme?.phase==='peak'||x.prescription.phase==='peak'),true);
+    // The peak is a full-body week whose main lift runs straight sets
+    // (Haiden's SekuFit plan, Dec 25 2026).
+    assert.equal(s.view.nextSession.session.intent,'full');
+    assert.ok(s.view.nextSession.session.exercises.some(x=>x.exerciseId==='barbell_bench'&&x.prescription.role==='primary_strength'));
     const start=await call('reviewStart',{workspaceRevision:s.workspaceRevision,calibrations:[]});
     assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,400));
 });

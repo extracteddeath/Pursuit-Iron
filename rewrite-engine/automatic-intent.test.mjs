@@ -157,7 +157,8 @@ test('top/backoff style preserves full 18-week high-volume cycle dose, roster an
     }
     const benchCurve=w=>getRows(w).find(e=>e.exerciseId==='barbell_bench').prescription.strengthScheme.curve;
     assert.deepEqual(weeks.slice(10,15).map(w=>benchCurve(w).topReps),[5,5,4,4,3]);
-    assert.deepEqual(weeks.slice(15).map(w=>benchCurve(w).topReps),[2,1,1]);
+    // A peak's top sets run 3 then 2 reps (Haiden's SekuFit plan, Dec 25 2026).
+    assert.deepEqual(weeks.slice(15).map(w=>benchCurve(w).topReps),[3,2,2]);
     assert.equal(benchCurve(weeks.at(-1)).stage,'taper');
     const focused=['chest','triceps','biceps','traps','forearms'];
     const exit=weeks[9],entry=weeks[10];
@@ -176,8 +177,8 @@ test('straight-curve option preserves full high-volume cycle dose and honors exp
     const getRows=w=>w.sessions.flatMap(s=>s.exercises);
     const weeks=result.proposal.weeks,bench=w=>getRows(w).find(e=>e.slotId==='mon:barbell_bench').prescription;
     assert.deepEqual(weeks.slice(10,15).map(w=>bench(w).reps[0]),[5,5,4,4,3]);
-    assert.deepEqual(weeks.slice(15).map(w=>bench(w).reps[0]),[2,1,1]);
-    assert.deepEqual(weeks.slice(15).map(w=>bench(w).rir),[2,2,4]);
+    assert.deepEqual(weeks.slice(15).map(w=>bench(w).reps[0]),[3,2,2]);
+    assert.deepEqual(weeks.slice(15).map(w=>bench(w).rir),[2,1,4]);
     for(const [i,w] of weeks.entries()){
         assert.equal(w.audit.status,'pass');
         assert.deepEqual(getRows(w).map(e=>[e.slotId,e.sets]),getRows(baseline.proposal.weeks[i]).map(e=>[e.slotId,e.sets]));

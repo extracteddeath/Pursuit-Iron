@@ -415,6 +415,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 delete prescription.repFlex;
             }else if(visit.exposure!==undefined)return {status:'unresolved',reason:'EXPOSURE_CURVE_UNAVAILABLE',optionId:row.optionId};
         }
+        // A back-off variation stays a little short of the top sets' effort
+        // (RIR 2-3 as they reach RIR 1; Haiden's SekuFit plan).
+        if(visit.backoffOf!==undefined)prescription.rir=Math.max(2,prescription.rir);
         if(visit.strengthStyle==='top_backoff'){
             const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,
                 experience:visit.strengthExperience,week,weeks,blockId});

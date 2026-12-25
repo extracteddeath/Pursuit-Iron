@@ -304,7 +304,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 // deload it never asks for more than the ordinary preferred
                 // dose, so the taper is not held at the raised level.
                 const productive=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
-                const referenceMinimum=Math.min(Math.ceil(previous*requirement.permille/1000),
+                // A builder strength block holds its first week's focused dose
+                // (a block does not drop volume week to week); the share applies
+                // where the block begins.
+                const permille=policy.varyExercises===true&&index>0&&['strength_accumulation','intensification'].includes(block.phase)?1000:requirement.permille;
+                const referenceMinimum=Math.min(Math.ceil(previous*permille/1000),
                     Number.isInteger(target.basePreferred)&&!productive?Math.max(target.min,target.basePreferred):Infinity);
                 const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 if(minimum>target.max)

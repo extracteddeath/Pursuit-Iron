@@ -48,11 +48,16 @@ export function measureProgramming(weeks,{catalog,focus=[],intents,maximumMinute
             frequency[m]=w.days.filter(d=>d.exercises.some(e=>directRegion(defs.get(e.id),m))).length;
         }
         const anchors=anchorsByPhase[w.phase]??[];
-        const missingAnchors=anchors.filter(a=>!w.days[a.day]?.exercises.some(e=>e.id===a.id&&e.role?.endsWith('_strength')&&e.sets>=a.minimumSets));
+        // A peak runs its main lifts at their first-week count, then two sets
+        // (Haiden's SekuFit plan, Dec 25 2026), on full-body days.
+        let peakWeek=0;for(let k=i-1;k>=0&&weeks[k].phase==='peak';k--)peakWeek++;
+        const fullPeak=w.phase==='peak'&&w.days.length>=4&&w.days.every(d=>d.intent==='full');
+        const minimum=a=>w.phase==='peak'&&peakWeek>0?Math.min(a.minimumSets,2):a.minimumSets;
+        const missingAnchors=anchors.filter(a=>!w.days[a.day]?.exercises.some(e=>e.id===a.id&&e.role?.endsWith('_strength')&&e.sets>=minimum(a)));
         const keys=unique(w.days.flatMap((d,j)=>d.exercises.map(e=>JSON.stringify([j,e.id]))));
         const previous=i?weeks[i-1]:null,old=previous?unique(previous.days.flatMap((d,j)=>d.exercises.map(e=>JSON.stringify([j,e.id])))):[];
         return {week:i+1,phase:w.phase,workingSets,direct,fractional,frequency,days,missingAnchors,
-            scheduleMatches:JSON.stringify(days.map(d=>d.intent))===JSON.stringify(intents),
+            scheduleMatches:fullPeak||JSON.stringify(days.map(d=>d.intent))===JSON.stringify(intents),
             largestDayShare:ratio(Math.max(...days.map(d=>d.sets)),workingSets),
             daySetSpread:Math.max(...days.map(d=>d.sets))-Math.min(...days.map(d=>d.sets)),
             retainedVisits:previous?keys.filter(k=>old.includes(k)).length:null,

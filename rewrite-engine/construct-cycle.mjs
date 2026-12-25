@@ -131,6 +131,12 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
 // trace of them, so a swap, an added set or an added lift the lifter chooses
 // mid-week isn't held to them; every other limit still applies.
 const CONSTRUCTION_WINDOW=/^(window\.)?(session|pattern)-/;
+// A peak's test week keeps only its main-lift days, in the block's order.
+function primerDays(order,kept){
+    let i=0;
+    for(const d of kept){while(i<order.length&&JSON.stringify(order[i])!==JSON.stringify(d))i++;if(i===order.length)return false;i++;}
+    return kept.length>0&&kept.length<=order.length;
+}
 export function constructCycle(input,options={}){
     const steady=constructCycleOnce(input,options,true);
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
@@ -195,7 +201,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 if(JSON.stringify(expected.map(d=>[d.id,d.intent]))!==thisOrder||policy.retainPreviousVisits===true)
                     return fail('INVALID_ALTERNATING_UPPER_LOWER_WEEK',where,completed);
                 previousVisits=parityVisits.get(index%2)??null;
-            }else if(dayOrder!==null&&thisOrder!==dayOrder)
+            }else if(dayOrder!==null&&thisOrder!==dayOrder&&!(policy.terminalPrimer===true&&block.phase==='peak'&&
+                index===block.weeks.length-1&&primerDays(JSON.parse(dayOrder),JSON.parse(thisOrder))))
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
             // Recovery is a temporary workload, not a new productive dose baseline.

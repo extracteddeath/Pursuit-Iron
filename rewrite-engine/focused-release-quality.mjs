@@ -81,7 +81,7 @@ for(const minutes of durations){
     const q=measureProgramming(weeks,{catalog:EXERCISES,focus:focused,intents:days.map(d=>d.intent),
         maximumMinutes:minutes,barbellCap:2,excluded:input.excludedExerciseIds,equipment:input.equipment,
         eligible:catalogExerciseEligible,anchorsByPhase:Object.fromEntries(input.phases.map(p=>[p.phase,p.anchors.map(a=>({
-            day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))});
+            day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets,role:a.role??'primary_strength'}))]))});
     const prescriptions=measurePrescriptions(weeks,EXERCISES),issues=inOrder?[]:[{kind:'dayOrderChangedProgramming'}];
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
         'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])

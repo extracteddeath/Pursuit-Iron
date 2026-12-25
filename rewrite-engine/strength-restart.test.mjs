@@ -45,10 +45,12 @@ test('a skipped or off-weight back-off set lets the next strength session start,
             equipment:GYM.equipment,musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,
             includeWarmups:false,automaticPairing:'none',strengthStyle:'top_backoff',split:'full_body',count:3,
             phases:[{phase:'strength_accumulation',weeks:3}],
-            anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:4,role:'primary_strength'}],excludedExerciseIds:[]});
+            // Without a paused bench the heavy day keeps a top set and back-offs
+            // of its own (3 sets in a strength block; Haiden's SekuFit plan).
+            anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:4,role:'primary_strength'}],excludedExerciseIds:['paused_bench','pause-bench']});
         const first=await logNext(call,ex=>{
             const bench=ex.find(e=>e.slotId==='d1:barbell_bench');
-            if(variant==='skipped')bench.sets[3]={skipped:true};
+            if(variant==='skipped')bench.sets[2]={skipped:true};
             else for(const s of bench.sets)s.load=135;
         });
         assert.equal(first.result.status,'workout_recorded',JSON.stringify(first.result));
@@ -57,7 +59,7 @@ test('a skipped or off-weight back-off set lets the next strength session start,
         assert.equal(start.status,'workout_start_review',variant+' '+JSON.stringify(start).slice(0,500));
         await call('acceptStart',{});
         const rows=(await call('read')).view.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId==='d1:barbell_bench');
-        assert.deepEqual(rows.map(r=>r.target.load),[135,120,120,120],variant);
+        assert.deepEqual(rows.map(r=>r.target.load),[135,120,120],variant);
     }
 });
 

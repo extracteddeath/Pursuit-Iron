@@ -817,7 +817,8 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     assert.equal(asked.status,'builder_request_ready',JSON.stringify(asked).slice(0,300));
     assert.deepEqual(asked.choices,webRequest(draft),'the host sends exactly the web builder\'s request');
     assert.deepEqual(asked.choices.phases,[{phase:'hypertrophy_accumulation',weeks:4},{phase:'recovery',weeks:1},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve'}]);
-    assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance'});
+    // A priority bench brings chest into focus too (Haiden's SekuFit plan).
+    assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance',chest:'high'});
     assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',5],['inc-bb-bench',4]]);
     const made=(await host.call('createPlanFromDraft',draft)).result;
     assert.equal(made.status,'transaction_committed',JSON.stringify(made).slice(0,300));

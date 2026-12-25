@@ -86,11 +86,11 @@ test('actual separate heavy, moderate and light sessions provide optional guard 
     const original=startScheduledWorkout(advisory,req),limited=startScheduledWorkout(w,req);
     assert.equal(original.status,'training_ready',JSON.stringify(original));
     assert.equal(limited.status,'training_ready',JSON.stringify(limited));
-    assert.equal(original.workspace.activeWorkout.rows[0].target.load,240);
+    assert.equal(original.workspace.activeWorkout.rows[0].target.load,245);
     assert.equal(limited.workspace.activeWorkout.rows[0].target.load,230);
     assert.equal(limited.reviews[0].reason,'SHARED_STRENGTH_LIMITED_INCREASE');
     assert.equal(limited.reviews[0].referenceId,w.coachingReceipts[0].receiptId);
     assert.deepEqual(limited.workspace.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     assert.equal(limited.workspace.activeWorkout.rows.length,3);
-    console.log('SHARED_STRENGTH_JOURNEY',JSON.stringify({original:240,guarded:230,own:225,peers:limited.reviews[0].sharedStrength}));
+    console.log('SHARED_STRENGTH_JOURNEY',JSON.stringify({original:245,guarded:230,own:225,peers:limited.reviews[0].sharedStrength}));
 });

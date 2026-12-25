@@ -1233,7 +1233,12 @@ private fun MainTabHost(
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
                 onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },
-                onOpenProgramEditor = { viewModel.openOverlay(ActiveOverlay.ProgramEditor) },
+                // A program the engine holds is changed in the engine, as on the web (Change anything);
+                // the phone's own editor only ever changed the phone's copy.
+                onOpenProgramEditor = {
+                    if (uiState.activeProgramId in uiState.enginePlans) viewModel.openHandProgram(edit = true)
+                    else viewModel.openOverlay(ActiveOverlay.ProgramEditor)
+                },
                 onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                 onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
                 onOpenProgramBuilder = { viewModel.openNewProgramBuilder() },

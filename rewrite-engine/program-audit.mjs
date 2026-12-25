@@ -102,7 +102,9 @@ export function muscleRange(prefs,phase,muscle){
     // Front delts, abs, traps, forearms and neck get much of their work from
     // the big lifts, so they take a smaller direct range (as the engine).
     const small=SMALL_RANGE[muscle]??1;
-    const min=(pri==='maintenance'?band.min*.5:band.min)*small;
+    // A peak's accessories serve the main lifts: the small muscles, already
+    // trained by them, have no floor of their own there (Haiden's SekuFit plan).
+    const min=phase==='peak'&&Object.hasOwn(SMALL_RANGE,muscle)?0:(pri==='maintenance'?band.min*.5:band.min)*small;
     // The upper end is a recovery ceiling, not a phase target: only peak and
     // recovery weeks lower it.
     const ceiling=['peak','recovery'].includes(phase)?Math.max(p,.6):1;

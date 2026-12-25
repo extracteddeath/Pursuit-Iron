@@ -48,6 +48,17 @@ export const builderDraftExclusions=(draft,own=draft.adv?.excludedExerciseIds)=>
 export const builderCycleDefaults=draft=>draft.state?BUILDER_CYCLES[draft.state.goal].map(([phase,weeks])=>({phase,weeks:advanced(draft).blockWeeks??weeks,deload:false})):null;
 const named=split=>methodPolicyForSplit(split).mode==='pursuit_interpretation';
 
+// A Priority main lift also brings its main muscle into focus (bench the
+// chest, squat the quads, deadlift the hamstrings), unless the athlete set
+// that muscle themselves: Haiden's SekuFit plan, with bench as its priority
+// lift, starts chest at 11 direct sets against 6 to 8 for other muscles.
+const PRIORITY_LIFT_MUSCLE=Object.freeze({bench:'chest',squat:'quads',deadlift:'hamstrings'});
+export function builderMusclePriorities(mus,lifts){
+    const out=Object.fromEntries(Object.entries(mus??{}).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance']));
+    for(const [lift,m] of Object.entries(PRIORITY_LIFT_MUSCLE))
+        if(lifts?.[lift]?.on&&lifts[lift].imp==='priority'&&!Object.hasOwn(out,m))out[m]='high';
+    return out;
+}
 export function builderRequest(draft){
     const S=draft.state,A=advanced(draft);
     const rotate=S.kind===2&&S.goal>0&&A.rotate===true;
@@ -61,7 +72,7 @@ export function builderRequest(draft){
         ...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
         equipment:builderDraftEquipment(draft),
-        musclePriorities:Object.fromEntries(Object.entries(S.mus??{}).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance'])),
+        musclePriorities:builderMusclePriorities(S.mus,effectiveBuilderLifts(draft)),
         spreadSessions:A.spreadSessions,forearmsOnLower:A.forearmsOnLower,allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,
         allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
         automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,

@@ -456,3 +456,9 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 - Status changes: upper_lower:4:90 moves from constrained review to standard; nothing moves the other way. Totals are 64 standard, 5 constrained, 1 unresolved (full_body:3:40, still refused, with a new refusal hash).
 - Week-1 working sets fall in 55 of 69 generated cases (they now start near MEV and ramp). The first strength week keeps a median 69% of the last hypertrophy week (56% to 102%); the last peak week keeps a median 36%. ulppl:5:90 goes from 165 flat to 126, 136, 144, 156 in hypertrophy, 97 in strength and 57, 46, 44 in the peak.
 - focused-prescription-baseline.json and focused-review-disposition.json were rewritten from those outputs and the inventory counts in focused-release-quality.mjs are 64 / 6 (5 constrained, 1 unresolved). The strict gate is unchanged.
+
+## SekuFit block rules baseline re-freeze (2026-12-25, later)
+
+- The owner approved the rest of the SekuFit plan's block structure: strength blocks follow each main lift's top sets with two back-off sets of a paused or tempo variation (on days of more than an hour with room under the barbell cap), the strength curve's top sets run RIR 3 to 1, second exposures keep the heavy day's effort, strength days are no longer padded to the session range and hold their dose through the block, and builder peaks run main lifts at three sets then two (top reps 3 then 2, RIR 2 then 1). Builder peaks on four or more non-full-body days become full-body days of a main lift and two two-set accessories.
+- The programming-quality measure counts a full-body peak week as matching the plan's schedule and expects the peak's later weeks at two main-lift sets.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.

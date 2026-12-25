@@ -2856,22 +2856,20 @@ test('automatic four-day Upper Lower actual renewal and saved future draft resta
 });
 
 
-// The cp5 workspace is a frozen, UI-owned export made under the engine's
-// earlier volume and effort rules. Re-deriving its pending draft under the
-// Dec 25 2026 rules (Haiden's SekuFit plan) gives a different plan, so the
-// exact replay can't match until the UI side regenerates the export.
-test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate draft-preserving original round restart',
-    {skip:'frozen cp5 export predates the Dec 25 2026 programming rules; regenerate it from the UI app'},async()=>{
+// The shared cp5 export, remade by the engine from the choices the UI's
+// export recorded (export-fixture.mjs cp5 block2_draft) under the Dec 25
+// 2026 programming rules (Haiden's SekuFit plan).
+test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate draft-preserving original round restart',async()=>{
     const {readFile}=await import('node:fs/promises');
     const {gunzipSync}=await import('node:zlib');
     const fixture=JSON.parse(gunzipSync(await readFile(new URL('../ui-next/shared-fixtures/cp5-block2_draft.json.gz',import.meta.url))).toString('utf8'));
     assert.equal(fixture.synthetic,true);
-    assert.equal(fixture.workspaceFingerprint,'a911f16162da62c5c1e0f5d7eaf42150ccc9d11389d7aaa100fde0f5e1920f06');
+    assert.equal(fixture.workspaceFingerprint,'fe775e452b2cee93776b917967a2fe17d0e0c267034c7daf77afb108e6fd419f');
     let w=structuredClone(fixture.workspace),serial=0;
     assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
     const before=structuredClone(w),source=w.plans.find(p=>p.id===fixture.selectedPlanId);
-    assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,122);
-    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[80,86,89,91,80,86,89,91]);
+    assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,104);
+    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[72,75,80,82,78,81,85,88]);
     assert.equal(source.weeks[4].coachPhaseDecision.fromPhase,'hypertrophy_accumulation');
     assert.equal(source.weeks[4].coachPhaseDecision.nextPhase,'hypertrophy_accumulation');
     assert.deepEqual(source.futureBlockIntent.before,{minutes:75,excludedExerciseIds:[]});

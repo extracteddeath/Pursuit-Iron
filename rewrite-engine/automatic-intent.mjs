@@ -526,6 +526,41 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);if(row.pairedGroup)anchorLines.add(JSON.stringify([day.id,row.pairedGroup]));
     }
+    // Builder strength blocks: a main lift's heavy day follows its top sets
+    // with two back-off sets of a close variation about a tenth lighter (a
+    // paused bench after bench, a paused or tempo squat after squat, a paused
+    // deadlift after deadlift), as Haiden's SekuFit plan and common
+    // strength programming do (Nippard, Pak): more practice at a lighter
+    // load without more heavy sets. The main lift then runs straight sets.
+    // Only a reviewed barbell variation of the same movement that the day's
+    // equipment allows; none, and the heavy day keeps its top sets alone.
+    if(budgeted&&FULL_PEAK_SPLITS.includes(input.split)&&['strength_accumulation','intensification'].includes(phase.phase)&&phase.weeks>=2&&input.athlete.experience!=='novice'){
+        for(const a of phase.anchors){
+            const main=byId.get(a.exerciseId),day=byDay.get(a.dayId),anchorRow=exact.get(a.dayId+':'+a.exerciseId);
+            // Only a day of more than an hour has room for the extra barbell setup,
+            // and only within the day's barbell cap.
+            if(!(day?.maximumSeconds>3600))continue;
+            if([...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length>=(day.maxBarbellVisits??Infinity))continue;
+            if(!anchorRow||(a.role??'primary_strength')!=='primary_strength'||a.percentage!==undefined||a.exposure!==undefined&&a.exposure!=='heavy')continue;
+            const lift=Object.entries(main.liftSpecificity??{}).find(([,n])=>n===1)?.[0];
+            if(!lift)continue;
+            const backoff=catalog.filter(ex=>ex.id!==main.id&&!ex.custom&&ex.flags?.barbell&&ex.flags.compound&&
+                ex.movementFamily===main.movementFamily&&(ex.liftSpecificity?.[lift]??0)>=.35&&/(^|[-_])(pause|paused|tempo)([-_]|$)/.test(ex.id)&&
+                ex.practicalReps[0]<=5&&ex.practicalReps[1]>=5&&usable(ex,day)&&!exact.has(day.id+':'+ex.id))
+                .sort((x,y)=>(y.liftSpecificity[lift]-x.liftSpecificity[lift])||order(x.id,y.id))
+                .map(ex=>{const kept=selectionFailure,row=visit(ex,day,2,2,'secondary_strength');selectionFailure=kept;return row;}).find(Boolean);
+            if(!backoff)continue;
+            backoff.backoffOf=anchorRow.id;anchorRow.backoffVariation=backoff.id;backoff.exclusiveGroup='backoff:'+anchorRow.exclusiveGroup;
+            delete anchorRow.strengthStyle;delete anchorRow.strengthExperience;
+            exact.set(backoff.id,backoff);
+        }
+    }
+    // A builder peak runs its main lifts as straight sets (3 x 2-3, then
+    // 2 x 1-2; Haiden's SekuFit plan), not one top set and back-offs.
+    if(budgeted&&FULL_PEAK_SPLITS.includes(input.split)&&phase.phase==='peak')for(const a of phase.anchors){
+        const row=exact.get(a.dayId+':'+a.exerciseId);
+        if(row&&a.percentage===undefined){row.straightSets=true;delete row.strengthStyle;delete row.strengthExperience;}
+    }
     // Pattern emphasis is a construction constraint, not just a day label.
     // Reserve a real eligible compound for each pattern, retaining an
     // authored anchor that already meets it. Never override equipment,
@@ -828,8 +863,14 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // For migration-only seed compilation, use the reference dose
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
+        // Builder peaks on four or more days train full body: each main lift
+        // gets its own day with two light accessories, and a day without a main
+        // lift keeps two (Haiden's SekuFit plan: four full-body days of about
+        // seven sets and an optional light day). Day identities stay the same.
+        const fullPeak=builderFullBodyPeak(input,p);
+        const phaseInput=fullPeak?{...input,days:fullPeak}:input;
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
+            automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
         const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
@@ -852,7 +893,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // into a peak, where the main lifts take the time; the block then holds.
         // Explicit and Auto Coach plans keep their reviewed 70% continuity.
         const builderPlan=input.visitBalance==='session_budget_v1';
-        const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
+        // A full-body peak keeps no direct accessory dose: its accessories are
+        // light work around the main lifts.
+        const doseContinuity=fullPeak?[]:athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
             .map(t=>({id:t.id,permille:builderPlan?(p.phase==='peak'?200:recovery?400:
                 ['strength_accumulation','intensification'].includes(p.phase)?500:700):recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
@@ -877,10 +920,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             Math.ceil(11000*1000/chestDirect.min):null;
         const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
-        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&(i===1||i===2)?(cap=>({maxVisits:cap,maxBarbellVisits:Math.min(d.maxBarbellVisits,cap)}))(Math.min(d.maxVisits,i===1?6:8)):{}),minVisits:(fewest=>['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)||input.visitBalance!=='session_budget_v1'?d.minVisits??fewest:Math.min(d.minVisits??fewest,fewest))(Math.min(d.maxVisits,d.intent==='full'||(input.visitBalance==='session_budget_v1'&&d.intent!=='core_day')?3:2)),balanceWorkload:true,...(input.visitBalance==='session_budget_v1'&&!['arms','core_day','shoulders_arms','shoulders'].includes(d.intent)?{minCompoundVisits:d.minCompoundVisits??1}:{}),
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:phaseInput.days.map((d,i)=>({...d,...(input.split==='texas'&&(i===1||i===2)?(cap=>({maxVisits:cap,maxBarbellVisits:Math.min(d.maxBarbellVisits,cap)}))(Math.min(d.maxVisits,i===1?6:8)):{}),minVisits:(fewest=>['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)||input.visitBalance!=='session_budget_v1'?d.minVisits??fewest:Math.min(d.minVisits??fewest,fewest))(Math.min(d.maxVisits,d.intent==='full'||(input.visitBalance==='session_budget_v1'&&d.intent!=='core_day')?3:2)),balanceWorkload:true,...(input.visitBalance==='session_budget_v1'&&!['arms','core_day','shoulders_arms','shoulders'].includes(d.intent)?{minCompoundVisits:d.minCompoundVisits??1}:{}),
             // Builder day-size floors (light and short days, the session range) shape
-            // training blocks only, never recovery or peak weeks.
-            minimumSeconds:['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)?d.minimumSeconds:undefined,
+            // building blocks only. A strength block's days are as long as their
+            // heavy sets and rests make them, not filled with extra accessories
+            // (Haiden's SekuFit plan: 13 to 18 sets a day), nor recovery or peak weeks.
+            minimumSeconds:['hypertrophy_accumulation','mixed_accumulation','foundation'].includes(p.phase)?d.minimumSeconds:undefined,
             // Builder plans train each major muscle on every day its split
             // intends (triceps on Upper and Push), at least twice a week
             // (Schoenfeld et al. 2016): a priority in the allocator, not a bound.
@@ -895,13 +940,27 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
-            ...(chestTargetCurve||(focusRaised.size&&!PRODUCTIVE.includes(p.phase))?{targetCurves:{
+            ...(chestTargetCurve||fullPeak||(focusRaised.size&&!PRODUCTIVE.includes(p.phase))?{targetCurves:{
                 ...(PRODUCTIVE.includes(p.phase)?{}:Object.fromEntries([...focusRaised].map(([id,before])=>{
                     const raised=athlete.bounds.find(t=>t.id===id).preferred;
                     return [id,curve(Math.round(phaseCurve.entryPermille*before/raised),Math.round(phaseCurve.exitPermille*before/raised))];
                 }))),
+                // A full-body peak's accessories serve the big muscles around the
+                // main lifts; small muscles get no dose of their own.
+                ...(fullPeak?Object.fromEntries(athlete.bounds.filter(t=>!MAJOR_MUSCLES.some(m=>t.id.endsWith('.'+m))&&
+                    ['direct.','fractional.','region.'].some(k=>t.id.startsWith(k))).map(t=>[t.id,curve(0)])):{}),
                 ...(chestTargetCurve?{'direct.chest':chestTargetCurve}:{})}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
+            // A full-body peak holds each major muscle's credited work and no
+            // separate direct, regional or pattern floor: two light accessories
+            // a day cannot also carry every small muscle (Haiden's SekuFit plan
+            // trains no arms, calves, traps or neck directly in its peak).
+            // Builder peaks run main lifts at three sets, then two.
+            ...(input.visitBalance==='session_budget_v1'&&p.phase==='peak'&&FULL_PEAK_SPLITS.includes(input.split)&&p.weeks>=2&&
+                !p.anchors.some(a=>a?.percentage!==undefined)?{mainLiftTaperSets:2}:{}),
+            ...(fullPeak?{minimumDoseCurve:curve(0),targetMinimumCurves:Object.fromEntries(MAJOR_MUSCLES
+                .filter(m=>athlete.bounds.some(t=>t.id==='fractional.'+m))
+                .map(m=>['fractional.'+m,phaseCurve]))}:{}),
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,
             // A strength block keeps about six tenths of the last hypertrophy
             // week and a peak about a third of the strength block (a real taper).
@@ -910,7 +969,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.directSessionCaps!==undefined?input.days.flatMap(d=>Object.entries(p.directSessionCaps).map(([muscle,n])=>({
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
-            }))):p.muscleWindowBudgets??builderSessionWindows(input),retainPreviousVisits:p.retainPreviousVisits===true,
+            }))):p.muscleWindowBudgets??builderSessionWindows(phaseInput,{peak:!!fullPeak}),retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
             // A focus-raised dose ramps within the block: the later weeks add
             // sets to the exercises already chosen before any new exercise,
@@ -922,7 +981,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 first:Object.keys(input.athlete.musclePriorities??{}).filter(m=>priorities[input.athlete.musclePriorities[m]]?.[1]>=3).sort(order)}}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
             ...(p.phase==='peak'&&(athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'||focusRaised.size)?{doseMatchedPeakRetry:true}:{}),
-            allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
+            // A full-body peak changes the days' training, not their identities;
+            // so does the block after it.
+            allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true||
+                (phases.length>0&&JSON.stringify(phases.at(-1).days.map(d=>d.intent))!==JSON.stringify(phaseInput.days.map(d=>d.intent))),
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,
                 musclePriorities:input.athlete.musclePriorities
@@ -1509,7 +1571,20 @@ const SESSION_CAP_MILLISETS=10000;
 const DAY_PATTERN_NEEDS={push:['horizontal_press'],chest:['horizontal_press'],shoulders:['vertical_press'],pull:['row','compound_vertical_pull'],back_day:['row','compound_vertical_pull'],
     upper:['horizontal_press','pull'],torso:['horizontal_press','pull'],chest_back:['horizontal_press','pull'],
     legs:['squat_or_press','hamstring'],lower:['squat_or_press','hamstring'],limbs:['squat_or_press','hamstring'],full:['press','pull','lower']};
-function builderSessionWindows(input){
+const FULL_PEAK_SPLITS=Object.freeze(['upper_lower','ppl','ulppl','pplul','hybrid','phul','phat','bro','arnold','ppla','ula','torso_limbs','custom','full_body']);
+// Splits whose peak turns full body (a full-body split already is).
+const SPLIT_PEAK_SPLITS=Object.freeze(FULL_PEAK_SPLITS.filter(s=>s!=='full_body'));
+function builderFullBodyPeak(input,p){
+    if(input.visitBalance!=='session_budget_v1'||p.phase!=='peak'||!SPLIT_PEAK_SPLITS.includes(input.split)||
+        !Array.isArray(input.days)||input.days.length<4||!Array.isArray(p.anchors)||
+        !p.anchors.some(a=>(a?.role??'primary_strength')==='primary_strength'&&a.percentage===undefined)||
+        p.anchors.some(a=>a?.percentage!==undefined))return null;
+    const lifted=new Set(p.anchors.map(a=>a.dayId));
+    return input.days.map(d=>{const cap=Math.min(d.maxVisits,lifted.has(d.id)?3:2);
+        const {coverMuscles,...rest}=d;
+        return {...rest,intent:'full',maxVisits:cap,...(d.minVisits!==undefined?{minVisits:Math.min(d.minVisits,cap)}:{})};});
+}
+function builderSessionWindows(input,{peak=false}={}){
     if(input.visitBalance!=='session_budget_v1')return undefined;
     const excluded=new Set(input.excludedExerciseIds??[]);
     const caps=input.days.flatMap(d=>SESSION_CAP_MUSCLES.map(muscle=>({id:'session-'+d.id+'-'+muscle,kind:'fractional',muscle,
@@ -1517,7 +1592,7 @@ function builderSessionWindows(input){
     // Four or more full-body days already press, pull and squat or hinge
     // twice a week or more; each day then needs a lower lift and an upper one.
     const fullDays=input.days.filter(d=>d.intent==='full').length;
-    const needs=d=>d.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERN_NEEDS[d.intent]??[];
+    const needs=d=>peak?[]:d.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERN_NEEDS[d.intent]??[];
     const patterns=input.days.flatMap(d=>needs(d).filter(name=>input.catalog.some(ex=>DAY_PATTERN_CREDITS[name](ex)&&
         catalogExerciseEligible(ex,new Set(d.equipmentOverride??input.equipment),input.allowBodyweight,excluded)))
         .map(name=>({id:'pattern-'+d.id+'-'+name,kind:'daypattern',muscle:name,dayIds:[d.id],minimumMilliSets:2000,maximumMilliSets:600000})));

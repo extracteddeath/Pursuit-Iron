@@ -474,3 +474,9 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 
 - The owner's SekuFit plan primes the deadlift with singles: a heavy hinge curve's test week is now 1 rep at RIR 10 (2 x 1, about 73%); other heavy primers stay 2 reps at RIR 9, both reps plus reserve of eleven. A moderate or light exposure's primer runs RIR 10, so it is never closer to failure than the heavy day's.
 - Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Six prescription hashes changed (cases with a second exposure in the test week); the strict gate is unchanged.
+
+## Optional speed day baseline re-freeze (2026-12-25, build 1151)
+
+- A full-body peak's speed primer day is titled "Speed primer (optional)", as the owner's SekuFit plan has it ("or full rest"); it can be skipped from the schedule like any day. Prescriptions are unchanged.
+- The owner kept the strength block at its 80 sets (against the plan's 76) as long as workout lengths, overall volume and balance hold; hypertrophy keeps its 111-set start, since a lower builder start broke the advanced high-volume lat floor and a saved program's rest reconstruction.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Prescription hashes of cases with a speed day changed for the session title; the strict gate is unchanged.

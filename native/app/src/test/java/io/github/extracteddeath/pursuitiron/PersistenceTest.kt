@@ -6,7 +6,6 @@
 
 package io.github.extracteddeath.pursuitiron
 
-import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
 import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
@@ -157,21 +156,6 @@ class PersistenceTest {
         assertTrue(s.workoutExercises.isEmpty())
         assertEquals(ActiveOverlay.None, s.activeOverlay)
         assertFalse(StateStore.restore(roundTrip(old.copy(savedPrograms = listOf(own.copy(id = "pursuit_default")))), 0L).hasProgram)
-    }
-
-    @Test
-    fun aProgramTheEngineDidntBuildOpensItsOwnDay() {
-        val program = ProgramCatalog.generateProgram(BuilderDraft(), id = "p")
-        val day = ProgramWorkout.nextDay(program)!!
-        assertEquals(program.planDays.first().title, day.name)
-        val first = ProgramWorkout.exercises(day, emptyList())
-        assertEquals(day.exercises.map { it.name to it.sets }, first.map { it.name to it.sets.size })
-        assertTrue(first.all { ex -> ex.sets.none { it.isLogged } && ex.sets.all { it.load == 0.0 } })
-        // Next time each set starts from what was lifted.
-        val done = first.take(1).map { ex -> ex.copy(sets = ex.sets.map { it.copy(weightLbs = 100, reps = 6, isLogged = true) }) }
-        val history = listOf(WorkoutHistory.capture("w", "Day", "p", 60, WorkoutEffort.Right, done, epochDay = 5))
-        val again = ProgramWorkout.exercises(day, history).first()
-        assertTrue(again.sets.all { it.load == 100.0 && it.lastWeightLbs == 100 && it.lastReps == 6 && !it.isLogged })
     }
 
     @Test

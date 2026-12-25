@@ -8,7 +8,6 @@
 // own state until it moves onto the engine.
 package io.github.extracteddeath.pursuitiron.engine
 
-import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
@@ -19,14 +18,14 @@ import iron.shared.TodayView
 
 /**
  * What Today draws: the workout under way when sets are logged, else the
- * engine's next session, else the next day of a program the engine didn't build.
+ * engine's next session. Only the engine plans a program's workouts, as on
+ * the web: a program it doesn't hold shows no workout of the phone's own.
  */
 fun PursuitUiState.forToday(today: TodayView?): PursuitUiState {
   val shown = withEngineToday(today)
   if (hasActiveWorkout) return shown.copy(workoutTitle = workoutTitle, workoutExercises = workoutExercises, isRestDayPreview = false)
   if (shown !== this || !hasProgram) return shown
-  val day = ProgramWorkout.nextDay(activeProgram) ?: return this
-  return copy(workoutTitle = day.name, workoutExercises = ProgramWorkout.exercises(day, workoutHistory))
+  return copy(workoutTitle = activeProgram.name, workoutExercises = emptyList())
 }
 
 /** The state Today draws: the engine's when it holds a program, otherwise this one. */

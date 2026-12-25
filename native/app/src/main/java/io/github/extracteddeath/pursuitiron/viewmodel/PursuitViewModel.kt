@@ -149,7 +149,6 @@ import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.StartingGyms
-import io.github.extracteddeath.pursuitiron.model.ProgramWorkout
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
 import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.SessionRecapSummary
@@ -1101,9 +1100,22 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (!state.hasProgram) { startQuickWorkout(); return }
         val shown = state.copy(todaySwaps = null).withEngineToday(today)
         if (shown === state) {
-            val day = ProgramWorkout.nextDay(state.activeProgram)
-            _uiState.update { it.fresh(day?.name ?: it.activeProgram.name, day?.let { d -> ProgramWorkout.exercises(d, it.workoutHistory) }.orEmpty()) }
-            openOverlay(ActiveOverlay.WorkoutLogger)
+            // Only the engine runs a program's workouts, as on the web; the phone has no plan of its own.
+            val id = state.activeProgramId
+            val name = state.activeProgram.name
+            when {
+                id in state.engineRefused -> postNotice("The engine can't run $name. Create a program it can build, or start a quick workout")
+                _engineBuilding.value == id || id in state.enginePending -> postNotice("$name is still being set up in the engine; try again in a moment")
+                id !in state.enginePlans && state.activeProgram.handWritten -> postNotice("$name isn't in the engine yet. Open it with Change anything and save it")
+                id !in state.enginePlans -> {
+                    linkEngineProgram(id, ProgramCatalog.draftOf(state.activeProgram), null)
+                    postNotice("Setting $name up in the engine; try again in a moment")
+                }
+                else -> {
+                    refreshEngineToday()
+                    postNotice("Getting today's workout from the engine; try again in a moment")
+                }
+            }
             return
         }
         viewModelScope.launch {

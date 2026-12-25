@@ -49,6 +49,7 @@ import {feelCard,feelCheckIn} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
 import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
+import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -357,6 +358,35 @@ async function addOnce(session,s,{exerciseId,sets},outsidePlan){
 // The workout under way is a quick workout's (freestyleView) or the program's
 // (view), as the engine itself reads it.
 const liveView=s=>s?.freestyleView??s?.view;
+// The injury journal and one reviewed change to it, accepted by the host's own
+// call (the lifter's tap), as the web's Injuries screen does.
+async function injuryDashboard(session){const s=await session.read();return session.readInjuryDashboard({workspaceRevision:s?.workspaceRevision});}
+async function injuryChange(session,action,report,prior){
+    const s=await session.read();
+    const rv=await session.reviewInjuryChange({workspaceRevision:s.workspaceRevision,action,report,
+        ...(prior?{injuryId:prior.injuryId,previousEventId:prior.latestEventId}:{})});
+    if(rv?.status!=='injury_change_review')return {status:'injury_not_saved',reason:rv?.reason??rv?.status??'REFUSED'};
+    const a=await session.acceptInjuryChange({fingerprint:rv.approvalFingerprint,accepted:true});
+    if(!['injury_event_ready','injury_already_applied'].includes(a?.status))return {status:'injury_not_saved',reason:a?.reason??a?.status??'REFUSED'};
+    return {status:'injury_saved',injuryId:rv.proposal?.request?.event?.injuryId??prior?.injuryId??null};
+}
+// An injury change to the workout under way; a clock that needs recovering is
+// recovered once and the change reviewed again, as the web logger does.
+async function injuryWorkoutChange(session,args){
+    const once=async()=>{
+        const s=await session.read(),rv=await session.reviewInjuryWorkoutChange({workspaceRevision:s.workspaceRevision,...args});
+        if(rv?.status!=='injury_adjustment_review')return rv;
+        return session.acceptInjuryWorkoutChange({fingerprint:rv.approvalFingerprint,accepted:true});
+    };
+    let r=await once();
+    if(/CLOCK/.test(r?.reason??'')){
+        const s=await session.read(),w=liveView(s)?.activeWorkout;
+        const rec=w&&await session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,choice:w.timer?'restart_remaining':'dismiss_countdown',accepted:true});
+        if(rec?.status==='training_ready')r=await once();
+    }
+    if(!['injury_adjustment_ready','injury_adjustment_already_applied'].includes(r?.status))return {status:'workout_not_changed',reason:r?.reason??r?.status??'REFUSED'};
+    return liveWithRest(session,await session.read());
+}
 // The workout under way as both loggers draw it: each lift's sets in the
 // engine's order, with the engine's own target for every set (it moves as
 // sets are logged), what was done, and the next set to do.
@@ -1129,6 +1159,54 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
         // finishWorkout or discardWorkout. Each returns workout()'s view.
         workout:async()=>liveWithRest(session,await session.read()),
+        // The injury journal, as the web's Injuries screen and in-workout pain
+        // sheet use it: injuries open and resolved, and during a workout what the
+        // engine would change for each lift and whether a change can be undone.
+        injuries:async()=>{
+            const d=await injuryDashboard(session);
+            if(d?.status!=='injury_dashboard_ready')return {status:'injuries_unavailable',reason:d?.reason??'INJURIES_UNAVAILABLE'};
+            const row=h=>{const first=h.history?.find(e=>e.action==='report'),last=h.history?.[h.history.length-1];
+                return {injuryId:h.injuryId,eventId:h.latestEventId,...h.lastReport,reportedAt:first?.at??null,resolvedAt:h.state==='resolved'?last?.at??null:null};};
+            return {status:'injuries_ready',regions:Object.keys(INJURY_REGIONS),
+                active:(d.injuryHistory??[]).filter(h=>h.state==='active').map(row),resolved:(d.injuryHistory??[]).filter(h=>h.state==='resolved').map(row),
+                lifts:(d.restrictions?.slots??[]).map(x=>({slotId:x.slotId,exerciseId:x.exerciseId,impact:x.impact,setsToSkip:(x.proposedSkipRowIds??[]).length,
+                    trimmable:!x.structuredProtocolReviewRequired})),
+                undo:d.undoLoadOperationId?'load':d.undoOperationId?'sets':null};
+        },
+        // A pain report: a new injury, or the newest report of one already in the
+        // journal (injuryId, or an open one in the same region). impact defaults
+        // by level: twinge keeps going, sore cuts sets, sharp stops the lift.
+        reportInjury:async({injuryId=null,region,side='unspecified',level='sore',impact=null,note='',onset=null}={})=>{
+            const d=await injuryDashboard(session);
+            if(d?.status!=='injury_dashboard_ready')return {status:'injury_not_saved',reason:d?.reason??'INJURIES_UNAVAILABLE'};
+            const open=(d.injuryHistory??[]).filter(h=>h.state==='active');
+            const same=injuryId?(d.injuryHistory??[]).find(h=>h.injuryId===injuryId):open.find(h=>h.lastReport?.region===region);
+            if(injuryId&&!same)return {status:'injury_not_saved',reason:'INJURY_NOT_FOUND'};
+            const report={region,side,level,impact:impact??defaultInjuryImpact(level),note:String(note??'').trim().slice(0,200),
+                onset:typeof onset==='string'?onset:same?.lastReport?.onset??null};
+            if(!report.onset)delete report.onset;
+            return injuryChange(session,'report',report,same);
+        },
+        resolveInjury:async({injuryId}={})=>{
+            const d=await injuryDashboard(session),h=(d?.injuryHistory??[]).find(x=>x.injuryId===injuryId);
+            if(!h)return {status:'injury_not_saved',reason:'INJURY_NOT_FOUND'};
+            return injuryChange(session,'resolve',null,h);
+        },
+        // Today's sets of one lift changed for an open injury: its remaining
+        // sets cut as the injury's impact says, or (load) every remaining set
+        // lighter. undoInjuryChange puts the last one back.
+        protectLift:async({slotId,load=null}={})=>{
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const args=Number.isFinite(load)&&load>0?{action:'reduce_load',slotIds:[slotId],load}:{action:'apply',slotIds:[slotId]};
+            return injuryWorkoutChange(session,args);
+        },
+        undoInjuryChange:async()=>{
+            const d=await injuryDashboard(session);
+            const op=d?.undoLoadOperationId?{action:'undo_load',sourceOperationId:d.undoLoadOperationId}:d?.undoOperationId?{action:'undo',sourceOperationId:d.undoOperationId}:null;
+            if(!op)return {status:'workout_not_changed',reason:'NOTHING_TO_UNDO'};
+            return injuryWorkoutChange(session,op);
+        },
         // A quick workout (the web's Quick workout): outside the program, and
         // still in history, records and weekly volume. quickOptions lists the
         // lifts the registered gyms can load and the saved routines.

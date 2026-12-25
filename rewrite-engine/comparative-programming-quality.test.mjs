@@ -49,7 +49,7 @@ function fixture(p){
     const options={catalog:input.catalog,focus,intents:p.intents,maximumMinutes:p.minutes,barbellCap:2,
         excluded:input.excludedExerciseIds,equipment:input.equipment,eligible:catalogExerciseEligible,
         anchorsByPhase:Object.fromEntries(input.phases.map(ph=>[ph.phase,ph.anchors.map(a=>({
-            day:input.days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))};
+            day:input.days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets,role:a.role??'primary_strength'}))]))};
     return {input,config,banned:f.banned,seed:f.seed,options,
         blocks:input.phases.map(ph=>({phase:ph.phase,weeks:ph.weeks,split:p.split,days:p.intents.length}))};
 }
@@ -163,9 +163,9 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
             assert.ok(midpoint(last.reps)<midpoint(row.reps),'strength endpoint rep demand');
             assert.ok(midpoint(last.reps)<=midpoint(first.reps),'strength intensification');
             assert.ok(midpoint(heavy.reps)<midpoint(last.reps),'peak repetition reduction');
-            // A light exposure may already be at 4 RIR before taper.
-            // Its taper load reduction is independently runtime-tested.
-            assert.equal(midpoint(taper.rir),4);
+            // The test week's primer: two reps with nine in reserve (about
+            // 72% of max). Its load reduction is independently runtime-tested.
+            assert.equal(midpoint(taper.rir),9);
             assert.ok(midpoint(taper.rir)>=midpoint(heavy.rir),'peak taper cannot increase effort');
             const issuedPrescription=r.proposal.weeks.at(-1).sessions[row.day].exercises
                 .find(e=>e.exerciseId===row.id&&e.prescription.role==='primary_strength').prescription;

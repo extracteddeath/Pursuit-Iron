@@ -1350,3 +1350,49 @@ test('a quick workout runs in the engine like the web\'s: outside the program, l
     const info=await ask('liftInfo',{exerciseId:'barbell_bench'});
     assert.ok(JSON.stringify(info).includes('135'),'the bench set counts toward its records: '+JSON.stringify(info).slice(0,300));
 });
+test('the injury journal and today\'s injury changes work as on the web: report, cut sets or lighten a lift, undo, resolve',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    let j=await ask('injuries');
+    assert.deepEqual([j.status,j.active,j.resolved,j.lifts,j.undo],['injuries_ready',[],[],[],null]);
+    assert.ok(j.regions.includes('shoulder')&&j.regions.includes('lower_back'));
+    assert.equal((await ask('resolveInjury',{injuryId:'nope'})).reason,'INJURY_NOT_FOUND');
+    await ask('registerHostGym',HOME_GYM);
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,operation:'create_program'})).status,'transaction_committed');
+    let w=await ask('startWorkout',{loads:Object.fromEntries((await ask('previewWorkout')).exercises.map(x=>[x.slotId,45]))});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal((await ask('undoInjuryChange')).reason,'NOTHING_TO_UNDO');
+    for(const region of ['shoulder','chest','knee','lower_back','elbow']){
+        const r=await ask('reportInjury',{region,level:'sore',note:'During the workout'});
+        assert.equal(r.status,'injury_saved',JSON.stringify(r));assert.ok(r.injuryId);
+    }
+    j=await ask('injuries');
+    assert.equal(j.active.length,5);
+    assert.deepEqual(Object.keys(j.active[0]).sort(),['eventId','impact','injuryId','level','note','region','reportedAt','resolvedAt','side']);
+    assert.ok(j.lifts.length>0,'some lift today is touched');
+    const again=await ask('reportInjury',{region:'knee',level:'sharp'});
+    assert.equal(again.injuryId,j.active.find(x=>x.region==='knee').injuryId,'a second report on the same region updates that injury');
+    assert.equal((await ask('injuries')).active.find(x=>x.region==='knee').impact,'skip','sharp stops the lift');
+    const lift=j.lifts.find(x=>x.setsToSkip>0&&x.trimmable)??j.lifts[0];
+    const sets=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets;
+    w=await ask('logSet',{rowId:sets()[0].rowId,load:100,reps:8,rir:2});
+    assert.equal(w.status,'workout_ready');
+    const pending=sets().filter(x=>x.status==='pending').length;
+    w=await ask('protectLift',{slotId:lift.slotId});
+    assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.ok(sets().filter(x=>x.status==='pending').length<pending,'fewer sets left');
+    assert.equal((await ask('injuries')).undo,'sets');
+    w=await ask('undoInjuryChange');
+    assert.equal(sets().filter(x=>x.status==='pending').length,pending,'undo puts them back');
+    const lighter=await ask('protectLift',{slotId:lift.slotId,load:80});
+    if(lighter.status==='workout_ready'){
+        w=lighter;assert.ok(sets().filter(x=>x.status==='pending').every(x=>x.target.load===80));
+        assert.equal((await ask('injuries')).undo,'load');
+        w=await ask('undoInjuryChange');assert.equal(w.status,'workout_ready');
+    }else assert.match(lighter.reason,/^INJURY_LOAD_/,'only the engine\'s own reasons refuse a lighter weight');
+    for(const x of (await ask('injuries')).active)assert.equal((await ask('resolveInjury',{injuryId:x.injuryId})).status,'injury_saved');
+    j=await ask('injuries');
+    assert.deepEqual([j.active.length,j.resolved.length],[0,5]);assert.ok(j.resolved.every(x=>x.resolvedAt>=x.reportedAt));
+    assert.equal((await ask('reportInjury',{injuryId:j.resolved[0].injuryId,region:j.resolved[0].region,level:'twinge'})).status,'injury_saved','a resolved injury reopens with a new report');
+    assert.equal((await ask('injuries')).active.length,1);
+});

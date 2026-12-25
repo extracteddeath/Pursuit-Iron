@@ -417,7 +417,24 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
         }
         // A back-off variation stays a little short of the top sets' effort
         // (RIR 2-3 as they reach RIR 1; Haiden's SekuFit plan).
-        if(visit.backoffOf!==undefined)prescription.rir=Math.max(2,prescription.rir);
+        if(visit.backoffOf!==undefined){
+            prescription.rir=Math.max(2,prescription.rir);
+            // Its first weight starts about a tenth under the day's top sets
+            // (logger-prefill.mjs); after that its own effort sets the weight.
+            // The plan: about 10% lighter, 10-15% on a deadlift.
+            const top=definitions.get(String(visit.backoffOf).split(':').slice(1).join(':'));
+            prescription.backoffStart={slotId:visit.backoffOf,permille:top?.movementFamily==='hip_hinge'?875:900};
+        }
+        // A speed primer: 3 x 2 at about 70% of max. Two reps with ten in
+        // reserve is that load (2 + 10 reps to failure ~ 71%), so the weight
+        // the engine and the logger work out from effort agrees with it.
+        if(visit.speedPrimer===true){
+            if(visit.role!=='secondary_strength'||phase!=='peak'||row.sets<2||row.sets>3)
+                return {status:'unresolved',reason:'SPEED_PRIMER_PRESCRIPTION_MISMATCH',optionId:row.optionId};
+            prescription.reps=[2,2];prescription.rir=10;prescription.restSeconds=120;
+            prescription.repSource='speed_primer';prescription.speedPrimer=true;
+            delete prescription.repFlex;delete prescription.straightCurve;
+        }
         if(visit.strengthStyle==='top_backoff'){
             const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,
                 experience:visit.strengthExperience,week,weeks,blockId});

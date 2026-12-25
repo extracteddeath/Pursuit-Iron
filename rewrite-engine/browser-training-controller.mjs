@@ -334,7 +334,12 @@ export function previousWorkoutActuals(w,active){
         const visit=last.get(performanceScope(r)),prior=visit?.rows.find(x=>x.position===r.position);
         return prior?[[r.id,{workoutId:visit.workoutId,finishedAt:visit.finishedAt,actual:clone(prior.actual)}]]:[];
     }));
-    return {status:'previous_actuals_ready',byRowId,historyLimit:recent.length,limited:false,examined,replayed,
+    // A back-off variation's link to the day's top sets, for its first weight.
+    const i=active.issuance,session=w.plans?.find(p=>p.id===i?.planId)?.weeks?.find(x=>x.id===i?.weekId)?.sessions?.find(s=>s.dayId===i?.dayId);
+    const backoffs=Object.fromEntries((session?.exercises??[]).filter(e=>e.prescription?.backoffStart&&
+        active.rows.some(r=>r.identity?.slotId===e.prescription.backoffStart.slotId))
+        .map(e=>[e.slotId,clone(e.prescription.backoffStart)]));
+    return {status:'previous_actuals_ready',byRowId,...(Object.keys(backoffs).length?{backoffs}:{}),historyLimit:recent.length,limited:false,examined,replayed,
         coverage:referenceOnlyHistoryCoverage(w)};
 }
 

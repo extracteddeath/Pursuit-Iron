@@ -469,3 +469,8 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 - Every peak taper on a strength curve now uses the primer's nine reps in reserve (it was four).
 - The programming-quality measure accepts the test week's subset of days and checks only primary anchors in it; the program audit skips muscle minimums in the test week and push/pull balance in peaks.
 - Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.
+
+## Deadlift primer baseline re-freeze (2026-12-25, build 1150)
+
+- The owner's SekuFit plan primes the deadlift with singles: a heavy hinge curve's test week is now 1 rep at RIR 10 (2 x 1, about 73%); other heavy primers stay 2 reps at RIR 9, both reps plus reserve of eleven. A moderate or light exposure's primer runs RIR 10, so it is never closer to failure than the heavy day's.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Six prescription hashes changed (cases with a second exposure in the test week); the strict gate is unchanged.

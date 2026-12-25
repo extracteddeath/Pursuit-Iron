@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileStrengthCurve} from './strength-intensity-curve.mjs';
+import {compileStrengthCurve,validStrengthCurve} from './strength-intensity-curve.mjs';
 import {compileTopBackoff,validStrengthScheme} from './strength-scheme.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
@@ -21,6 +21,12 @@ test('weekly strength and peak curves prescribe explicit rep/effort targets with
     const invalid=structuredClone(peak[1]);invalid.curve.topRir=0;
     assert.equal(validStrengthScheme(invalid),false);
     assert.equal(compileStrengthCurve({phase:'peak',week:4,weeks:3,blockId:'p'}),null);
+    // A deadlift's test-week primer is singles with ten in reserve (2 x 1 at about 73%).
+    const single=compileStrengthCurve({phase:'peak',week:3,weeks:3,blockId:'p',taperReps:1});
+    assert.deepEqual([single.topReps,single.topRir,single.stage,single.taperReps],[1,10,'taper',1]);
+    assert.equal(compileStrengthCurve({phase:'peak',week:2,weeks:3,blockId:'p',taperReps:1}).topReps,2,'only the test week');
+    assert.ok(validStrengthCurve(single,'peak'));
+    assert.equal(compileStrengthCurve({phase:'strength_accumulation',week:1,weeks:3,blockId:'s',taperReps:1}),null);
 });
 test('actual eight-week issued journey intensifies then tapers with exact-target simulated performance and fixed roster',()=>{
     const schemes=[...Array.from({length:5},(_,i)=>make('strength_accumulation',i+1,5,'s')),
@@ -269,8 +275,8 @@ for(const style of ['light_curve','default'])test(style+' peak exposure and redu
     }
     // Peak week 2 runs RIR 1, a light exposure one RIR easier (Dec 25 2026 rules).
     assert.equal(trace[1].primary.rir,2);
-    // A curve's test week is a primer: two reps with nine in reserve (Dec 25 2026).
-    assert.equal(trace[2].primary.rir,style==='default'?4:9);
+    // A curve's test week is a primer: reps plus reserve of eleven (Dec 25 2026).
+    assert.equal(trace[2].primary.rir,style==='default'?4:10,'a light exposure primes with ten in reserve');
     if(style==='light_curve')assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
     assert.ok(trace[2].primary.load<=trace[1].primary.load);
     assert.equal(trace[2].accessory.rir,4);

@@ -163,9 +163,10 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
             assert.ok(midpoint(last.reps)<midpoint(row.reps),'strength endpoint rep demand');
             assert.ok(midpoint(last.reps)<=midpoint(first.reps),'strength intensification');
             assert.ok(midpoint(heavy.reps)<midpoint(last.reps),'peak repetition reduction');
-            // The test week's primer: two reps with nine in reserve (about
+            // The test week's primer: reps plus reserve of at least eleven
+            // (2 reps at RIR 9, a single or a second exposure at RIR 10; about
             // 72% of max). Its load reduction is independently runtime-tested.
-            assert.equal(midpoint(taper.rir),9);
+            assert.ok(midpoint(taper.reps)+midpoint(taper.rir)>=11&&midpoint(taper.rir)>=9);
             assert.ok(midpoint(taper.rir)>=midpoint(heavy.rir),'peak taper cannot increase effort');
             const issuedPrescription=r.proposal.weeks.at(-1).sessions[row.day].exercises
                 .find(e=>e.exerciseId===row.id&&e.prescription.role==='primary_strength').prescription;

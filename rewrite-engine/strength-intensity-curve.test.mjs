@@ -14,7 +14,7 @@ test('weekly strength and peak curves prescribe explicit rep/effort targets with
     const peak=Array.from({length:3},(_,i)=>make('peak',i+1,3,'p',2));
     assert.deepEqual(strength.map(s=>s.curve.topReps),[5,5,4,4,3]);
     assert.deepEqual(peak.map(s=>s.curve.topReps),[3,2,2]);
-    assert.deepEqual(peak.map(s=>s.curve.topRir),[2,1,4]);
+    assert.deepEqual(peak.map(s=>s.curve.topRir),[2,1,9]);
     assert.equal(peak[2].curve.stage,'taper');
     assert.ok([...strength,...peak].every(validStrengthScheme));
     assert.equal(strength[0].rows.length,3);
@@ -269,7 +269,8 @@ for(const style of ['light_curve','default'])test(style+' peak exposure and redu
     }
     // Peak week 2 runs RIR 1, a light exposure one RIR easier (Dec 25 2026 rules).
     assert.equal(trace[1].primary.rir,2);
-    assert.equal(trace[2].primary.rir,4);
+    // A curve's test week is a primer: two reps with nine in reserve (Dec 25 2026).
+    assert.equal(trace[2].primary.rir,style==='default'?4:9);
     if(style==='light_curve')assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
     assert.ok(trace[2].primary.load<=trace[1].primary.load);
     assert.equal(trace[2].accessory.rir,4);

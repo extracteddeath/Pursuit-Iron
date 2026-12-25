@@ -26,3 +26,18 @@ test('more reps than last time start lighter; fewer keep the weight',()=>{
     assert.equal(load(was(95,8,1)),95,'the same reps keep the weight, harder or not');
     assert.equal(load(was(150,5,null)),135);
 });
+
+test('a speed double after heavy triples starts at about 70%; a back-off starts a tenth under today\'s top sets',()=>{
+    const speed=row('a','speed',{target:{load:null,unit:'lb',reps:2,rir:10}});
+    // 200 x 3 at RIR 2 is about 233 max; 2 reps with 10 in reserve is about 71% of it.
+    assert.equal(loggerPrefill(speed,[],{byRowId:{a:{actual:{load:200,unit:'lb',reps:3,rir:2}}}}).load,165);
+    const top=[1,2,3].map(i=>row('t'+i,'d1:barbell_bench',{status:'performed',actual:{load:i===3?195:200,unit:'lb',reps:4,rir:2},completedAt:i}));
+    const back=row('b','d1:paused_bench',{target:{load:null,unit:'lb',reps:5,rir:3}});
+    const links={backoffs:{'d1:paused_bench':{slotId:'d1:barbell_bench',permille:900}}};
+    assert.deepEqual(loggerPrefill(back,top,links),{load:180,reps:5,source:'top_set'});
+    assert.equal(loggerPrefill(back,top,links,[45,135,175,185]).load,175,'only a weight the gym has');
+    assert.equal(loggerPrefill(back,top,{backoffs:{'d1:paused_bench':{slotId:'d1:barbell_bench',permille:875}}}).load,175);
+    assert.deepEqual(loggerPrefill(back,[],links),{load:null,reps:5,source:null},'top sets not done yet: nothing to start from');
+    const logged=[...top,row('b0','d1:paused_bench',{status:'performed',actual:{load:170,unit:'lb',reps:5,rir:3},completedAt:9})];
+    assert.equal(loggerPrefill(back,logged,links).source,'today','its own set today comes first');
+});

@@ -30,7 +30,7 @@ export function validStrengthScheme(s){
     return !!s&&['top-backoff-v1','top-backoff-v2'].includes(s.policyVersion)&&
         (s.policyVersion==='top-backoff-v1'?s.curve===undefined:validStrengthCurve(s.curve,s.phase)&&s.curve.exposure===undefined)&&s.kind==='top_backoff'&&phases.has(s.phase)&&
         int(s.sets,2,6)&&Array.isArray(s.rows)&&s.rows.length===s.sets&&s.rows.every((r,i)=>
-            r.position===i+1&&r.kind===(i===0?'top':'backoff')&&validBand(r.reps)&&int(r.rir,1,5)&&
+            r.position===i+1&&r.kind===(i===0?'top':'backoff')&&validBand(r.reps)&&int(r.rir,1,s.curve?.stage==='taper'?10:5)&&
             r.loadPermille===(i===0?1000:900)&&(!s.curve||
                 (r.reps[0]===r.reps[1]&&r.reps[0]===(i===0?s.curve.topReps:s.curve.backoffReps)&&
                     r.rir===(i===0?s.curve.topRir:s.curve.backoffRir))));

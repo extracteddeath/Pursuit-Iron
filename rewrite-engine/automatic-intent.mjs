@@ -528,7 +528,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     }
     // Builder strength blocks: a main lift's heavy day follows its top sets
     // with two back-off sets of a close variation about a tenth lighter (a
-    // paused bench after bench, a paused or tempo squat after squat, a paused
+    // paused bench after bench, a tempo squat after squat, a paused
     // deadlift after deadlift), as Haiden's SekuFit plan and common
     // strength programming do (Nippard, Pak): more practice at a lighter
     // load without more heavy sets. The main lift then runs straight sets.
@@ -544,10 +544,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             if(!anchorRow||(a.role??'primary_strength')!=='primary_strength'||a.percentage!==undefined||a.exposure!==undefined&&a.exposure!=='heavy')continue;
             const lift=Object.entries(main.liftSpecificity??{}).find(([,n])=>n===1)?.[0];
             if(!lift)continue;
+            // The plan's squat back-off is a tempo squat (3-second lowering);
+            // bench and deadlift back-offs are paused.
+            const prefer=ex=>new RegExp('(^|[-_])'+(main.movementFamily==='squat'?'tempo':'pause|paused')+'([-_]|$)').test(ex.id)?1:0;
             const backoff=catalog.filter(ex=>ex.id!==main.id&&!ex.custom&&ex.flags?.barbell&&ex.flags.compound&&
                 ex.movementFamily===main.movementFamily&&(ex.liftSpecificity?.[lift]??0)>=.35&&/(^|[-_])(pause|paused|tempo)([-_]|$)/.test(ex.id)&&
                 ex.practicalReps[0]<=5&&ex.practicalReps[1]>=5&&usable(ex,day)&&!exact.has(day.id+':'+ex.id))
-                .sort((x,y)=>(y.liftSpecificity[lift]-x.liftSpecificity[lift])||order(x.id,y.id))
+                .sort((x,y)=>(prefer(y)-prefer(x))||(y.liftSpecificity[lift]-x.liftSpecificity[lift])||order(x.id,y.id))
                 .map(ex=>{const kept=selectionFailure,row=visit(ex,day,2,2,'secondary_strength');selectionFailure=kept;return row;}).find(Boolean);
             if(!backoff)continue;
             backoff.backoffOf=anchorRow.id;anchorRow.backoffVariation=backoff.id;backoff.exclusiveGroup='backoff:'+anchorRow.exclusiveGroup;
@@ -560,6 +563,27 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     if(budgeted&&FULL_PEAK_SPLITS.includes(input.split)&&phase.phase==='peak')for(const a of phase.anchors){
         const row=exact.get(a.dayId+':'+a.exerciseId);
         if(row&&a.percentage===undefined){row.straightSets=true;delete row.strengthStyle;delete row.strengthExperience;}
+    }
+    // A full-body peak's day without a main lift is a speed primer: 3 x 2 of
+    // the bench and the squat at about 70% of max, fast and far from failure
+    // (Haiden's SekuFit plan: 65-70%, RIR 5+; dynamic-effort work as in
+    // Westside and Nippard's peaking blocks). No deadlift: it is the costliest
+    // to recover from the week before a test.
+    if(budgeted&&phase.speedPrimer===true){
+        const lifted=new Set(phase.anchors.map(a=>a.dayId)),families=new Set();
+        const lifts=phase.anchors.filter(a=>(a.role??'primary_strength')==='primary_strength'&&a.percentage===undefined)
+            .map(a=>byId.get(a.exerciseId)).filter(ex=>['squat','horizontal_press'].includes(ex?.movementFamily)&&
+                !families.has(ex.movementFamily)&&families.add(ex.movementFamily))
+            .sort((x,y)=>(x.movementFamily==='horizontal_press'?0:1)-(y.movementFamily==='horizontal_press'?0:1));
+        for(const day of days.filter(d=>!lifted.has(d.id)))for(const ex of lifts){
+            if(!usable(ex,day)||exact.has(day.id+':'+ex.id))continue;
+            if([...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length>=(day.maxBarbellVisits??Infinity))continue;
+            const kept=selectionFailure,row=visit(ex,day,3,3,'secondary_strength');selectionFailure=kept;
+            if(!row)continue;
+            row.speedPrimer=true;row.exclusiveGroup='speed:'+row.exclusiveGroup;
+            delete row.strengthStyle;delete row.strengthExperience;
+            exact.set(row.id,row);
+        }
     }
     // Pattern emphasis is a construction constraint, not just a day label.
     // Reserve a real eligible compound for each pattern, retaining an
@@ -870,7 +894,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const fullPeak=builderFullBodyPeak(input,p);
         const phaseInput=fullPeak?{...input,days:fullPeak}:input;
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
+            automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
         const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
@@ -957,7 +981,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // trains no arms, calves, traps or neck directly in its peak).
             // Builder peaks run main lifts at three sets, then two.
             ...(input.visitBalance==='session_budget_v1'&&p.phase==='peak'&&FULL_PEAK_SPLITS.includes(input.split)&&p.weeks>=2&&
-                !p.anchors.some(a=>a?.percentage!==undefined)?{mainLiftTaperSets:2}:{}),
+                !p.anchors.some(a=>a?.percentage!==undefined)?{mainLiftTaperSets:2,
+                    // and the last week is a test week: a short primer of the
+                    // main lifts on their own days, nothing else.
+                    terminalPrimer:true}:{}),
             ...(fullPeak?{minimumDoseCurve:curve(0),targetMinimumCurves:Object.fromEntries(MAJOR_MUSCLES
                 .filter(m=>athlete.bounds.some(t=>t.id==='fractional.'+m))
                 .map(m=>['fractional.'+m,phaseCurve]))}:{}),

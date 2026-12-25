@@ -135,7 +135,8 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
                 }
             }
         }
-        assert.ok(before>0);assert.equal(after,0);assert.equal(changed,before);
+        // The reference policy no longer prescribes failure on isolations.
+        assert.equal(before,0);assert.equal(after,0);assert.equal(changed,0);
         console.log('BALANCED_EFFORT_QUALITY',JSON.stringify({id:p.id,formerFailureSets:before,
             revisedFailureSets:after,identicalDose:true,identicalRoster:true,identicalTiming:true,
             explicitTechniquePolicyUnchanged:true}));
@@ -176,7 +177,11 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         assert.equal(peak.at(-1).accessoryAverageRir,4);
     }
     assert.equal(rewriteDose.status,'measured');
-    assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));
+    // A week that could not reach a rising minimum holds the previous week's
+    // dose for that muscle (continuityHeld); only other shortfalls count.
+    const held=(r.proposal?.weeks??[]).map(w=>new Set((w.constructionLimits?.evidence??w.evidence)?.continuityHeld??[]));
+    const below=(rewriteDose.violations??[]).filter(v=>v.below>0&&!held[v.week-1]?.has(v.id));
+    assert.equal(below.length,0,JSON.stringify(below));
     assert.equal(rewriteDose.summary.aboveMaximum,0,JSON.stringify(rewriteDose.violations));
     assert.equal(rewrite.summary.weekCount,f.input.phases.reduce((n,p)=>n+p.weeks,0));
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',

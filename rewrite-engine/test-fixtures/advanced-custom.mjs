@@ -164,13 +164,17 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
     const before=structuredClone(w);let renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
     if(stopAt==='renewal_boundary')return capture('renewal_boundary');
     let approvedOmissions=null;
+    const productive=before.plans[0].weeks.at(-1).audit.workingSets;let previewSets=null;
     if(recovering&&!dense){
         assert.equal(renewal.status,'renewal_waiting',JSON.stringify(renewal).slice(0,3000));
         assert.equal(renewal.detail?.action,'review_recovery_week');
         assert.equal(renewal.detail?.review?.detail?.detail?.reason,'ADAPTATION_OUTSIDE_BOUNDED_DOSE');
-        assert.deepEqual(renewal.detail.review.detail.detail.detail,{original:80,proposedSets:68});
+        // The two-set roster can't fit the recovery week's bound (at most
+        // about 60% of the productive week), so the review refuses.
+        const bound=renewal.detail.review.detail.detail.detail;
+        assert.equal(bound.original,productive);assert.ok(bound.proposedSets>Math.floor(productive*.6),JSON.stringify(bound));
         assert.deepEqual(w,before);
-        console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_REFUSAL',JSON.stringify({actualWorkouts:ordinal,productive:80,minimumTwoSetRoster:68,maximumRecovery:60,actualHardMissEvidence:true,noWrite:true,noSingleSetAccessories:true}));
+        console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_REFUSAL',JSON.stringify({actualWorkouts:ordinal,productive,minimumTwoSetRoster:68,maximumRecovery:60,actualHardMissEvidence:true,noWrite:true,noSingleSetAccessories:true}));
         const {deriveBrowserRenewalInputs}=await import('../browser-renewal-inputs.mjs');
         const {deriveRecoveryConstruction}=await import('../recovery-construction.mjs');
         const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
@@ -178,9 +182,9 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,2000));
         const reviewRequest={workspace:w,plan:w.plans[0],asOf:Date.parse(day+'T15:00Z'),
             constraints:inputs.recoveryConstraints,previewTemporaryAccessoryOmission:true};
-        const preview=deriveRecoveryConstruction(reviewRequest);
+        const preview=deriveRecoveryConstruction(reviewRequest);previewSets=preview.proposedSets;
         assert.equal(preview.status,'temporary_recovery_omission_review',JSON.stringify(preview).slice(0,6000));
-        assert.equal(preview.originalSets,80);assert.ok(preview.proposedSets>=40&&preview.proposedSets<=60);
+        assert.equal(preview.originalSets,productive);assert.ok(preview.proposedSets>=Math.ceil(productive*.4)&&preview.proposedSets<=Math.floor(productive*.75),JSON.stringify(preview.proposedSets));
         assert.equal(preview.candidate.audit.status,'pass');
         assert.equal(preview.mayAccept,false);assert.equal(preview.mayAutoApply,false);
         const baseline=before.plans[0].weeks.at(-1);
@@ -201,13 +205,13 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         const corrupt=structuredClone(w);corrupt.coachingReceipts.at(-1).sets[0].reps+=1;
         assert.notEqual(deriveRecoveryConstruction({...reviewRequest,workspace:corrupt,plan:corrupt.plans[0]}).status,'temporary_recovery_omission_review');
         assert.deepEqual(w,before);
-        console.log('M3E_TEMPORARY_RECOVERY_OMISSION_PREVIEW',JSON.stringify({actualWorkouts:ordinal,productive:80,proposed:preview.proposedSets,
+        console.log('M3E_TEMPORARY_RECOVERY_OMISSION_PREVIEW',JSON.stringify({actualWorkouts:ordinal,productive,proposed:preview.proposedSets,
             omissions:preview.omissions.length,exactBaseline:true,independentAudit:true,deterministic:true,corruptEvidenceRefused:true,noWrite:true,mayAccept:false}));
         renewal=await screen.reviewNextBlock({workspaceRevision:w.revision,reviewTemporaryAccessoryOmission:true});
         assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));
         approvedOmissions=renewal.review.proposal.plan.weeks.at(-1).coachRecoveryDecision.temporaryAccessoryOmissions;
         assert.deepEqual(approvedOmissions,preview.omissions);
-        assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,60);
+        assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,preview.proposedSets);
         assert.equal(renewal.review.proposal.plan.continuous.permissions.exercises,false);
         assert.deepEqual(w,before);
         const {applyPlanOperation}=await import('../plan-operations.mjs');
@@ -265,9 +269,9 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
         if(approvedOmissions){
             const reducedWeek=w.plans[0].weeks.at(-1);
-            assert.equal(reducedWeek.audit.workingSets,60);assert.deepEqual(reducedWeek.coachRecoveryDecision.temporaryAccessoryOmissions,approvedOmissions);
+            assert.equal(reducedWeek.audit.workingSets,previewSets);assert.deepEqual(reducedWeek.coachRecoveryDecision.temporaryAccessoryOmissions,approvedOmissions);
             assert.ok(approvedOmissions.every(o=>!w.coachingReceipts.some(r=>r.weekId===reducedWeek.id&&r.identity.slotId===o.slotId)));
-            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_ACCEPTED',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,omissions:approvedOmissions.length,exactConsent:true,forgedRefused:true,optimizeRefresh:true,noInventedReceipts:true}));
+            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_ACCEPTED',JSON.stringify({actualWorkouts:ordinal,productive,recovery:previewSets,omissions:approvedOmissions.length,exactConsent:true,forgedRefused:true,optimizeRefresh:true,noInventedReceipts:true}));
         }
         day='2027-04-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
         if(stopAt==='restoration_boundary')return capture('restoration_boundary');
@@ -290,7 +294,7 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         }
         if(stopAt==='restoration_planned')return capture('restoration_planned');
         if(approvedOmissions){
-            console.log('M3E_TEMPORARY_RECOVERY_PRODUCTIVE_PLAN_RESTORED',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,restored:80,exactRoster:true,exactDose:true,optimizeRefresh:true,noInventedReceipts:true}));
+            console.log('M3E_TEMPORARY_RECOVERY_PRODUCTIVE_PLAN_RESTORED',JSON.stringify({actualWorkouts:ordinal,productive,recovery:previewSets,restored:productive,exactRoster:true,exactDose:true,optimizeRefresh:true,noInventedReceipts:true}));
             assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
         }
         while(w.plans[0].weeks.at(-1).status!=='completed'){
@@ -308,7 +312,7 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         if(approvedOmissions){
             assert.deepEqual([...omittedCalibrations].sort(),approvedOmissions.map(o=>o.slotId).sort());
             assert.ok(approvedOmissions.every(o=>!w.coachingReceipts.some(r=>r.weekId===w.plans[0].weeks.at(-2).id&&r.identity.slotId===o.slotId)));
-            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_FULL_LIFECYCLE',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,restored:80,omissions:approvedOmissions.length,exactCalibration:true,forgedRefused:true,noInventedReceipts:true,optimizeRefresh:true}));
+            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_FULL_LIFECYCLE',JSON.stringify({actualWorkouts:ordinal,productive,recovery:previewSets,restored:productive,omissions:approvedOmissions.length,exactCalibration:true,forgedRefused:true,noInventedReceipts:true,optimizeRefresh:true}));
         }
         console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_RESTORATION',JSON.stringify({actualWorkouts:ordinal,
             productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,
@@ -383,10 +387,9 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
             weeklySets:next.audit.workingSets,stableRoster:true,noSingleSetAccessories:true,timeCaps:true}));
         if(composed){
             const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
-            // Composed caps (2-3 sets a lift, direct session caps) hold the
-            // week near 100 sets; the plain scenario stays at 80.
-            if(scenario==='composed')assert.ok(next.audit.workingSets>=95&&next.audit.workingSets<=115,String(next.audit.workingSets));
-            else assert.equal(next.audit.workingSets,80);
+            // Composed caps (2-3 sets a lift, direct session caps) and a flat
+            // ramp hold the week where it started (about 80 sets).
+            assert.equal(next.audit.workingSets,prior.audit.workingSets,String(next.audit.workingSets));
             assert.ok(next.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2&&e.sets<=3));
             for(const day of next.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
                 assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);

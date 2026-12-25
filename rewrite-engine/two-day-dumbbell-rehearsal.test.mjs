@@ -213,7 +213,7 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
     const finalDays=remaining.flatMap(w=>w.days),sum=key=>finalDays.reduce((n,d)=>n+d[key],0);
     assert.deepEqual(remaining.map(x=>x.workingSets),weekly.slice(1));assert.deepEqual(finalDays.map(d=>d.workingSets),saved.weeks.slice(1).flatMap(x=>x.sessions.map(s=>s.exercises.reduce((n,e)=>n+e.sets,0))));
     assert.equal(w.finishedWorkouts.length,8);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,total);
-    assert.equal(w.coachingReceipts.length,14+sum('receipts'));assert.ok(sum('references')>0);
+    assert.equal(w.coachingReceipts.length,firstWeek.coachingReceipts.length+sum('receipts'));assert.ok(sum('references')>0);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(calendarToday(w.plans[0],'2026-12-29').next,null);
     assert.deepEqual(w.finishedWorkouts.slice(0,firstWeek.finishedWorkouts.length),firstWeek.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,firstWeek.coachingReceipts.length),firstWeek.coachingReceipts);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);

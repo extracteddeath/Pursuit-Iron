@@ -23,7 +23,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validT
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {visitPrescription,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
+import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -659,7 +659,9 @@ export function auditFixedSwapWeek(week,catalog,{splitVisits={}}={}){
     if(limits?.schemaVersion!==1||!policy||week.audit?.status!=='pass'||
         !Array.isArray(limits.days)||!Array.isArray(policy.dayEquipment)||!Array.isArray(week.audit.ledgers))return null;
     const days=limits.days.map(d=>({id:d.dayId,maximumSeconds:d.maximumSeconds,
-        overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits+(Number.isSafeInteger(splitVisits[d.dayId])&&splitVisits[d.dayId]>0?splitVisits[d.dayId]:0),maxBarbellVisits:d.maxBarbellVisits,
+        // A raised day floor (light and short days get one more exercise) shapes
+        // construction only; a user's own edit may still leave three on a day.
+        overheadSeconds:d.overheadSeconds,minVisits:Number.isSafeInteger(d.minVisits)?Math.min(d.minVisits,3):d.minVisits,maxVisits:d.maxVisits+(Number.isSafeInteger(splitVisits[d.dayId])&&splitVisits[d.dayId]>0?splitVisits[d.dayId]:0),maxBarbellVisits:d.maxBarbellVisits,
         equipmentOverride:policy.dayEquipment.find(x=>x.dayId===d.dayId)?.equipment}));
     if(days.some(d=>!Array.isArray(d.equipmentOverride))||!same(days.map(d=>d.id),week.sessions.map(s=>s.dayId)))return null;
     const visits=week.sessions.flatMap(s=>s.exercises.map(e=>({
@@ -731,8 +733,17 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     const built=planAutomaticCycle(construction.input,{allowConstrainedReview:false}),generated=built.proposal?.weeks;
     if(built.status!=='cycle_constructed_for_review'||generated?.length!==source.weeks.length)
         return fail('GZCLP_EARNED_STAGE_CONSTRUCTION_UNRESOLVED',built);
-    if(prior.some((w,i)=>!same(executable(w),executable(generated[i]))||!same(w.audit,generated[i].audit)||
-        !same(w.constructionLimits,generated[i].constructionLimits)))
+    // The completed weeks stay exactly as they were (only the target block is
+    // replaced). A rebuild may shape their accessories differently, because
+    // the Builder's day sizes are chosen across the whole cycle; what must not
+    // change is any completed week's main lifts and stages, and every rebuilt
+    // week must pass its own audit.
+    const strengthRows=w=>w.sessions.map(s=>[s.dayId,s.exercises.filter(e=>e.prescription?.role?.endsWith('_strength'))
+        .map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.percentageProtocol??null])]);
+    const exactPrefix=prior.every((w,i)=>same(executable(w),executable(generated[i]))&&same(w.audit,generated[i].audit)&&
+        same(w.constructionLimits,generated[i].constructionLimits));
+    if(!exactPrefix&&prior.some((w,i)=>w.blockId!==generated[i].blockId||w.phase!==generated[i].phase||
+        !same(strengthRows(w),strengthRows(generated[i]))||generated[i].audit?.status!=='pass'))
         return fail('GZCLP_COMPLETED_PREFIX_RECONSTRUCTION_CHANGED');
     const candidate={...structuredClone(generated[targetIndex]),id:target.id,status:'planned',protectedSlotIds:structuredClone(target.protectedSlotIds)};
     const beforeRows=bySlot(target),afterRows=bySlot(candidate),changed=afterRows?.get(q.identity.slotId);
@@ -1394,6 +1405,7 @@ async function reviewProgramScheme(workspace,request,source){
         return fail('EXACT_PROGRAM_SCHEME_RECIPE_REQUIRED');
     const planned=new Set(source.weeks.filter(w=>w.status==='planned').map(w=>w.blockId));
     const construction=structuredClone(saved.construction),changed=new Set();
+    const {mainLiftPhaseSets}=await import('./browser-builder-choices.mjs');
     for(const phase of construction.input.phases??[]){
         if(!planned.has(phase.id)||!Array.isArray(phase.anchors))continue;
         if(option&&Array.from({length:phase.weeks},(_,i)=>compilePercentagePrescription({...q.percentage,blockId:phase.id,
@@ -1404,9 +1416,14 @@ async function reviewProgramScheme(workspace,request,source){
                 delete phase.anchors[i].percentage;delete phase.anchors[i].restSeconds;
                 // Back to the lift's own dose from before the scheme, when the
                 // program still shows one.
-                const prior=source.weeks.flatMap(w=>w.sessions.filter(s=>s.dayId===q.dayId).flatMap(s=>s.exercises))
-                    .filter(e=>e.exerciseId===q.exerciseId&&!e.prescription?.percentageProtocol).at(-1);
-                if(int(prior?.sets,1,8))phase.anchors[i].sets=prior.sets;
+                // The lift's own sets from the program's choices come first, set
+                // for this block's phase; then its last plain week in this block.
+                const own=source.preferences?.anchors?.find(a=>a.dayId===q.dayId&&a.exerciseId===q.exerciseId&&a.percentage===undefined);
+                const plain=w=>w.sessions.filter(s=>s.dayId===q.dayId).flatMap(s=>s.exercises)
+                    .filter(e=>e.exerciseId===q.exerciseId&&!e.prescription?.percentageProtocol);
+                const prior=source.weeks.filter(w=>w.blockId===phase.id).flatMap(plain).at(-1)??source.weeks.flatMap(plain).at(-1);
+                if(int(own?.sets,1,8))phase.anchors[i].sets=mainLiftPhaseSets(own.sets,phase.phase);
+                else if(int(prior?.sets,1,8))phase.anchors[i].sets=prior.sets;
                 changed.add(phase.id);
             }
             continue;
@@ -1415,7 +1432,7 @@ async function reviewProgramScheme(workspace,request,source){
         const a={...(i>=0?phase.anchors[i]:{dayId:q.dayId,exerciseId:q.exerciseId}),sets:option.sets,role:option.role,percentage:structuredClone(q.percentage)};
         delete a.exposure;delete a.restSeconds;
         // The scheme's own rest (GVT 90 s, nSuns 150 s) where it is shorter.
-        if(SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180))a.restSeconds=SCHEME_REST_SECONDS[q.percentage.scheme];
+        if(SCHEME_REST_SECONDS[q.percentage.scheme]<roleRestSeconds(option.role,phase.phase))a.restSeconds=SCHEME_REST_SECONDS[q.percentage.scheme];
         if(i>=0)phase.anchors[i]=a;else phase.anchors.push(a);
         changed.add(phase.id);
     }
@@ -1460,7 +1477,8 @@ async function reviewProgramScheme(workspace,request,source){
     const before=source.weeks.find(w=>w.id===suffix[0].id)?.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.exerciseId===q.exerciseId);
     const day=construction.input.days?.find(d=>d.id===q.dayId);
     if(option&&before&&int(day?.maximumSeconds,600,14400)){
-        const rest=SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180)?SCHEME_REST_SECONDS[q.percentage.scheme]:(option.role==='primary_strength'?240:180);
+        const own=roleRestSeconds(option.role,source.weeks.find(w=>w.id===suffix[0].id)?.phase??'strength_accumulation');
+        const rest=Math.min(SCHEME_REST_SECONDS[q.percentage.scheme],own);
         const added=option.sets*(rest+before.activeSeconds)-before.sets*(before.prescription.restSeconds+before.activeSeconds);
         // The displaced accessories need room too, so the day grows in
         // five-minute steps until the week fits.

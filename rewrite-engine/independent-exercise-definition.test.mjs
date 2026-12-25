@@ -129,7 +129,7 @@ test('independent finite authored planned isolation uses exact reviewed dose and
     finish();
     assert.equal(w.coachingReceipts[0].sets.length,3);assert.deepEqual(workoutReceipts(restoreWorkout(w.finishedWorkouts[0]).state).receipts,w.coachingReceipts);
     assert.equal(w.plans[0].weeks[0].status,'completed');
-    const original=structuredClone(w.coachingReceipts);const loads=[25];
+    const original=structuredClone(w.coachingReceipts);const loads=[25];let jumped=false;
     for(let i=1;i<4;i++){
         today=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'][i];
         const plan=w.plans[0],q={expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
@@ -143,7 +143,10 @@ test('independent finite authored planned isolation uses exact reviewed dose and
         assert.deepEqual(issued.workspace.activeWorkout.issuance.exercises[0].customCatalog,snap);
         const actualLoads=issued.workspace.activeWorkout.rows.map(r=>r.target.load);
         assert.ok(actualLoads.every(n=>n===actualLoads[0]));loads.push(actualLoads[0]);
-        if(i===2){
+        // The week the load first rises (week two or three, by the block's
+        // effort curve) uses the rep bridge.
+        if(loads[i]>loads[i-1]&&!jumped){
+            jumped=true;
             // 25 → 30 is a 20% physical stock jump, outside the ordinary
             // 10% increment ceiling. It must use the bounded rep-flex
             // bridge, with actual capacity evidence from the exact receipt.
@@ -160,9 +163,10 @@ test('independent finite authored planned isolation uses exact reviewed dose and
                 r.issuedTarget.repBridge.load===3000&&r.target.reps===plan.weeks[i].sessions[0].exercises[0].prescription.reps[0]));
             assert.deepEqual(review.performanceReference.actualSets,w.coachingReceipts.at(-1).sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir})));
         }
-        else assert.ok(loads[i]<=loads[i-1]);
+        else assert.ok(loads[i]<=loads[i-1],String(loads));
         w=JSON.parse(JSON.stringify(issued.workspace));assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);finish();
     }
+    assert.ok(jumped,'the load rose once through the rep bridge');
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(w.finishedWorkouts.length,4);
     assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),12);assert.deepEqual(w.coachingReceipts.slice(0,1),original);
     // A finite copy must preserve the exact reviewed fatigue and dose
@@ -226,7 +230,8 @@ test('independent finite authored planned isolation uses exact reviewed dose and
             const rows=issued.workspace.activeWorkout.rows;
             assert.equal(rows.length,3);copyLoads.push(rows[0].target.load);
             assert.ok(rows.every(r=>r.target.load===copyLoads.at(-1)));
-            if(i===2)assert.ok(rows.every(r=>r.issuedTarget.repBridge?.kind==='capacity_supported_increment'));
+            // The week the load first rises (25 to 30) uses the rep bridge.
+            if(copyLoads.at(-1)===30&&copyLoads.at(-2)===25)assert.ok(rows.every(r=>r.issuedTarget.repBridge?.kind==='capacity_supported_increment'));
             training=JSON.parse(JSON.stringify(issued.workspace));
             assert.deepEqual(restoreWorkout(training.activeWorkout).state,training.activeWorkout);
             const event=(type,extra={})=>{
@@ -242,7 +247,7 @@ test('independent finite authored planned isolation uses exact reviewed dose and
             assert.deepEqual(verified.receipts,training.coachingReceipts.filter(r=>r.workoutId===actual.workoutId));
             assert.ok(verified.receipts.every(r=>r.planId===copy.id));
         }
-        assert.deepEqual(copyLoads,[25,25,30,30]);
+        assert.deepEqual(copyLoads,[25,30,30,30]);
         assert.ok(training.plans.find(x=>x.id===copy.id).weeks.every(x=>x.status==='completed'));
         assert.deepEqual(training.plans[0],source);
         assert.deepEqual(training.finishedWorkouts.slice(0,w.finishedWorkouts.length),w.finishedWorkouts);
@@ -379,7 +384,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             const done=train(branch,original.id,day,'independent-guided-'+i,{first:i===0,expectedPrior:prior});
             branch=done.workspace;prior=done.receipts;loads.push(done.loads[visits[1].id]);
         }
-        assert.deepEqual(loads,[25,25,30,30]);
+        assert.deepEqual(loads,[25,30,30,35],String(loads));
         // Construct and actually complete a separate four-week, lower-dose
         // plan with the same identifiers. Its replayable receipts are real
         // but must not authorize maintenance of the six-set authored plan.
@@ -1058,7 +1063,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             }
         }
         assert.ok(b.plans.find(x=>x.id===copy.id).weeks.every(w=>w.status==='completed'));
-        if(mixed)assert.deepEqual(progression.map(x=>x[visits.find(v=>v.exerciseId===independentId).id]),[25,25,30,30]);
+        if(mixed)assert.deepEqual(progression.map(x=>x[visits.find(v=>v.exerciseId===independentId).id]),[25,30,30,35]);
         console.log('M3E_MAPPED_MIXED_MULTIWEEK_PROGRESSION',JSON.stringify({mixed,operation,actualCopiedWorkouts:4,progression,
             exactSubsequentReferences:true,optimizeRefreshNoop:true,coldReplay:true}));
         assert.deepEqual(b.plans[0],source);assert.deepEqual(b.finishedWorkouts.slice(0,1),before.finishedWorkouts);

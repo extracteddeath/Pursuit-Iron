@@ -344,7 +344,9 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
                 ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
                 ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
-                ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
+                // A week below its block's working-set floor keeps filling any
+                // day with time left; without this it could only fail the bound.
+                ...(policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
                         predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?

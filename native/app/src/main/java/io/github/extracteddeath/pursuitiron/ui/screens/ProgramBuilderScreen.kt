@@ -145,7 +145,8 @@ fun ProgramBuilderScreen(
     modifier: Modifier = Modifier,
 ) {
     val draft = uiState.builderDraft
-    val preview = uiState.builderPreviewProgram
+    // The blocks the engine is asked for: the review's roadmap is the engine's request, never a phone-made example.
+    val roadmap = EngineBuilder.roadmap(draft).orEmpty()
     val motion = LocalPursuitMotion.current
     val haptics = rememberPursuitHaptics()
     val totalSteps = 6
@@ -331,6 +332,8 @@ fun ProgramBuilderScreen(
                                     }
                                 }
                             },
+                            // As on the web, a program the engine can't build isn't made: its review says why.
+                            enabled = editingFromReview || step < reviewStep || enginePreview !is PreviewState.None,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .weight(1f)
@@ -620,8 +623,8 @@ fun ProgramBuilderScreen(
 
                         else -> item {
                             val extended = LocalPursuitColors.current
-                            val totalWeeks = if (preview.phases.isNotEmpty()) {
-                                preview.phases.sumOf { it.weeks } + if (draft.constraints.deloadAtEndOfBlock) preview.phases.size else 0
+                            val totalWeeks = if (roadmap.isNotEmpty()) {
+                                roadmap.sumOf { it.weeks + if (it.deload) 1 else 0 }
                             } else {
                                 draft.constraints.blockWeeks + if (draft.constraints.deloadAtEndOfBlock) 1 else 0
                             }
@@ -732,7 +735,7 @@ fun ProgramBuilderScreen(
                                     }
                                 }
 
-                                if (preview.phases.isNotEmpty()) {
+                                if (roadmap.isNotEmpty()) {
                                     Surface(
                                         onClick = { jumpFromReview(0) },
                                         shape = MaterialTheme.shapes.extraLarge,
@@ -774,14 +777,14 @@ fun ProgramBuilderScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                preview.phases.forEach { phase ->
+                                                roadmap.forEach { block ->
                                                     ExpressiveChipBadge(
-                                                        text = "${phase.name} · ${phase.weeks}w",
+                                                        text = "${EngineBuilder.blockName(block.phase)} · ${block.weeks}w",
                                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                                     )
                                                 }
-                                                if (draft.constraints.deloadAtEndOfBlock) {
+                                                if (roadmap.any { it.deload }) {
                                                     ExpressiveChipBadge(
                                                         text = "+Deload / block",
                                                         containerColor = extended.amberContainer,
@@ -800,10 +803,8 @@ fun ProgramBuilderScreen(
                                         if (review != null) CycleReviewCard(review, onReviewWeek, enginePreview.raised, enginePreview.note)
                                         else EnginePreviewCard(enginePreview.weeks)
                                     }
-                                    is PreviewState.None -> {
-                                        PreviewNote("Example only. ${enginePreview.why}")
-                                        ProgramPreviewCard(program = preview, expandable = true)
-                                    }
+                                    // The engine's reason, as the web's builder shows it; no phone-made example in its place.
+                                    is PreviewState.None -> PreviewNote("The engine can't build this program. ${enginePreview.why}")
                                 }
                             }
                         }
@@ -1460,144 +1461,6 @@ internal fun ConstraintToggleRow(
             onCheckedChange = { onToggle() },
             modifier = Modifier.testTag(tag),
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ProgramPreviewCard(
-    program: TrainingProgram,
-    expandable: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val extended = LocalPursuitColors.current
-    var expandedDayIdx by remember(program.id, program.split) { mutableStateOf(0) }
-
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(program.name, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        text = "${program.subtitle} · ${program.constraints.blockWeeks}-week block",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (program.mode == ProgramMode.AutoCoach) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                program.badgeSummary.forEach { badge ->
-                    ExpressiveChipBadge(
-                        text = badge,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                program.dayDrafts.forEachIndexed { idx, day ->
-                    val bbCount = countBarbellLifts(day)
-                    val bbCap = program.constraints.barbellLimit.maxPerDay
-                    val bbLabel = if (bbCap != null) "$bbCount/$bbCap BB" else "$bbCount BB"
-                    val isOpen = !expandable || expandedDayIdx == idx
-
-                    Surface(
-                        onClick = { if (expandable) expandedDayIdx = if (isOpen) -1 else idx },
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(day.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "${day.exercises.size} lifts · ${day.exercises.sumOf { it.sets }} sets",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    ExpressiveChipBadge(
-                                        text = bbLabel,
-                                        containerColor = if (bbCount == 0 && bbCap == 0) extended.successContainer else MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = if (bbCount == 0 && bbCap == 0) extended.onSuccessContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    if (expandable) {
-                                        Icon(
-                                            imageVector = if (isOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            AnimatedVisibility(visible = isOpen) {
-                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    day.exercises.forEach { ex ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = ex.name,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Text(
-                                                text = "${ex.prescriptionLabel} · ${formatRestDuration(ex.restSeconds)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

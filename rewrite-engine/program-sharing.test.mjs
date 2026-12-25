@@ -212,7 +212,7 @@ test('PI5 preserves canonical specialized strength and taper curves without sour
         assert.equal(actual[0].prescription.strengthScheme.curve.week,w.weekInBlock);
     }
     assert.equal(weeks.at(-1).sessions[0].exercises[0].prescription.strengthScheme.curve.stage,'taper');
-    assert.equal(weeks.at(-1).sessions[0].exercises[1].prescription.straightCurve.topRir,9);
+    assert.equal(weeks.at(-1).sessions[0].exercises[1].prescription.straightCurve.topRir,10);
     const broken=structuredClone(p);broken.weeks[1].sessions[0].exercises[0].prescription.strengthScheme.curve.blockId='wrong';
     assert.equal((await exportSharedCycle(broken,'Bad curve',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_STRENGTH_REVIEW_REQUIRED');
     const incomplete=structuredClone(p);incomplete.weeks.pop();

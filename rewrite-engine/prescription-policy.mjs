@@ -404,7 +404,8 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription.progressionSelection?.source!=='manual'){
             const ex=definitions.get(visit.exerciseId);
             const curve=compileStrengthCurve({phase,week,weeks,blockId,exposure:visit.exposure,
-                minimumReps:['moderate','light'].includes(visit.exposure)?ex.practicalReps[0]:1});
+                minimumReps:['moderate','light'].includes(visit.exposure)?ex.practicalReps[0]:1,
+                ...(phase==='peak'&&weeks>=2&&ex.movementFamily==='hip_hinge'&&['heavy',undefined].includes(visit.exposure)&&ex.practicalReps[0]===1?{taperReps:1}:{})});
             if(curve){
                 if(curve.topReps<ex.practicalReps[0]||curve.topReps>ex.practicalReps[1])
                     return {status:'unresolved',reason:'STRAIGHT_CURVE_CATALOG_RANGE',optionId:row.optionId};

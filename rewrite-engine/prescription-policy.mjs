@@ -478,6 +478,10 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
     for(const s of sessions)s.exercises.sort((a,b)=>policy.seedRetainedRoster===true?
         (seedOrder.get(a.slotId)??Infinity)-(seedOrder.get(b.slotId)??Infinity):
         rank[a.prescription.role]-rank[b.prescription.role]||muscleRank(a)-muscleRank(b)||order(a.slotId,b.slotId));
+    // A speed primer day is optional in Haiden's SekuFit plan ("or full
+    // rest"): its title says so wherever the day is shown, and it can be
+    // skipped from the schedule like any day.
+    for(const s of sessions)if(s.exercises.length&&s.exercises.every(e=>e.prescription.speedPrimer===true))s.label='Speed primer (optional)';
     const checked=validateCatalogPairs(policy,policy.visits,definitions);
     if(checked.status!=='pairs_ready')return {status:'unresolved',reason:checked.reason};
     const pairing=normalizePairs(policy.pairs,selected.map(({row,visit})=>({

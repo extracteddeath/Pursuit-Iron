@@ -630,3 +630,28 @@ test('unequal live scheduled alternating pairs preserve both doses, ordinary tai
     }
     console.log('M3E_UNEQUAL_LIVE_ALTERNATING',JSON.stringify({bothDirections:true,exactOrder:true,tailRest:true,unchangedIssuance:true,undo:true,orderEnforced:true,coldReplay:true,exactReceiptDose:true}));
 });
+
+test('a finished workout read twice is the same, independent, and still checked byte for byte',async()=>{
+    const {randomUUID}=await import('node:crypto');const {createSharedEngine}=await import('./shared-host.mjs');
+    let clock=Date.parse('2026-12-14T15:00:00Z'),raw;const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock});
+    const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));if(r.saved)raw=r.saved;return r.result;};
+    await call('createPlanFromDraft',{state:{kind:0,goal:0,exp:1,split:'full_body',days:3,len:40,mus:{}},adv:{equipment:'full'}});
+    let w=await call('startWorkout',{});
+    for(const x of w.exercises.flatMap(x=>x.sets)){clock+=60000;await call(x.kind==='working'?'logSet':'skipSet',{rowId:x.rowId,load:50,reps:8,rir:2});}
+    assert.equal((await call('finishWorkout')).status,'workout_finished');
+    const saved=JSON.parse(raw).workspace.finishedWorkouts[0],first=restoreWorkout(saved),second=restoreWorkout(saved);
+    assert.equal(first.status,'session_ready');assert.deepEqual(second,first);assert.equal(JSON.stringify(second.state),JSON.stringify(saved));
+    assert.notEqual(second.state,saved);second.state.rows[0].actual=null;second.state.issuance.exercises.pop();
+    assert.equal(JSON.stringify(restoreWorkout(saved).state),JSON.stringify(saved),'a changed copy never reaches the next reader');
+    // A changed result is not the known one: it is replayed, and doesn't match.
+    const forged=structuredClone(saved);forged.rows.find(r=>r.actual).actual.load+=50;
+    assert.notEqual(JSON.stringify(restoreWorkout(forged).state),JSON.stringify(forged));
+    const cut=structuredClone(saved);cut.events.splice(1,1);assert.equal(restoreWorkout(cut).status,'session_unresolved');
+    // The records built from it: the same twice, never shared, and never those of a changed workout.
+    const {reviewFinishedPerformance}=await import('./performance-records.mjs');
+    const one=reviewFinishedPerformance([saved],{includeStrengthEvidence:true}),text=JSON.stringify(one);assert.equal(one.status,'performance_review');
+    for(const k of Object.keys(one.records))one.records[k]=null;
+    let seen=0;assert.equal(JSON.stringify(reviewFinishedPerformance([saved],{includeStrengthEvidence:true},(x,state)=>{seen++;assert.equal(state.workoutId,saved.workoutId);})),text);
+    assert.equal(seen,1);assert.equal(JSON.stringify(reviewFinishedPerformance([saved],{includeStrengthEvidence:true})),text);
+    assert.equal(reviewFinishedPerformance([cut]).reason,'WORKOUT_REPLAY_REQUIRED');assert.equal(reviewFinishedPerformance([saved,saved]).reason,'WORKOUT_REPLAY_REQUIRED');
+});

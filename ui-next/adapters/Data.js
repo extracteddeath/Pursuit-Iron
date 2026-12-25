@@ -25,9 +25,8 @@ export class DataAdapter extends Adapter{
         if(this.state.busyCsv||this.busy||!this.alive)return;
         const generation=++this.csvGeneration;
         this.setState({busyCsv:true,toast:'Preparing CSV…'});
-        const r=await this.run(()=>this.session.readCsvExport({
-            workspaceRevision:this.screen.workspaceRevision,scope:'verified_workout_history'
-        }),{refresh:false});
+        // Only a read: if the data has moved on, read again and export that.
+        const r=await this.fetch(rev=>this.session.readCsvExport({workspaceRevision:rev,scope:'verified_workout_history'}));
         if(!this.alive||generation!==this.csvGeneration)return;
         if(r?.status!=='csv_export_ready'||r.scope!=='verified_workout_history'||
             r.workspaceRevision!==this.screen.workspaceRevision||typeof r.csv!=='string'){

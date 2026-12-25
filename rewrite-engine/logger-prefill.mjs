@@ -3,12 +3,13 @@
 // first set, later sets of that lift start from the last weight logged today,
 // and with nothing logged today from what was lifted on this set last time
 // (same unit). The engine still checks every weight that is logged.
-// When this set asks for more than was done then (more reps and reserve), the
+// When this set asks for more reps than were done then, the
 // start is lighter, rounded down to a weight in stock (the gym's, if saved).
 // rows: the workout's rows; previousActuals: the training view's previousActuals.
 const lighter=(last,reps,rir,stock)=>{
-    const did=last.reps+(last.rir??0),asked=reps+(rir??0);
-    if(!(last.load>0)||!(last.reps>0)||!(asked>did))return last.load;
+    // An unrated set is taken as done at the effort asked for now.
+    const did=last.reps+(last.rir??rir??0),asked=reps+(rir??0);
+    if(!(last.load>0)||!(last.reps>0)||!(reps>last.reps)||!(asked>did))return last.load;
     const load=last.load*(1+did/30)/(1+asked/30),step=last.unit==='kg'?2.5:5;
     const fit=stock.length?[...stock].sort((a,b)=>a-b).filter(x=>x>0&&x<=load+1e-6).at(-1):Math.floor(load/step+1e-6)*step;
     return fit||last.load;

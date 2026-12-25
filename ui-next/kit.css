@@ -552,3 +552,24 @@
 .nx-lineup .grip:disabled{opacity:.3;cursor:default}
 .nx-lineup[data-dragging] .grip{cursor:grabbing}
 .nx-lineup .pair{height:36px;padding:0 12px;flex:none;border-radius:999px;font-size:13px;font-weight:700;color:var(--p);box-shadow:inset 0 0 0 1px var(--ov)}
+
+/* Placeholder blocks while a screen's numbers are read (layouts/parts.js Waiting). */
+.nx-wait{display:flex;flex-direction:column;gap:12px}
+.nx-wait i{display:block;border-radius:24px;background:var(--scl);animation:nx-wait 1.2s ease-in-out infinite alternate}
+@keyframes nx-wait{from{opacity:1}to{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.nx-wait i{animation:none}}
+
+/* Your programs (layouts/ProgramSwitcher.js). */
+.nx-progs{display:flex;flex-direction:column;gap:2px;border-radius:24px;overflow:hidden}
+.nx-prog{background:var(--s);border-radius:6px}
+.nx-prog[data-current]{background:var(--pc);color:var(--opc)}
+.nx-prog .r{display:flex;align-items:stretch}
+.nx-prog .go{flex:1;min-width:0;min-height:64px;padding:10px 4px 10px 16px;text-align:left;color:inherit;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.nx-prog .n{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.nx-prog .s{font-size:13px;color:var(--osv)}
+.nx-prog[data-current] .s{color:inherit;opacity:.85}
+.nx-prog .m{width:52px;flex:none;display:flex;align-items:center;justify-content:center;color:inherit}
+.nx-prog .m:disabled{opacity:.35}
+.nx-prog .a{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 16px 14px}
+.nx-prog .q{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px;padding-top:2px}
+.nx-prog .q>span{padding:0 16px}

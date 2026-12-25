@@ -201,18 +201,34 @@ export function performanceComparisonContext(state,receipt){
 }
 // An optional read-local replay observer can retain states already verified in
 // this pass. It is never an input to performance calculation or authority.
+// One finished workout's receipts, kept by its exact bytes: records, strength,
+// club, achievements and history all read the same ones. Always a fresh copy.
+const finishedReceipts=new Map(),FINISHED_LIMIT=600;
+function receiptsOf(snapshot,onReplay){
+    const bytes=snapshot?.status==='finished'?JSON.stringify(snapshot):null,known=bytes===null?undefined:finishedReceipts.get(bytes);
+    if(known&&typeof onReplay!=='function')return {workoutId:known.workoutId,receipts:JSON.parse(known.receipts)};
+    const replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready')return {reason:'WORKOUT_REPLAY_REQUIRED'};
+    if(known)return {workoutId:known.workoutId,receipts:JSON.parse(known.receipts),state:replay.state};
+    const r=workoutReceipts(replay.state);
+    if(r.status!=='receipts_ready')return {reason:'FINISHED_WORKOUT_REQUIRED'};
+    const receipts=r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)})),text=JSON.stringify(receipts);
+    if(bytes!==null){
+        if(finishedReceipts.size>=FINISHED_LIMIT)finishedReceipts.delete(finishedReceipts.keys().next().value);
+        finishedReceipts.set(bytes,{workoutId:replay.state.workoutId,receipts:text});
+    }
+    return {workoutId:replay.state.workoutId,receipts,state:replay.state};
+}
 export function reviewFinishedPerformance(snapshots,options,onReplay){
     if(!Array.isArray(snapshots))return {status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'};
     const receipts=[],ids=new Set();
     for(const snapshot of snapshots){
-        const replay=restoreWorkout(snapshot);
-        if(replay.status!=='session_ready'||ids.has(replay.state.workoutId))
+        const one=receiptsOf(snapshot,onReplay);
+        if(one.reason==='WORKOUT_REPLAY_REQUIRED'||one.workoutId!==undefined&&ids.has(one.workoutId))
             return {status:'performance_unresolved',reason:'WORKOUT_REPLAY_REQUIRED'};
-        ids.add(replay.state.workoutId);
-        const r=workoutReceipts(replay.state);
-        if(r.status!=='receipts_ready')return {status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'};
-        receipts.push(...r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)})));
-        if(typeof onReplay==='function')onReplay(snapshot,replay.state);
+        if(one.reason)return {status:'performance_unresolved',reason:one.reason};
+        ids.add(one.workoutId);receipts.push(...one.receipts);
+        if(typeof onReplay==='function')onReplay(snapshot,one.state);
     }
     return reviewPerformanceReceipts(receipts,options);
 }

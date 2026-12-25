@@ -1396,3 +1396,20 @@ test('the injury journal and today\'s injury changes work as on the web: report,
     assert.equal((await ask('reportInjury',{injuryId:j.resolved[0].injuryId,region:j.resolved[0].region,level:'twinge'})).status,'injury_saved','a resolved injury reopens with a new report');
     assert.equal((await ask('injuries')).active.length,1);
 });
+test('every lift\'s records from saved workouts, quick ones included, as the web reads them',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,arg)=>(await host.call(m,arg)).result;
+    assert.deepEqual(await ask('liftRecords'),{status:'lift_records_ready',lifts:[]});
+    await ask('registerHostGym',HOME_GYM);
+    let w=await ask('startQuickWorkout',{lifts:[{exerciseId:'barbell_bench',sets:3,reps:8},{exerciseId:'db_curl',sets:1,reps:10}]});
+    for(const [load,reps] of [[135,8],[145,6],[155,3]])w=await ask('logSet',{rowId:w.next.rowId,load,reps,rir:1});
+    w=await ask('logSet',{rowId:w.next.rowId,load:30,reps:10,rir:2});
+    assert.equal((await ask('finishWorkout',{})).status,'workout_finished');
+    const r=await ask('liftRecords');
+    assert.equal(r.status,'lift_records_ready');
+    const bench=r.lifts.find(l=>l.exerciseId==='barbell_bench');
+    assert.deepEqual([bench.name,bench.unit,bench.heaviest.value,bench.bestSet.value,bench.bestSession.value],['Barbell Bench Press','lb',155,1080,2415]);
+    assert.ok(bench.bestE1rm.value>155&&bench.heaviest.at>0);
+    assert.deepEqual(bench.repMaxes.map(x=>[x.reps,x.load]),[[3,155],[6,145],[8,135]]);
+    assert.equal(r.lifts.find(l=>l.exerciseId==='db_curl').heaviest.value,30);
+});

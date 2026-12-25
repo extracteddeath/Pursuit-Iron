@@ -1,5 +1,6 @@
 // Pursuit Iron — the workout under way in the engine, set by set, through the
-// same engine calls the web logger makes (shared-host startWorkout, logSet,
+// same engine calls the web logger makes (shared-host startWorkout or
+// startQuickWorkout, logSet,
 // editSet, undoSet, addSet, swapInWorkout, addToWorkout, finishWorkout,
 // discardWorkout). Loads are in pounds here; a gym that loads in kilograms is
 // converted the way recordWorkout does it.
@@ -74,6 +75,19 @@ suspend fun SharedEngine.liveWorkout(): LiveWorkout? = parse(live("workout"))
 suspend fun SharedEngine.startLive(minutes: Int?, loads: Map<String, Double>): LiveChange = change(live("startWorkout", buildJsonObject {
   put("maximumMinutes", minutes)
   putJsonObject("loads") { loads.forEach { (slot, lbs) -> put(slot, lbs) } }
+}))
+
+/** One lift of a quick workout: its working sets, each [reps] at [rir]; the weight is the first set logged. */
+data class QuickLift(val exerciseId: String, val sets: Int, val reps: Int, val rir: Int?)
+
+/**
+ * Starts a quick workout with these lifts (the web's Quick workout): outside
+ * the program, and still in history, records and weekly volume.
+ */
+suspend fun SharedEngine.startQuickLive(lifts: List<QuickLift>): LiveChange = change(live("startQuickWorkout", buildJsonObject {
+  put("lifts", JsonArray(lifts.map { l ->
+    buildJsonObject { put("exerciseId", l.exerciseId); put("sets", l.sets.coerceIn(1, 10)); put("reps", l.reps.coerceIn(1, 100)); l.rir?.let { put("rir", it.coerceIn(0, 10)) } }
+  }))
 }))
 
 private fun JsonObject.with(at: LiveSet, set: LoggedSet) = JsonObject(this + buildJsonObject {

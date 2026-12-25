@@ -15,6 +15,7 @@ import iron.shared.LiveChange
 import iron.shared.LiveLift
 import iron.shared.LiveWorkout
 import iron.shared.LoggedSet
+import iron.shared.QuickLift
 import iron.shared.SharedEngine
 import iron.shared.addLive
 import iron.shared.addLiveSet
@@ -23,6 +24,7 @@ import iron.shared.editLive
 import iron.shared.liveWorkout
 import iron.shared.logLive
 import iron.shared.startLive
+import iron.shared.startQuickLive
 import iron.shared.swapLive
 import iron.shared.trainToday
 import iron.shared.undoLive
@@ -41,9 +43,10 @@ data class LiveSync(val complete: Boolean, val outside: Int, val starts: Map<Str
 
 class EngineLive {
   /** A lift of the logger the engine can hold. Its sets keep their place, counted from 0. */
-  private class Wanted(val exercise: WorkoutExercise) {
+  private class Wanted(val exercise: WorkoutExercise, quick: Boolean) {
     val swap = exercise.swappedTo
-    val added = exercise.addedAs
+    // In a quick workout every lift is one the lifter added: the engine knows it by its catalog id.
+    val added = exercise.addedAs ?: exercise.catalogId.takeIf { quick }
     /** The program's own sets, then the ones the lifter put after them. */
     val sets: List<Pair<Int, ExerciseSet>> = run {
       val (extra, own) = exercise.sets.filter { it.type != SetType.WarmUp }.partition { it.isUserAdded }
@@ -64,10 +67,11 @@ class EngineLive {
 
   private fun logged(s: ExerciseSet) = LoggedSet(s.load, s.reps, s.rir.takeIf { s.rirRated })
 
-  suspend fun sync(engine: SharedEngine, exercises: List<WorkoutExercise>, minutes: Int?): LiveSync {
-    val (known, unknown) = exercises.partition { ':' in it.id || it.addedAs != null }
+  /** [quick]: the logger holds a quick workout, outside the program, which the engine starts at its first logged set. */
+  suspend fun sync(engine: SharedEngine, exercises: List<WorkoutExercise>, minutes: Int?, quick: Boolean = false): LiveSync {
+    val (known, unknown) = exercises.partition { if (quick) it.catalogId != null else ':' in it.id || it.addedAs != null }
     var outside = unknown.sumOf { ex -> ex.sets.count { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 } }
-    val wanted = known.map(::Wanted)
+    val wanted = known.map { Wanted(it, quick) }
     var live = engine.liveWorkout()
     if (wanted.all { it.done.isEmpty() }) {
       // The only set was taken back: the program is free to change again.
@@ -75,6 +79,15 @@ class EngineLive {
       refused.clear()
       whole = false
       return LiveSync(true, outside, emptyMap())
+    }
+    if (live == null && quick) {
+      refused.clear()
+      // The lifts with a set logged; the others join once they have one.
+      val start = engine.startQuickLive(wanted.filter { it.done.isNotEmpty() }.map { w ->
+        val first = logged(w.done.first().second)
+        QuickLift(w.added!!, w.sets.size, first.reps, first.rir)
+      })
+      live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
     if (live == null) {
       refused.clear()
@@ -109,7 +122,7 @@ class EngineLive {
         if (!made && minutes != null && !whole && key !in refused) {
           whole = true
           engine.discardLive()
-          return sync(engine, exercises, minutes)
+          return sync(engine, exercises, minutes, quick)
         }
         if (!made) { refused += key; missed += w.done.size; continue }
       }

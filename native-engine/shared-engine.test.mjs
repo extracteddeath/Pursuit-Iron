@@ -789,7 +789,8 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     assert.equal((await ask('createPlanFromChoices',q)).status,'transaction_committed');
     const made=await ask('planWeeks'),days=x=>x.weeks.map(w=>w.days.map(d=>[d.title,d.sets,d.minutes,d.preview]));
     assert.deepEqual(days(p),days(made),'the program created is the one previewed');
-    const exerciseId=(await ask('read')).view.nextSession.session.exercises.find(e=>/db_|dumbbell/.test(e.exerciseId)).exerciseId;
+    const first=(await ask('read')).view.nextSession.session.exercises;
+    const exerciseId=(first.find(e=>/db_|dumbbell/.test(e.exerciseId))??first.find(e=>e.prescription.loadingMode!=='bodyweight')).exerciseId;
     assert.deepEqual((await ask('setRecords',{exerciseId,set:{load:50,reps:8}})).records,[],'nothing to beat yet');
     const train=async load=>{const x=(await ask('read')).view.nextSession.session.exercises;
         const r=await ask('recordWorkout',{exercises:x.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:e.prescription.loadingMode==='bodyweight'?0:load,reps:e.prescription.loadingMode==='bodyweight'?e.prescription.reps[1]:8,rir:2}))}))});assert.equal(r.status,'workout_recorded',JSON.stringify(r));};

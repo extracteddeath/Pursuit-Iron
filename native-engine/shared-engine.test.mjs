@@ -1251,9 +1251,27 @@ test('a program written by hand is saved as written, trained through its deload,
         await ask('finishWorkout');
     }
     back.days[1].lifts[0].sets=5;back.days[0].lifts.pop();back.name='By hand 2';
+    // Two single-joint machine lifts can alternate; a barbell bench can't.
+    assert.deepEqual((await ask('handProgramReview',{...draft,days:[{label:'A',lifts:[lift('barbell_bench',3,[5,8]),lift('pec-deck',3,[10,15]),lift('leg_extension',3,[10,15])]}]})).supersets,[[false,true,false]]);
     const next=await ask('saveHandProgram',back);assert.equal(next.status,'hand_program_saved');assert.notEqual(next.planId,saved.planId);
     const now=(await ask('handProgramDraft')).draft;
     assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
+});
+
+test('a saved program is archived or deleted, undone, and the only one stays',{timeout:300000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a={})=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const make=async name=>(await ask('saveHandProgram',{name,goal:'size',weeks:2,deload:false,days:[{label:'A',lifts:[{exerciseId:'pec-deck',sets:3,reps:[10,15],rir:2,rest:90,method:'double',withNext:false}]}]})).planId;
+    const one=await make('One');
+    assert.match((await ask('removePlan',{planId:one})).message,/only program/);
+    const two=await make('Two');
+    // The current one gives way to the other.
+    assert.deepEqual(await ask('removePlan',{planId:two,action:'delete'}),{status:'plan_removed',action:'delete',planId:one});
+    assert.equal((await ask('selectPlan',{planId:two})).status,'plan_not_selected');
+    assert.equal((await ask('undoRemovePlan',{planId:two})).status,'plan_restored');
+    assert.equal((await ask('selectPlan',{planId:two})).status,'plan_selected');
+    assert.equal((await ask('removePlan',{planId:one,action:'archive'})).planId,two);
+    assert.equal((await ask('removePlan',{planId:two,action:'erase'})).reason,'INVALID_REMOVAL');
 });
 
 test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{

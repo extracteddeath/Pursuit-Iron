@@ -789,7 +789,8 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     assert.equal((await ask('createPlanFromChoices',q)).status,'transaction_committed');
     const made=await ask('planWeeks'),days=x=>x.weeks.map(w=>w.days.map(d=>[d.title,d.sets,d.minutes,d.preview]));
     assert.deepEqual(days(p),days(made),'the program created is the one previewed');
-    const exerciseId=(await ask('read')).view.nextSession.session.exercises.find(e=>/db_|dumbbell/.test(e.exerciseId)).exerciseId;
+    const first=(await ask('read')).view.nextSession.session.exercises;
+    const exerciseId=(first.find(e=>/db_|dumbbell/.test(e.exerciseId))??first.find(e=>e.prescription.loadingMode!=='bodyweight')).exerciseId;
     assert.deepEqual((await ask('setRecords',{exerciseId,set:{load:50,reps:8}})).records,[],'nothing to beat yet');
     const train=async load=>{const x=(await ask('read')).view.nextSession.session.exercises;
         const r=await ask('recordWorkout',{exercises:x.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:e.prescription.loadingMode==='bodyweight'?0:load,reps:e.prescription.loadingMode==='bodyweight'?e.prescription.reps[1]:8,rir:2}))}))});assert.equal(r.status,'workout_recorded',JSON.stringify(r));};
@@ -1277,4 +1278,21 @@ test('the split and Strength lifts steps explain the draft they build',{timeout:
     const far={state,adv,lifts:{...model.chosen,squat:{on:true,imp:'normal',n:3,variant:0}}};
     assert.match((await ask('builderLiftChoices',far)).model.refused.text,/Squat: only 2 fitting days/);
     assert.equal((await ask('builderRequest',far)).reason,'MAIN_LIFT_UNPLACED');
+});
+
+test('the cycle review for a builder draft is the web builder\'s review of the same request',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a)=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const draft={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:75,mus:{biceps:1}},adv:{equipment:'standard'}};
+    const choices=(await ask('builderRequest',draft)).choices;
+    for(const [week,byHead] of [[0,false],[2,true]]){
+        const a=await ask('cycleReviewFromDraft',{draft,week,byHead}),b=await ask('cycleReviewFromChoices',{choices,week,byHead});
+        assert.equal(a.status,'cycle_review_ready',JSON.stringify(a).slice(0,300));
+        assert.deepEqual(a,b,'the same review on both apps');
+        assert.equal(a.selected,week);
+        assert.ok(a.weeks.length>1&&a.muscles.length>8&&a.muscles.every(m=>Array.isArray(m.lifts)));
+        assert.ok(a.muscles.some(m=>m.key==='lats')&&!a.muscles.some(m=>m.key==='back'));
+    }
+    const refused=await ask('cycleReviewFromDraft',{draft:{state:{}}});
+    assert.notEqual(refused.status,'cycle_review_ready');
 });

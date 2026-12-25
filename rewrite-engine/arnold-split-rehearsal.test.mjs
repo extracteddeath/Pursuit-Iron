@@ -87,9 +87,10 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
     assert.equal(applied.status,'operation_applied_for_persistence');let w=applied.workspace;
     const saved=structuredClone(w.plans[0]),weeks=saved.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
     // Sessions fill into their range and the block climbs week to week
-    // (131 to 137 sets); the program audit's core rules hold.
+    // from about 100 sets (near MEV for each muscle) upward; the program
+    // audit's core rules hold.
     const weekly=weeks.map(x=>x.audit.workingSets);
-    assert.equal(weekly[0],131);assert.ok(weekly.every((n,i)=>!i||n>=weekly[i-1]),String(weekly));
+    assert.equal(weekly[0],99);assert.ok(weekly.every((n,i)=>!i||n>=weekly[i-1]),String(weekly));
     assert.deepEqual(coreViolations(saved,EXERCISES),[]);assert.equal(saved.preferences.split,'arnold');assert.equal(saved.preferences.days,6);
     const allowed={chest_back:['chest','back','traps'],shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],
         legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back']};
@@ -151,7 +152,7 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
         assert.deepEqual(w.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[]);assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId!==finished.workoutId),predecessor.coachingReceipts??[]);
         receiptCount+=derived.receipts.length;actualDays.push({dayId:day.dayId,intent:intents[i],workingSets:active.rows.filter(r=>r.kind==='working').length,receipts:derived.receipts.length});
     }
-    assert.equal(workingSets,131);assert.equal(w.finishedWorkouts.length,6);assert.equal(w.plans[0].weeks[0].status,'completed');
+    assert.equal(workingSets,weekly[0]);assert.equal(w.finishedWorkouts.length,6);assert.equal(w.plans[0].weeks[0].status,'completed');
     assert.deepEqual(actualDays.map(d=>d.workingSets),saved.weeks[0].sessions.map(s=>s.exercises.reduce((n,e)=>n+e.sets,0)));
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);

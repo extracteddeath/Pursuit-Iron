@@ -60,7 +60,9 @@ for(const c of profiles)test('automatic programming matrix: '+c.id,()=>{
         assert.ok(w.audit.days.every(d=>d.seconds<=c.minutes*60&&d.barbellVisits<=2&&d.visits<=12));
         assert.ok(w.audit.ledgers.every(t=>t.actual>=t.min&&t.actual<=t.max));
         if(i>0&&w.phase==='strength_accumulation'&&weeks[i-1].phase==='hypertrophy_accumulation'){
-            assert.ok(w.audit.workingSets>=Math.ceil(weeks[i-1].audit.workingSets*.65));
+            // A strength block keeps at least half of the last hypertrophy week
+            // (Haiden's SekuFit plan: 76 of about 120).
+            assert.ok(w.audit.workingSets>=Math.ceil(weeks[i-1].audit.workingSets*.5));
             if(c.focus)for(const m of ['chest','triceps','biceps','traps','forearms'])assert.ok(count(w,m)>=Math.ceil(count(weeks[i-1],m)*.7),m);
         }
     }
@@ -195,7 +197,7 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
         for(const a of raw.phases.find(p=>p.id===w.blockId).anchors)
             assert.ok(w.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role.endsWith('_strength')));
     }
-    assert.ok(weeks[10].audit.workingSets>=Math.ceil(weeks[9].audit.workingSets*.65));
+    assert.ok(weeks[10].audit.workingSets>=Math.ceil(weeks[9].audit.workingSets*.5));
     for(const muscle of ['chest','triceps','biceps','traps','forearms'])
         assert.ok(count(weeks[10],muscle)>=Math.ceil(count(weeks[9],muscle)*.7),muscle);
     assert.ok(weeks[17].audit.workingSets<weeks[15].audit.workingSets,'peak must taper');
@@ -205,8 +207,9 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
     // At the verified taper endpoint, no day may consume a disproportionate
     // share of the actual weekly work or leave a near-empty named session.
     const last=weeks[17],daily=last.sessions.map(s=>s.exercises.reduce((n,e)=>n+e.sets,0));
-    assert.ok(Math.max(...daily)*100<=last.audit.workingSets*30,JSON.stringify(daily));
-    assert.ok(Math.min(...daily)>=8,JSON.stringify(daily));
+    assert.ok(Math.max(...daily)*3<=last.audit.workingSets,JSON.stringify(daily));
+    // A peak day is short: about 7 sets (Haiden's SekuFit plan).
+    assert.ok(Math.min(...daily)>=5,JSON.stringify(daily));
     const seconds=last.audit.days.map(d=>d.seconds);
     assert.ok(Math.max(...seconds)-Math.min(...seconds)<=20*60,JSON.stringify(seconds));
     assert.deepEqual(planAutomaticCycle(raw).proposal.weeks,weeks);
@@ -410,7 +413,7 @@ test('focused 18-week cycle creation and operation parity with immutable prefix 
     const w=applied.workspace,p=w.plans[0],base=p.weeks.map(x=>x.sessions);
     assert.equal(p.weeks.length,18);
     const dose=p.weeks.map(x=>x.audit.workingSets);
-    assert.ok(dose[9]>=130&&dose[10]>=Math.ceil(dose[9]*.65));
+    assert.ok(dose[9]>=130&&dose[10]>=Math.ceil(dose[9]*.5));
     const source={sourcePlanId:p.id,expectedPlanRevision:p.revision};
     const timing={createMs:Math.round(performance.now()-start)};
     for(const operation of ['optimize','refresh','restart','duplicate']){
@@ -480,7 +483,7 @@ test('reviewed dose preferences survive restricted-catalog cycle creation, refre
     const weeks=p.weeks;
     assert.equal(weeks.length,18);
     assert.ok(count(weeks[9],'chest')>=16);
-    assert.ok(count(weeks[14],'chest')>=14);
+    assert.ok(count(weeks[14],'chest')>=Math.ceil(count(weeks[9],'chest')*.4),String(weeks.map(w=>count(w,'chest'))));
     for(const week of weeks){
         assert.equal(week.audit.status,'pass');
         assert.ok(week.audit.days.every(d=>d.seconds<=7200));

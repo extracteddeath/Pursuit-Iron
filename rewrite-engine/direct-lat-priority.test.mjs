@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {roleRestSeconds} from './prescription-policy.mjs';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogDirectCredit} from './catalog-contract.mjs';
@@ -121,7 +122,7 @@ test('derived 18-week high-volume lat review retains strength, recovery, peak an
             const ex=defs.get(exerciseId);assert.ok(ex,exerciseId);
             const role=['barbell_bench','back_squat'].includes(exerciseId)?'primary_strength':
                 exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
-            const restSeconds=role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90;
+            const restSeconds=roleRestSeconds(role,phase);
             return {...visit(dayId+':'+exerciseId,exerciseId,sets,dayId,role,restSeconds),
                 maximumSets:id==='hyper'&&dayId==='upper'&&exerciseId==='neutral_pulldown'?sets+1:sets};
         }));
@@ -298,7 +299,8 @@ test('reviewed direct reference minimums coexist with an explicit deload without
     const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',JSON.stringify(n));
     const input={...n.input,catalog:EXERCISES},compiled=compileAutomaticIntent(input);
     assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled).slice(0,3000));
-    assert.deepEqual(compiled.contract.phases.map(p=>p.doseCurve.entryPermille),[850,450,850]);
+    // Hypertrophy opens at 65% of its target and recovery at 40% (MEV-based curves).
+    assert.deepEqual(compiled.contract.phases.map(p=>p.doseCurve.entryPermille),[650,400,650]);
     assert.equal(normalizeBuilderChoices({...q,operation:'create_continuous'}).status,'builder_unresolved');
     assert.equal(normalizeBuilderChoices({...q,phases:[{phase:'recovery',weeks:1}]}).status,'builder_unresolved');
     assert.equal(normalizeBuilderChoices({...q,phases:[{phase:'hypertrophy_accumulation',weeks:1},{phase:'strength_accumulation',weeks:1}]}).status,'builder_unresolved');

@@ -263,8 +263,12 @@ function reviewManualAmplifierLineageInternal(args,strictEffort){
     const origin=receipts.find(r=>r.receiptId===originId),originState=origin&&replay(origin);
     if(!originState)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',originId);
     if(amplifierExposure(originState,origin).pain||origin.planId!==args.planId||origin.dayId!==args.dayId)return automatic;
+    // A held exposure in an earlier week of the block may have had a higher
+    // RIR target (accessories step from 2 to 1 RIR across a block); it still
+    // counts when everything else matches and its sets met today's effort.
+    const sameScope=(a,b)=>{if(!a||!b)return false;const {rir:x,...p}=a,{rir:y,...q}=b;return same(p,q)&&Number.isSafeInteger(x)&&x>=y;};
     const held=(r,state,ctx,requireReported)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
-        r.planId===origin.planId&&r.dayId===origin.dayId&&same(r.progressionContext,ctx)&&
+        r.planId===origin.planId&&r.dayId===origin.dayId&&sameScope(r.progressionContext,ctx)&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
         (!requireReported||!hasPrefilledEffort(state,identity,unit))&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&

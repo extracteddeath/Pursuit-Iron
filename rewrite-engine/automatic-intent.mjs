@@ -18,7 +18,9 @@ const CORE=['chest','back','side_delts','rear_delts','front_delts','biceps',
 const PRODUCTIVE=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'];
 // Traps, forearms and neck, when chosen, also take less weekly direct work:
 // rows, deadlifts and every grip already load them.
-const SMALL_DOSE={front_delts:[0,.6],core:[.4,.5],traps:[.6,.6],forearms:[.6,.6],neck:[.5,.5]};
+// Neck and traps sit lowest: 3 neck and about 5 trap sets a week are a
+// full dose next to heavy pulls and shrug-like rows (Haiden's SekuFit plan).
+const SMALL_DOSE={front_delts:[0,.6],core:[.4,.5],traps:[.4,.4],forearms:[.6,.6],neck:[.25,.25]};
 const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
 const MUSCLES=new Set([...CORE,...OPTIONAL]);
 // Explicit per-muscle direct-set limits, not automatic inferred fatigue.
@@ -35,7 +37,9 @@ const INTENT={
     shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],
     lower:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
     push:['chest','side_delts','front_delts','triceps'],
-    pull:['back','rear_delts','biceps','traps','forearms'],
+    // Neck work goes with the pull day's shrugs (Haiden's SekuFit plan
+    // trains neck on upper and pull days), so it need not crowd one day.
+    pull:['back','rear_delts','biceps','traps','forearms','neck'],
     legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
     chest:['chest','triceps','front_delts','side_delts'],
     back_day:['back','rear_delts','biceps','traps','forearms'],
@@ -58,11 +62,14 @@ const INTENT={
 };
 // The muscles each day intent trains (the program audit's frequency check).
 export const DAY_INTENT_MUSCLES=INTENT;
-// Weekly fractional sets per muscle (minimum, target, maximum) by experience,
-// the program rules' bands: about 10-20 hard sets a week for most lifters
-// (Schoenfeld et al. 2017; Pelland et al. 2024 fractional counting), lower to
-// start, higher for advanced lifters. Program audit AUDIT_BANDS matches.
-const prior={novice:[6,8,12],intermediate:[8,12,16],advanced:[10,16,22]};
+// Weekly fractional sets per muscle (minimum, target, maximum) by experience:
+// the minimum is about the least that still grows a muscle (MEV, about six
+// hard sets: Israetel's volume landmarks; Schoenfeld et al. 2017; Pelland et
+// al. 2024 fractional counting), the target what a block builds up to, the
+// maximum a recovery ceiling. A hypertrophy block starts near the minimum and
+// adds sets week to week (Haiden's SekuFit plan, Dec 25 2026: about 106 sets
+// in week one of a 5-day advanced block). Program audit AUDIT_BANDS matches.
+const prior={novice:[4,8,12],intermediate:[6,10,16],advanced:[6,12,20]};
 // Plans built outside the Builder (saved recipes and renewals from before the
 // program rules) keep the doses they were built with.
 const PRIOR_BEFORE_RULES={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
@@ -74,13 +81,21 @@ const id=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
 const fail=(reason,detail=null)=>({status:'intent_unresolved',reason,detail,proposal:null});
 const curve=(entryPermille,exitPermille=entryPermille)=>({entryPermille,exitPermille});
 // The weekly minimum a Builder training block holds from its first week, as
-// a share of the building-week minimum (program audit PHASE_VOLUME).
-const BUILDER_MINIMUM_LEVEL={hypertrophy_accumulation:1000,mixed_accumulation:950,strength_accumulation:800,foundation:800};
+// a share of the building-week minimum (program audit PHASE_VOLUME). Week one
+// aims at the preferred dose above it; the 15% below leaves room to remove or
+// swap a lift without the block refusing.
+const BUILDER_MINIMUM_LEVEL={hypertrophy_accumulation:850,mixed_accumulation:800,strength_accumulation:500,foundation:750};
+// Each week's preferred dose as a share of the target. Hypertrophy starts
+// near the minimum and builds to the target; a strength block holds about
+// seven tenths of hypertrophy's first week (the main lifts get heavier, the
+// accessories keep muscle: about a third to a half of the building volume
+// maintains it, Bickel et al. 2011); a peak is a real taper, about three
+// tenths of it and falling.
 const phaseCurves={
-    foundation:curve(650,800),hypertrophy_accumulation:curve(850,1000),
-    mixed_accumulation:curve(850,950),strength_accumulation:curve(750,850),
-    intensification:curve(700,650),peak:curve(600,450),
-    maintenance:curve(650),recovery:curve(450)
+    foundation:curve(600,750),hypertrophy_accumulation:curve(650,850),
+    mixed_accumulation:curve(650,800),strength_accumulation:curve(420,420),
+    intensification:curve(450,400),peak:curve(250,150),
+    maintenance:curve(500),recovery:curve(400)
 };
 function band(id,min,preferred,max,weight){
     return {id,min,preferred,max,weight};
@@ -457,8 +472,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
             ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
-        // Builder compounds start at three sets, reserved pattern visits too.
-        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets?Math.min(3,maximumSets):2;
+        // Builder compounds start at three sets, reserved pattern visits too,
+        // except in a peak or a lighter week, where accessories keep two
+        // sets so the main lifts get the time (Haiden's SekuFit plan).
+        const lightPhase=['peak','recovery','maintenance'].includes(phase.phase);
+        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets&&!lightPhase?Math.min(3,maximumSets):2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets>0&&!anchor?Math.max(sets,minimumVisitSets):sets,minimumVisitSets,maximumSets,role,
@@ -685,8 +703,16 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const reviewed=new Set((input.athlete.reviewedDoseBounds??[]).map(t=>t.id));
         athlete.bounds=athlete.bounds.map(b=>{
             if(b.weight<3||b.preferred<=0||reviewed.has(b.id)||reviewedChestProfile&&b.id.endsWith('.chest'))return b;
-            const share=b.id.startsWith('direct.')&&!b.id.endsWith('.lats')&&!b.id.endsWith('.upper_back')?.75:b.id.startsWith('fractional.')?.8:null;
-            const preferred=share===null?b.preferred:Math.max(b.preferred,Math.round(b.max*share));
+            // Builder plans aim focus at a little over half its range by the
+            // block's last week (from about 8 sets in week one to 12-13 in
+            // week ten for an advanced arm focus, Haiden's SekuFit plan).
+            const builderPlan=input.visitBalance==='session_budget_v1';
+            const share=b.id.startsWith('direct.')&&!b.id.endsWith('.lats')&&!b.id.endsWith('.upper_back')?(builderPlan?.55:.75):
+                b.id.startsWith('fractional.')?(builderPlan?.6:.8):null;
+            // Builder plans raise a focus by at most 30%, so a small muscle
+            // with a wide range (neck, traps) does not jump to a large dose.
+            const raised=share===null?b.preferred:Math.round(b.max*share);
+            const preferred=share===null?b.preferred:Math.max(b.preferred,builderPlan?Math.min(raised,Math.round(b.preferred*1.3)):raised);
             if(preferred>b.preferred)focusRaised.set(b.id,b.preferred);
             // basePreferred lets a week that cannot reach every floor at the
             // raised dose fall back to the ordinary focus dose (construct-week).
@@ -821,8 +847,14 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('INVALID_PRODUCTIVE_CONTINUATION',p.id);
         const phaseCurve=continuation?curve(base.exitPermille):p.weeks===1||p.weeklyVolumeRamp==='flat'?curve(base.entryPermille):base;
         const recovery=p.phase==='recovery'||p.phase==='peak';
+        // Builder plans: a focused muscle keeps about half its direct work into
+        // a strength block (enough to keep it, Bickel et al. 2011) and a fifth
+        // into a peak, where the main lifts take the time; the block then holds.
+        // Explicit and Auto Coach plans keep their reviewed 70% continuity.
+        const builderPlan=input.visitBalance==='session_budget_v1';
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
-            .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
+            .map(t=>({id:t.id,permille:builderPlan?(p.phase==='peak'?200:recovery?400:
+                ['strength_accumulation','intensification'].includes(p.phase)?500:700):recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
         let chestTargetCurve;
         const phaseTarget=p.weeklyVolumeRamp!=='flat'&&experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
@@ -848,13 +880,18 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&(i===1||i===2)?(cap=>({maxVisits:cap,maxBarbellVisits:Math.min(d.maxBarbellVisits,cap)}))(Math.min(d.maxVisits,i===1?6:8)):{}),minVisits:(fewest=>['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)||input.visitBalance!=='session_budget_v1'?d.minVisits??fewest:Math.min(d.minVisits??fewest,fewest))(Math.min(d.maxVisits,d.intent==='full'||(input.visitBalance==='session_budget_v1'&&d.intent!=='core_day')?3:2)),balanceWorkload:true,...(input.visitBalance==='session_budget_v1'&&!['arms','core_day','shoulders_arms','shoulders'].includes(d.intent)?{minCompoundVisits:d.minCompoundVisits??1}:{}),
             // Builder day-size floors (light and short days, the session range) shape
             // training blocks only, never recovery or peak weeks.
-            minimumSeconds:['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)?d.minimumSeconds:undefined,...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
+            minimumSeconds:['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)?d.minimumSeconds:undefined,
+            // Builder plans train each major muscle on every day its split
+            // intends (triceps on Upper and Push), at least twice a week
+            // (Schoenfeld et al. 2016): a priority in the allocator, not a bound.
+            ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
+                {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             visits:options.visits,doseCurve:phaseCurve,
             // Builder training blocks hold each muscle at the block's full
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the
             // preferred dose ramps across the block.
             ...(input.visitBalance==='session_budget_v1'&&Object.hasOwn(BUILDER_MINIMUM_LEVEL,p.phase)&&
-                phaseCurve.entryPermille<BUILDER_MINIMUM_LEVEL[p.phase]?{minimumDoseCurve:curve(p.weeklyVolumeRamp==='flat'?BUILDER_MINIMUM_LEVEL[p.phase]:Math.min(phaseCurve.exitPermille,BUILDER_MINIMUM_LEVEL[p.phase]))}:{}),
+                phaseCurve.entryPermille<BUILDER_MINIMUM_LEVEL[p.phase]?{minimumDoseCurve:curve(Math.min(p.weeklyVolumeRamp==='flat'?base.exitPermille:phaseCurve.exitPermille,BUILDER_MINIMUM_LEVEL[p.phase]))}:{}),
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
@@ -866,7 +903,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 ...(chestTargetCurve?{'direct.chest':chestTargetCurve}:{})}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,
-            minimumPreviousSetRatioPermille:continuation?1000:recovery?450:650,
+            // A strength block keeps about six tenths of the last hypertrophy
+            // week and a peak about a third of the strength block (a real taper).
+            minimumPreviousSetRatioPermille:continuation?1000:p.phase==='peak'?300:recovery?450:
+                ['strength_accumulation','intensification'].includes(p.phase)?500:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.directSessionCaps!==undefined?input.days.flatMap(d=>Object.entries(p.directSessionCaps).map(([muscle,n])=>({
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
@@ -1306,8 +1346,12 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     const keepsFrequency=r=>r.proposal.weeks.every((w,i)=>{const f=frequency(w);return MAJOR_MUSCLES.every(m=>f[m]>=Math.min(2,reach[i][m],intended[m]));});
     // Each day keeps the major muscles that need it for that frequency: a
     // priority in the allocator, not a bound (the check above decides).
+    // A day also covers a muscle its split intends for it (triceps on Upper
+    // and Push) when the reference week reached it fewer than twice.
+    const dayIntents=new Map(input.days.map(d=>[d.id,INTENT[dayIntent(input,d)]??[]]));
     const cover=new Map(weeks[0].sessions.map(s=>[s.dayId,MAJOR_MUSCLES.filter(m=>reach[0][m]<=2&&intended[m]>=2&&
-        s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5))]));
+        (s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5)||
+            reach[0][m]<2&&dayIntents.get(s.dayId)?.includes(m)))]));
     const covered=days=>days.map(d=>cover.get(d.id)?.length?{...d,coverMuscles:cover.get(d.id)}:d);
     // Each day held at its first-week exercise count, when a later week adds one.
     const hold=(base,ws)=>{const first=new Map(ws[0].audit.days.map(d=>[d.dayId,d.visits]));

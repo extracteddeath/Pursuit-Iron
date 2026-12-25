@@ -149,7 +149,6 @@ class EngineTargetsTest {
     assertEquals("Chase reps.", state.activeTip?.title)
     assertEquals(null, state.activeSmartAlert)
     assertEquals(listOf(null, null), state.activeEngineEvaluation.let { listOf(it.liveAdjustment, it.adaptiveRestAdvice) })
-    assertEquals(0, state.sessionReadiness.recommendedRirBuffer)
     assertEquals("done", null, state.copy(workoutExercises = listOf(engineLift("d1:row", 2, logged = 2))).activeTip)
     assertEquals("not the program's", null, state.copy(engineWorkoutPlanId = null).activeTip)
   }

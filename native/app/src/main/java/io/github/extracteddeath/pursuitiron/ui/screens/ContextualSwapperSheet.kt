@@ -165,9 +165,9 @@ fun ContextualSwapperSheet(
 
             if (state.mode == SwapperMode.AddToLogger && customLifts != null) CustomLiftSection(customLifts, onAddCustom, onCreateCustom)
             if (engineChoices != null) {
-                EngineOptions(engineChoices.options, Modifier.weight(1f, fill = state.mode == SwapperMode.SwapInPreview)) { haptics.confirm(); onSelectEngineOption(it) }
-                if (state.mode == SwapperMode.SwapInPreview) return@Column
-                SwapSectionLabel(title = "ANY OTHER LIFT", subtitle = "Saved on this phone only. Your program won't count these sets.", emphasized = false)
+                // The engine planned this lift, so only what it takes can stand in, as on the web.
+                EngineOptions(engineChoices.options, Modifier.weight(1f)) { haptics.confirm(); onSelectEngineOption(it) }
+                return@Column
             }
             if (state.mode == SwapperMode.SwapInLogger) {
                 SegmentedPillBar(

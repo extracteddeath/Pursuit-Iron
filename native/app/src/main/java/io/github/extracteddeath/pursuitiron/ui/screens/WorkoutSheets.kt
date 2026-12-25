@@ -458,11 +458,12 @@ fun TodayLineupSheet(
     var selectedBudgetMinutes by remember { mutableStateOf<Int?>(null) }
     val shortPlan = remember(exercises, selectedBudgetMinutes, preview) {
         selectedBudgetMinutes?.let { min ->
-            if (!engineWorkout) CoachGuardrails.reviewShortSession(exercises, min)
+            // Only the engine shortens a workout, from its own plan, as on the web.
+            if (!engineWorkout) null
             else preview?.lengths?.find { it.minutes == min }?.let { io.github.extracteddeath.pursuitiron.engine.EngineTargets.shorter(exercises, preview, it) }
         }
     }
-    val budgets = if (engineWorkout) preview?.lengths.orEmpty().map { it.minutes }.sorted() else listOf(25, 35, 45, 60)
+    val budgets = if (engineWorkout) preview?.lengths.orEmpty().map { it.minutes }.sorted() else emptyList()
     val latestExercises by rememberUpdatedState(exercises)
     val latestReorder by rememberUpdatedState(onReorderExercise)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

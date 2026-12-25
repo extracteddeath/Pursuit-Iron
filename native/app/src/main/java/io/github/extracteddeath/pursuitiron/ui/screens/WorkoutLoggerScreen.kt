@@ -98,7 +98,6 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Bolt
 import io.github.extracteddeath.pursuitiron.model.CoachGuardrails
-import io.github.extracteddeath.pursuitiron.model.PercentageSchemeConfig
 import io.github.extracteddeath.pursuitiron.model.ProgressionEngine
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
@@ -162,7 +161,6 @@ fun WorkoutLoggerScreen(
     onToggleTargetWhy: () -> Unit = {},
     onOpenProgressionRules: () -> Unit = {},
     onCloseProgressionRules: () -> Unit = {},
-    onSelectProgressionMethod: (ProgressionMethod) -> Unit = {},
     engineProgression: io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.EngineProgression? = null,
     onChangeEngineProgression: (iron.shared.ProgressionChange) -> Unit = {},
     onOpenCalculatorsForSet: (String) -> Unit = {},
@@ -188,11 +186,7 @@ fun WorkoutLoggerScreen(
     advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
     onUseAdvice: (nextSet: Boolean) -> Unit = {},
     onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
-    onApplyPercentageScheme: (PercentageSchemeConfig) -> Unit = {},
-    onClearPercentageScheme: () -> Unit = {},
-    onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
     onApplyInjuryLightenLoad: (Int) -> Unit = {},
-    onApplyReadinessRirBuffer: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
@@ -432,9 +426,7 @@ fun WorkoutLoggerScreen(
                             advice = advice,
                             onUseAdvice = onUseAdvice,
                             onKeepAsPlanned = onKeepAsPlanned,
-                            onApplySchemeReview = onApplySchemeReview,
                             onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
-                            onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
                             onOpenSwapExercise = onOpenSwapExercise,
                             modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
                         )
@@ -622,9 +614,7 @@ fun WorkoutLoggerScreen(
                         advice = advice,
                         onUseAdvice = onUseAdvice,
                         onKeepAsPlanned = onKeepAsPlanned,
-                        onApplySchemeReview = onApplySchemeReview,
                         onApplyInjuryLightenLoad = onApplyInjuryLightenLoad,
-                        onApplyReadinessRirBuffer = onApplyReadinessRirBuffer,
                         onOpenSwapExercise = onOpenSwapExercise,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -683,18 +673,6 @@ fun WorkoutLoggerScreen(
                 waiting = uiState.pendingProgression,
                 progression = engineProgression,
                 onChange = onChangeEngineProgression,
-                onDismiss = onCloseProgressionRules,
-            )
-        } else if (uiState.showProgressionRulesSheet) {
-            ProgressionRulesSheet(
-                exercise = activeExercise,
-                bestE1rmLbs = uiState.recordFor(activeExercise)?.bestE1rmLbs ?: 0,
-                gym = uiState.activeGym,
-                activeMethod = engineEval.method,
-                whyDetail = engineEval.whyDetail,
-                onSelectMethod = onSelectProgressionMethod,
-                onApplyScheme = onApplyPercentageScheme,
-                onClearScheme = onClearPercentageScheme,
                 onDismiss = onCloseProgressionRules,
             )
         }
@@ -786,9 +764,7 @@ private fun WorkoutLoggerBody(
     advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
     onUseAdvice: (nextSet: Boolean) -> Unit = {},
     onKeepAsPlanned: (nextSet: Boolean) -> Unit = {},
-    onApplySchemeReview: (StrengthSchemes.SchemeReview) -> Unit = {},
     onApplyInjuryLightenLoad: (Int) -> Unit = {},
-    onApplyReadinessRirBuffer: (Int) -> Unit = {},
     onOpenSwapExercise: (WorkoutExercise) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1245,57 +1221,6 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
-                // Wave 3: Session readiness signal (session-readiness.mjs / coach-assessment.mjs)
-                val readiness = uiState.sessionReadiness
-                if (readiness.reviewRequired && readiness.recommendedRirBuffer > 0) {
-                    val primarySignal = readiness.signals.firstOrNull { it.proposedRirBuffer > 0 }
-                    if (primarySignal != null) {
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("readiness_guardrail_banner"),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = primarySignal.headline,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = primarySignal.detail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                SlimActionChip(
-                                    selected = false,
-                                    onClick = { haptics.confirm(); onApplyReadinessRirBuffer(readiness.recommendedRirBuffer) },
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.testTag("readiness_buffer_button"),
-                                ) {
-                                    Text(
-                                        text = "+${readiness.recommendedRirBuffer} RIR",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // In the engine's workout the suggestions are the engine's.
                 if (advice != null && advice.exerciseId == activeExercise.id) {
                     EngineAdviceCard(advice, activeExercise, onUseAdvice, onKeepAsPlanned)
@@ -1382,74 +1307,6 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
-                // Advisory Wave 2 strength scheme review banner (mayAutoApply = false)
-                val schemeReview = engineEval.schemeReview
-                if (schemeReview != null) {
-                    val containerTint = if (schemeReview.tone == io.github.extracteddeath.pursuitiron.model.AdviceTone.Amber) {
-                        extended.amberContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    }
-                    val contentTint = if (schemeReview.tone == io.github.extracteddeath.pursuitiron.model.AdviceTone.Amber) {
-                        extended.onAmberContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = containerTint,
-                        border = BorderStroke(
-                            1.dp,
-                            if (schemeReview.tone == io.github.extracteddeath.pursuitiron.model.AdviceTone.Amber) {
-                                extended.amberAccent.copy(alpha = 0.45f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("scheme_review_banner"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = schemeReview.headline,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = contentTint,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = schemeReview.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentTint.copy(alpha = 0.85f),
-                                )
-                            }
-                            if (schemeReview.hasAction) {
-                                SlimActionChip(
-                                    selected = true,
-                                    onClick = {
-                                        haptics.confirm()
-                                        onApplySchemeReview(schemeReview)
-                                    },
-                                    modifier = Modifier.testTag("scheme_review_apply_button"),
-                                ) {
-                                    Text(
-                                        text = schemeReview.actionLabel.orEmpty(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
                 // The warm-ups the engine's plan issues before this lift.
                 val warmupRows = activeExercise.warmups

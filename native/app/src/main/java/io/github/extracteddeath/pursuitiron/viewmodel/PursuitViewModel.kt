@@ -444,8 +444,8 @@ data class PursuitUiState(
     val activeTip: iron.shared.LoggerTip?
         get() = activeExercise.takeIf { ex -> isEngineLift(ex) && ex.sets.any { !it.isLogged } }?.tip
 
-    val activeSmartAlert: SmartAlert?
-        get() = if (isEngineLift(activeExercise) || isQuickLift(activeExercise)) null else WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
+    /** Every workout is the engine's or a quick one it records, as on the web: the phone has no lift rules of its own. */
+    val activeSmartAlert: SmartAlert? get() = null
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
@@ -462,10 +462,9 @@ data class PursuitUiState(
                 gym = activeGym,
                 activeInjuries = injuries,
             ).let { local ->
-                // The engine that built this workout sets the next weight and reps, so the
-                // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
-                if (!(isEngineLift(activeExercise) || isQuickLift(activeExercise)) || activeExercise.percentageScheme != null) local
-                else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
+                // The engine sets the next weight and reps of every lift, as on the web, so the
+                // phone's own rules give no advice; only the card's figures come from here.
+                activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
                     local.copy(
                         shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
                         whyDetail = "Your next weight and reps for this lift come from the sets you log here.", perSetAdvice = emptyMap(),
@@ -476,14 +475,6 @@ data class PursuitUiState(
                 }
             }
         }
-
-    val sessionReadiness: CoachGuardrails.ReadinessAssessment
-        get() = CoachGuardrails.reviewSessionReadiness(
-            mood = selectedMood,
-            // How a workout the engine planned went is the engine's to judge.
-            exercises = if (engineWorkoutPlanId != null) emptyList() else workoutExercises,
-            activeInjuries = injuries,
-        )
 
     val sessionRecapSummary: SessionRecapSummary
         get() {
@@ -4101,9 +4092,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun openProgressionRulesSheet(show: Boolean) {
         val s = _uiState.value
+        // How a lift progresses is the engine's: a lift it didn't plan has no rules of the phone's own to change.
+        if (show && !s.isEngineLift(s.activeExercise)) return
         _uiState.update { it.copy(showProgressionRulesSheet = show) }
         _progression.value = null
-        if (!show || !s.isEngineLift(s.activeExercise)) return
+        if (!show) return
         val slot = s.activeExercise.slotId
         viewModelScope.launch(Dispatchers.Default) {
             val options = runCatching { engine().progressionOptions(slot) }.getOrNull()
@@ -4171,75 +4164,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         return r.changed
     }
 
-    fun switchActiveExerciseProgression(method: ProgressionMethod) {
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            val profile = s.recordFor(s.activeExercise)
-            s.copy(
-                showProgressionRulesSheet = false,
-                targetWhyExpanded = true,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ProgressionEngine.applyEngineToExercise(ex, method, s.selectedWeek, profile)
-                },
-            )
-        }
-        postNotice("Switched to ${method.shortTitle}", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applyPercentageScheme(config: PercentageSchemeConfig) {
-        val prev = _uiState.value.workoutExercises
-        val gym = _uiState.value.activeGym
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                showProgressionRulesSheet = false,
-                targetWhyExpanded = true,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else rebuildExerciseForScheme(ex, config, gym)
-                },
-            )
-        }
-        postNotice("Applied ${config.shortTag} (${config.scheme.basisKind.shortLabel} ${config.basisLbs} lb)", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun clearPercentageScheme() {
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                showProgressionRulesSheet = false,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ex.copy(
-                        percentageScheme = null,
-                        progressionMethod = (ex.progressionType ?: ProgressionMethod.Auto).title,
-                    )
-                },
-            )
-        }
-        postNotice("Cleared percentage scheme", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    fun applySchemeReviewNextSession(review: StrengthSchemes.SchemeReview) {
-        val active = _uiState.value.activeExercise
-        val current = active.percentageScheme ?: return
-        val nextConfig = current.copy(
-            basisLbs = review.proposedBasisLbs,
-            week = review.nextWeek ?: current.week,
-            gzclpStage = review.proposedStage ?: current.gzclpStage,
-        )
-        applyPercentageScheme(nextConfig)
-    }
-
     // Wave 3: Coaching, Injury Guardrails & Short-Session Trimmer (all opt-in with Undo)
     fun applyShortSessionPlan(plan: CoachGuardrails.ShortSessionPlan) {
         if (plan.omittedSets <= 0) return
@@ -4290,78 +4214,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         postNotice("Lightened pending sets to $safeWeight lb", "Undo") {
             _uiState.update { it.copy(workoutExercises = prev) }
         }
-    }
-
-    fun applyReadinessRirBuffer(extraRir: Int) {
-        val buffer = extraRir.coerceIn(1, 2)
-        val prev = _uiState.value.workoutExercises
-        _uiState.update { s ->
-            s.copy(
-                workoutExercises = s.workoutExercises.mapIndexed { idx, ex ->
-                    // Protect primary compound & active percentage scheme lifts
-                    if (idx == 0 || RewriteEngineRules.isPrimaryCompound(ex) || ex.percentageScheme != null) ex
-                    else ex.copy(
-                        sets = ex.sets.map { st ->
-                            if (!st.isLogged && st.type.countsTowardProgression) {
-                                val nextRir = (st.rir + buffer).coerceAtMost(4)
-                                st.copy(
-                                    rir = nextRir,
-                                    targetRir = (st.targetRir + buffer).coerceAtMost(4),
-                                    targetRirLow = (st.targetRirLow + buffer).coerceAtMost(4),
-                                    targetRirHigh = (st.targetRirHigh + buffer).coerceAtMost(4),
-                                )
-                            } else st
-                        },
-                    )
-                },
-            )
-        }
-        postNotice("Added +$buffer RIR buffer on secondary sets", "Undo") {
-            _uiState.update { it.copy(workoutExercises = prev) }
-        }
-    }
-
-    private fun rebuildExerciseForScheme(
-        ex: WorkoutExercise,
-        config: PercentageSchemeConfig,
-        gym: GymProfile,
-    ): WorkoutExercise {
-        val inventory = RewriteEngineRules.buildLoadInventory(ex, gym)
-        val targets = StrengthSchemes.resolveTargets(config, inventory)
-        val loggedWarmups = ex.sets.filter { it.type == SetType.WarmUp && it.isLogged }
-        val loggedWorking = ex.sets.filter { it.type.countsTowardProgression && it.isLogged }
-        val templateLast = ex.sets.firstOrNull { it.type.countsTowardProgression }
-        val remainingTargets = targets.drop(loggedWorking.size)
-
-        val rebuiltRemaining = remainingTargets.mapIndexed { offset, resolved ->
-            val seqNum = loggedWorking.size + offset + 1
-            ExerciseSet(
-                id = "${ex.id}_${config.scheme.id}_${config.safeWeek}_${config.safeStage}_$seqNum",
-                number = seqNum,
-                targetLabel = resolved.targetLabel,
-                weightLbs = resolved.weightLbs,
-                reps = resolved.reps,
-                rir = resolved.rir,
-                targetRir = resolved.rir,
-                targetRirLow = resolved.rir,
-                targetRirHigh = resolved.rir,
-                lastWeightLbs = templateLast?.lastWeightLbs ?: resolved.weightLbs,
-                lastReps = templateLast?.lastReps ?: resolved.reps,
-                type = if (resolved.amrap) SetType.ToFailure else SetType.Working,
-                isAmrap = resolved.amrap,
-                amrapTargetReps = if (resolved.amrap) resolved.reps else null,
-                isUserAdded = false,
-            )
-        }
-        val mergedWorking = (loggedWorking + rebuiltRemaining).mapIndexed { idx, s -> s.copy(number = idx + 1) }
-        val mergedAll = loggedWarmups + mergedWorking
-        val repHint = targets.firstOrNull()?.let { "${targets.size}×${it.targetLabel}" } ?: ex.setSummary
-        return ex.copy(
-            percentageScheme = config,
-            progressionMethod = config.shortTag,
-            setSummary = repHint,
-            sets = mergedAll,
-        )
     }
 
     fun openCalculatorsSheet(setId: String?) = _uiState.update { it.copy(showCalculatorsSheetForSetId = setId) }

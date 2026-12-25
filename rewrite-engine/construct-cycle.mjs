@@ -389,11 +389,15 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             // grew) can't climb. It keeps the same lifts: first at the previous
             // week's dose, then one set fewer where a lift has to give one,
             // rather than reshuffling the week's lifts.
+            // A retained week never goes below the dose it keeps from its source.
+            const keptSource=source&&!swapSource?executablePredecessor(source,input.catalog,
+                contract.targets.map(t=>t.id).filter(id=>/^(direct|fractional|region)\./.test(id))):null;
+            const keptDose=keptSource?.status==='predecessor_ready'?new Map(keptSource.predecessor.ledger.map(t=>[t.id,t.actual])):new Map();
             if(heldRoster&&heldRoster.status!=='constructed_for_review'&&previousLedger!==null){
-                const held=contract.targets.map(t=>{const before=previousLedger.get(t.id);
-                    return Number.isInteger(before)&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
+                const held=contract.targets.map(t=>{const before=Math.max(previousLedger.get(t.id)??-1,keptDose.get(t.id)??0);
+                    return Number.isInteger(previousLedger.get(t.id))&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
                 for(const less of [0,1]){
-                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
+                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(keptDose.get(t.id)??0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
                     if(r.status==='constructed_for_review'){heldRoster=r;break;}
                 }
             }
@@ -609,7 +613,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 // The ramp (each week a little more) and continuity both climb;
                 // holding keeps last week's dose, which already met its own floor.
                 const climb=new Map(contract.targets.filter(t=>/^(direct|fractional|region)\./.test(t.id)&&
-                    Number.isInteger(previousLedger.get(t.id))&&previousLedger.get(t.id)<t.min).map(t=>[t.id,previousLedger.get(t.id)]));
+                    Number.isInteger(previousLedger.get(t.id))&&Math.max(previousLedger.get(t.id),keptDose.get(t.id)??0)<t.min)
+                    .map(t=>[t.id,Math.max(previousLedger.get(t.id),keptDose.get(t.id)??0)]));
                 if(climb.size){
                     const held={...contract,targets:contract.targets.map(t=>climb.has(t.id)&&climb.get(t.id)<t.min?
                         {...t,min:climb.get(t.id),preferred:Math.max(climb.get(t.id),Math.min(t.preferred,t.max))}:t)};

@@ -1487,7 +1487,8 @@ try{
         await click('[aria-label="More Effort (reps in reserve)"]:not(:disabled)');
         await button('Done');await click('[data-review]:not(:disabled)');
         const blockPreview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));
-        assert.deepEqual(blockPreview,['Week 3 · peak · RIR 2 → 3','Week 4 · peak · RIR 4 → 5']);
+        // Peak accessories hold 3 RIR, then 4 in the last week (SekuFit plan).
+        assert.deepEqual(blockPreview,['Week 3 · peak · RIR 3 → 4','Week 4 · peak · RIR 4 → 5']);
         await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===3);
         await page.waitForSelector(host+' [data-undo]');
         const batch=await page.evaluate(async()=>{
@@ -1497,7 +1498,7 @@ try{
                 audit:p.weeks.every((x,i)=>JSON.stringify(x.audit)===JSON.stringify(b.weeks[i].audit)),
                 op:w.operationJournal.at(-1).operation};
         });
-        assert.deepEqual(batch,{rir:[3,5],before:[2,4],audit:true,op:'edit_program_batch'});
+        assert.deepEqual(batch,{rir:[4,5],before:[3,4],audit:true,op:'edit_program_batch'});
         await button('Week 4');await click('[data-slot="upper:db_curl"]');
         await click('[data-auto]:not(:disabled)');
         await page.waitForFunction(()=>globalThis.__actualEditor.writes()===4,{timeout:90000});
@@ -1507,12 +1508,12 @@ try{
             return {terminal:JSON.stringify(p.weeks.at(-1))===JSON.stringify(b.weeks.at(-1)),
                 priorRir:p.weeks.at(-2).sessions[0].exercises[0].prescription.rir,op:w.operationJournal.at(-1).operation,
                 earlier:JSON.stringify(p.weeks.slice(0,-2))===JSON.stringify(b.weeks.slice(0,-2))};
-        });assert.deepEqual(reset,{terminal:true,priorRir:3,op:'reset_program_prescription',earlier:true});
+        });assert.deepEqual(reset,{terminal:true,priorRir:4,op:'reset_program_prescription',earlier:true});
         await button('Undo');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===5);
         const resetUndo=await page.evaluate(async()=>{
             const d=globalThis.__actualEditor,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
             return {exact:u.kind==='undo'&&u.commitId===c.id,rir:w.plans[0].weeks.slice(-2).map(x=>x.sessions[0].exercises[0].prescription.rir)};
-        });assert.deepEqual(resetUndo,{exact:true,rir:[3,5]});
+        });assert.deepEqual(resetUndo,{exact:true,rir:[4,5]});
         console.log('M3E_MOUNTED_PEAK_BLOCK_RESET',JSON.stringify({blockPreview,batch,reset,resetUndo}));
 
     }catch(error){journeyFailures.push('Peak effort: '+String(error));console.error('M3E_PEAK_EFFORT_FAILURE',String(error),error.stack);

@@ -1422,7 +1422,7 @@ async function reviewProgramScheme(workspace,request,source){
                 const plain=w=>w.sessions.filter(s=>s.dayId===q.dayId).flatMap(s=>s.exercises)
                     .filter(e=>e.exerciseId===q.exerciseId&&!e.prescription?.percentageProtocol);
                 const prior=source.weeks.filter(w=>w.blockId===phase.id).flatMap(plain).at(-1)??source.weeks.flatMap(plain).at(-1);
-                if(int(own?.sets,1,8))phase.anchors[i].sets=mainLiftPhaseSets(own.sets,phase.phase);
+                if(int(own?.sets,1,8))phase.anchors[i].sets=mainLiftPhaseSets(own.sets,phase.phase,phase.anchors[i].role??'primary_strength',construction.input.split??null);
                 else if(int(prior?.sets,1,8))phase.anchors[i].sets=prior.sets;
                 changed.add(phase.id);
             }

@@ -124,7 +124,15 @@ export function compileCyclePolicy(input){
                 const basePreferred=Number.isInteger(t.basePreferred)?Math.min(preferred,Math.max(min,Math.round(t.basePreferred*scale/1000))):undefined;
                 targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{})});
             }
-            weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:structuredClone(alternate&&index%2?alternate.visits:phase.visits),
+            // A full-body peak runs its main lifts at three sets in the first
+            // week and two after (Haiden's SekuFit plan: 3 x 2-3, then 2 x 1-2).
+            const weekVisits=structuredClone(alternate&&index%2?alternate.visits:phase.visits);
+            if(phase.mainLiftTaperSets!==undefined){
+                if(!integer(phase.mainLiftTaperSets,1,3)||phase.phase!=='peak')return invalid('INVALID_MAIN_LIFT_TAPER',phase.id);
+                if(index>0)for(const v of weekVisits)if(['primary_strength','secondary_strength'].includes(v.role)&&v.percentage===undefined&&v.requiredSets>phase.mainLiftTaperSets)
+                    v.requiredSets=v.minimumVisitSets=v.maximumSets=phase.mainLiftTaperSets;
+            }
+            weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:weekVisits,
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
                 ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),

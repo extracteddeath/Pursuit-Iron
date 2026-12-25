@@ -8,6 +8,7 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.liftRecords
 import iron.shared.injuries
 import iron.shared.protectLift
 import iron.shared.reportInjury
@@ -359,6 +360,8 @@ data class PursuitUiState(
     val showBodyweightSheet: Boolean = false,
     // PR Engine & Records
     val recordProfiles: Map<String, LiftRecordProfile> = emptyMap(),
+    /** Each lift's records from the engine's saved workouts, by catalog id; these win over the phone's own. */
+    val engineRecords: Map<String, LiftRecordProfile> = emptyMap(),
     val prEvents: List<PrEvent> = emptyList(),
     val prFilterType: PrType? = null,
     // Contextual Swapper & Library Filters
@@ -385,7 +388,7 @@ data class PursuitUiState(
         get() = savedPrograms.isNotEmpty()
 
     /** The records of this lift, built from logged workouts, or null before any. */
-    fun recordFor(ex: WorkoutExercise): LiftRecordProfile? = recordProfiles[PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id)]
+    fun recordFor(ex: WorkoutExercise): LiftRecordProfile? = PrRecordEngine.recordKey(ex.catalogId, ex.name, ex.id).let { engineRecords[it] ?: recordProfiles[it] }
 
     /** Records rebuilt from the workouts on file and the sets logged in the workout under way. */
     fun withRecords(): PursuitUiState = copy(
@@ -432,6 +435,9 @@ data class PursuitUiState(
     /** The workout under way is the engine's, so the program can't change until it ends. */
     val engineHasWorkout: Boolean get() = engineWorkoutPlanId != null && hasActiveWorkout && enginePlans[activeProgramId] == engineWorkoutPlanId
 
+    /** A lift of a quick workout the engine holds: its weights and reps are the lifter's, and the engine records them. */
+    fun isQuickLift(exercise: WorkoutExercise) = isQuickWorkout && exercise.catalogId != null
+
     /** A quick workout: outside the program, and in the engine from its first logged set, as on the web. */
     val isQuickWorkout: Boolean get() = engineWorkoutPlanId == null && workoutTitle == QUICK_WORKOUT
 
@@ -443,7 +449,7 @@ data class PursuitUiState(
         get() = activeExercise.takeIf { ex -> isEngineLift(ex) && ex.sets.any { !it.isLogged } }?.tip
 
     val activeSmartAlert: SmartAlert?
-        get() = if (isEngineLift(activeExercise)) null else WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
+        get() = if (isEngineLift(activeExercise) || isQuickLift(activeExercise)) null else WorkoutFocusEngine.evaluateSmartAlert(activeExercise, dismissedSmartAlertIds)
 
     val activeSparklineInfo: SparklineSeriesInfo
         get() {
@@ -462,8 +468,7 @@ data class PursuitUiState(
             ).let { local ->
                 // The engine that built this workout sets the next weight and reps, so the
                 // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
-                if (isQuickWorkout) local.copy(injuryRestriction = null)
-                else if (!isEngineLift(activeExercise) || activeExercise.percentageScheme != null) local
+                if (!(isEngineLift(activeExercise) || isQuickLift(activeExercise)) || activeExercise.percentageScheme != null) local
                 else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
                     local.copy(
                         shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
@@ -682,6 +687,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).today() }
                 .onSuccess { today ->
                     _engineToday.value = today
+                    refreshRecords()
                     // An answer counts for its own day only.
                     today.feel?.let { f -> _uiState.update { s -> s.copy(selectedMood = ReadinessMood.entries.find { it.engineId == f.chosen } ?: ReadinessMood.Normal) } }
                 }
@@ -2933,7 +2939,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             SwapperMode.AddToLogger -> {
                 // In the engine's workout the lift goes to the program's history under the same id.
                 val counted = catalog.id.takeIf { _uiState.value.engineWorkoutPlanId != null }
-                val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true, addedAs = counted), _uiState.value.workoutHistory)
+                val added = WorkoutHistory.withLast(ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true, addedAs = counted)
+                    .let { if (_uiState.value.isQuickWorkout) quickTargets(it) else it }, _uiState.value.workoutHistory)
                 _uiState.update { s ->
                     s.copy(
                         swapperState = null,
@@ -2948,6 +2955,14 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    /** A quick workout's lift, as the web starts one: 3 × 10 at 2 reps in reserve, 90 seconds' rest, the weight set while lifting. */
+    private fun quickTargets(ex: WorkoutExercise) = ex.copy(
+        defaultRestSeconds = 90, setSummary = "3 × 10",
+        sets = (1..3).map { n ->
+            (ex.sets.firstOrNull() ?: return ex).copy(id = "${ex.id}_s$n", number = n, targetLabel = "10 reps · 2 RIR", reps = 10, rir = 2, targetRir = 2, targetRirLow = 2, targetRirHigh = 2, weightLbs = 0, exactLbs = null)
+        },
+    )
 
     /** The lifter's own lifts, and the lifts of this gym a new one can be based on. */
     data class CustomLifts(val lifts: List<iron.shared.CustomLift>, val bases: List<iron.shared.CatalogLift>)
@@ -4645,6 +4660,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             refreshInjuries()
             postNotice(result)
         }
+    }
+
+    /** Every lift's records from the engine's saved workouts, as the web's lists show them. */
+    private suspend fun refreshRecords() {
+        val all = runCatching { engine().liftRecords() }.getOrNull() ?: return
+        val names = ExerciseCatalog.all.associate { it.id to it.name }
+        _uiState.update { s -> s.copy(engineRecords = all.associate { r -> r.exerciseId to io.github.extracteddeath.pursuitiron.engine.EngineHistory.records(r, names[r.exerciseId] ?: r.exerciseId) }) }
     }
 
     /** The engine's injury journal, shown in the Injury journal and used to plan around open injuries. */

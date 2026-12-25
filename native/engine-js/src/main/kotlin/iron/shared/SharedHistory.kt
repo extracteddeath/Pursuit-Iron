@@ -94,3 +94,28 @@ suspend fun SharedEngine.setRecords(exerciseId: String, before: List<LoggedSet>,
   })
   return r.items("records").map { SetRecord(it.str("metric"), it.str("label"), it.str("value"), it.str("up")) }
 }
+
+/**
+ * One lift's records from the saved workouts (shared-host liftRecords), in
+ * pounds: its most recently trained equipment, as the web reads it.
+ * [repMaxes] is the heaviest load reached for each rep count.
+ */
+data class LiftRecords(
+  val exerciseId: String, val heaviest: Dated?, val bestE1rm: Dated?, val bestSet: Dated?, val bestSession: Dated?, val repMaxes: List<RepMax>,
+)
+
+private const val LB_PER_KG_RECORDS = 2.20462262185
+
+/** Every lift's records, or null when the engine can't read its history. */
+suspend fun SharedEngine.liftRecords(): List<LiftRecords>? {
+  val r = read("liftRecords", JsonObject(emptyMap()))
+  if (r.str("status") != "lift_records_ready") return null
+  return r.items("lifts").map { l ->
+    val f = if (l.str("unit") == "kg") LB_PER_KG_RECORDS else 1.0
+    fun d(k: String) = (l[k] as? JsonObject)?.let { x -> x.num("value")?.let { Dated(x.time("at"), it * f) } }
+    LiftRecords(
+      l.str("exerciseId"), d("heaviest"), d("bestE1rm"), d("bestSet"), d("bestSession"),
+      l.items("repMaxes").map { x -> RepMax(x.int("reps"), "${x.int("reps")} reps", (x.num("load") ?: 0.0) * f, x.time("at")) },
+    )
+  }
+}

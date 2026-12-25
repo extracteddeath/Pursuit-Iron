@@ -15,6 +15,7 @@ import io.github.extracteddeath.pursuitiron.model.RepBucketStat
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import iron.shared.LiftInfo
+import iron.shared.LiftRecords
 import iron.shared.SetRecord
 import java.time.Instant
 import java.time.ZoneId
@@ -54,6 +55,14 @@ object EngineHistory {
       trendDeltaLbs = info.trend?.first?.roundToInt() ?: 0, trendDeltaPct = info.trend?.second?.toFloat() ?: 0f,
     )
   }
+
+  /** A lift's records from the engine's saved workouts, as the lists and the logger show them. */
+  fun records(r: LiftRecords, name: String) = LiftRecordProfile(
+    exerciseId = r.exerciseId, exerciseName = name,
+    heaviestWeightLbs = r.heaviest?.value?.roundToInt() ?: 0, bestE1rmLbs = r.bestE1rm?.value?.roundToInt() ?: 0,
+    bestSetVolume = r.bestSet?.value?.roundToInt() ?: 0, bestSessionVolume = r.bestSession?.value?.roundToInt() ?: 0,
+    bestByRepCount = r.repMaxes.associate { it.reps to RepBestEntry(it.reps, it.load.roundToInt(), (it.load * it.reps).roundToInt(), 0, day(it.at), exactLbs = it.load) },
+  )
 
   fun records(info: LiftInfo, id: String, name: String) = LiftRecordProfile(
     exerciseId = id, exerciseName = name,

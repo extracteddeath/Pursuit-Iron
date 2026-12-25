@@ -8,6 +8,10 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.swapOptions
+import iron.shared.injuries
+import iron.shared.protectLift
+import iron.shared.reportInjury
+import iron.shared.resolveInjury
 import iron.shared.handLift
 import iron.shared.handProgramDraft
 import iron.shared.removePlan
@@ -333,7 +337,9 @@ data class PursuitUiState(
     val showFinishEarlySheet: Boolean = false,
     val hurtBodyPart: String = "Knee",
     val hurtSeverity: String = "Mild",
-    val hurtAction: String = "Lighter today",
+    val hurtAction: String = "Fewer sets",
+    /** The weight for the rest of the lift, for Lighter today. */
+    val hurtLighterLbs: Int? = null,
     val workoutEffort: WorkoutEffort = WorkoutEffort.Right,
     // Coach & Decision History
     // Tools & Search & Injuries
@@ -456,12 +462,15 @@ data class PursuitUiState(
             ).let { local ->
                 // The engine that built this workout sets the next weight and reps, so the
                 // preview rules stay quiet unless the lifter put a percentage scheme on the lift.
-                if (!isEngineLift(activeExercise) || activeExercise.percentageScheme != null) local
+                if (isQuickWorkout) local.copy(injuryRestriction = null)
+                else if (!isEngineLift(activeExercise) || activeExercise.percentageScheme != null) local
                 else activeExercise.progressionMethod.substringBefore(" · ").ifBlank { "Progression" }.let { method ->
                     local.copy(
                         shortBadge = method.removeSuffix(" progression"), whyHeadline = method,
                         whyDetail = "Your next weight and reps for this lift come from the sets you log here.", perSetAdvice = emptyMap(),
                         liveAdjustment = null, adaptiveRestAdvice = null, repFlexBridge = null,
+                        // An injury changes this workout through the engine (Something hurt), as on the web.
+                        injuryRestriction = null,
                     )
                 }
             }
@@ -575,6 +584,20 @@ data class PursuitUiState(
 }
 
 private const val QUICK_WORKOUT = "Quick workout"
+
+/** The injury journal's places, as the web names them, by the engine's region. */
+internal val INJURY_REGIONS = linkedMapOf(
+    "Shoulder" to "shoulder", "Elbow" to "elbow", "Wrist" to "wrist", "Low back" to "lower_back", "Hip" to "hip", "Knee" to "knee",
+    "Ankle" to "ankle", "Neck" to "neck", "Upper back" to "upper_back", "Chest" to "chest", "Core" to "core",
+)
+private val INJURY_IMPACT = mapOf("monitor" to "Keep training", "reduce" to "Fewer sets", "skip" to "Stop the lift")
+private val INJURY_LOAD_WHY = mapOf(
+    "INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED" to "only for a fewer-sets report on an ordinary lift",
+    "INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK" to "the remaining sets were already changed",
+    "INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL" to "it must be below your last set",
+    "INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT" to "not available in this kind of workout",
+)
+private fun words(code: String?) = (code ?: "refused").lowercase().replace('_', ' ')
 
 @OptIn(FlowPreview::class)
 class PursuitViewModel(application: Application) : AndroidViewModel(application) {
@@ -1131,6 +1154,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
             if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) settleLive()
             refreshEngineToday()
+            refreshInjuries()
             // A change left waiting when the app closed.
             if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
             // A program made in setup was once never sent to the engine: send it now.
@@ -4547,6 +4571,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun openHurtSheet(show: Boolean) = _uiState.update { it.copy(showHurtSheet = show) }
 
+    fun setHurtLighter(lbs: Int?) = _uiState.update { it.copy(hurtLighterLbs = lbs) }
+
     fun selectHurtDetails(part: String? = null, severity: String? = null, action: String? = null) {
         _uiState.update {
             it.copy(
@@ -4557,56 +4583,86 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Something hurt, as the web's pain sheet does it: the report goes to the
+     * engine's injury journal, then today's rest of the lift changes through
+     * the engine (fewer sets, a lighter weight, stop it), or a swap is picked.
+     */
     fun submitHurtReport() {
-        var openSwapForActive = false
-        var activeId: String? = null
-        var activeName: String? = null
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            activeId = s.activeExercise.catalogId ?: ExerciseCatalog.findByIdOrName(null, s.activeExercise.name)?.id
-            activeName = s.activeExercise.name
-            openSwapForActive = s.hurtAction == "Swap for today"
-            val adjustedExercises = if (s.hurtAction == "Lighter today") {
-                s.workoutExercises.map { ex ->
-                    if (ex.id != exId) ex
-                    else ex.copy(
-                        sets = ex.sets.map { set ->
-                            if (!set.isLogged) {
-                                val reduced = ((set.weightLbs * 0.8f) / 5).toInt() * 5
-                                set.copy(weightLbs = reduced.coerceAtLeast(10))
-                            } else set
-                        },
-                    )
-                }
-            } else s.workoutExercises
-
-            val newInjury = InjuryEntry(
-                id = "${s.hurtBodyPart.lowercase()}_${s.injuries.size}",
-                location = "${s.hurtBodyPart} · ${s.hurtSeverity.lowercase()}",
-                severity = s.hurtSeverity,
-                dateRange = "Today",
-                summary = "Reported during ${s.activeExercise.name}. Action: ${s.hurtAction}.",
-                tags = listOf(s.hurtAction, s.activeExercise.name),
-                isActive = true,
-            )
-
-            s.copy(
-                showHurtSheet = false,
-                workoutExercises = adjustedExercises,
-                injuries = listOf(newInjury) + s.injuries,
-                swapperState = if (openSwapForActive) {
-                    SwapperSheetState(
-                        mode = SwapperMode.SwapInLogger,
-                        sourceExerciseId = activeId,
-                        sourceExerciseName = activeName,
-                    )
-                } else s.swapperState,
+        val s = _uiState.value
+        val ex = s.activeExercise
+        val region = INJURY_REGIONS[s.hurtBodyPart] ?: "knee"
+        val level = when (s.hurtSeverity) { "Mild" -> "twinge"; "Sharp" -> "sharp"; else -> "sore" }
+        val impact = when (s.hurtAction) { "Keep going", "Swap for today" -> "monitor"; "Stop this lift" -> "skip"; else -> "reduce" }
+        val swap = s.hurtAction == "Swap for today"
+        val lighter = if (s.hurtAction == "Lighter today") s.hurtLighterLbs?.takeIf { it > 0 } else null
+        if (s.hurtAction == "Lighter today" && lighter == null) { postNotice("Enter the weight for the rest of ${ex.name}"); return }
+        _uiState.update { st ->
+            st.copy(
+                showHurtSheet = false, hurtLighterLbs = null,
+                swapperState = if (swap) SwapperSheetState(
+                    mode = SwapperMode.SwapInLogger,
+                    sourceExerciseId = ex.catalogId ?: ExerciseCatalog.findByIdOrName(null, ex.name)?.id,
+                    sourceExerciseName = ex.name,
+                ) else st.swapperState,
             )
         }
-        postNotice(
-            if (openSwapForActive) "Logged injury · Pick a same-pattern replacement"
-            else "Protection logged to Injury journal",
-        )
+        viewModelScope.launch(Dispatchers.Default) {
+            val result = runCatching {
+                liveLock.withLock {
+                    val engine = engineWithGym(s)
+                    engine.reportInjury(region, level, impact, "During ${ex.name}")?.let { return@withLock "Not logged: ${words(it)}" }
+                    if (impact == "monitor") return@withLock if (swap) "Logged to your injury journal · pick a replacement" else "Logged to your injury journal · nothing else changed"
+                    val live = engine.liveWorkout() ?: return@withLock "Logged to your injury journal. Today's sets change through the engine once a set of this workout is logged."
+                    val target = ex.swappedTo ?: ex.addedAs ?: ex.catalogId.takeIf { _uiState.value.isQuickWorkout }
+                    val lift = live.lifts.find { if (target != null) it.exerciseId == target else it.slotId == ex.slotId }
+                        ?: return@withLock "Logged to your injury journal; the engine doesn't hold this lift today"
+                    val change = engine.protectLift(lift.slotId, lighter?.toDouble())
+                    val after = change.workout?.lifts?.find { it.slotId == lift.slotId }
+                        ?: return@withLock "Logged; ${if (lighter != null) "not lowered" else "sets not changed"}: ${INJURY_LOAD_WHY[change.reason] ?: words(change.reason)}"
+                    // The logger shows what the engine now has for the rest of this lift.
+                    val left = after.sets.count { it.pending }
+                    _uiState.update { st ->
+                        st.copy(workoutExercises = st.workoutExercises.map { e ->
+                            if (e.id != ex.id) e else {
+                                var keep = left
+                                e.copy(sets = e.sets.mapNotNull { set ->
+                                    when {
+                                        set.isLogged || set.type == SetType.WarmUp -> set
+                                        lighter != null -> set.withLoad(lighter.toDouble())
+                                        keep > 0 -> { keep--; set }
+                                        else -> null
+                                    }
+                                })
+                            }
+                        })
+                    }
+                    refreshInjuries()
+                    if (lighter != null) "Rest of ${ex.name} lowered to $lighter lb" else if (left == 0) "${ex.name} stopped for today; the rest is skipped, not failed"
+                    else "Protected: ${ex.name} keeps $left more set${if (left == 1) "" else "s"}; the rest are skipped, not failed"
+                }
+            }.getOrElse { "Not logged: the engine couldn't be reached" }
+            refreshInjuries()
+            postNotice(result)
+        }
+    }
+
+    /** The engine's injury journal, shown in the Injury journal and used to plan around open injuries. */
+    fun refreshInjuries() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val j = runCatching { engine().injuries() }.getOrNull() ?: return@launch
+            fun day(ms: Long?) = ms?.let { java.text.SimpleDateFormat("MMM d", java.util.Locale.US).format(java.util.Date(it)) } ?: "today"
+            fun entry(i: iron.shared.Injury, active: Boolean) = InjuryEntry(
+                id = i.injuryId,
+                location = "${INJURY_REGIONS.entries.find { it.value == i.region }?.key ?: words(i.region)} · ${i.level ?: "reported"}",
+                severity = when (i.level) { "twinge" -> "Mild"; "sharp" -> "Sharp"; else -> "Moderate" },
+                dateRange = if (active) "Since ${day(i.reportedAt)}" else "Fine since ${day(i.resolvedAt)}",
+                summary = i.note.ifBlank { INJURY_IMPACT[i.impact] ?: "" },
+                tags = listOfNotNull(INJURY_IMPACT[i.impact]),
+                isActive = active,
+            )
+            _uiState.update { it.copy(injuries = j.active.map { i -> entry(i, true) } + j.resolved.map { i -> entry(i, false) }) }
+        }
     }
 
     fun openFinishEarlySheet(show: Boolean) = _uiState.update { it.copy(showFinishEarlySheet = show) }
@@ -4795,36 +4851,30 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAddInjurySheet(show: Boolean) = _uiState.update { it.copy(showAddInjurySheet = show) }
 
+    /** A report from the Injury journal, saved in the engine's journal as the web saves it. */
     fun addInjury(location: String, severity: String, action: String, note: String) {
-        val prev = _uiState.value.injuries
-        val cleanLoc = location.trim().ifEmpty { "General soreness" }
-        val entry = InjuryEntry(
-            id = "inj_${System.currentTimeMillis()}",
-            location = "$cleanLoc · ${severity.lowercase()}",
-            severity = severity,
-            dateRange = "Since ${todayLabel()}",
-            summary = note.trim().ifEmpty { "Protection applied: $action." },
-            tags = listOf(action, severity),
-            isActive = true,
-        )
-        _uiState.update {
-            it.copy(
-                showAddInjurySheet = false,
-                injuries = listOf(entry) + it.injuries,
-            )
-        }
-        postNotice("Logged $cleanLoc injury", "Undo") {
-            _uiState.update { it.copy(injuries = prev) }
+        val region = INJURY_REGIONS[location] ?: return postNotice("Pick where it hurts")
+        val level = when (severity) { "Mild" -> "twinge"; "Sharp" -> "sharp"; else -> "sore" }
+        val impact = when (action) { "Keep training" -> "monitor"; "Stop the lift" -> "skip"; else -> "reduce" }
+        _uiState.update { it.copy(showAddInjurySheet = false) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val why = runCatching { engine().reportInjury(region, level, impact, note.trim()) }.getOrElse { "UNAVAILABLE" }
+            refreshInjuries()
+            postNotice(if (why == null) "Logged $location to your injury journal" else "Not logged: ${words(why)}")
         }
     }
 
+    /** Feels fine now (resolved), or back again (a new report on the same injury). */
     fun toggleInjuryActive(id: String) {
-        _uiState.update { s ->
-            s.copy(
-                injuries = s.injuries.map {
-                    if (it.id == id) it.copy(isActive = !it.isActive) else it
-                },
-            )
+        val entry = _uiState.value.injuries.find { it.id == id } ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val why = runCatching {
+                val engine = engine()
+                if (entry.isActive) engine.resolveInjury(id)
+                else engine.injuries()?.resolved?.find { it.injuryId == id }?.let { engine.reportInjury(it.region, it.level ?: "sore", it.impact, it.note, id) } ?: "INJURY_NOT_FOUND"
+            }.getOrElse { "UNAVAILABLE" }
+            refreshInjuries()
+            if (why != null) postNotice("Not changed: ${words(why)}")
         }
     }
 

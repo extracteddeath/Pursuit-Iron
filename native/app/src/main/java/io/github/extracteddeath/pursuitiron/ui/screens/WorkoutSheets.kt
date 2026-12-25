@@ -710,7 +710,9 @@ fun SomethingHurtSheet(
     selectedPart: String,
     selectedSeverity: String,
     selectedAction: String,
+    lighterLbs: Int?,
     onSelect: (String?, String?, String?) -> Unit,
+    onLighter: (Int?) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -744,7 +746,7 @@ fun SomethingHurtSheet(
 
             Text("WHERE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Shoulder", "Elbow", "Wrist", "Low back", "Hip", "Knee").forEach { part ->
+                io.github.extracteddeath.pursuitiron.viewmodel.INJURY_REGIONS.keys.forEach { part ->
                     FilterChip(
                         selected = selectedPart == part,
                         onClick = { onSelect(part, null, null) },
@@ -767,10 +769,13 @@ fun SomethingHurtSheet(
             )
 
             Text("FOR THE REST OF THIS LIFT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The web's choices; the engine makes each change (shared host protectLift).
             val actions = listOf(
-                "Lighter today" to "Remaining sets -20%. Progression ignores this session.",
-                "Swap for today" to "Pick a ranked alternative next.",
-                "Stop this lift" to "Remaining sets are skipped, not failed.",
+                "Keep going" to "Logged only. This lift stays as planned.",
+                "Fewer sets" to "Keeps about half of what's left; the rest are skipped, not failed.",
+                "Lighter today" to "Logged, then the rest of this lift at the weight you enter.",
+                "Swap for today" to "Logged, then pick a ranked alternative.",
+                "Stop this lift" to "The remaining sets are skipped, not failed.",
             )
             actions.forEach { (title, sub) ->
                 val active = selectedAction == title
@@ -786,6 +791,18 @@ fun SomethingHurtSheet(
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = if (active) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+
+            if (selectedAction == "Lighter today") {
+                OutlinedTextField(
+                    value = lighterLbs?.toString().orEmpty(),
+                    onValueChange = { v -> onLighter(v.filter(Char::isDigit).take(4).toIntOrNull()) },
+                    label = { Text("Weight for the rest (lb)") },
+                    supportingText = { Text("Below your last set of this lift") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("hurt_lighter_input"),
+                )
             }
 
             Button(

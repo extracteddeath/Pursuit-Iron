@@ -462,3 +462,10 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 - The owner approved the rest of the SekuFit plan's block structure: strength blocks follow each main lift's top sets with two back-off sets of a paused or tempo variation (on days of more than an hour with room under the barbell cap), the strength curve's top sets run RIR 3 to 1, second exposures keep the heavy day's effort, strength days are no longer padded to the session range and hold their dose through the block, and builder peaks run main lifts at three sets then two (top reps 3 then 2, RIR 2 then 1). Builder peaks on four or more non-full-body days become full-body days of a main lift and two two-set accessories.
 - The programming-quality measure counts a full-body peak week as matching the plan's schedule and expects the peak's later weeks at two main-lift sets.
 - Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.
+
+## SekuFit peak detail baseline re-freeze (2026-12-25, build 1149)
+
+- The owner approved the rest of the SekuFit peak: a full-body peak's day without a main lift is a speed primer (bench and squat, 3 x 2 with ten reps in reserve, about 70% of max); the last week of every builder peak is a test week of each primary lift's 2 x 2 primer (nine in reserve, about 72%) on its own day, with no accessories and no muscle minimums; squat back-off variations prefer a tempo squat; a back-off variation's first weight starts 10% under the day's top sets (12.5% on a deadlift) in both loggers.
+- Every peak taper on a strength curve now uses the primer's nine reps in reserve (it was four).
+- The programming-quality measure accepts the test week's subset of days and checks only primary anchors in it; the program audit skips muscle minimums in the test week and push/pull balance in peaks.
+- Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Every prescription hash was rewritten from the local 14-split run; the strict gate is unchanged.

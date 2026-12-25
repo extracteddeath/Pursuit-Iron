@@ -13,6 +13,11 @@ const milli=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1&&
 const regions={chest:'chest',lats:'back',upper_back:'back',side_delts:'side_delts',
     rear_delts:'rear_delts',biceps:'biceps',triceps:'triceps',quads:'quads',
     hamstrings:'hamstrings',glutes:'glutes',calves:'calves',core:'core'};
+// A day covers a muscle with an exercise that trains it at half credit or
+// more (a row covers the rear delts); arms and glutes need their own
+// exercise, since a press or a row alone left Upper days without curls or
+// extensions, and a squat or an abduction alone left glute days short.
+const covers=(ex,m)=>(ex.muscles?.[m]?.credit??0)>=(['biceps','triceps','glutes'].includes(m)?1:0.5);
 export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
     if(region==='side_delts')return family==='lateral_raise'||sub==='side_delts'?1:0;
@@ -176,7 +181,7 @@ export function catalogWeekContract(input){
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
+            ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>covers(ex,m))?{covers:day.coverMuscles.filter(m=>covers(ex,m))}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
                 [...new Set(day.equipmentOverride??input.equipment)].sort()]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,

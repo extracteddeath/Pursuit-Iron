@@ -5,37 +5,32 @@
   "exceptions": {
     "full_body:3:40": {
       "status": "cycle_unresolved",
-      "refusalHash": "9adc63ec035fd5044a02a487608d3ff293b83179eda2a237e2f26bc68d72d8bb"
+      "refusalHash": "abb3460a2f9bbae9e9389bc0477e57ddb4607466a97a6087caf7a38ea2a76437"
     },
     "full_body:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "f91fe8712e0c7e2db53eea98914bdce78d1b4b123d91191f0e44be538e903883",
-      "disclosedWeeksHash": "656231a07459d2a5cd43f4c4fc588be96ed53d4d64397c36a94e44fe0d959903"
+      "prescriptionHash": "d9b0b688f1ec890538711dcfdc692b57093aa9cd12229777d31c5fa755754423",
+      "disclosedWeeksHash": "5453058cd524ef66d820c99c8c686f204a2c57df500137e1390cf4f036396b38"
     },
     "full_body:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "db0bdef5ed7a62d45753fe99ca281e8a438cfb88880ec8a257bac911bb243513",
-      "disclosedWeeksHash": "f35a72ea91f6c555a470b12a499a6f9f506635927fd23759f7bc3833e46a791d"
+      "prescriptionHash": "b3488fbfb47eaf873270abce9e36e5bcfd4807b6189acd237d6d9dbc4651a696",
+      "disclosedWeeksHash": "a2879aa51ec002c660ba9c53952c151a22ee4c74a4d365c4957ede0c168dc696"
     },
     "full_body:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "8a5dca327b8012550902f1bcecf8f4551d92dba7a1668637362dbd3090fc9d3d",
-      "disclosedWeeksHash": "36a51d0a6b4114085fb4ac0ce55d1a2e59aaef15339633a6efdecb4c16ab6576"
+      "prescriptionHash": "bf165f04910f18234a513ee5c7d10ef459ba70760fc7ded75d6082efc7aee1e7",
+      "disclosedWeeksHash": "3a02d46540ebc5afc4ea2ff4c33367317c8e266ea2f583286100aa6a1b4d2dce"
     },
     "upper_lower:3:40": {
       "status": "constrained_review",
-      "prescriptionHash": "78266926016f62f366b15c663773a6d567d5137d1a4c59d8ee2ac056ea70fa3f",
-      "disclosedWeeksHash": "ece33fef66a759365788294b70d517bb6cbf074425af0f781abcb6d989870b07"
+      "prescriptionHash": "7d5094323522745b1e843ce5327b5d112f832ee7deae764fb8b19f847e2f22a4",
+      "disclosedWeeksHash": "7946627fd8d3958219b7cf9800fb4d8ca99e10807f1746ef134c11fce66bb0c5"
     },
     "upper_lower:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "3598f4560a949129df09c3646668ad99baf17262b12bece1c23abda3ec2a7260",
-      "disclosedWeeksHash": "319b116d9ed9af0405ff06b6da6972b7091faf55d53e2faa8ec1644653d2a39f"
-    },
-    "upper_lower:4:90": {
-      "status": "constrained_review",
-      "prescriptionHash": "c23c36ae1fd55a16123e457b3610d4260d48b9dac39411b42d56e34b97ef7351",
-      "disclosedWeeksHash": "0d784fdab478416812d9465bec5e1dfa6f1d4e986d266e5f7e64c7cc7905b0f6"
+      "prescriptionHash": "dbb2433cb8a17e5ae1aeaf985e35ae2e7103005e6d64552dd19ee1b112dad1ac",
+      "disclosedWeeksHash": "854f7b2fe43a064a577464344c05ca75735d7b720e3cced272344a3026930d49"
     }
   },
   "sourceWorkflow": "local re-freeze for build 1129: focus volume on long days (owner-requested)"

@@ -972,6 +972,31 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The records a set just logged beats, for a badge before the workout is
         // saved. before: the lift's earlier sets today. Loads in unit.
+        // Every lift's records from the saved workouts, as the web's Exercises
+        // list and lift pages read them: per lift, its most recently trained
+        // equipment scope. Loads in that scope's unit; times epoch ms.
+        liftRecords:async()=>{
+            const s=await session.read(),rev=s?.workspaceRevision;
+            const all=await session.readPerformanceDashboard({workspaceRevision:rev});
+            if(all?.status!=='performance_dashboard_ready')return {status:'lift_records_unavailable',reason:all?.reason??'HISTORY_UNAVAILABLE'};
+            const latest=new Map();
+            for(const x of all.scopes??[]){const o=latest.get(x.exerciseId);if(!o||(x.lastVerifiedAt??0)>(o.lastVerifiedAt??0))latest.set(x.exerciseId,x);}
+            const lifts=[];
+            for(const [exerciseId,scope] of latest){
+                const d=await session.readPerformanceDashboard({workspaceRevision:rev,scope:scope.id}),r=d?.records??{};
+                const at=k=>r[k]?{value:r[k].value/100,at:r[k].completedAt??null}:null;
+                // repsAtLoad:<load*100> holds the most reps done at that load; the best load for a rep count is the heaviest that reached it.
+                const best=new Map();
+                for(const [k,v] of Object.entries(r))if(k.startsWith('repsAtLoad:')){
+                    const load=Number(k.slice(11))/100,reps=v?.value;
+                    if(!Number.isSafeInteger(reps)||!(load>0))continue;
+                    const o=best.get(reps);if(!o||load>o.load)best.set(reps,{reps,load,at:v.completedAt??null});
+                }
+                lifts.push({exerciseId,name:exerciseName(s,exerciseId),unit:scope.unit,heaviest:at('heaviestLoad'),bestE1rm:at('estimated1RM'),
+                    bestSet:at('highestSetVolume'),bestSession:at('totalLoadVolume'),repMaxes:[...best.values()].sort((a,b)=>a.reps-b.reps)});
+            }
+            return {status:'lift_records_ready',lifts};
+        },
         setRecords:async({exerciseId,before=[],set,unit='lb'}={})=>{
             const s=await session.read(),rev=s?.workspaceRevision;
             const all=await session.readPerformanceDashboard({workspaceRevision:rev});

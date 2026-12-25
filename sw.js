@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1152-r03536936c7afc13a";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1153-rd53c8aa408e93ce1";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",

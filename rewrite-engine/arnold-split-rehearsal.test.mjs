@@ -239,7 +239,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     const before=structuredClone(q),n=normalizeBuilderChoices(q);
     assert.equal(n.status,'builder_ready',JSON.stringify(n));
     assert.deepEqual(n.input.days.map(d=>d.intent),intents);
-    assert.deepEqual(n.input.phases.map(p=>p.anchors.map(a=>[a.dayId,a.exerciseId,a.sets])),[anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,2])]);
+    assert.deepEqual(n.input.phases.map(p=>p.anchors.map(a=>[a.dayId,a.exerciseId,a.sets])),[anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,3])]);
     const raw={...n.input,catalog:EXERCISES},compiled=compileAutomaticIntent(raw);
     if(compiled.status!=='automatic_intent_compiled'){
         assert.deepEqual(q,before);
@@ -256,7 +256,15 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
         assert.equal(w.audit.status,'pass');assert.deepEqual(w.sessions.map(s=>s.dayId),n.input.days.map(d=>d.id));
         assert.ok(w.audit.days.every(d=>d.seconds<=7200&&d.barbellVisits<=2));
         assert.ok(w.sessions.every(s=>s.exercises.length&&s.exercises.every(e=>e.sets>=2&&!q.excludedExerciseIds.includes(e.exerciseId))));
-        assert.deepEqual(w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[s.dayId,e.exerciseId,e.sets])),anchors.map(a=>[a.dayId,a.exerciseId,w.phase==='peak'?2:3]));
+        // Main lifts run 3 sets, a peak 3 in its first week and 2 after; a
+        // strength block follows each primary lift with two back-off sets of
+        // a paused or tempo variation (Haiden's SekuFit plan, Dec 25 2026).
+        const anchored=(s,e)=>anchors.some(a=>a.dayId===s.dayId&&a.exerciseId===e.exerciseId);
+        const peakWeek=weeks.filter(x=>x.phase==='peak').indexOf(w);
+        assert.deepEqual(w.sessions.flatMap(s=>s.exercises.filter(e=>anchored(s,e)).map(e=>[s.dayId,e.exerciseId,e.sets])),anchors.map(a=>[a.dayId,a.exerciseId,peakWeek>0?2:3]));
+        const backoffs=w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.role.endsWith('_strength')&&!anchored(s,e)));
+        if(w.phase==='strength_accumulation')assert.ok(backoffs.length>=1&&backoffs.every(e=>e.sets===2&&e.prescription.role==='secondary_strength'));
+        else assert.equal(backoffs.length,0);
         assert.equal(w.audit.workingSets,w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
     }
     const initial={revision:0,plans:[],history:[{id:'unrelated-arnold-combination-archive'}]},snapshot=structuredClone(initial);
@@ -323,12 +331,14 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 workoutId:'powerbuilding-'+j+'-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment:bindings};let predecessor=structuredClone(w);
             if(j===0&&i===0){const missing=structuredClone(start);missing.equipment.pop();assert.notEqual(startScheduledWorkout(w,missing).status,'training_ready');}
             let issued=startScheduledWorkout(w,start);
-            if(j===8&&i===0){
+            // The full-body peak (Dec 25 2026) moved which day first meets the
+            // boundary: the first week-9 day whose peak load falls between steps.
+            if(j===8&&peakSlot===null&&issued.status==='training_unresolved'){
                 assert.equal(issued.status,'training_unresolved');
                 assert.equal(issued.reason,'LOAD_REVIEW_REQUIRED');
                 // The first d1 lift whose peak load falls between registered
                 // stock steps (an external-stock lift the strength block carried).
-                peakSlot=issued.detail.slotId;assert.ok(peakSlot.startsWith('d1:')&&stockId(plan.weeks[8].sessions[0].exercises.find(e=>e.slotId===peakSlot).exerciseId)==='external',peakSlot);
+                peakSlot=issued.detail.slotId;assert.ok(peakSlot.startsWith(day.dayId+':')&&stockId(plan.weeks[8].sessions[i].exercises.find(e=>e.slotId===peakSlot).exerciseId)==='external',peakSlot);
                 const review=issued.detail.reviewed;
                 assert.equal(review.reason,'BOUNDARY_LOAD_REQUIRES_CALIBRATION');
                 const limit=review.detail;
@@ -337,11 +347,12 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 assert.equal(limit.stockAbove-limit.stockBelow,500);
                 assert.ok(limit.minimum>limit.stockBelow&&limit.minimum<=limit.ceiling);
                 assert.deepEqual(w,predecessor);
-                assert.equal(w.finishedWorkouts.length,48);
-                assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,planned.slice(0,8).reduce((a,b)=>a+b,0));
+                const doneSets=planned.slice(0,8).reduce((a,b)=>a+b,0)+plan.weeks[8].sessions.slice(0,i).reduce((n,x)=>n+x.exercises.reduce((m,e)=>m+e.sets,0),0);
+                assert.equal(w.finishedWorkouts.length,48+i);
+                assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,doneSets);
                 assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
                 assert.deepEqual(w.gymRegistry,registry);
-                console.log('M3E_ARNOLD_PEAK_STOCK_REFUSAL',JSON.stringify({slot:issued.detail.slotId,limit,workouts:48,workingSets:planned.slice(0,8).reduce((a,b)=>a+b,0),receipts:w.coachingReceipts.length,workspaceUnchanged:true}));
+                console.log('M3E_ARNOLD_PEAK_STOCK_REFUSAL',JSON.stringify({slot:issued.detail.slotId,limit,workouts:48+i,workingSets:doneSets,receipts:w.coachingReceipts.length,workspaceUnchanged:true}));
                 if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
                     const {writeFile}=await import('node:fs/promises');
                     await writeFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,JSON.stringify({workspace:w,date,planId:plan.id,
@@ -446,10 +457,14 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     }
     assert.deepEqual(executed.map(x=>x.workingSets),planned);
     assert.equal(w.finishedWorkouts.length,54);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,planned.reduce((a,b)=>a+b,0));
-    assert.equal(peakStockPredecessors.finishedWorkouts.length,48);
-    assert.deepEqual(w.finishedWorkouts.slice(0,48),peakStockPredecessors.finishedWorkouts);
+    const beforePeakStock=peakStockPredecessors.finishedWorkouts.length;
+    assert.ok(beforePeakStock>=48&&beforePeakStock<54);
+    assert.deepEqual(w.finishedWorkouts.slice(0,beforePeakStock),peakStockPredecessors.finishedWorkouts);
     assert.deepEqual(w.coachingReceipts.slice(0,peakStockPredecessors.coachingReceipts.length),peakStockPredecessors.coachingReceipts);
-    for(const week of executed.slice(5))assert.equal(week.days.reduce((sum,day)=>sum+day.anchorReferences,0),4);
+    // Every strength row (the four main lifts and, in the strength block,
+    // their back-off variations) uses its own previous same-day result.
+    for(const week of executed.slice(5))assert.equal(week.days.reduce((sum,day)=>sum+day.anchorReferences,0),
+        plan.weeks[week.week-1].sessions.flatMap(s=>s.exercises).filter(e=>e.prescription.role.endsWith('_strength')).length);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,plan.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registry);assert.deepEqual(w.history,snapshot.history);assert.equal(await fingerprint(EXERCISES),catalogHash);
     assert.equal(calendarToday(w.plans[0],'2027-02-02').next,null);

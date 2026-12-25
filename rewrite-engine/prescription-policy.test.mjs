@@ -9,11 +9,13 @@ test('phase and role govern legal reps, effort, rest and unresolved load',()=>{
     const hyper=visitPrescription(bench,'primary_strength','hypertrophy_accumulation',1,10);
     const peak=visitPrescription(bench,'primary_strength','peak',3,3);
     const secondary=visitPrescription(incline,'secondary_strength','peak',3,3);
-    assert.deepEqual(hyper.reps,[5,6]);
+    // A hypertrophy block trains the bench for size: 6-10 reps.
+    assert.deepEqual(hyper.reps,[6,10]);
     assert.deepEqual(peak.reps,[3,3]);
     assert.deepEqual(secondary.reps,[5,6]);
     assert.equal(peak.restSeconds,240);
     assert.equal(secondary.restSeconds,180);
+    assert.equal(hyper.restSeconds,240);
     assert.equal(visitPrescription(incline,'primary_strength','peak'),null);
     assert.equal(peak.loadStatus,'calibration_or_verified_history_required');
     const curl=find('db_curl');
@@ -44,8 +46,9 @@ test('ordinary automatic isolation accumulation avoids blanket failure without c
                 assert.equal(p.rir,experience==='novice'?2:1);
                 assert.equal(p.restSeconds,90);
                 assert.deepEqual(p.reps,visitPrescription(curl,'hypertrophy_isolation',phase,4,4).reps);
-                assert.equal(p.effortAdjustment.reason,experience==='novice'?'NOVICE_ACCUMULATION':
-                    volumeApproach==='high_volume'?'HIGH_VOLUME_ACCUMULATION':'ORDINARY_ISOLATION_ACCUMULATION');
+                // Accessories now end the block at 1 RIR themselves, so only a
+                // novice's floor of 2 changes the reference effort.
+                assert.equal(p.effortAdjustment?.reason,experience==='novice'?'NOVICE_ACCUMULATION':undefined);
                 assert.equal(visitPrescription(compound,'hypertrophy_compound',phase,4,4,context).rir,
                     experience==='novice'?2:1);
                 assert.equal(visitPrescription(curl,'hypertrophy_isolation','recovery',1,1,context).rir,5);
@@ -53,8 +56,9 @@ test('ordinary automatic isolation accumulation avoids blanket failure without c
                 assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,1,4,context).rir,2);
             }
         }
-        assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,4,4).rir,0,
-            'explicit no-context template behavior retained');
+        // The default no longer takes isolations to failure in the last week;
+        // an authored prescription still can.
+        assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,4,4).rir,1);
     }
 });
 

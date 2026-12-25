@@ -24,12 +24,14 @@ test('earned, held and never-done lifts across three weeks, the same on both app
         strengthStyle:'straight_curve',split:'full_body',count:3,excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]});
     assert.equal(c.status,'transaction_committed');
     const last={},checked={earned:0,held:0,neverDone:0};
-    let skipOne=null,neverDone=null;
+    let skipOne=null,neverDone=null,manual=new Set();
     for(let n=0;n<9;n++){
         const s=await call('read');
         const ex=s.view.nextSession.session.exercises;
         if(n>=3){
             const st=await call('reviewStart',{workspaceRevision:s.workspaceRevision,calibrations:[]});
+            // Lifts with no registered machine take their weight in the workout.
+            for(const r of st.reviews)if(r.reason==='UNCONFIGURED_MANUAL_LOAD')manual.add(r.slotId);
             assert.equal(st.status,'workout_start_review',n+' '+JSON.stringify(st).slice(0,400));
             const o=await createSharedEngine({...opts,raw});
             const os=JSON.parse(await o.call('read',null)).result;
@@ -47,8 +49,11 @@ test('earned, held and never-done lifts across three weeks, the same on both app
             }
             await call('invalidateStartReview',{});
         }
-        const registered=x=>x.prescription.loadingMode==='external_load'&&!x.slotId.includes('unconfigured');
-        skipOne??=ex.find(x=>x.sets>=3&&registered(x))?.slotId;
+        const registered=x=>x.prescription.loadingMode==='external_load'&&!x.slotId.includes('unconfigured')&&!manual.has(x.slotId);
+        // A lift with the same sets every week: a changed prescription is another rule.
+        const steady=x=>new Set(s.view.plan.weeks.map(w=>w.sessions.flatMap(d=>d.exercises).find(e=>e.slotId===x.slotId)?.sets)).size===1;
+        // The lift with a set left out is chosen once its weight is known (week 2 on).
+        if(n>=3)skipOne??=ex.find(x=>x.slotId!==neverDone&&x.sets>=3&&registered(x)&&steady(x))?.slotId;
         neverDone??=ex.find(x=>x.slotId!==skipOne&&x.sets>=3&&registered(x))?.slotId;
         const r=await call('recordWorkout',{exercises:ex.map(x=>{
             const never=x.slotId===neverDone,skip=x.slotId===skipOne&&n>=3;

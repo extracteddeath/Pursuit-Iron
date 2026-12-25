@@ -8,13 +8,14 @@
 import {createElement as h,Fragment,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Button,OutlineButton,Sheet} from '../kit.js';
 import {builderDraft} from '../models/builder-draft.mjs';
+import {flattenBuilderBlocks} from '../../rewrite-engine/builder-request.mjs';
 
 export const GOALS=[['foundation','Foundation','technique and base volume'],['hypertrophy_accumulation','Hypertrophy','muscle, moderate loads'],
     ['mixed_accumulation','Mixed','size and strength'],['strength_accumulation','Strength','heavier, fewer reps'],
     ['intensification','Intensification','heavy, lower volume'],['peak','Peak','sharpen for a test or meet'],['maintenance','Maintain','keep what you have, less time']];
 const LENS=[2,3,4,5,6,8,10,12];
 export const goalName=p=>GOALS.find(g=>g[0]===p)?.[1]??p;
-export const flattenBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks,...(b.strengthStyle?{strengthStyle:b.strengthStyle}:{}),...(b.maximumAccessorySets!=null?{maximumAccessorySets:b.maximumAccessorySets}:{})},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
+export const flattenBlocks=flattenBuilderBlocks;
 export function blocksSummary(blocks){
     const w=flattenBlocks(blocks).reduce((n,p)=>n+p.weeks,0),d=blocks.filter(b=>b.deload).length;
     return blocks.length+(blocks.length===1?' block':' blocks')+' · '+w+' weeks'+(d?' · '+d+(d===1?' deload':' deloads'):'');

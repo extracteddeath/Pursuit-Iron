@@ -35,6 +35,8 @@ import iron.shared.createProgram
 import iron.shared.PlanPreview
 import iron.shared.liftChoices
 import iron.shared.previewProgram
+import iron.shared.cycleReview
+import iron.shared.CycleReviewResult
 import iron.shared.splitChoices
 import iron.shared.today
 import java.io.File
@@ -81,6 +83,26 @@ class EngineBuilderTest {
   }
 
   /** The builder's split list is the engine's: the same splits, names and days. */
+  /** The builder's review is the shared engine's cycle review: every week, sets by muscle with the lifts behind them. */
+  @Test
+  fun theReviewShowsWhatTheCycleCreates() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val request = EngineBuilder.request(templateDraft(ProgramCatalog.templates.first().id), ExperienceLevel.Intermediate)!!
+      val first = engine.cycleReview(request) as CycleReviewResult.Ready
+      val weeks = (engine.previewProgram(request) as PlanPreview.Ready).weeks.weeks
+      assertEquals(weeks.size, first.review.weeks.size)
+      assertEquals(weeks.map { it.planned }, first.review.weeks.map { it.total })
+      assertEquals(0, first.review.selected)
+      assertTrue(first.review.muscles.any { it.key == "lats" } && first.review.muscles.none { it.key == "back" })
+      assertTrue(first.review.muscles.filter { it.sets > 0 }.all { m -> m.lifts.isNotEmpty() })
+      assertEquals(weeks.first().days.size, first.review.days.size)
+      val heads = engine.cycleReview(request, week = 1, byHead = true) as CycleReviewResult.Ready
+      assertEquals(1, heads.review.selected)
+      assertTrue(heads.review.byHead && heads.review.muscles.none { it.key == "shoulders" })
+    }
+  }
+
   @Test
   fun everyEngineSplitIsOffered() = runBlocking {
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->

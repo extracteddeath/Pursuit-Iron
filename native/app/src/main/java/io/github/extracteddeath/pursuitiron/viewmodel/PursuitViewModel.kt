@@ -37,6 +37,7 @@ import iron.shared.logMeasurement
 import iron.shared.measurements
 import iron.shared.liftChoices
 import iron.shared.previewProgram
+import iron.shared.cycleReview
 import iron.shared.splitChoices
 import iron.shared.setWorkoutReviews
 import iron.shared.useAdvice
@@ -746,13 +747,43 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         previewJob = viewModelScope.launch(Dispatchers.Default) {
             // The engine finishes what it starts, so wait for the last change.
             delay(400)
-            val result = runCatching { engineWithGym(state).let { it.previewProgram(fitted(it, request, state)) } }.getOrNull()
+            val asked = runCatching { engineWithGym(state).let { e -> fitted(e, request, state).let { r -> r to e.previewProgram(r) } } }.getOrNull()
+            val result = asked?.second
+            // The same cycle review the web builder shows, from the same request.
+            val review = asked?.takeIf { it.second is iron.shared.PlanPreview.Ready }?.let { (r, _) ->
+                runCatching { (engineWithGym(state).cycleReview(r) as? iron.shared.CycleReviewResult.Ready)?.review }.getOrNull()
+            }
             if (!isActive) return@launch
+            reviewRequest = asked?.first
             _planPreview.value = when (result) {
-                is iron.shared.PlanPreview.Ready -> io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready(result.weeks)
+                is iron.shared.PlanPreview.Ready -> io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready(
+                    result.weeks, review, request.muscles.filterValues { it }.keys, forearmNote(request),
+                )
                 is iron.shared.PlanPreview.Refused -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None(result.message)
                 null -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None("The engine couldn't build this program.")
             }
+        }
+    }
+
+    private var reviewRequest: iron.shared.BuilderRequest? = null
+    private var reviewJob: Job? = null
+
+    // The web review's note for splits whose accessories move between days.
+    private fun forearmNote(r: iron.shared.BuilderRequest) =
+        if (r.split in setOf("ulppl", "pplul") && r.options.balanceSessions)
+            if (r.options.forearmsOnLower) "Forearms allowed on lower days. Change in Advanced settings → Exercise selection." else "Forearm work stays on upper days."
+        else null
+
+    /** The cycle review for another week (index), or by Groups / Heads. */
+    fun reviewWeek(week: Int, byHead: Boolean) {
+        val shown = _planPreview.value as? io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready ?: return
+        val request = reviewRequest ?: return
+        reviewJob?.cancel()
+        reviewJob = viewModelScope.launch(Dispatchers.Default) {
+            val next = runCatching { (engineWithGym(_uiState.value).cycleReview(request, week, byHead) as? iron.shared.CycleReviewResult.Ready)?.review }.getOrNull()
+                ?: return@launch
+            if (!isActive) return@launch
+            if (_planPreview.value === shown) _planPreview.value = shown.copy(review = next)
         }
     }
 

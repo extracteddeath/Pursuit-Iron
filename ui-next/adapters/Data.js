@@ -25,9 +25,8 @@ export class DataAdapter extends Adapter{
         if(this.state.busyCsv||this.busy||!this.alive)return;
         const generation=++this.csvGeneration;
         this.setState({busyCsv:true,toast:'Preparing CSV…'});
-        const r=await this.run(()=>this.session.readCsvExport({
-            workspaceRevision:this.screen.workspaceRevision,scope:'verified_workout_history'
-        }),{refresh:false});
+        // Only a read: if the data has moved on, read again and export that.
+        const r=await this.fetch(rev=>this.session.readCsvExport({workspaceRevision:rev,scope:'verified_workout_history'}));
         if(!this.alive||generation!==this.csvGeneration)return;
         if(r?.status!=='csv_export_ready'||r.scope!=='verified_workout_history'||
             r.workspaceRevision!==this.screen.workspaceRevision||typeof r.csv!=='string'){
@@ -93,7 +92,6 @@ export class DataAdapter extends Adapter{
             csv:()=>void this.csv(),csvIn:()=>S.csvRev?void this.acceptCsv():this.pickCsv(),
             csvInSub:S.csvRev?S.csvRev.r.proposal.summary.newRows+' new sets from '+S.csvRev.r.proposal.summary.newWorkouts+' workouts in '+S.csvRev.name+' · tap again to add as reference history (doesn’t change coaching)':'Pursuit CSV exports · preview before anything is added',share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
             engTitle:'Pursuit training engine',engSub:'Stable · plans, progression and history run on this device',engPending:false,
-            rbSub:'Old app data stays read-only in backups',rbCta:'',rollback:()=>set({toast:'Your old app data is kept read-only. Restoring it isn’t offered in this version.'}),
             ...this.testVals(S.test),runTest:()=>void this.check(),
             deadOn:!!S.toast,deadMsg:S.toast,deadHide:()=>set({toast:''})
         };

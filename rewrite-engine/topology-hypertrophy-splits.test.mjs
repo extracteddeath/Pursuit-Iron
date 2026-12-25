@@ -30,8 +30,9 @@ for(const [split,count] of [['ppla',4],['bro',5]])test(split+': one remove and o
     };
     const slots=p=>p.weeks.map(w=>w.sessions.map(d=>d.exercises.map(x=>x.slotId).join(',')).join('|'));
     const before=(await call('read')).view.plan;
-    const removed=await edit(o=>o.days.flatMap(d=>d.slots).find(x=>x.remove?.eligible)?.remove.topologyEdit);
-    assert.ok(removed,'a removable isolation lift');
+    let reasons=null;
+    const removed=await edit(o=>{reasons=o.days.flatMap(d=>d.slots).map(x=>x.exerciseId+':'+(x.remove?.eligible?'ok':x.remove?.reason)).join(',');return o.days.flatMap(d=>d.slots).find(x=>x.remove?.eligible)?.remove.topologyEdit;});
+    assert.ok(removed,'a removable isolation lift '+reasons);
     let p=(await call('read')).view.plan;
     for(const w of p.weeks){assert.equal(w.audit.status,'pass');assert.ok(!w.sessions.some(d=>d.exercises.some(x=>x.slotId===removed.slotId)),'gone from every week');}
     const added=await edit(o=>o.days.flatMap(d=>d.addCandidates??[]).find(x=>x.eligible!==false)?.topologyEdit);

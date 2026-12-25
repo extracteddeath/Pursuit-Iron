@@ -8,10 +8,13 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {auditProgram} from './program-audit.mjs';
+import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
@@ -369,7 +372,7 @@ function liveWorkoutView(s){
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
             done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
             // What the logger fills in for a set to do (the web logger's own rule).
-            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals)}:{})});
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,s.view.previousActuals,(s.view.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
     }
     const next=w.rows.find(r=>r.status==='pending');
     const working=w.rows.filter(r=>r.kind==='working');
@@ -577,6 +580,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // A builder draft as a reviewed plan, exactly as the web builder reviews it:
     // the same request, the same checks of the reviewed program (equipment,
     // time cap) and the same words when it can't. Not yet saved.
+    const reviewOf=(r,week,byHead)=>{if(r?.status!=='operation_review')return r;
+        const share=r.proposal.transition?.coverageSharePermille;
+        return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});};
     const reviewDraft=async draft=>{
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;
@@ -1075,6 +1081,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=reviewBuilderRequest(draft);
             return r.status==='builder_request_ready'?{status:r.status,choices:r.choices}:r;
         },
+        // A program written by hand (hand-program.mjs): what is wrong with a draft,
+        // saving it as the active program, a saved program as a draft to change,
+        // and what a lift starts with when it is added.
+        handProgramReview:draft=>({status:'hand_program_reviewed',goals:HAND_GOALS,limits:HAND_LIMITS,...reviewHandProgram(draft)}),
+        saveHandProgram:async draft=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision}),reg=dash?.registry;
+            return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);
+        },
+        handProgramDraft:async()=>{const d=handDraftFromPlan((await session.read())?.view?.plan);return d?{status:'hand_draft_ready',draft:d}:{status:'hand_draft_unavailable'};},
+        handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // The builder's split and Strength lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
         builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
@@ -1294,6 +1310,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         // The program these choices would create, week by week in planWeeks'
         // shape. Nothing is saved; creating it afterwards builds the same one.
+        // The program these choices would create, checked against the program
+        // audit's rules (every day, week, block and the cycle together), with
+        // the per-week numbers the review screen shows. Nothing is saved.
+        // The cycle review screen for these choices (cycle-review.mjs): sets
+        // each week, sets by muscle for one week against its range, the lifts
+        // behind each number and the audit's notes. Both apps render it as is.
+        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await reviewChoices(choices),week,byHead),
+        // The same review for a builder draft (the Android builder's request).
+        cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await reviewDraft(draft),week,byHead),
+        auditPlanFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+        },
         previewPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;

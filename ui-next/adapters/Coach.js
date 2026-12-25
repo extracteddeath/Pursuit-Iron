@@ -15,9 +15,14 @@ const PERMS=[['volume','Volume','Add or trim sets from repeated comparable expos
 // queue), in words. They never apply until the next block is reviewed.
 const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minute sessions',maxVisits:v=>'at most '+v+' exercises a session',barbellCap:v=>'at most '+v+' barbell lifts a session',allowSupersets:v=>v?'supersets allowed':'no supersets',
     allowBodyweight:v=>v?'bodyweight allowed':'no bodyweight',equipment:v=>v.length+' equipment types',split:v=>'split '+String(v).replace(/_/g,' '),
-    excludedExerciseIds:(v,s)=>'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
+    excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
+// What the engine really goes by (coach-assessment.mjs, performance-records.mjs,
+// coach-proposal-limits.mjs). None of these can be tuned yet.
+const RULES=[{t:'Lighter week',d:'Suggested when at least 25% of comparable sets miss their reps, two training weeks in a row, on two or more lifts.'},
+    {t:'Stalled lift',d:'Four comparable workouts of a lift with no gain.'},
+    {t:'Never swapped',d:'Lifts you edited yourself, and your favorites.'}];
 export class CoachAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={snoozed:false};this.blockEvidence=null;}
     mount(){this.closed=false;void this.load();}
@@ -43,6 +48,24 @@ export class CoachAdapter extends Adapter{
             if(current()){this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.queuedKey=key;}
         }catch{if(current()){this.blockEvidence=null;this.loadedKey=key;}}finally{if(this.loadingKey===key)this.loadingKey=null;if(current())this.forceUpdate();}
     }
+    // The lifter's focus note for this program (engine profile event block_focus).
+    async loadFocus(planId){
+        this.focusFor=planId;
+        const d=await this.session.readProfileDashboard?.({workspaceRevision:this.screen.workspaceRevision});
+        if(this.focusFor!==planId||this.closed)return;
+        const f=d?.status==='profile_dashboard_ready'?d.profile:null;
+        this.focus={planId,note:f?.blockFocus?.find(x=>x.planId===planId)?.note??'',eventId:f?.blockFocusEventIds?.[planId]??null};
+        this.forceUpdate();
+    }
+    async saveFocus(){
+        const f=this.focus,draft=(this.state.focusDraft??f?.note??'').trim();
+        if(!f||draft===f.note)return;
+        const r=await this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'block_focus',value:{planId:f.planId,note:draft},previousEventId:f.eventId});
+        const a=r?.approvalFingerprint?await this.session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
+        if(['profile_event_ready','profile_already_applied'].includes(a?.status)){
+            this.focus={...f,note:draft,eventId:a.workspace?.profileEvents?.at(-1)?.id??f.eventId};this.setState({focusDraft:undefined,focusSaved:true});
+        }else this.setState({focusSaved:false,deadMsg:'Focus note not saved · '+String(a?.reason??'').toLowerCase().replace(/_/g,' ')});
+    }
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;
         if(s?.status!=='training_screen_ready')return {coachOver:'No program',coachWeek:'',phases:[],phaseCols:'1fr',changes:[],evidence:[],perms:[],nextTitle:'Choose a program first',nextText:'',nextOver:'',reviewLbl:'Open programs',review:()=>this.ctx.go('ProgramLibrary')};
@@ -58,6 +81,8 @@ export class CoachAdapter extends Adapter{
             return {t:phaseTitle(g.phase),bg:done||now?'var(--p)':'var(--schh)',bd:done||now?'none':'inset 0 0 0 1.5px var(--ov)',fg:now?'var(--p)':'var(--osv)',w:now?800:600};});
         const key=this.evidenceKey(),evidence=this.loadedKey===key?this.blockEvidence:null;
         if(key&&this.loadedKey!==key&&this.loadingKey!==key&&!this.closed)queueMicrotask(()=>void this.load());
+        // A dash means "nothing to show"; while it is being read, say so.
+        const none=key&&this.loadedKey!==key?'…':'—';
         const blockWeekIds=new Set(block.map(w=>w.id));
         const outstanding=plan.calendar?.entries?.filter(e=>blockWeekIds.has(e.weekId)&&['planned','issued'].includes(e.status));
         const remaining=evidence?.remaining??outstanding?.length??null;
@@ -96,30 +121,36 @@ export class CoachAdapter extends Adapter{
             if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.ctx.go('CoachProposal',{review:r});
             else this.setState({deadMsg:'Not ready yet · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
         };
+        if(this.focusFor!==plan.id)queueMicrotask(()=>void this.loadFocus(plan.id));
         const perms=plan.continuous?.permissions??null;
         const pickMode=m=>{if((m==='auto')!==auto)this.ctx.go('CoachModes',{want:m});};
         return {
             gC:on(!auto),aC:on(auto),gBg:auto?'transparent':'var(--s)',gFg:auto?'var(--osv)':'var(--os)',aBg:auto?'var(--p)':'transparent',aFg:auto?'var(--op)':'var(--osv)',
+            rules:RULES,modeText:(auto?'Auto Coach: when a block ends, Coach drafts the next one from your results. You approve it before anything changes.':'Guided: your program runs exactly as written. Coach shows how it\'s going and changes nothing.')+' In both, your next weights and reps come from what you log.',
             pickGuided:()=>pickMode('guided'),pickAuto:()=>pickMode('auto'),
             coachOver:(lib?.name??'Program')+' · Block '+(blocks.indexOf(curWeek?.blockId)+1),coachWeek:curWeek?'Week '+curWeek.weekInBlock+' of '+block.length:'',
             phases,phaseCols:segs.map(g=>g.n+'fr').join(' '),
             nextOver:plan.continuous?(allDone?'Next decision · now':'Next decision · after this block'):'Fixed '+(mode==='fixed_block'?'block':'cycle'),
-            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining===null?'Block status unavailable':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
+            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining===null?'Block status unavailable':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Runs as written',
             nextText:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Small accessory reductions you allowed apply when you continue; anything bigger is drafted for your approval.':'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.'):('When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.'+(reasonText?' '+reasonText:'')))
-                :'This program runs as written. Turn on Auto Coach to have each block drafted from your results; you approve every change.',
+                :'Switch to Auto Coach to have each block drafted from your results; you approve every change.',
             changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
             reviewLbl:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Continue':'Review changes'):'Preview next block'):'Coaching options',review:()=>void review(),
             laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),
-            evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:'—',l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
-                {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):'—',l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
-                {v:evidence?.recordGroups==null?'—':String(evidence.recordGroups),l:'record groups this block'},
-                {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
+            evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:none,l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
+                {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):none,l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
+                {v:evidence?.recordGroups==null?none:String(evidence.recordGroups),l:'record groups this block'},
+                {v:hardMisses===null?none:String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
-                flip:()=>this.ctx.go('CoachPermissions')};}),
+                flip:()=>this.ctx.go('CoachManage')};}),
             queuedOn:!!(plan.futureBlockIntent?.proposed||(this.queuedKey===key&&this.queued)),
             queuedTxt:queuedText(plan.futureBlockIntent?.proposed??(this.queuedKey===key?this.queued?.queued:null),s)+' · applies only after you review the next block',
-            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
+            focusShow:true,focusDraft:st.focusDraft??this.focus?.note??'',
+            setFocus:e=>this.setState({focusDraft:e.target.value.slice(0,120),focusSaved:false}),saveFocus:()=>void this.saveFocus(),
+            focusKey:e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}},
+            focusHint:plan.continuous?(st.focusSaved?'Saved. It shows with the next block\'s draft.':'Your words, kept with this program and shown when the next block is drafted.'):(st.focusSaved?'Saved with this program.':'Your words, kept with this program.'),
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachManage')
         };
     }
 }

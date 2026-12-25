@@ -4,6 +4,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {roleRestSeconds} from './prescription-policy.mjs';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 export function highVolumeOrdinaryConstruction(){
     const definitions=new Map(EXERCISES.map(e=>[e.id,e]));
@@ -21,7 +22,7 @@ export function highVolumeOrdinaryConstruction(){
             exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
         return {id:dayId+':'+exerciseId,dayId,exerciseId,role,requiredSets:4,minimumVisitSets:2,maximumSets:4,
             setupSeconds:role==='primary_strength'?405:role==='secondary_strength'?165:45,activeSeconds:35,
-            restSeconds:role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90};
+            restSeconds:roleRestSeconds(role,'hypertrophy_accumulation')};
     }));
     const direct=new Map();
     for(const v of visits)for(const [m,c] of Object.entries(definitions.get(v.exerciseId).muscles))

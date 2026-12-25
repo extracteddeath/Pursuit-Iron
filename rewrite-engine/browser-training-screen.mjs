@@ -11,6 +11,7 @@ import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
+import {loadCanBeFoundInWorkout} from './scheduled-workout.mjs';
 import {reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
@@ -1698,7 +1699,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 // Readiness may be on for today alone when the lifter's check-in is low.
                 readiness:{catalog:EXERCISES,accepted:false},
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
-            const result=await controller.reviewStart(request);
+            let result=await controller.reviewStart(request);
+            // A lift whose weight can't be worked out from the last visits
+            // never stops the day: it is chosen in the workout instead.
+            for(let k=0;k<exercises.length&&result?.reason==='LOAD_REVIEW_REQUIRED'&&loadCanBeFoundInWorkout(result.detail?.reviewed);k++){
+                const slot=request.equipment.find(b=>b.slotId===result.detail.slotId);
+                if(!slot||slot.findLoad||slot.inventory?.kind==='manual_actual')break;
+                slot.findLoad=true;result=await controller.reviewStart(request);
+            }
             if(generation!==startReviewGeneration)return refuse('WORKOUT_START_REVIEW_INVALIDATED');
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;

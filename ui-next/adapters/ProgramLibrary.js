@@ -38,10 +38,11 @@ export class ProgramLibraryAdapter extends Adapter{
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         const act=(t,go,href)=>({t,href:href??'',isLink:!!href,isBtn:!href,go});
+        const manage=act('Manage',()=>this.ctx.go('Plan',{programs:'1'}));
         const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
             return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,publicSplitName(p.split)??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
                 bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
-                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[])]};});
+                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Change anything',()=>this.ctx.go('HandProgram',{edit:'1'})),act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[]),manage]};});
         const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
             acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
         const c=S.code;

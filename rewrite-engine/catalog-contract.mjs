@@ -13,7 +13,12 @@ const milli=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1&&
 const regions={chest:'chest',lats:'back',upper_back:'back',side_delts:'side_delts',
     rear_delts:'rear_delts',biceps:'biceps',triceps:'triceps',quads:'quads',
     hamstrings:'hamstrings',glutes:'glutes',calves:'calves',core:'core'};
-function regionalCredit(ex,region){
+// A day covers a muscle with an exercise that trains it at half credit or
+// more (a row covers the rear delts); arms and glutes need their own
+// exercise, since a press or a row alone left Upper days without curls or
+// extensions, and a squat or an abduction alone left glute days short.
+const covers=(ex,m)=>(ex.muscles?.[m]?.credit??0)>=(['biceps','triceps','glutes'].includes(m)?1:0.5);
+export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
     if(region==='side_delts')return family==='lateral_raise'||sub==='side_delts'?1:0;
     if(region==='rear_delts')return family==='rear_delt'||sub==='rear_delts'?1:0;
@@ -30,13 +35,33 @@ function regionalCredit(ex,region){
     return ex.muscles[regions[region]]?.credit??0;
 }
 export const PATTERN_LEDGERS=Object.freeze(['vertical_pull','knee_flexion','hip_hinge','squat']);
+// A day's main patterns (program audit DAY_MISSING_PATTERN), credited one per
+// working set of a lift that is one: a pressing compound, a row, a pulldown
+// or pull-up, any pulling compound, a squat or leg press, a hamstring hinge
+// or curl, or a lower-body compound.
+export const DAY_PATTERN_CREDITS=Object.freeze({
+    horizontal_press:x=>x.flags?.compound===true&&x.movementFamily==='horizontal_press',
+    press:x=>x.flags?.compound===true&&['horizontal_press','vertical_press'].includes(x.movementFamily),
+    vertical_press:x=>x.flags?.compound===true&&x.movementFamily==='vertical_press',
+    row:x=>x.flags?.compound===true&&x.movementFamily==='horizontal_pull',
+    compound_vertical_pull:x=>x.flags?.compound===true&&x.movementFamily==='vertical_pull',
+    pull:x=>x.flags?.compound===true&&['horizontal_pull','vertical_pull'].includes(x.movementFamily),
+    upper:x=>x.flags?.compound===true&&['horizontal_press','vertical_press','horizontal_pull','vertical_pull'].includes(x.movementFamily),
+    squat_or_press:x=>['squat','leg_press'].includes(x.movementFamily),
+    hamstring:x=>['hip_hinge','knee_flexion'].includes(x.movementFamily)&&(x.muscles?.hamstrings?.credit??0)>=.5,
+    lower:x=>x.flags?.compound===true&&['squat','leg_press','hip_hinge'].includes(x.movementFamily)});
 const PATTERN_FAMILIES=Object.freeze({squat:['squat','leg_press']});
 function contribution(ex,target){
     const [kind,name,...extra]=target.split('.');
     if(extra.length||!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
     // Weekly movement-pattern ledger: one per working set of that family.
-    if(kind==='pattern')return PATTERN_LEDGERS.includes(name)?((PATTERN_FAMILIES[name]??[name]).includes(ex.movementFamily)?1000:0):null;
+    // A hinge counts only when it trains the hamstrings (an RDL or a
+    // deadlift, not a back extension, superman or rack pull), and a vertical
+    // pull only when it is a pulldown or pull-up, not a straight-arm pulldown.
+    if(kind==='daypattern')return Object.hasOwn(DAY_PATTERN_CREDITS,name)?(DAY_PATTERN_CREDITS[name](ex)?1000:0):null;
+    if(kind==='pattern')return PATTERN_LEDGERS.includes(name)?((PATTERN_FAMILIES[name]??[name]).includes(ex.movementFamily)&&
+        (name!=='hip_hinge'||(ex.muscles.hamstrings?.credit??0)>=.5)&&(name!=='vertical_pull'||ex.flags.compound===true)?1000:0):null;
     // Regional direct dose is not the aggregate back ledger or partial regional credit.
     if(kind==='direct'&&['lats','upper_back'].includes(name))
         return regionalCredit(ex,name)===1&&ex.muscles.back?.credit===1?1000:0;
@@ -71,20 +96,21 @@ const refused=(reason,detail)=>({status:'invalid_request',reason,detail,contract
 // Ordinary working sets only: technique fatigue extensions use their own ledger.
 function compileMuscleWindows(raw,days,catalog){
     if(raw===undefined)return {status:'ready',windows:[],targets:[]};
-    if(!Array.isArray(raw)||raw.length>60)return refused('INVALID_MUSCLE_WINDOWS',null);
+    if(!Array.isArray(raw)||raw.length>100)return refused('INVALID_MUSCLE_WINDOWS',null);
     const validDays=new Set(days.map(d=>d.id)),muscles=new Set(catalog.flatMap(ex=>Object.keys(ex.muscles)));
     const seen=new Set(),windows=[];
     for(const w of raw){
         if(!w||typeof w.id!=='string'||! /^[A-Za-z0-9_-]{1,60}$/.test(w.id)||seen.has(w.id)||
-            !['direct','fractional'].includes(w.kind)||!muscles.has(w.muscle)||
+            !['direct','fractional','daypattern'].includes(w.kind)||!(w.kind==='daypattern'?Object.hasOwn(DAY_PATTERN_CREDITS,w.muscle):muscles.has(w.muscle))||
+            (w.minimumMilliSets!==undefined&&(!Number.isSafeInteger(w.minimumMilliSets)||w.minimumMilliSets<0||w.minimumMilliSets>(w.maximumMilliSets??0)))||
             !Array.isArray(w.dayIds)||!w.dayIds.length||new Set(w.dayIds).size!==w.dayIds.length||
             w.dayIds.some(d=>!validDays.has(d))||
             !Number.isSafeInteger(w.maximumMilliSets)||w.maximumMilliSets<0||w.maximumMilliSets>600000)
             return refused('INVALID_MUSCLE_WINDOW',w?.id??null);
         seen.add(w.id);
-        windows.push({id:'window.'+w.id,creditKey:w.kind+'.'+w.muscle,dayIds:new Set(w.dayIds),maximumMilliSets:w.maximumMilliSets});
+        windows.push({id:'window.'+w.id,creditKey:w.kind+'.'+w.muscle,dayIds:new Set(w.dayIds),maximumMilliSets:w.maximumMilliSets,minimumMilliSets:w.minimumMilliSets??0});
     }
-    return {status:'ready',windows,targets:windows.map(w=>({id:w.id,min:0,preferred:0,max:w.maximumMilliSets,weight:1}))};
+    return {status:'ready',windows,targets:windows.map(w=>({id:w.id,min:w.minimumMilliSets,preferred:w.minimumMilliSets,max:w.maximumMilliSets,weight:1}))};
 }
 export function catalogWeekContract(input){
     if(!input||!array(input.catalog)||!array(input.days)||!array(input.targets)||
@@ -106,7 +132,7 @@ export function catalogWeekContract(input){
     const windows=compileMuscleWindows(input.muscleWindowBudgets,input.days,input.catalog);
     if(windows.status!=='ready')return windows;
     const derivedTargets=[...recovery.targets,...windows.targets];
-    if(input.targets.length+derivedTargets.length>100||new Set([...input.targets,...derivedTargets].map(t=>t.id)).size!==input.targets.length+derivedTargets.length)
+    if(input.targets.length+derivedTargets.length>160||new Set([...input.targets,...derivedTargets].map(t=>t.id)).size!==input.targets.length+derivedTargets.length)
         return refused('DUPLICATE_OR_EXCESS_LEDGER_TARGETS',null);
     const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
     for(const v of input.visits){
@@ -155,7 +181,7 @@ export function catalogWeekContract(input){
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
+            ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>covers(ex,m))?{covers:day.coverMuscles.filter(m=>covers(ex,m))}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
                 [...new Set(day.equipmentOverride??input.equipment)].sort()]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,

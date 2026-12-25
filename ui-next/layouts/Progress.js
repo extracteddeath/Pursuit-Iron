@@ -4,7 +4,7 @@
 // columns on a wide screen). Values come from adapters/Progress.js.
 import {createElement as h,Fragment} from 'react';
 import {Scroll} from '../kit.js';
-import {Badge,Ring,Header} from './parts.js';
+import {Badge,Ring,Header,Waiting} from './parts.js';
 
 const chev=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('path',{d:'M9 6l6 6-6 6'}));
 const medal=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
@@ -82,7 +82,22 @@ function Body(v){
         v.meas.length>0&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Measurements')),
             h('div',{className:'nx-gr'},v.meas.map((m,i)=>h('div',{key:i,className:'nx-kv'},h('span',null,m.n),h('span',{className:'mono'},m.v))))));
 }
+// Consistency (AI Studio's History card): ten weeks of days, Monday to Sunday.
+const SHADE={two:'var(--p)',one:'color-mix(in srgb,var(--p) 65%,transparent)',none:'var(--schh)',future:'transparent'};
+function Consistency(v){
+    const c=v.consistency;if(!c)return null;
+    return h('section',{className:'nx-sec','data-consistency':String(c.activeDays)},
+        h('div',{className:'hd'},h('div',null,h('div',{className:'emph'},'Consistency'),h('div',{className:'s'},c.sub)),
+            h('span',{style:{padding:'4px 10px',borderRadius:999,fontSize:12,fontWeight:700,background:c.activeDays?'var(--sucC)':'var(--sch)',color:c.activeDays?'var(--oSucC)':'var(--osv)'}},c.badge)),
+        h('div',{role:'img','aria-label':c.sub,style:{display:'flex',justifyContent:'space-between',gap:4}},c.weeks.map((col,i)=>h('div',{key:i,style:{display:'flex',flexDirection:'column',gap:4}},
+            col.map(d=>h('span',{key:d.date,title:d.date+(d.count?' · '+d.count+' workout'+(d.count===1?'':'s'):''),
+                style:{display:'block',width:20,height:20,borderRadius:5,background:SHADE[d.level]}}))))),
+        h('div',{className:'nx-foot-note'},c.note));
+}
 function History(v){
+    return v.hist.length?h(Fragment,null,Consistency(v),HistoryRows(v)):h(Fragment,null,Consistency(v),h('div',{className:'nx-empty'},'No finished workouts yet.'));
+}
+function HistoryRows(v){
     return v.hist.length?h('div',{className:'nx-gr'},v.hist.map((w,i)=>h('button',{key:i,type:'button',className:'nx-hrow',onClick:()=>v.$go&&goHref(v,w.href)},
         h('span',{className:'day'},h('span',{className:'wd'},w.wd),h('span',{className:'dn mono'},w.d)),
         h('span',{className:'b'},h('span',{className:'n'},w.n),h('span',{className:'s'},w.s)),
@@ -97,7 +112,7 @@ export function render(v){
         h(Header,{title:'Progress'}),
         h(Scroll,null,
             h('div',{className:'nx-seg',role:'tablist','aria-label':'Progress view','data-wide':v.$wide?'true':'false'},v.tabs.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on,'aria-checked':t.on,onClick:t.pick},t.t))),
-            tab==='ov'?ov:tab==='vol'?h(Fragment,null,Weekly(v),Muscles(v),v.timeOn&&h('section',{className:'nx-sec'},
+            v.loading?h(Waiting,{label:'Loading your progress',heights:[170,64,64,64,180]}):tab==='ov'?ov:tab==='vol'?h(Fragment,null,Weekly(v),Muscles(v),v.timeOn&&h('section',{className:'nx-sec'},
                 h('div',{className:'hd'},h('span',{className:'emph'},'Planned vs actual time')),
                 h('div',{className:'nx-gr'},v.timeRows.map(r=>h('div',{key:r.d,className:'nx-kv'},h('span',null,r.d),h('span',{className:'mono',style:{color:r.fg}},r.v+' ('+r.diff+')')))),
                 h('div',{className:'nx-foot-note'},v.timeNote))):

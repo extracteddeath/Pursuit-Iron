@@ -135,6 +135,8 @@ fun ProgramBuilderScreen(
     /** The engine's split ranking and main lifts for the draft, or null before the first answer. */
     guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
     onGuide: () -> Unit,
+    /** Shows the cycle review for another week (index), or by Groups / Heads. */
+    onReviewWeek: (Int, Boolean) -> Unit = { _, _ -> },
     finalCtaLabel: String = "Create & Activate",
     footerNote: String = "Cycle setup saves on this device",
     modifier: Modifier = Modifier,
@@ -790,7 +792,9 @@ fun ProgramBuilderScreen(
                                     PreviewState.Checking -> PreviewNote("Checking every week…")
                                     is PreviewState.Ready -> {
                                         EngineBuilder.omission(draft)?.let { PreviewNote(it) }
-                                        EnginePreviewCard(enginePreview.weeks)
+                                        val review = enginePreview.review
+                                        if (review != null) CycleReviewCard(review, onReviewWeek, enginePreview.raised, enginePreview.note)
+                                        else EnginePreviewCard(enginePreview.weeks)
                                     }
                                     is PreviewState.None -> {
                                         PreviewNote("Example only. ${enginePreview.why}")

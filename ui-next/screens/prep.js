@@ -12,6 +12,7 @@ import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
 import {CONFLICT,day as pkDay} from './peak.js';
 import {resolveLoadInventory} from '../../rewrite-engine/load-inventory.mjs';
+import {requiresManualPrescriptionReview} from '../../rewrite-engine/manual-prescription-issuance.mjs';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
 // Refusals that mean a percentage basis (training max etc.) still needs review.
@@ -34,6 +35,16 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
+    // Lifts bound to gym equipment whose loads are confirmed per workout
+    // (deferred stock, e.g. a machine that came over from the original app
+    // without its weights). The engine names them one at a time
+    // (GYM_BINDING_REVIEW_REQUIRED · gym_binding_deferred); each needs the
+    // weights available today, and a unit when the stock has none. Nothing
+    // is saved to the gym.
+    const [deferred,setDeferred]=useState({});
+    const deferredList=Object.values(deferred).filter(d=>(screen.view?.nextSession?.session?.exercises??[]).some(e=>e.slotId===d.slotId));
+    const stockRows=[...logical.map(l=>({...l,unitFixed:true})),...deferredList.filter(d=>!logical.some(l=>l.slotId===d.slotId))
+        .map(d=>({slotId:d.slotId,exerciseId:d.exerciseId,identity:d.identity,unit:d.unit??stockRaw[d.slotId]?.unit??null,unitFixed:d.unit!=null,equipmentLabel:d.equipmentLabel,deferred:true}))];
     // Swap for today (session-only substitution): one exercise, this workout only.
     const [sub,setSub]=useState(null),[swapFor,setSwapFor]=useState(null),[subMsg,setSubMsg]=useState('');
     const subArgs=sub?{substitutionChoice:{slotId:sub.slotId,exerciseId:sub.exerciseId}}:{};
@@ -55,20 +66,41 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             for(const [m,key] of [[bySlot,r.identity.slotId],[byEx,r.identity.exerciseId]]){const o=m[key];
                 if(!o||o.wid===w.workoutId&&(v.load>o.load||v.load===o.load&&v.reps>o.reps))m[key]={...v,wid:w.workoutId};}}}
         setLast({bySlot,byEx});})();return ()=>{live=false;};},[screen.workspaceRevision]);
+    // Lifts whose sets you set yourself in the original app (a saved manual
+    // prescription): the engine starts them only from exact targets for every
+    // set. Each set takes the saved reps and effort; you confirm one weight
+    // for the lift, filled from your last workout of it when there is one.
+    const manualEx=(screen.view?.nextSession?.session?.exercises??[]).filter(e=>requiresManualPrescriptionReview(e.prescription));
+    const [manualLoads,setManualLoads]=useState({}),[manualFrom,setManualFrom]=useState({});
+    useEffect(()=>{
+        if(!manualEx.length||!last)return;
+        const add={},why={};
+        for(const e of manualEx){
+            if((manualLoads[e.slotId]??'')!==''||manualFrom[e.slotId]||e.prescription.loadingMode==='bodyweight')continue;
+            const unit=e.unit??screen.preferredUnit??'lb',l=last?.bySlot?.[e.slotId]??last?.byEx?.[e.exerciseId];
+            if(l&&l.unit===unit){add[e.slotId]=String(l.load);why[e.slotId]='last time';}
+        }
+        if(Object.keys(add).length){setManualLoads(x=>({...add,...x}));setManualFrom(x=>({...x,...why}));}
+    },[last,manualEx.map(e=>e.slotId).join()]);
+    const manualTargets=manualEx.some(e=>e.prescription.loadingMode!=='bodyweight'&&!(Number(manualLoads[e.slotId])>=0&&(manualLoads[e.slotId]??'')!==''))?null:
+        manualEx.map(e=>{const p=e.prescription,band=p.legacyEffortProfile?.ranges??null;
+            return {slotId:e.slotId,targets:Array.from({length:e.sets},(_,i)=>({position:i+1,load:p.loadingMode==='bodyweight'?0:Number(manualLoads[e.slotId]),
+                reps:p.reps[0],rir:(band?.[i]??p.manualRirRange??[p.rir,p.rir])[1]}))};});
+    const manualArgs=manualEx.length&&manualTargets?{manualTargets}:{};
     const irArgs=Object.keys(irLoads).length?{injuryReturnLoads:Object.entries(irLoads).map(([slotId,load])=>({slotId,load}))}:{};
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
-    const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
+    const selections=stockRows.map(l=>{const r=stockRaw[l.slotId]??{},inv=l.unit&&(!l.deferred||r.confirmed)?stockFromRange(r.from,r.to,r.step,l.unit):null;
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
     const stockMissing=selections.some(x=>!x);
     useEffect(()=>{
-        if(calibrations===null||stockMissing||(custom&&minutes===null)){setReview(null);return;}
+        if(calibrations===null||(manualEx.length&&!manualTargets)||stockMissing||(custom&&minutes===null)){setReview(null);return;}
         const mine=++ticket.current;setBusy(true);
         const t=setTimeout(async()=>{
             // The session runs one command at a time; wait our turn instead of
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...irArgs,...subArgs});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...irArgs,...subArgs,...manualArgs});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
@@ -91,7 +123,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 const h=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:0,limit:10});
                 const prot=(h?.workouts??[]).flatMap(w=>w.rows).filter(x=>x.identity?.slotId===irSlot&&x.injuryLoadProtection&&x.status==='performed'&&x.actual?.load>0);
                 const probe=prot.length?Math.min(...prot.map(x=>x.actual.load)):null;
-                const pr=probe!=null?await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...subArgs,
+                const pr=probe!=null?await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...subArgs,...manualArgs,
                     injuryReturnLoads:[...(irArgs.injuryReturnLoads??[]),{slotId:irSlot,load:probe}]}):null;
                 const rv=pr?.injuryReturnReviews?.find(x=>x.identity.slotId===irSlot);
                 if(mine!==ticket.current)return;
@@ -105,12 +137,17 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 setSubMsg(sub.name+' can\'t replace '+sub.from+' today: '+String(r.reason==='SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED'?'it would change the workout\'s sets or time':
                     r.reason==='SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED'?'this lift is fixed by the program':r.reason.toLowerCase().replace(/_/g,' '))+'.');
                 setSub(null);setBusy(false);return;}
+            const dr=r?.reason==='GYM_BINDING_REVIEW_REQUIRED'&&r.detail?.review?.status==='gym_binding_deferred'?r.detail.review:null;
+            if(dr?.binding&&!deferred[dr.binding.slotId]){const b=dr.binding;
+                setDeferred(x=>({...x,[b.slotId]:{slotId:b.slotId,exerciseId:dr.exerciseId,equipmentLabel:dr.equipmentLabel,
+                    unit:['lb','kg'].includes(b.inventory?.unit)?b.inventory.unit:null,
+                    identity:{gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId}}}));}
             const slot=calibrationRefusal(r);
             if(slot&&!need.includes(slot)){setBusy(false);setNeed(n=>[...n,slot]);return;}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join(),JSON.stringify(sub)]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join(),JSON.stringify(sub),JSON.stringify(selections),JSON.stringify(manualTargets)]);
     // No session to start (e.g. the block is finished and the next one isn't approved yet).
     if(!screen.view?.nextSession)return h('div',{style:{padding:16,display:'flex',flexDirection:'column',gap:12}},
         h(Note,{tone:'tc',icon:'info',title:'Nothing to start yet'},'Your current block is finished. Review the next one in Coach to keep training, or start a quick workout.'));
@@ -129,7 +166,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
     };
-    const needLoads=slots.length>0&&calibrations===null;
+    const needLoads=slots.length>0&&calibrations===null||manualEx.length>0&&!manualTargets;
     const loading=!needLoads&&!stockMissing&&!(custom&&minutes===null)&&(busy||!review);
     const shortened=m.ready&&m.summary;
     return h(Fragment,null,
@@ -141,12 +178,33 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 h('input',{className:'nx-fld num',inputMode:'numeric',value:customRaw,placeholder:'e.g. 35',style:{width:104},'aria-label':'Custom session length in minutes',
                     'data-prep-custom':true,autoFocus:true,onChange:e=>setCustomRaw(e.target.value)}),
                 h('span',{style:{fontSize:13,color:customBad?'var(--err)':'var(--osv)'}},customBad?'Enter 10 to 150 minutes':'minutes · 10 to 150')),
-            logical.length>0&&h(Fragment,null,
-                h(Note,{tone:'tc',icon:'info',title:'Confirm the weights you can load'},'These lifts aren\'t set up at your gym, so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.'),
-                h(Grp,{label:'Available weights'},logical.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
-                    h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),h('span',{className:'s'},'lightest · heaviest · step ('+l.unit+')')),
-                    ...['from','to','step'].map(k=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:72},value:stockRaw[l.slotId]?.[k]??'','data-prep-stock-field':k,
-                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}}));}})))))),
+            stockRows.length>0&&h(Fragment,null,
+                h(Note,{tone:'tc',icon:'info',title:'Confirm the weights you can load'},deferredList.length?
+                    'Your gym doesn\'t have the weights saved for '+(stockRows.length===1?'this lift':'these lifts')+', so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.':
+                    'These lifts aren\'t set up at your gym, so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.'),
+                h(Grp,{label:'Available weights'},stockRows.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
+                    h('span',{className:'b',style:{flexBasis:'100%'}},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),
+                        h('span',{className:'s'},(l.equipmentLabel&&l.equipmentLabel!==exerciseName(screen,l.exerciseId)?l.equipmentLabel+' · ':'')+'Lightest, heaviest and step'+(l.unit?' in '+l.unit:''))),
+                    !l.unitFixed&&h('span',{role:'radiogroup','aria-label':exerciseName(screen,l.exerciseId)+' unit',style:{display:'flex',gap:6}},['lb','kg'].map(u=>h('button',{key:u,type:'button',role:'radio',
+                        'aria-checked':l.unit===u?'true':'false','data-prep-stock-unit':u,className:'nx-btn','data-kind':l.unit===u?undefined:'out',style:{height:40,padding:'0 14px'},
+                        onClick:()=>setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),unit:u}}))},u))),
+                    ...['from','to','step'].map(k=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:72,flex:'1 1 64px'},placeholder:{from:'Lightest',to:'Heaviest',step:'Step'}[k],value:stockRaw[l.slotId]?.[k]??'','data-prep-stock-field':k,
+                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}}));}})),
+                    l.deferred&&h('label',{style:{display:'flex',alignItems:'center',gap:8,width:'100%',fontSize:13}},
+                        h('input',{type:'checkbox',checked:!!stockRaw[l.slotId]?.confirmed,'data-prep-stock-confirm':l.slotId,
+                            onChange:e=>{const v=e.target.checked;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),confirmed:v}}));}}),
+                        'These weights are available on this equipment today'))))),
+            manualEx.length>0&&h(Fragment,null,
+                h(Note,{tone:'tc',icon:'info',title:manualEx.length===1?'1 lift uses your saved sets':manualEx.length+' lifts use your saved sets'},
+                    'You set these up yourself in your program. Each set uses your saved reps and effort; confirm the weight for today.'),
+                h(Grp,{label:'Saved sets'},manualEx.map(e=>{const p=e.prescription,bw=p.loadingMode==='bodyweight',unit=e.unit??screen.preferredUnit??'lb';
+                    return h('div',{key:e.slotId,className:'nx-li',role:'listitem','data-manual-slot':e.slotId},
+                        h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,e.exerciseId)),
+                            h('span',{className:'s'},e.sets+' × '+(p.reps[0]===p.reps[1]?p.reps[0]:p.reps[0]+'–'+p.reps[1])+' reps'+(manualFrom[e.slotId]&&!bw?' · '+manualFrom[e.slotId]:''))),
+                        bw?h('span',{className:'s'},'Bodyweight'):h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},'Load · '+unit),
+                            h('input',{className:'nx-fld num',inputMode:'decimal',value:manualLoads[e.slotId]??'',placeholder:'–','data-manual-load':e.slotId,
+                                'aria-label':exerciseName(screen,e.exerciseId)+' load in '+(unit==='kg'?'kilograms':'pounds'),onFocus:ev=>ev.target.select(),
+                                onChange:ev=>{const v=ev.target.value.replace(/[^0-9.]/g,'');setManualLoads(x=>({...x,[e.slotId]:v}));}})));}))),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
                     'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),

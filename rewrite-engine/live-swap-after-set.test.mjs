@@ -58,7 +58,8 @@ test('swap after one logged set: one set stays, the rest move with their own tar
     }
     assert.ok(source,'a lift with a swap after its first set');
     const before=a.rows.filter(r=>r.kind==='working'&&r.identity.slotId===source);
-    const option=opts.options[0];
+    // A swap to a lift the saved gym already stocks (no manual inventory).
+    const option=opts.options.find(o=>!o.requiresManualInventory)??opts.options[0];
     const near=l=>l.reduce((b,x)=>Math.abs(x-100)<Math.abs(b-100)?x:b,l[0]);
     const choice={sourceSlotId:source,exerciseId:option.exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,
         attachmentId:option.attachmentId,unit:option.unit,load:option.requiresManualInventory?100:near(option.loads),

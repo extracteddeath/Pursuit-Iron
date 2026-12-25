@@ -27,6 +27,7 @@ import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
 import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
 import {EQUIP_LABEL} from './builder-equipment.js';
+import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
@@ -110,7 +111,7 @@ const dayLabel=(week,dayId)=>{const i=week.sessions.findIndex(x=>x.dayId===dayId
     const dup=week.sessions.filter(x=>sessionTitle(x)===t).length>1;return dup||!t?'Day '+(i+1)+(t&&t!=='Training session'?' · '+t:''):t;};
 const sameArr=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 
-export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
+export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite}){
     const plan=screen.view?.plan,catalog=useMemo(()=>plan?planCustomCatalog(plan,EXERCISES)??EXERCISES:EXERCISES,[plan]);
     const personal=!!plan&&!!planCustomCatalog(plan,EXERCISES);
     const [blockId,setBlockId]=useState(null);
@@ -331,6 +332,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 'Something else updated this program while you were editing. Your edits are still here, but a changed source requires a fresh draft before saving.'),
             err&&h(Note,{tone:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr('')},'Dismiss')]},err),
             result&&h(ResultCard,{result,onUndo:undo,onDone:()=>setResult(null)}),
+            onRewrite&&!draft.length&&h(Note,{title:'Want to change more than targets?',actions:[h(OutlineButton,{key:'r',disabled:!!busy,onClick:onRewrite,'data-rewrite':''},'Change anything')]},'Add, remove, swap or reorder any exercise or day, then save it as a new version.'),
             h(PlanRules,{plan,day,catalog,week}),
             h(SessionGymPreview,{key:JSON.stringify([plan.id,plan.revision,week.id,day.dayId,screen.workspaceRevision]),session,screen,plan,week,day}),
             blocks.length>1&&h(Fragment,null,h(Overline,null,'Training block'),
@@ -461,7 +463,9 @@ function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,on
 }
 
 function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
-    const [alt,setAlt]=useState(null),[rv,setRv]=useState(null),[msg,setMsg]=useState('');
+    const [alt,setAlt]=useState(null),[rv,setRv]=useState(null),[msg,setMsg]=useState(''),[gear,setGear]=useState(null);
+    // The gym may have changed since the program was made: offer only what it can do now.
+    useEffect(()=>{let live=true;readDefaultGear(session,screen).then(d=>{if(live)setGear(d?.gear??null);}).catch(()=>{});return ()=>{live=false;};},[session,screen?.workspaceRevision]);
     useEffect(()=>{(async()=>{const s=await session.read();setAlt(await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId}));})();},[]);
     const pick=async c=>{setMsg('');const s=await session.read();
         const r=await session.reviewSavedExerciseSwap({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId,exerciseId:c.exerciseId});
@@ -469,7 +473,7 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
     const accept=async()=>{const a=await session.acceptPlanSettings({accepted:true,fingerprint:rv.r.approvalFingerprint});
         if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId),a);else setMsg('Not replaced: '+why(a?.reason));};
     const [query,update]=useState('');
-    const name=exerciseName(screen,e.exerciseId),c=(alt?.candidates??[]).filter(x=>fitsSavedPlan(screen.view?.plan,x,week,day.dayId));
+    const name=exerciseName(screen,e.exerciseId),c=(alt?.candidates??[]).filter(x=>fitsSavedPlan(screen.view?.plan,x,week,day.dayId)&&fitsGear(x.exerciseId,gear));
     const search=exerciseSearch(query,update,c,screen);
     if(rv){const diff=rv.r.proposal?.diff??[],weeks=diff.map(x=>x.week).filter(Boolean),dose=diff.flatMap(x=>x.doseComparison?.ledger??[]).filter(l=>l.delta&&l.id.startsWith('direct.'));
         return h(Sheet,{title:'Replace '+name+'?',onClose},

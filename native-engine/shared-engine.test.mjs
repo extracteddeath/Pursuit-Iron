@@ -495,10 +495,10 @@ test('a registered host gym gives barbell, dumbbell and cable lifts target loads
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
     const log=async load=>{
         const q=(await host.call('previewWorkout')).result.exercises;
-        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:15,rir:2}))}))})).result;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i,q),reps:15,rir:2}))}))})).result;
     };
-    // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
-    const d1=await log(i=>i===0?51:50);
+    // Day 1's first dumbbell lift: 51 lb isn't a dumbbell this gym has.
+    const d1=await log((i,q)=>i===q.findIndex(x=>x.slotId==='d1:chest_supported_row')?51:50);
     assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
     assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
     assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
@@ -789,7 +789,8 @@ test('a preview of the builder\'s program, and records for a set being logged',{
     assert.equal((await ask('createPlanFromChoices',q)).status,'transaction_committed');
     const made=await ask('planWeeks'),days=x=>x.weeks.map(w=>w.days.map(d=>[d.title,d.sets,d.minutes,d.preview]));
     assert.deepEqual(days(p),days(made),'the program created is the one previewed');
-    const exerciseId=(await ask('read')).view.nextSession.session.exercises.find(e=>/db_|dumbbell/.test(e.exerciseId)).exerciseId;
+    const first=(await ask('read')).view.nextSession.session.exercises;
+    const exerciseId=(first.find(e=>/db_|dumbbell/.test(e.exerciseId))??first.find(e=>e.prescription.loadingMode!=='bodyweight')).exerciseId;
     assert.deepEqual((await ask('setRecords',{exerciseId,set:{load:50,reps:8}})).records,[],'nothing to beat yet');
     const train=async load=>{const x=(await ask('read')).view.nextSession.session.exercises;
         const r=await ask('recordWorkout',{exercises:x.map(e=>({slotId:e.slotId,sets:Array.from({length:e.sets},()=>({load:e.prescription.loadingMode==='bodyweight'?0:load,reps:e.prescription.loadingMode==='bodyweight'?e.prescription.reps[1]:8,rir:2}))}))});assert.equal(r.status,'workout_recorded',JSON.stringify(r));};
@@ -817,7 +818,7 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     assert.deepEqual(asked.choices,webRequest(draft),'the host sends exactly the web builder\'s request');
     assert.deepEqual(asked.choices.phases,[{phase:'hypertrophy_accumulation',weeks:4},{phase:'recovery',weeks:1},{phase:'strength_accumulation',weeks:3,strengthStyle:'straight_curve'}]);
     assert.deepEqual(asked.choices.musclePriorities,{side_delts:'high',calves:'maintenance'});
-    assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',4],['inc-bb-bench',3]]);
+    assert.deepEqual(asked.choices.anchors.filter(a=>/bench/.test(a.exerciseId)).map(a=>[a.exerciseId,a.sets]),[['barbell_bench',5],['inc-bb-bench',4]]);
     const made=(await host.call('createPlanFromDraft',draft)).result;
     assert.equal(made.status,'transaction_committed',JSON.stringify(made).slice(0,300));
     const plan=(await host.call('read')).result.view.plan;
@@ -953,7 +954,8 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,minutes:90,equipment:HOME_GYM.equipment})).status,'transaction_committed');
     let w=await ask('startWorkout',{});
     assert.equal(w.clock.rest,null,'no rest before the first set');
-    const lift=w.exercises.find(e=>e.sets.some(x=>x.kind==='working'));
+    // A lift this gym has weights saved for: an added set is checked against them.
+    const lift=w.exercises.find(e=>e.exerciseId==='chest_supported_row'&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -995,7 +997,7 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     let w=await ask('startWorkout',{}),found=null;
     for(const e of w.exercises){
         for(const x of e.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
-        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3)continue;
+        const work=e.sets.filter(x=>x.kind==='working');if(work.length<3||work[0].target.load===null)continue;
         // Two sets well short of the rep range at the planned effort.
         for(const x of work.slice(0,2)){const cur=w.exercises.find(q=>q.slotId===e.slotId).sets.find(q=>q.rowId===x.rowId);
             w=await ask('logSet',{rowId:x.rowId,load:cur.target.load,reps:4,rir:cur.target.rir});}
@@ -1118,7 +1120,11 @@ test('an extra set on a full day is logged as extra work, and the program is unc
     // A lift the gym makes 50 or 45 lb for (dumbbells, a stack or the bare bar).
     let lift=null,load=null;
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
-    for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working'))){
+    // The home gym registers no machine station, so a machine lift's weight is
+    // found in the workout and has no stock to repeat an extra set from.
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('machine');
+    for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working')&&!machineOnly(e))){
         const first=e.sets.find(x=>x.kind==='working');
         for(const l of [50,45]){const r=await ask('logSet',{rowId:first.rowId,load:l,reps:8,rir:2});if(r.status==='workout_ready'){w=r;load=l;break;}}
         if(load!==null){lift=e;break;}
@@ -1223,6 +1229,32 @@ test('next-set coaching and adaptive rest turn on for the program a lifter alrea
     assert.deepEqual(await ask('workoutReviews'),{nextSet:true,lighter:false,rest:false});
 });
 
+test('a program written by hand is saved as written, trained through its deload, and edited as a new version',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a={})=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const lift=(exerciseId,sets,reps,o={})=>({exerciseId,sets,reps,rir:2,rest:120,method:'double',withNext:false,...o});
+    const draft={name:'By hand',goal:'both',weeks:2,deload:true,days:[
+        {label:'Push',lifts:[lift('barbell_bench',4,[3,5],{rest:180}),lift('pec-deck',3,[10,15])]},
+        {label:'Pull',lifts:[lift('lat-pulldown',3,[8,12]),lift('leg_extension',2,[10,15])]}]};
+    assert.equal((await ask('handProgramReview',{...draft,days:[]})).ready,false);
+    const saved=await ask('saveHandProgram',draft);assert.equal(saved.status,'hand_program_saved',JSON.stringify(saved));
+    const back=(await ask('handProgramDraft')).draft;
+    assert.deepEqual(back.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]),
+        draft.days.map(d=>[d.label,d.lifts.map(l=>[l.exerciseId,l.sets,l.reps,l.rir,l.rest])]));
+    // Two weeks and the deload, with no weights saved in the gym.
+    for(let i=0;i<6;i++){
+        let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready','workout '+(i+1)+' '+JSON.stringify(w).slice(0,300));
+        for(let g=0;g<30;g++){const x=w.exercises.flatMap(e=>e.sets).find(x=>x.status==='pending'&&!x.done);if(!x)break;
+            w=x.kind==='working'?await ask('logSet',{rowId:x.rowId,load:x.target.load??x.start?.load??100,reps:5,rir:3}):await ask('skipSet',{rowId:x.rowId});
+            assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));}
+        await ask('finishWorkout');
+    }
+    back.days[1].lifts[0].sets=5;back.days[0].lifts.pop();back.name='By hand 2';
+    const next=await ask('saveHandProgram',back);assert.equal(next.status,'hand_program_saved');assert.notEqual(next.planId,saved.planId);
+    const now=(await ask('handProgramDraft')).draft;
+    assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
+});
+
 test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
@@ -1246,4 +1278,21 @@ test('the split and Strength lifts steps explain the draft they build',{timeout:
     const far={state,adv,lifts:{...model.chosen,squat:{on:true,imp:'normal',n:3,variant:0}}};
     assert.match((await ask('builderLiftChoices',far)).model.refused.text,/Squat: only 2 fitting days/);
     assert.equal((await ask('builderRequest',far)).reason,'MAIN_LIFT_UNPLACED');
+});
+
+test('the cycle review for a builder draft is the web builder\'s review of the same request',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const ask=async(m,a)=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
+    const draft={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:75,mus:{biceps:1}},adv:{equipment:'standard'}};
+    const choices=(await ask('builderRequest',draft)).choices;
+    for(const [week,byHead] of [[0,false],[2,true]]){
+        const a=await ask('cycleReviewFromDraft',{draft,week,byHead}),b=await ask('cycleReviewFromChoices',{choices,week,byHead});
+        assert.equal(a.status,'cycle_review_ready',JSON.stringify(a).slice(0,300));
+        assert.deepEqual(a,b,'the same review on both apps');
+        assert.equal(a.selected,week);
+        assert.ok(a.weeks.length>1&&a.muscles.length>8&&a.muscles.every(m=>Array.isArray(m.lifts)));
+        assert.ok(a.muscles.some(m=>m.key==='lats')&&!a.muscles.some(m=>m.key==='back'));
+    }
+    const refused=await ask('cycleReviewFromDraft',{draft:{state:{}}});
+    assert.notEqual(refused.status,'cycle_review_ready');
 });

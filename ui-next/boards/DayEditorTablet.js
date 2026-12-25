@@ -5,7 +5,7 @@ const X=(c,k,v)=>({$up:c,[k]:v});
 const S=v=>v===undefined||v===null||v===false?'':String(v);
 const T=v=>!!v&&v!=='false'&&v!==0;
 const L=v=>Array.isArray(v)?v:[];
-const K=(el,i)=>el&&typeof el==='object'&&!Array.isArray(el)?{...el,key:el.key??i}:el;
+const K=(el,i)=>el&&typeof el==='object'&&!Array.isArray(el)?{...el,key:el.key??String(i)}:el;
 const N=(c,name)=>e=>{e.preventDefault();g(c,'$go')?.(name);};
 const B=v=>{const m=String(v??'').match(/^([A-Za-z0-9]+)[.]dc[.]html/);return m?'#'+m[1]:v;};
 // Dynamic links may carry params: "Session.dc.html?workoutId=…" → $go('Session',{workoutId})

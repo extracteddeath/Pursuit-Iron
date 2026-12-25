@@ -1,3 +1,2 @@
-// Moved to the shared engine (rewrite-engine/today-view.mjs) so the native app
-// shows the same Today. This re-export keeps the web UI's imports working.
+// One owner: the shared engine's Today view model (rewrite-engine/today-view.mjs), which the Android app reads through shared-host too.
 export * from '../../rewrite-engine/today-view.mjs';

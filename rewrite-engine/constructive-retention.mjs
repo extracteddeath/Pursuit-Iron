@@ -168,6 +168,16 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         if(v?.exclusiveGroup&&[...visits].some(([id,x])=>id!==slotId&&x.dayId===v.dayId&&x.requiredSets>0&&x.exclusiveGroup===v.exclusiveGroup))
             v.exclusiveGroup=v.exclusiveGroup+'.'+slotId;
     }
+    // The same for kept rows that did carry a group: two required rows of
+    // one family on a day (two shrugs a Builder day held together) keep
+    // both, each in a group of its own
+    // (a lunge kept beside the squat a scheme now issues from its anchor).
+    for(const slotId of ids){
+        if(unranked.has(slotId))continue;
+        const v=visits.get(slotId);
+        if(v?.exclusiveGroup&&[...visits].some(([id,x])=>id!==slotId&&x.dayId===v.dayId&&x.requiredSets>0&&x.exclusiveGroup===v.exclusiveGroup))
+            v.exclusiveGroup=v.exclusiveGroup+'.'+slotId;
+    }
     // Authored ordered finishers can intentionally use related movement
     // families. Keep their reserved members but exclude other optional
     // visits in those families; this is not a global duplicate bypass.

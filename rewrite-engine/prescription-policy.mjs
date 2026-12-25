@@ -9,19 +9,27 @@ import {compileTechnique} from './technique-policy.mjs';
 // limits; a preferred range is a soft choice. No load/history is invented.
 // Set count remains the construction kernel's sole responsibility.
 const roles=new Set(['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation']);
+// RIR runs from the block's first week to its last. Main lifts and
+// accessories have their own ranges: in a hypertrophy block main lifts
+// stay 2-3 from failure and accessories go 2 to 1; in a strength block
+// main lifts go 3 to 1 and accessories hold 2; a peak runs main lifts
+// 2 to 1 and accessories 3 to 4 (Helms et al. 2016 RIR scale; Haiden's
+// SekuFit plan, Dec 25 2026).
 const phaseRules={
-    foundation:{primary:[5,8],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[4,3]},
-    hypertrophy_accumulation:{primary:[5,8],secondary:[6,10],compound:[6,12],isolation:[10,20],rir:[3,1]},
-    mixed_accumulation:{primary:[4,7],secondary:[5,9],compound:[6,12],isolation:[10,20],rir:[3,1]},
-    strength_accumulation:{primary:[3,6],secondary:[5,8],compound:[6,12],isolation:[10,20],rir:[3,2]},
-    intensification:{primary:[2,5],secondary:[4,7],compound:[6,10],isolation:[10,18],rir:[3,2]},
-    peak:{primary:[1,3],secondary:[3,6],compound:[6,10],isolation:[10,15],rir:[3,2]},
-    maintenance:{primary:[4,7],secondary:[5,10],compound:[6,12],isolation:[10,20],rir:[3,2]},
-    recovery:{primary:[4,7],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[5,5]}
+    foundation:{primary:[5,8],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[4,3],accessoryRir:[4,3]},
+    hypertrophy_accumulation:{primary:[4,10],secondary:[6,10],compound:[6,12],isolation:[10,20],rir:[3,2],accessoryRir:[2,1]},
+    mixed_accumulation:{primary:[4,7],secondary:[5,9],compound:[6,12],isolation:[10,20],rir:[3,2],accessoryRir:[2,1]},
+    strength_accumulation:{primary:[3,5],secondary:[5,8],compound:[6,12],isolation:[10,20],rir:[3,1],accessoryRir:[2,2]},
+    intensification:{primary:[2,5],secondary:[4,7],compound:[6,10],isolation:[10,18],rir:[2,1],accessoryRir:[3,2]},
+    peak:{primary:[1,3],secondary:[3,6],compound:[6,10],isolation:[10,15],rir:[2,1],accessoryRir:[3,3]},
+    maintenance:{primary:[4,7],secondary:[5,10],compound:[6,12],isolation:[10,20],rir:[3,2],accessoryRir:[3,2]},
+    recovery:{primary:[4,7],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[5,5],accessoryRir:[5,5]}
 };
 const validBand=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100)&&v[0]<=v[1];
 const intersect=(a,b)=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
 const order=(a,b)=>a<b?-1:a>b?1:0;
+const SESSION_MUSCLE_ORDER=['chest','lats','upper_back','back','quads','hamstrings','glutes','front_delts','side_delts','rear_delts',
+    'triceps','biceps','adductors','abductors','traps','lower_back','forearms','calves','neck','core'];
 
 // Automatic accumulation uses a conservative effort floor for novices
 // and ordinary isolation work. It changes effort, never the set budget.
@@ -29,6 +37,13 @@ const order=(a,b)=>a<b?-1:a>b?1:0;
 // a terminal hypertrophy week is not permission for blanket failure.
 // Explicit templates retain their authored/default prescription behavior.
 // This is a provisional coaching guard, not an individual recovery limit.
+// Rest by role, the same in every block so a lift keeps its rest when a
+// block changes: main lifts 4 minutes, second exposures 3, compounds 2.5,
+// isolations 1.5 (Schoenfeld et al. 2016: longer rest on heavy compounds).
+// The phase argument is kept for callers; rest does not depend on it.
+export function roleRestSeconds(role,phase){
+    return role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90;
+}
 export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
     if(effortContext!==undefined&&(!effortContext||
         Object.keys(effortContext).length!==2||
@@ -43,23 +58,27 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
     const strength=kind==='primary'||kind==='secondary';
     const legal=intersect(policy[kind],ex.practicalReps);
     if(!validBand(legal))return null;
-    const preferred=ex.preferredReps?.[strength?'strength':'hypertrophy'];
+    // In a hypertrophy or general block a main lift is trained for size
+    // (moderate reps, 6-10 for a press), so its hypertrophy preference
+    // applies; strength preferences belong to strength phases.
+    const sizePhase=['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase);
+    const preferred=ex.preferredReps?.[strength&&!sizePhase?'strength':'hypertrophy']??(strength?ex.preferredReps?.strength:undefined);
     const overlap=validBand(preferred)?intersect(legal,preferred):null;
     const reps=validBand(overlap)?overlap:legal;
-    const baseRir=weeks===1?policy.rir[0]:
-        Math.round((policy.rir[0]*(weeks-week)+policy.rir[1]*(week-1))/(weeks-1));
+    const band=strength?policy.rir:policy.accessoryRir;
+    const baseRir=weeks===1?band[0]:
+        Math.round((band[0]*(weeks-week)+band[1]*(week-1))/(weeks-1));
     // A terminal peak taper must reduce accessory effort as well as
     // workload. A lower set count alone is not a recovery prescription.
     // This is an explicit provisional policy, not an individual MRV claim.
     const terminalTaper=phase==='peak'&&weeks>1&&week===weeks;
     const referenceRir=terminalTaper?Math.max(4,baseRir):phase==='recovery'?baseRir:
-        strength?Math.max(1,baseRir):kind==='compound'?
-        Math.max(1,baseRir):Math.max(0,baseRir-1);
+        Math.max(1,baseRir);
     const accumulating=['hypertrophy_accumulation','mixed_accumulation'].includes(phase);
     const floor=accumulating&&!strength&&effortContext?
         effortContext.experience==='novice'?2:kind==='isolation'?1:0:0;
     const rir=Math.max(referenceRir,floor);
-    const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
+    const restSeconds=roleRestSeconds(role,phase);
     const repFlex=compileRepFlex(ex,role,phase,reps);
     return {role,reps,rir,restSeconds,...(repFlex&&rir>=1?{repFlex}:{}),
         progressionMethod:'double',
@@ -427,10 +446,17 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
     }
     const rank={primary_strength:0,secondary_strength:1,hypertrophy_compound:2,hypertrophy_isolation:3};
+    // New Builder plans: within a role, big muscles before small ones, calves
+    // and core last, and the athlete's focus muscles ahead of the rest.
+    const muscleRank=policy.exerciseOrder?.policyVersion==='by_muscle_v1'?e=>{
+        const direct=Object.entries(definitions.get(e.exerciseId)?.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
+        const place=Math.min(...direct.map(m=>SESSION_MUSCLE_ORDER.indexOf(m)).filter(i=>i>=0),SESSION_MUSCLE_ORDER.length);
+        return place-(direct.some(m=>policy.exerciseOrder.first.includes(m))?100:0);
+    }:()=>0;
     const seedOrder=new Map((policy.retainedRows??[]).filter(r=>r.seeded).map((r,i)=>[r.exercise.slotId,i]));
     for(const s of sessions)s.exercises.sort((a,b)=>policy.seedRetainedRoster===true?
         (seedOrder.get(a.slotId)??Infinity)-(seedOrder.get(b.slotId)??Infinity):
-        rank[a.prescription.role]-rank[b.prescription.role]||order(a.slotId,b.slotId));
+        rank[a.prescription.role]-rank[b.prescription.role]||muscleRank(a)-muscleRank(b)||order(a.slotId,b.slotId));
     const checked=validateCatalogPairs(policy,policy.visits,definitions);
     if(checked.status!=='pairs_ready')return {status:'unresolved',reason:checked.reason};
     const pairing=normalizePairs(policy.pairs,selected.map(({row,visit})=>({

@@ -50,7 +50,7 @@ function validFirstStrengthDiscovery(ex,input){
     const top=scheme!==undefined;
     if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
         scheme.sets!==work.length:
-        !validProgressionContext(context)||context.phase==='recovery'||
+        !validProgressionContext(context)||
         !['double','linear','dynamic'].includes(context.method)||
         context.sets!==work.length)return false;
     return work.every((t,i)=>{
@@ -72,7 +72,6 @@ function validUnsetLoadExercise(ex,input){
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         (['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||manual&&['primary_strength','secondary_strength'].includes(ex.role))&&
         validProgressionContext(context)&&(bodyweight?context.method==='ladder':['double','dynamic','linear'].includes(context.method))&&
-        context.phase!=='recovery'&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
         !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&
@@ -678,6 +677,8 @@ export function reviewManualWarmupChange(state,q){
     return refuse('ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
 }
 // Reorder whole, unstarted ordinary slots, not row identities or prescriptions.
+// Any straight-set lift can move, main lifts included: the lifter decides the
+// order of what's left. Schemes, techniques, groups and started lifts stay put.
 export function reviewLiveExerciseOrder(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='direction,slotId'||!key(q.slotId)||![-1,1].includes(q.direction)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
@@ -686,7 +687,7 @@ export function reviewLiveExerciseOrder(state,q){
     if(i<0||j<0||j>=slots.length)return refuse('LIVE_ORDER_ADJACENT_SLOT_REQUIRED');
     const eligible=slot=>{
         const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.freestyle?workoutExerciseBySlot(state,slot):state.issuance.exercises.find(e=>e.identity.slotId===slot);
-        return (ex?.role==='hypertrophy_isolation'||state.issuance.freestyle&&ex?.role==='hypertrophy_compound')&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
+        return ['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex?.role)&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
             !ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&!ex.strengthScheme&&!ex.manualEffort&&
             !ex.progressionContext?.straightCurve&&!state.executionGroups?.some(g=>g.optionIds.includes(slot))&&
             !state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slot)&&
@@ -1194,6 +1195,13 @@ function ordinarySequentialAccessory(ex){
         ['double','dynamic','linear'].includes(ex.progressionContext?.method);
 }
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
+// A replay owns every state it passes through. No event changes what was issued
+// or an earlier event, so a step shares those and copies the rest.
+function replayStep(state){
+    const next={};
+    for(const k of Object.keys(state))next[k]=k==='issuance'?state.issuance:k==='events'?[...state.events]:structuredClone(state[k]);
+    return next;
+}
 function reduceWorkoutInternal(state,event,replay){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
         !event||!key(event.id)||!key(event.type)||event.workoutId!==state.workoutId)
@@ -1209,7 +1217,7 @@ function reduceWorkoutInternal(state,event,replay){
     if(event.expectedRevision!==state.revision)return refuse('STALE_SESSION_REVISION');
     if(!int(event.at,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000)||state.events.length>=5000)
         return refuse('INVALID_EVENT_TIME_OR_LIMIT');
-    const next=structuredClone(state);
+    const next=replay?replayStep(state):structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
     const deferred=state.issuance.exercises.filter(e=>e.deferredPercentage);
@@ -1961,7 +1969,23 @@ export function workoutReceipts(state){
 
 // Rebuild from issuance and ordered events, rather than trusting saved
 // timer/actual/target summaries. Persisted snapshots are never authority.
+// Finished workouts are read again by every history, record and strength view.
+// The replay of the same bytes always gives the same answer, so an exact match
+// already replayed here is returned as a fresh copy. Active workouts, and any
+// snapshot whose replay differs from it, are replayed every time.
+const replayed=new Map(),REPLAYED_LIMIT=600;
 export function restoreWorkout(snapshot){
+    if(snapshot?.status!=='finished')return replayWorkout(snapshot);
+    const bytes=JSON.stringify(snapshot),known=replayed.get(bytes);
+    if(known)return ok(JSON.parse(bytes),known);
+    const result=replayWorkout(snapshot);
+    if(result.status==='session_ready'&&JSON.stringify(result.state)===bytes){
+        if(replayed.size>=REPLAYED_LIMIT)replayed.delete(replayed.keys().next().value);
+        replayed.set(bytes,result.reason);
+    }
+    return result;
+}
+function replayWorkout(snapshot){
     const original=restoreWorkoutWithLegacyAmplifierPolicy(snapshot);
     // The short-lived experimental strict implementation omitted its
     // policy marker. Only consider it when exact prefilled evidence exists

@@ -1,18 +1,57 @@
 // Today — board Main (prototype Main.dc.html), markup and sizes copied.
 // Renders todayModel; owns no training data. Parts of the board the engine
-// can't back yet are left out rather than faked: the readiness check-in
-// (Fresh / Normal / Beat up, sleep, RHR), "Train a different day" and
-// "Skip today" in the session menu, and the block-end Coach card.
+// can't back yet are left out rather than faked: sleep and RHR beside the
+// check-in, "Train a different day" and "Skip today" in the session menu, and
+// the block-end Coach card. "How do you feel?" saves the engine's daily check-in.
 import {createElement as h,Fragment,useState,useEffect} from 'react';
-import {Icon,Scroll,Sheet,Segmented} from '../kit.js';
+import {Icon,Scroll,Sheet,Bar} from '../kit.js';
 import {todayModel,phaseTitle} from '../models/today.mjs';
 import {readPendingProgression,writePendingProgression} from '../models/progression-sheet.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
 import {OutlineButton} from '../kit.js';
+import {SessionPreview,useSessionPreview,mins,restText,doneAround} from './session-preview.js';
+import {workoutProgress,PREVIEW_MINUTES} from '../../rewrite-engine/session-preview.mjs';
+import {discardWorkout} from '../models/discard-workout.mjs';
+import {feelCard,feelCheckIn} from '../models/feel.mjs';
 
-const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
+// "How do you feel?" (board Main): the engine's daily check-in for today. A beat-up
+// day turns on readiness advice in the hero; the plan only changes if you pick an option.
+function FeelCard({session,rev,date,toast,onRefresh}){
+    const [saved,setSaved]=useState(undefined),[busy,setBusy]=useState(false);
+    useEffect(()=>{let live=true;setSaved(undefined);
+        if(rev!=null&&date)whenFree(()=>session.readProfileDashboard({workspaceRevision:rev}),()=>live).then(d=>{
+            if(live)setSaved(d?.status==='profile_dashboard_ready'?d.profile.dailyCheckIns.find(c=>c.date===date)??null:null);}).catch(()=>{});
+        return ()=>{live=false;};},[session,rev,date]);
+    if(!session?.reviewProfileChange)return null;
+    // The card is there from the start; it can be answered once today's answer is read.
+    const card=feelCard(saved??null);
+    const pick=async id=>{
+        if(busy||saved===undefined||id===card.chosen)return;setBusy(true);
+        const r=await session.reviewProfileChange({workspaceRevision:rev,type:'daily_checkin',value:feelCheckIn(id,date),previousEventId:saved?.eventId??null});
+        const a=r?.approvalFingerprint?await session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
+        setBusy(false);
+        if(!['profile_event_ready','profile_already_applied'].includes(a?.status)){toast?.('Couldn\'t save how you feel. Try again.');return;}
+        setSaved({...feelCheckIn(id,date),eventId:a.workspace?.profileEvents?.at(-1)?.id??saved?.eventId??null});onRefresh?.();
+    };
+    return h('section',{'data-today-feel':card.chosen??'',style:{borderRadius:28,background:'var(--scl)',padding:'14px 16px',display:'flex',flexDirection:'column',gap:10}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline'}},h('span',{className:'emph',style:{fontSize:16}},card.title)),
+        h('div',{role:'radiogroup','aria-label':'How do you feel today',style:{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:6}},
+            card.options.map(o=>h('button',{key:o.id,type:'button',role:'radio','aria-checked':o.on?'true':'false',disabled:busy,onClick:()=>void pick(o.id),'data-feel':o.id,
+                style:{height:52,borderRadius:o.on?16:20,background:o.on?'var(--p)':'var(--sch)',color:o.on?'var(--op)':'var(--os)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:2,transition:'border-radius 200ms,background 200ms'}},
+                h('span',{style:{fontSize:14,fontWeight:700}},o.label),h('span',{style:{fontSize:11,opacity:.85}},o.sub)))),
+        h('div',{style:{fontSize:13,lineHeight:'18px',color:'var(--osv)'}},card.note));
+}
 
-export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast}){
+
+// The engine takes one read at a time, and the gym notice, readiness and outlook all
+// ask when Today opens. A read that meets another is refused as pending, or as
+// "stale or active"; it waits and asks again, for up to 3 seconds.
+async function whenFree(read,live){
+    let r;for(let i=0;i<20&&live();i++){r=await read();if(!/PENDING|STALE_OR_ACTIVE/.test(String(r?.reason??'')))break;await new Promise(x=>setTimeout(x,150));}
+    return r;
+}
+
+export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast,notice}){
     // A progression change chosen during a workout waits here until it ends.
     const [pending,setPending]=useState(readPendingProgression),[prog,setProg]=useState(false);
     useEffect(()=>{const f=()=>setPending(readPendingProgression());addEventListener('pi:pending-progression',f);return ()=>removeEventListener('pi:pending-progression',f);},[]);
@@ -24,8 +63,9 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
     useEffect(()=>{
         let live=true;
         setReadiness(null);
-        if(!locked&&pid&&sid&&['advisory','review'].includes(mode)&&session?.readTodayReadiness){
-            session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+        // Off plans answer disabled, unless today's check-in was low.
+        if(!locked&&pid&&sid&&session?.readTodayReadiness){
+            whenFree(()=>session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
                 .then(result=>{if(live)setReadiness(result);}).catch(()=>{});
         }
         return ()=>{live=false;};
@@ -36,14 +76,25 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         !screen?.view?.activeWorkout&&!screen?.freestyleView?.activeWorkout;
     useEffect(()=>{
         let live=true;
-        if(outlookEnabled)session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+        if(outlookEnabled)whenFree(()=>session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid}),()=>live)
             .then(result=>{if(live)setOutlook({key:outlookKey,result});})
             .catch(()=>{if(live)setOutlook({key:outlookKey,result:{status:'unavailable'}});});
         return ()=>{live=false;};
     },[session,outlookKey,outlookEnabled]);
     const currentOutlook=outlook?.key===outlookKey?outlook.result:null;
     const m=todayModel(screen,readiness,outlookEnabled?currentOutlook:undefined);
-    const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
+    const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[peek,setPeek]=useState(false),[drop,setDrop]=useState(false);
+    // The workout under way, or the next one's times.
+    const progress=m.state==='resume'?workoutProgress(screen):null;
+    const preview=useSessionPreview(session,!progress&&m.outline&&!locked?JSON.stringify([rev,pid,pr,sid,date]):null,PREVIEW_MINUTES);
+    const rows=progress?progress.lifts:m.outline,current=progress?.lifts.find(l=>l.slotId===progress.currentSlotId);
+    const discard=async()=>{setDrop('busy');const r=await discardWorkout(session);setDrop(false);
+        if(r.ok)onRefresh?.();toast?.(r.ok?'Workout discarded':'Couldn\'t discard. Open the workout and try again.');};
+    const actions=(label,go,enabled)=>h('div',{className:'acts'},
+        h('div',{className:'split'},
+            h('button',{type:'button',className:'go emph',onClick:go,disabled:!enabled,'data-today-primary':progress?'resume':'start'},h(Icon,{name:'play',size:22}),label),
+            h('button',{type:'button',className:'more','aria-label':progress?'Workout options':'Shorter workout',onClick:()=>setMenu(true),disabled:!enabled},h(Icon,{name:'down',size:22}))),
+        h('button',{type:'button',className:'peek emph',onClick:()=>setPeek(true)},'Preview'));
     const hero=['start','blocked','resume','complete','none','rest'].includes(m.state);
     const [early,setEarly]=useState(false);
     return h(Fragment,null,
@@ -51,8 +102,8 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
             h('div',null,m.date&&h('div',{className:'date'},m.date),h('h1',{className:'disp'},'Today')),
             h('div',{className:'acts'},
                 h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
-                h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),screen?.view?.plan?.continuous?'Auto Coach':'Coach'))),
-        h(Scroll,null,
+                h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),m.coach?'Coach · '+m.coach:'Coach'))),
+        h(Scroll,null,notice,
             pendingReady&&h('div',{className:'nx-note','data-tone':'pc','data-pending-progression':''},
                 h('div',{className:'head'},h(Icon,{name:'trend',size:18}),h('span',{className:'emph t'},'Progression change ready')),
                 h('div',{className:'body'},pending.label+'. You chose this during your workout; review it to apply it to your upcoming sessions.'),
@@ -70,14 +121,10 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                     h('h2',{className:'disp'},m.title),
                     h('div',{className:'dose num'},m.dose),
                     m.insight&&h('div',{className:'insight'},h(Icon,{name:'trend',size:18}),h('span',null,h('b',null,m.insight.t),' ',m.insight.d)),
-                    (m.state==='start'||m.state==='blocked')&&h(Fragment,null,
-                        h('div',{className:'acts'},
-                            h('button',{type:'button',className:'go emph',onClick:()=>onStart(null),disabled:m.state!=='start','data-today-primary':'start'},
-                                h(Icon,{name:'play',size:22}),m.primary),
-                            h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'down',size:22}))),
-                        h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
-                    m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
-                        h(Icon,{name:'play',size:22}),m.primary)),
+                    progress&&h(Bar,{value:progress.sets?100*progress.done/progress.sets:0}),
+                    current?.next&&h('div',{className:'insight'},h(Icon,{name:'trend',size:18}),h('span',null,h('b',null,current.name),' '+current.next+(current.last?' (last '+current.last+')':''))),
+                    (m.state==='start'||m.state==='blocked')&&actions('Start',()=>onStart(null),m.state==='start'),
+                    m.state==='resume'&&actions('Resume',onResume,true),
                     m.state==='rest'&&h(Fragment,null,
                         h('div',{className:'insight','data-rest-next':''},h(Icon,{name:'plan',size:18}),h('span',null,'Next: ',h('b',null,m.restNext.t),' · '+m.restNext.d)),
                         h('div',{className:'acts'},
@@ -85,22 +132,23 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                             (m.canEarly||onQuick)&&h('button',{type:'button',className:'more','aria-label':'Train anyway','data-rest-early':'',onClick:()=>m.canEarly?(early?onStart(null):setEarly(true)):onQuick()},h(Icon,{name:'bolt',size:22}))),
                         h('div',{className:'foot'},m.canEarly?(early?'Tap again to start it today. Later dates stay as they are.':'Rest is part of the plan. You can still start early.'):'Train anyway with a quick workout. Extra sessions don\'t move your plan forward.')),
                     (m.state==='complete'||m.state==='none')&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open Plan')))),
-            m.outline&&h('section',{className:'nx-outline'},
+            (m.state==='start'||m.state==='blocked'||m.state==='rest')&&!locked&&h(FeelCard,{session,rev,date,toast,onRefresh}),
+            rows&&h('section',{className:'nx-outline'},
                 h('button',{type:'button','aria-expanded':open?'true':'false',onClick:()=>setOpen(!open)},
-                    h('span',{className:'emph',style:{fontSize:16}},'Session outline ',h('span',{style:{color:'var(--osv)',fontWeight:500}},'· '+m.outline.length)),
+                    h('span',{className:'emph',style:{fontSize:16,textAlign:'left'}},'Session outline ',h('span',{style:{color:'var(--osv)',fontWeight:500}},'· '+rows.length),
+                        h('span',{className:'tag',style:{display:'block',fontWeight:500,textAlign:'left'}},progress?progress.done+' of '+progress.sets+' sets done':preview?'~'+mins(preview.seconds)+' min · '+doneAround(preview.seconds):null)),
                     h(Icon,{name:'down',size:22})),
-                open&&m.outline.map(l=>h('div',{key:l.slotId,className:'it'},
-                    h('span',{className:'emph num n'},l.n),
-                    h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),l.tag&&h('div',{className:'tag'},l.tag)),
-                    h('span',{className:'num dose'},l.dose)))),
-            m.outlook&&h('section',{className:'nx-outline','data-today-outlook':'ready','aria-label':'Planned training outlook'},
-                h('div',{className:'emph'},'Planned training outlook'),
-                h('div',{className:'tag'},'Program week '+m.outlook.week.absoluteWeek+' · '+m.outlook.week.completedCalendarSessions+' completed, '+m.outlook.week.explicitlySkippedSessions+' skipped, '+m.outlook.week.outstandingCalendarSessions+' outstanding calendar sessions'),
-                h('div',{className:'tag'},'Estimated session duration: '+Math.ceil(m.outlook.session.auditedPlannedSeconds/60)+' min'),
-                Object.entries(m.outlook.session.directMilliSets).map(([id,n])=>h('div',{key:id,className:'it','data-outlook-target':id},
-                    h('span',null,id.slice(7).replace(/_/g,' ')),h('span',{className:'num'},(n/1000)+' direct planned sets'))),
-                m.outlook.nextPlannedBlock&&h('div',{className:'tag'},'Next saved block: '+phaseTitle(m.outlook.nextPlannedBlock.phase)+' · week '+m.outlook.nextPlannedBlock.absoluteWeek)),
-            outlookEnabled&&currentOutlook&&!m.outlook&&h('div',{className:'nx-note','data-today-outlook':'unavailable',role:'status'},'Audited outlook unavailable. Your saved session can still be reviewed.'),
+                open&&rows.map(l=>{const p=preview?.lifts.find(x=>x.slotId===l.slotId);return h('div',{key:l.slotId,className:'it','data-done':progress&&!l.left?'':undefined},
+                    h('span',{className:'emph num n'},progress&&l.sets&&!l.left?'✓':l.n),
+                    h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),(progress?!l.sets||l.next||l.last:l.tag)&&h('div',{className:'tag'},progress?(!l.sets?'Left out today':l.next??'last '+l.last):l.tag)),
+                    h('span',{className:'num dose'},progress?(l.sets?l.done+'/'+l.sets:'—'):l.dose,p&&h('span',{className:'tag'},'~'+mins(p.seconds)+' min · rest '+restText(p.restSeconds))));})),
+            m.outlookView&&h('section',{className:'nx-outline nx-outlook','data-today-outlook':'ready','aria-label':m.outlookView.title},
+                h('div',{className:'emph hd'},m.outlookView.title),
+                h('div',{className:'tag'},m.outlookView.week+' · '+m.outlookView.time),
+                m.outlookView.muscles.map(x=>h('div',{key:x.key,className:'row','data-outlook-target':'direct.'+x.key},
+                    h('span',{className:'name'},x.name),h('span',{className:'num dose'},x.text))),
+                m.outlookView.next&&h('div',{className:'tag'},m.outlookView.next)),
+            outlookEnabled&&currentOutlook&&!m.outlook&&h('div',{className:'nx-note','data-today-outlook':'unavailable',role:'status'},'Today’s plan by muscle isn’t available right now. Your workout is unchanged.'),
             m.week&&h('section',{style:{display:'flex',flexDirection:'column',gap:10}},
                 h('div',{className:'nx-weekh'},h('h3',{className:'emph'},'This week'),
                     h('a',{href:'#plan',onClick:e=>{e.preventDefault();onPlan();}},'Plan')),
@@ -112,11 +160,18 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                 h(Icon,{name:'chev',size:20}))),
         prog&&h(ProgressionSheet,{session,screen,dayId:prog.dayId,exerciseId:prog.exerciseId,inWorkout:false,
             current:null,initial:prog,onClose:()=>setProg(false),onApplied:()=>onRefresh?.(),toast}),
-        menu&&h(Sheet,{title:'Today\'s session',onClose:()=>setMenu(false)},
-            h('div',null,
-                h('div',{className:'ov',style:{marginBottom:8}},'Short on time?'),
-                h(Segmented,{label:'Session length',options:LENGTHS,value:len,onChange:setLen}),
-                h('div',{className:'hint',style:{marginTop:8}},'Keeps main lifts and your focus muscles first. Nothing moves to another day.')),
-            h('button',{type:'button',className:'nx-btn',onClick:()=>{setMenu(false);onStart(len);}},
-                len?'Review '+len+'-minute workout':'Review full workout')));
+        peek&&rows&&h(SessionPreview,{title:m.title,preview,progress,rows,canStart:!!progress||m.state==='start'||m.state==='rest'&&m.canEarly,
+            onClose:()=>setPeek(false),onStart:x=>{setPeek(false);progress?onResume():onStart(x);}}),
+        menu&&!progress&&h(Sheet,{title:'Shorter workout',onClose:()=>setMenu(false)},
+            h('div',{className:'hint'},'Today only. Keeps your main lifts and focus muscles first.'),
+            ...PREVIEW_MINUTES.map(x=>{const l=preview?.lengths.find(y=>y.minutes===x);
+                return h('button',{key:x,type:'button',className:'nx-btn','data-kind':'tonal',disabled:l?.status!=='shorter',onClick:()=>{setMenu(false);onStart(x);}},
+                    'Start '+x+' min',h('span',{style:{fontWeight:500,opacity:.8}},!l?'':l.status==='shorter'?l.sets+' sets':l.status==='fits'?'all of it already fits':l.status==='too_short'?'too short':'not available'));})),
+        menu&&progress&&h(Sheet,{title:'This workout',onClose:()=>setMenu(false)},
+            h('button',{type:'button',className:'nx-btn','data-danger':'',onClick:()=>{setMenu(false);setDrop(true);}},'Discard workout')),
+        drop&&progress&&h(Sheet,{title:'Discard this workout?',onClose:()=>drop!=='busy'&&setDrop(false)},
+            h('div',null,(progress.done===0?'Nothing is logged yet.':progress.done===1?'The set you logged won\'t be saved.':'The '+progress.done+' sets you logged won\'t be saved.')+' Your program stays where it was. This can\'t be undone.'),
+            h('div',{style:{display:'flex',gap:10}},
+                h('button',{type:'button',className:'nx-btn','data-kind':'out','data-full':'',onClick:()=>setDrop(false),disabled:drop==='busy'},'Keep'),
+                h('button',{type:'button',className:'nx-btn','data-danger':'','data-full':'',onClick:()=>void discard(),disabled:drop==='busy'},'Discard'))));
 }

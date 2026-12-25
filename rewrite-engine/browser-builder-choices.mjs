@@ -43,6 +43,12 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'texas',key:'texas-recovery',label:'Texas Method · recovery',sets:2,weeks:[1],dayType:'tx_recovery',group:'texas-v1'},
     {scheme:'texas',key:'texas-intensity',label:'Texas Method · intensity',sets:1,weeks:[1],dayType:'tx_intensity',group:'texas-v1'}
 ].map(x=>Object.freeze({...x,key:x.key??x.scheme,tier:x.tier??'t1',role:x.tier==='t2'?'secondary_strength':'primary_strength',weeks:Object.freeze(x.weeks)})));
+// A main lift's chosen sets are its ceiling (Priority 5, Normal 4): a
+// hypertrophy or general block runs it as 3 sets of moderate reps, a strength
+// block at its full count, a peak at 2 (Haiden's SekuFit plan, Dec 25 2026).
+export function mainLiftPhaseSets(sets,phase){
+    return phase==='peak'?Math.min(2,sets):['strength_accumulation','intensification'].includes(phase)?sets:Math.min(3,sets);
+}
 export function builderPercentageOption(spec){
     return spec&&BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===spec.scheme&&x.tier===spec.tier&&x.stage===spec.stage&&x.dayType===spec.dayType);
 }
@@ -178,6 +184,9 @@ export function unresolvedBuilderAnchors(q){
 // exercise-count gap between days (construct-week visitBalance). Saved
 // recipes without this field keep their original construction.
 const SESSION_VISIT_BALANCE='session_budget_v1';
+// They also order each day by muscle (prescription-policy), focus muscles
+// first; without the field a day's accessories stay in catalog order.
+const EXERCISE_ORDER='by_muscle_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !BUILDER_OPERATIONS.includes(q.operation)||
@@ -222,13 +231,13 @@ export function normalizeBuilderChoices(q){
             q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined)))
             return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
         const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};
-        const reference=referenceAthleteBounds(athlete);
+        const reference=referenceAthleteBounds(athlete,{builder:true});
         if(reference.status!=='bounds_ready')return fail('DIRECT_MINIMUM_REFERENCE_UNAVAILABLE');
         reviewedDoseBounds=Object.entries(direct).sort(([a],[b])=>a.localeCompare(b)).map(([m,n])=>{
             const original=reference.bounds.find(t=>t.id==='direct.'+m),min=n*1000;
             return original?{id:original.id,min,preferred:Math.max(min,original.preferred),max:original.max}:null;
         });
-        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds});
+        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds},{builder:true});
         if(checked.status!=='bounds_ready')return fail(checked.reason);
     }
     const perPhaseCap=q.phases.some(p=>p.maximumAccessorySets!==undefined);
@@ -323,19 +332,26 @@ export function normalizeBuilderChoices(q){
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
-            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
+            // Up to five sets of one accessory for higher volume or an
+            // advanced lifter, four otherwise (program audit DAY_LIFT_SETS).
+            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'||q.experience==='advanced'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{
                 const {percentageStages,...base}=a;
                 if(percentageStages){const stage=percentageStages[i];return {...base,sets:base.percentage.tier==='t2'?3:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}
-                return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
+                // A main lift's sets are its ceiling (Priority 5, Normal 4), not
+                // where every block starts: hypertrophy blocks run it as 3 sets of
+                // moderate reps, strength blocks at its full count (top sets and
+                // back-offs), a peak at 2 (Haiden's SekuFit plan, Dec 25 2026).
+                if(base.percentage!==undefined)return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
+                return {...base,sets:mainLiftPhaseSets(a.sets,p.phase)};
             })}))};
     let configuration;
     if(q.operation==='create_continuous'){

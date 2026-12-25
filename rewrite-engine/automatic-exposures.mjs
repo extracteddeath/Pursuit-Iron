@@ -32,6 +32,8 @@ export function allocateAutomaticExposures({visits,catalog,days,phase,experience
     const groups=new Map(),assignments=[],replacements=new Map();
     for(const v of visits){
         if(!v.requiredSets||!['primary_strength','secondary_strength'].includes(v.role))continue;
+        // A back-off variation keeps its own lighter straight sets.
+        if(v.backoffOf!==undefined){assignments.push({slotId:v.id,exposure:null,reason:'BACKOFF_VARIATION_RETAINED'});continue;}
         const ex=defs.get(v.exerciseId),f=family(ex);
         if(!f){assignments.push({slotId:v.id,exposure:v.exposure??null,reason:'NO_UNAMBIGUOUS_LIFT_FAMILY'});continue;}
         const g=groups.get(f[0])??[];
@@ -54,7 +56,7 @@ export function allocateAutomaticExposures({visits,catalog,days,phase,experience
         const heavy=reserved??ranked[0];
         const dist=x=>heavy?Math.min(Math.abs(x.index-heavy.index),days.length-Math.abs(x.index-heavy.index)):days.length;
         const assign=(x,exposure,reason)=>{
-            const v=x.v,style=exposure==='heavy'&&strengthStyle==='top_backoff'&&v.requiredSets>=2&&v.requiredSets<=6&&
+            const v=x.v,style=exposure==='heavy'&&strengthStyle==='top_backoff'&&v.backoffVariation===undefined&&v.straightSets!==true&&v.requiredSets>=2&&v.requiredSets<=6&&
                 [1,phase.weeks,Math.max(1,phase.weeks-1)].every(week=>{
                     const c=compileStrengthCurve({phase:phase.phase,week,weeks:phase.weeks,blockId:phase.id});
                     return c&&c.backoffReps>=x.ex.practicalReps[0]&&c.backoffReps<=x.ex.practicalReps[1];

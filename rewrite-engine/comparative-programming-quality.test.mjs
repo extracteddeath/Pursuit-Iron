@@ -49,7 +49,7 @@ function fixture(p){
     const options={catalog:input.catalog,focus,intents:p.intents,maximumMinutes:p.minutes,barbellCap:2,
         excluded:input.excludedExerciseIds,equipment:input.equipment,eligible:catalogExerciseEligible,
         anchorsByPhase:Object.fromEntries(input.phases.map(ph=>[ph.phase,ph.anchors.map(a=>({
-            day:input.days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))};
+            day:input.days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets,role:a.role??'primary_strength'}))]))};
     return {input,config,banned:f.banned,seed:f.seed,options,
         blocks:input.phases.map(ph=>({phase:ph.phase,weeks:ph.weeks,split:p.split,days:p.intents.length}))};
 }
@@ -135,7 +135,8 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
                 }
             }
         }
-        assert.ok(before>0);assert.equal(after,0);assert.equal(changed,before);
+        // The reference policy no longer prescribes failure on isolations.
+        assert.equal(before,0);assert.equal(after,0);assert.equal(changed,0);
         console.log('BALANCED_EFFORT_QUALITY',JSON.stringify({id:p.id,formerFailureSets:before,
             revisedFailureSets:after,identicalDose:true,identicalRoster:true,identicalTiming:true,
             explicitTechniquePolicyUnchanged:true}));
@@ -162,9 +163,10 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
             assert.ok(midpoint(last.reps)<midpoint(row.reps),'strength endpoint rep demand');
             assert.ok(midpoint(last.reps)<=midpoint(first.reps),'strength intensification');
             assert.ok(midpoint(heavy.reps)<midpoint(last.reps),'peak repetition reduction');
-            // A light exposure may already be at 4 RIR before taper.
-            // Its taper load reduction is independently runtime-tested.
-            assert.equal(midpoint(taper.rir),4);
+            // The test week's primer: reps plus reserve of at least eleven
+            // (2 reps at RIR 9, a single or a second exposure at RIR 10; about
+            // 72% of max). Its load reduction is independently runtime-tested.
+            assert.ok(midpoint(taper.reps)+midpoint(taper.rir)>=11&&midpoint(taper.rir)>=9);
             assert.ok(midpoint(taper.rir)>=midpoint(heavy.rir),'peak taper cannot increase effort');
             const issuedPrescription=r.proposal.weeks.at(-1).sessions[row.day].exercises
                 .find(e=>e.exerciseId===row.id&&e.prescription.role==='primary_strength').prescription;
@@ -176,7 +178,11 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         assert.equal(peak.at(-1).accessoryAverageRir,4);
     }
     assert.equal(rewriteDose.status,'measured');
-    assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));
+    // A week that could not reach a rising minimum holds the previous week's
+    // dose for that muscle (continuityHeld); only other shortfalls count.
+    const held=(r.proposal?.weeks??[]).map(w=>new Set((w.constructionLimits?.evidence??w.evidence)?.continuityHeld??[]));
+    const below=(rewriteDose.violations??[]).filter(v=>v.below>0&&!held[v.week-1]?.has(v.id));
+    assert.equal(below.length,0,JSON.stringify(below));
     assert.equal(rewriteDose.summary.aboveMaximum,0,JSON.stringify(rewriteDose.violations));
     assert.equal(rewrite.summary.weekCount,f.input.phases.reduce((n,p)=>n+p.weeks,0));
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',

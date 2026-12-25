@@ -73,7 +73,9 @@ test('5/3/1 on one lift changes only that lift in the blocks that can load it, t
     assert.equal(c.status,'operation_review',JSON.stringify(c).slice(0,400));
     await session.acceptPlanSettings({accepted:true,fingerprint:c.approvalFingerprint});
     s=await session.read();
-    assert.deepEqual(squat(s.view.plan).slice(5).map(x=>x.endsWith('×4')),[true,true,true,true]);
+    // Its own strength-block dose: 3 top sets (the heavy day's back-offs
+    // are a separate variation; Haiden's SekuFit plan, Dec 25 2026).
+    assert.deepEqual(squat(s.view.plan).slice(5).map(x=>x.endsWith('×3')),[true,true,true,true],String(squat(s.view.plan)));
     assert.ok(squat(s.view.plan).every(x=>!x.startsWith('531')));
     console.log('M3E_PROGRAM_SCHEME',JSON.stringify({applied:squat(after),cleared:squat(s.view.plan)}));
 });

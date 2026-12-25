@@ -131,6 +131,12 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
 // trace of them, so a swap, an added set or an added lift the lifter chooses
 // mid-week isn't held to them; every other limit still applies.
 const CONSTRUCTION_WINDOW=/^(window\.)?(session|pattern)-/;
+// A peak's test week keeps only its main-lift days, in the block's order.
+function primerDays(order,kept){
+    let i=0;
+    for(const d of kept){while(i<order.length&&JSON.stringify(order[i])!==JSON.stringify(d))i++;if(i===order.length)return false;i++;}
+    return kept.length>0&&kept.length<=order.length;
+}
 export function constructCycle(input,options={}){
     const steady=constructCycleOnce(input,options,true);
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
@@ -195,7 +201,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 if(JSON.stringify(expected.map(d=>[d.id,d.intent]))!==thisOrder||policy.retainPreviousVisits===true)
                     return fail('INVALID_ALTERNATING_UPPER_LOWER_WEEK',where,completed);
                 previousVisits=parityVisits.get(index%2)??null;
-            }else if(dayOrder!==null&&thisOrder!==dayOrder)
+            }else if(dayOrder!==null&&thisOrder!==dayOrder&&!(policy.terminalPrimer===true&&block.phase==='peak'&&
+                index===block.weeks.length-1&&primerDays(JSON.parse(dayOrder),JSON.parse(thisOrder))))
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
             // Recovery is a temporary workload, not a new productive dose baseline.
@@ -304,16 +311,21 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 // deload it never asks for more than the ordinary preferred
                 // dose, so the taper is not held at the raised level.
                 const productive=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
-                const referenceMinimum=Math.min(Math.ceil(previous*requirement.permille/1000),
+                // A builder strength block holds its first week's focused dose
+                // (a block does not drop volume week to week); the share applies
+                // where the block begins.
+                const permille=policy.varyExercises===true&&index>0&&['strength_accumulation','intensification'].includes(block.phase)?1000:requirement.permille;
+                const referenceMinimum=Math.min(Math.ceil(previous*permille/1000),
                     Number.isInteger(target.basePreferred)&&!productive?Math.max(target.min,target.basePreferred):Infinity);
                 const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 if(minimum>target.max)
                     return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
                         previous,minimum,maximum:target.max},completed);
+                const baseMin=target.min;
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
                 if(Number.isInteger(target.basePreferred))target.basePreferred=Math.max(target.basePreferred,target.min);
-                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille,
+                continuity.push({id:requirement.id,previous,minimum,baseMin,permille:requirement.permille,
                     ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
                         reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});
             }
@@ -343,7 +355,9 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
                 ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
                 ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
-                ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
+                // A week below its block's working-set floor keeps filling any
+                // day with time left; without this it could only fail the bound.
+                ...(policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
                         predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?
@@ -388,11 +402,15 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             // grew) can't climb. It keeps the same lifts: first at the previous
             // week's dose, then one set fewer where a lift has to give one,
             // rather than reshuffling the week's lifts.
+            // A retained week never goes below the dose it keeps from its source.
+            const keptSource=source&&!swapSource?executablePredecessor(source,input.catalog,
+                contract.targets.map(t=>t.id).filter(id=>/^(direct|fractional|region)\./.test(id))):null;
+            const keptDose=keptSource?.status==='predecessor_ready'?new Map(keptSource.predecessor.ledger.map(t=>[t.id,t.actual])):new Map();
             if(heldRoster&&heldRoster.status!=='constructed_for_review'&&previousLedger!==null){
-                const held=contract.targets.map(t=>{const before=previousLedger.get(t.id);
-                    return Number.isInteger(before)&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
+                const held=contract.targets.map(t=>{const before=Math.max(previousLedger.get(t.id)??-1,keptDose.get(t.id)??0);
+                    return Number.isInteger(previousLedger.get(t.id))&&before<t.min?{...t,min:before,preferred:Math.max(before,Math.min(t.preferred,t.max))}:t;});
                 for(const less of [0,1]){
-                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
+                    const r=constructWeek({...contract,options:keptOptions(less),targets:less?held.map(t=>({...t,min:Math.max(keptDose.get(t.id)??0,Math.min(t.min,(previousLedger.get(t.id)??t.min)-1000))})):held});
                     if(r.status==='constructed_for_review'){heldRoster=r;break;}
                 }
             }
@@ -597,6 +615,26 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                             [...protectedIds].every(id=>(rows.get(id)??0)===(next.get(id)??0))&&
                             b.days.reduce((n,d)=>n+d.seconds,0)<=a.days.reduce((n,d)=>n+d.seconds,0)&&acceptablePeakSpread(a,b))
                             {result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};break;}
+                    }
+                }
+            }
+            // A building week that can't climb holds: a muscle whose minimum
+            // asks for more than last week keeps last week's dose, as the
+            // program rules allow (sets climb or hold).
+            if(result.status!=='constructed_for_review'&&result.reason==='MINIMUM_DOSE_UNRESOLVED'&&previousLedger!==null&&
+                ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)){
+                // The ramp (each week a little more) and continuity both climb;
+                // holding keeps last week's dose, which already met its own floor.
+                const climb=new Map(contract.targets.filter(t=>/^(direct|fractional|region)\./.test(t.id)&&
+                    Number.isInteger(previousLedger.get(t.id))&&Math.max(previousLedger.get(t.id),keptDose.get(t.id)??0)<t.min)
+                    .map(t=>[t.id,Math.max(previousLedger.get(t.id),keptDose.get(t.id)??0)]));
+                if(climb.size){
+                    const held={...contract,targets:contract.targets.map(t=>climb.has(t.id)&&climb.get(t.id)<t.min?
+                        {...t,min:climb.get(t.id),preferred:Math.max(climb.get(t.id),Math.min(t.preferred,t.max))}:t)};
+                    const holding=constructWeek(held);
+                    if(holding.status==='constructed_for_review'){
+                        const audit=auditConstructedWeek(held,holding.proposal.rows);
+                        if(audit.status==='pass')result={...holding,proposal:{...holding.proposal,audit},evidence:{...holding.evidence,continuityHeld:[...climb.keys()]}};
                     }
                 }
             }

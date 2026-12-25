@@ -1169,11 +1169,12 @@ test('ordinary high-volume automatic same-dose edit replays the canonical recipe
     // Days now fill into the session range, so the Upper isolation is
     // chosen from the plan; the reviewed edit below changes only its RIR.
     const week=plan.weeks[1],day=week.sessions.find(d=>d.dayId==='d1'),firstD1=plan.weeks[0].sessions.find(d=>d.dayId==='d1');
-    const row=day.exercises.find(e=>e.prescription.rir===1&&e.sets>=2&&firstD1.exercises.some(x=>x.slotId===e.slotId));
+    const row=day.exercises.find(e=>e.prescription.role==='hypertrophy_isolation'&&e.sets>=2&&firstD1.exercises.some(x=>x.slotId===e.slotId));
+    const easier=row?row.prescription.rir+1:null;
     assert.ok(row,'an isolation on Upper in both weeks');
     const q={operation:'edit_program_prescription',sourcePlanId:plan.id,expectedWorkspaceRevision:origin.revision,
         expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,catalog:saved.construction.input.catalog,
-        prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:2}};
+        prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:easier}};
     const r=await reviewPlanOperation(origin,q);
     assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,5000));
     const next=(await accept(origin,r)).workspace,p=next.plans[0];
@@ -1181,7 +1182,7 @@ test('ordinary high-volume automatic same-dose edit replays the canonical recipe
     assert.deepEqual(p.weeks.map(w=>w.rows),plan.weeks.map(w=>w.rows));
     assert.deepEqual(p.weeks.map(w=>w.audit.workingSets),plan.weeks.map(w=>w.audit.workingSets));
     const changed=p.weeks[1].sessions.find(d=>d.dayId===day.dayId).exercises.find(e=>e.slotId===row.slotId);
-    assert.equal(changed.prescription.rir,2);assert.equal(changed.userOwned,true);
+    assert.equal(changed.prescription.rir,easier);assert.equal(changed.userOwned,true);
     for(const operation of ['optimize','refresh']){
         const proof=await reviewPlanOperation(next,{operation,sourcePlanId:p.id,expectedWorkspaceRevision:next.revision,
             expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,

@@ -124,14 +124,40 @@ export function compileCyclePolicy(input){
                 const basePreferred=Number.isInteger(t.basePreferred)?Math.min(preferred,Math.max(min,Math.round(t.basePreferred*scale/1000))):undefined;
                 targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{})});
             }
-            weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:structuredClone(alternate&&index%2?alternate.visits:phase.visits),
+            // A full-body peak runs its main lifts at three sets in the first
+            // week and two after (Haiden's SekuFit plan: 3 x 2-3, then 2 x 1-2).
+            let weekVisits=structuredClone(alternate&&index%2?alternate.visits:phase.visits);
+            let weekDays=structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days);
+            if(phase.mainLiftTaperSets!==undefined){
+                if(!integer(phase.mainLiftTaperSets,1,3)||phase.phase!=='peak')return invalid('INVALID_MAIN_LIFT_TAPER',phase.id);
+                if(index>0)for(const v of weekVisits)if(['primary_strength','secondary_strength'].includes(v.role)&&v.percentage===undefined&&v.requiredSets>phase.mainLiftTaperSets)
+                    v.requiredSets=v.minimumVisitSets=v.maximumSets=phase.mainLiftTaperSets;
+            }
+            // A test week (Haiden's SekuFit plan, week 3 of the peak): each main
+            // lift's primer on its own day and no accessories, then rest before
+            // the test. Muscle doses are not held up in it.
+            const primer=phase.terminalPrimer!==undefined&&index===phase.weeks-1&&phase.weeks>=2;
+            if(phase.terminalPrimer!==undefined&&(phase.terminalPrimer!==true||phase.mainLiftTaperSets===undefined))
+                return invalid('INVALID_TERMINAL_PRIMER',phase.id);
+            if(primer){
+                weekVisits=weekVisits.filter(v=>v.role==='primary_strength'&&v.percentage===undefined);
+                const kept=new Set(weekVisits.map(v=>v.dayId));
+                weekDays=weekDays.filter(d=>kept.has(d.id)).map(d=>{
+                    const n=weekVisits.filter(v=>v.dayId===d.id).length,{minimumSeconds,coverMuscles,...rest}=d;
+                    return {...rest,minVisits:n,maxVisits:n,maxBarbellVisits:Math.min(rest.maxBarbellVisits??n,n)};});
+                if(!weekVisits.length)return invalid('INVALID_TERMINAL_PRIMER',phase.id);
+                for(const t of targets){t.min=0;t.preferred=0;delete t.basePreferred;}
+            }
+            weeks.push({days:weekDays,visits:weekVisits,...(primer?{terminalPrimer:true}:{}),
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
                 ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
                 ...(input.preserveAboveReferenceDose===true?{preserveAboveReferenceDose:true}:{}),
                 ...(input.seedRetainedRoster===true?{seedRetainedRoster:true,seedAccessoryCap:input.seedAccessoryCap}:{}),
                 targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
-                muscleWindowBudgets:structuredClone(phase.muscleWindowBudgets),
+                muscleWindowBudgets:primer?structuredClone(phase.muscleWindowBudgets)?.filter(b=>(b.dayIds??[]).every(id=>weekDays.some(d=>d.id===id)))
+                    .map(b=>b.minimumMilliSets!==undefined?{...b,minimumMilliSets:0}:b):
+                    structuredClone(phase.muscleWindowBudgets),
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
                 automaticTechniques:deload||phase.texasRecoveryDay?false:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
@@ -142,11 +168,11 @@ export function compileCyclePolicy(input){
                 ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
                 ...(phase.semanticPeakSlotRetry===true?{semanticPeakSlotRetry:true}:{}),
-                minimumWorkingSets:phase.minimumWorkingSets,
+                minimumWorkingSets:primer?0:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
-                minimumPreviousSetRatioPermille:deload?450:phase.minimumPreviousSetRatioPermille,
+                minimumPreviousSetRatioPermille:deload?450:primer?0:phase.minimumPreviousSetRatioPermille,
                 maximumPreviousSetRatioPermille:deload?750:phase.maximumPreviousSetRatioPermille,
-                minimumPreviousDoseRatios:deload?[]:structuredClone(phase.minimumPreviousDoseRatios??[])});
+                minimumPreviousDoseRatios:deload||primer?[]:structuredClone(phase.minimumPreviousDoseRatios??[])});
         }
         blocks.push({id:phase.id,phase:phase.phase,weeks,
             ...(alternate?{alternatingUpperLower:ALTERNATING_UPPER_LOWER}:{}),

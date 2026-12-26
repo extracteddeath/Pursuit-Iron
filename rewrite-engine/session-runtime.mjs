@@ -969,7 +969,7 @@ export function reviewLiveExerciseAddition(state,r){
         (r.outsidePlan?!int(q.sets,1,10)||!int(q.reps,1,30)||!int(q.rir,0,5)||!int(q.restSeconds,0,600):
             !int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
             !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300))||
-        !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0)
+        !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0&&!liveBodyweightAddition(r))
         return refuse('INVALID_LIVE_EXERCISE_ADDITION');
     if(i.exerciseId.startsWith('custom:')?!validLiveCustomSnapshot(r.customCatalog,i.exerciseId):r.customCatalog!==undefined)
         return refuse('LIVE_ADDITION_CUSTOM_SNAPSHOT_REQUIRED');
@@ -983,6 +983,14 @@ export function reviewLiveExerciseAddition(state,r){
     return {status:'live_exercise_addition_ready',exercise:{identity:structuredClone(i),unit:q.unit,role:r.role,activeSeconds:r.activeSeconds,
         setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),targets,liveAddition:true,
         ...(r.customCatalog?{customCatalog:structuredClone(r.customCatalog)}:{})}};
+}
+// A bodyweight lift added outside the plan: zero added load, logged under the
+// gym's unrecorded scope, never a registered stock or a prescription.
+function liveBodyweightAddition(r){
+    const q=r.choice,inv=r.inventory;
+    return r.outsidePlan===true&&q.load===0&&isUnconfiguredWorkoutIdentity(r.identity)&&
+        EXERCISES.some(e=>e.id===r.identity.exerciseId&&e.flags?.bodyweight===true)&&
+        !!inv&&Object.keys(inv).sort().join(',')==='kind,loads,unit'&&inv.kind==='exact'&&inv.unit===q.unit&&inv.loads.length===1&&inv.loads[0]===0;
 }
 // Supplemental work has its own provenance, never a new prescribed set.
 function reviewFreestyleRuntimeSet(state,r){

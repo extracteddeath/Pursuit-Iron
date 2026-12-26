@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-6DD64JIT.js",
-    "ui-next/mount.mjs": "modules/bundle/chunk-MCIF57LN.js"
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-JFX5CQXK.js",
+    "ui-next/mount.mjs": "modules/bundle/chunk-RQLGVEU4.js"
   },
   "inputs": {
-    "files": 515,
-    "aggregate": "d4d0be78cde23480ad247668a0eeb9ba1cdc8c3314cb2a7bc71c347f9f1ee8e0"
+    "files": 516,
+    "aggregate": "8eb461a8574e09d396288a380dc90b1c3555a18376ed528ebcf64a2e887c5043"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -245,6 +245,7 @@
     "rewrite-engine/recap-view.mjs",
     "rewrite-engine/recap-volume.mjs",
     "rewrite-engine/reconsidered-renewal.mjs",
+    "rewrite-engine/reconstruction-rows.mjs",
     "rewrite-engine/recovery-construction.mjs",
     "rewrite-engine/recovery-policy.mjs",
     "rewrite-engine/rep-flex.mjs",

@@ -3446,7 +3446,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveNote(id: String?, text: String, lasts: String) = changeNotes(if (id == null) "Note added" else "Note updated") { saveLiftNote(it, id, text, lasts) }
+    /** Written in the logger, so always during a workout. */
+    fun saveNote(id: String?, text: String, lasts: String) = changeNotes(if (id == null) "Note added" else "Note updated") { saveLiftNote(it, id, text, lasts, during = true) }
     fun deleteNote(id: String) = changeNotes("Note deleted") { deleteLiftNote(it, id) }
 
     // The muscle map, read again each time Progress › Volume opens.

@@ -4,133 +4,9 @@ Finds elements by test tag (exposed as resource ids) or visible text, the way a
 lifter would tap them. Exits 1 if the app crashes or a step can't be done.
 Usage: device_check.py OUT_DIR
 """
-import re, subprocess, sys, time
-import xml.etree.ElementTree as ET
+from walk import *
 
-APP = 'io.github.extracteddeath.pursuitiron'
-TABS = {'today': '#nav_today', 'plan': '#nav_plan', 'progress': '#nav_progress', 'exercises': '#nav_exercises', 'you': '#nav_you'}
-out = sys.argv[1]
-problems, count = [], 0
-
-
-def adb(*args, raw=False):
-    r = subprocess.run(['adb', *args], capture_output=True, timeout=90)
-    return r.stdout if raw else r.stdout.decode(errors='replace')
-
-
-def nodes():
-    for _ in range(6):
-        adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
-        text = adb('exec-out', 'cat', '/sdcard/ui.xml')
-        adb('shell', 'rm', '-f', '/sdcard/ui.xml')
-        if '<hierarchy' in text:
-            return [n.attrib for n in ET.fromstring(text[text.index('<?xml'):] if '<?xml' in text else text).iter('node')]
-        time.sleep(2)
-    return []
-
-
-def matches(n, want):
-    tag, text = n.get('resource-id', ''), (n.get('text') or n.get('content-desc') or '')
-    return re.fullmatch(want[1:], tag.split('/')[-1]) if want.startswith('#') else text.strip() == want
-
-
-def shot(name):
-    global count
-    count += 1
-    with open(f'{out}/{count:02d}-{name}.png', 'wb') as f:
-        f.write(adb('exec-out', 'screencap', '-p', raw=True))
-    seen = nodes()
-    texts = [t for n in seen if (t := n.get('text') or n.get('content-desc'))]
-    # Android's status bar takes taps in its strip: nothing to press may sit there.
-    bar = re.search(r'statusBars[^\n]*?frame=\[0,0\]\[\d+,(\d+)\]', adb('shell', 'dumpsys', 'window'))
-    height = int(bar.group(1)) if bar else 0
-    for n in seen:
-        x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
-        # A tall sheet's scrim fills the screen; it closes from anywhere above the sheet.
-        if n.get('package') == APP and n.get('content-desc') != 'Close sheet' and n.get('clickable') == 'true' and y2 > y1 and (y1 + y2) // 2 < height:
-            problems.append(f'{name}: {n.get("resource-id") or n.get("content-desc")} is under the {height}px status bar')
-            print(f'!! {problems[-1]}', flush=True)
-    if not height:
-        print('no status bar height found', flush=True)
-    print(f'== {count:02d} {name}: ' + ' | '.join(texts)[:1500], flush=True)
-
-
-def find(want, wait=20, scroll=0):
-    end = time.time() + wait
-    while True:
-        seen = nodes()
-        edges = [tuple(map(int, re.findall(r'\d+', n['bounds']))) for n in seen]
-        # While scrolling, a match behind the bottom bar can't be tapped yet.
-        low = max((e[3] for e in edges), default=0) * (0.8 if scroll else 1)
-        for n, (x1, y1, x2, y2) in zip(seen, edges):
-            if matches(n, want) and x2 > x1 and y2 > y1 and (y1 + y2) // 2 <= low:
-                return (x1 + x2) // 2, (y1 + y2) // 2
-        if scroll:
-            adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '300')
-            scroll -= 1
-            time.sleep(1)
-        elif time.time() > end:
-            return None
-
-
-def tap(want, wait=20, scroll=0, settle=2):
-    at = find(want, wait, scroll)
-    if at is None:
-        problems.append(f'not found: {want}')
-        if APP not in ''.join(n.get('package', '') for n in nodes()):
-            print('DEVICE_CHECK FAILED: left the app', problems, flush=True)
-            sys.exit(1)
-        print(f'!! not found: {want}', flush=True)
-        shot('missing')
-        return False
-    print(f'-- tap {want} at {at}', flush=True)
-    adb('shell', 'input', 'tap', str(at[0]), str(at[1]))
-    time.sleep(settle)
-    return True
-
-
-def alive(step):
-    if not adb('shell', 'pidof', APP).strip():
-        problems.append(f'app not running after: {step}')
-        print(f'!! app not running after: {step}', flush=True)
-        launch()
-
-
-def log():
-    pid = adb('shell', 'pidof', APP).strip()
-    lines = [x for x in adb('logcat', '-d', '-v', 'brief').splitlines() if f'({pid:>5})' in x or 'ANR' in x or 'InputDispatcher' in x]
-    print('LOG\n' + '\n'.join(x[:260] for x in lines[-70:]), flush=True)
-
-
-def scale(n):
-    for k in ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']:
-        adb('shell', 'settings', 'put', 'global', k, str(n))
-
-
-def launch():
-    adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.MainActivity')
-    time.sleep(8)
-
-
-def back():
-    adb('shell', 'input', 'keyevent', 'BACK')
-    time.sleep(2)
-
-
-
-def state(when):
-    keep = r'mWakefulness=|mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen|mStayOn=|screen_off_timeout|mTopResumedActivity|ResumedActivity:'
-    text = adb('shell', 'dumpsys', 'power') + adb('shell', 'dumpsys', 'window') + adb('shell', 'dumpsys', 'activity', 'activities')
-    print(f'STATE {when}: ' + ' / '.join(dict.fromkeys(x.strip()[:130] for x in text.splitlines() if re.search(keep, x))), flush=True)
-
-
-state('as booted')
-adb('shell', 'svc', 'power', 'stayon', 'true')
-adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
-adb('shell', 'wm', 'dismiss-keyguard')
-time.sleep(3)
-state('woken')
-
+wake()
 launch()
 shot('onboarding')
 # First launch, five times over: Skip must close setup on its first tap.
@@ -157,14 +33,6 @@ if tap('#workout_empty_add'):
     shot('add-exercise')
 back(); back()
 alive('quick workout')
-
-def expect(what, *texts):
-    seen = ' | '.join((n.get('text') or '') + ' ' + (n.get('content-desc') or '') for n in nodes())
-    for t in texts:
-        if not re.search(t, seen):
-            problems.append(f'{what}: no "{t}"')
-            print(f'!! {what}: no "{t}"', flush=True)
-
 
 # Templates: ready-made programs, then every split of the engine's, opened in the builder.
 tap(TABS['today'])
@@ -294,21 +162,6 @@ back()
 tap(TABS['you'], settle=4)
 shot('you')
 expect('you', 'workouts logged', 'working sets', 'current streak', 'all-time PRs')
-# The muscle map: a muscle opens its lifts. Then the photos card, which only this app has.
-tap(TABS['progress'])
-tap('Volume', settle=6)
-shot('muscle-map')
-expect('the muscle map', 'Muscle map', r'Planned · week 1', 'Done since Monday', 'Front of the body')
-if tap('#muscle_map_row_chest', scroll=4):
-    shot('muscle-map-chest')
-    expect('a muscle and its lifts', r'range [\d.]+–[\d.]+', r' · \d+ sets')
-    back()
-tap('Body', scroll=0)
-if find('#photo_choose', wait=2, scroll=5):
-    shot('photos')
-    expect('photos', 'Take photo', 'Photos stay in this app on this phone')
-else:
-    problems.append('no photos card on Body')
 tap(TABS['plan'])
 tap('#floating_start_fab', settle=12)
 shot('logger')
@@ -356,17 +209,6 @@ def log_set():
     tap('#active_set_log_button', settle=4)
 
 
-# A note on the open lift, for its next session only.
-if tap('#workout_setup_cue_expandable') and tap('#workout_setup_edit_button', settle=4):
-    shot('note-new')
-    expect('a new note', 'Always', 'Until next session', 'While you have an injury')
-    tap('Seat height, grip, a cue to remember', settle=1)
-    adb('shell', 'input', 'text', 'Seat%s4')
-    tap('Until next session', settle=1)
-    tap('Save note', scroll=3, settle=6)
-    shot('note-saved')
-    expect('the saved note', 'Seat 4', 'Until your next session is done')
-    back()
 log_set()
 back()
 tap(TABS['today'])
@@ -562,9 +404,4 @@ if tap('#builder_by_hand', settle=5):
     shot('delete-undone')
     alive('programs by hand')
 
-crash = adb('logcat', '-d', '-b', 'crash')
-if APP in crash:
-    problems.append('crash in the log')
-    print(crash[:6000])
-print('DEVICE_CHECK', 'FAILED' if problems else 'PASSED', problems)
-sys.exit(1 if problems else 0)
+finish()

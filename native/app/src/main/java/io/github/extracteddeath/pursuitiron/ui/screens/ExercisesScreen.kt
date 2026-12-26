@@ -655,7 +655,7 @@ fun ExerciseDetailContent(
                     ) {
                         Column {
                             Text("PRESCRIPTION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(prescription, style = MonoStatMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(LocalEffortScale.current.text(prescription), style = MonoStatMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         ExpressiveChipBadge(
                             text = "Rest $restLabel",

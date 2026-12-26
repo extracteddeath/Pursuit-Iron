@@ -25,7 +25,9 @@ import iron.shared.discardLive
 import iron.shared.finishLive
 import iron.shared.liftInfo
 import iron.shared.liveSwapOptions
+import iron.shared.liftNotes
 import iron.shared.liveWorkout
+import iron.shared.saveLiftNote
 import iron.shared.previewWorkout
 import iron.shared.registerHostGym
 import iron.shared.WorkoutAdvice
@@ -71,6 +73,8 @@ class EngineLiveTest {
 
       assertTrue(live.sync(engine, opened, null).complete)
       assertNull("the engine's workout starts with the first set", engine.liveWorkout())
+      val lift = opened[dumbbell].engineLiftId
+      assertTrue(engine.saveLiftNote(lift, null, "Seat 4", "next_session", during = true).notes.single().showing)
 
       var now = opened.log(dumbbell, 0, 30.0)
       val first = live.sync(engine, now, null)
@@ -103,6 +107,7 @@ class EngineLiveTest {
       assertNull(engine.finishLive())
       assertNull(engine.liveWorkout())
       assertEquals(held, engine.liftInfo(now[dumbbell].engineLiftId)!!.setCount)
+      assertTrue("a note for the next session outlasts the one it was written in", engine.liftNotes(lift).notes.single().showing)
     }
   }
 

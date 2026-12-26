@@ -113,7 +113,8 @@ function TargetsSheet({r,v,busy,onSave,onSwap,onProgression,onReset,onClose}){
             busy?'Saving…':'Save'));
 }
 function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
-    const [o,setO]=useState(null),[q,setQ]=useState('');
+    const [o,setO]=useState(null),[q,setQ]=useState(''),[no,setNo]=useState({});
+    const pick=async x=>{if(busy||no[x.exerciseId])return;const why=await onPick(x);if(why)setNo(n=>({...n,[x.exerciseId]:why}));};
     useEffect(()=>{let live=true;programSwapOptions(session,where).then(x=>{if(live)setO(x);});return ()=>{live=false;};},[]);
     const rows=useMemo(()=>(o?.options??[]).filter(x=>x.name.toLowerCase().includes(q.toLowerCase().trim())),[o,q]);
     return h(Sheet,{title:'Swap '+r.name,onClose},
@@ -121,8 +122,8 @@ function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
             o.why?h(Note,null,o.why):!o.options.length?h(Note,null,'No lift does the same job with your gym\'s equipment.'):h(Fragment,null,
                 h('p',{className:'nx-ed-small'},'Best match first. The new lift keeps your '+r.sets+' sets for the rest of this block.'),
                 o.options.length>8&&h('input',{className:'nx-fld',type:'search',placeholder:'Search',value:q,onChange:e=>setQ(e.target.value),'aria-label':'Search lifts'}),
-                h(Grp,{label:'Lifts that fit'},rows.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,'aria-disabled':busy?'true':undefined,'data-cand':x.exerciseId,style:{cursor:'pointer'},onClick:()=>{if(!busy)onPick(x);},
-                    title:x.name,sub:[x.muscle,x.kind,lastText(x.last)?'last '+lastText(x.last):'new to you'].filter(Boolean).join(' · ')})))),
+                h(Grp,{label:'Lifts that fit'},rows.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,'aria-disabled':busy?'true':undefined,'data-cand':x.exerciseId,style:{cursor:'pointer'},onClick:()=>void pick(x),
+                    title:x.name,sub:no[x.exerciseId]?'Not here: '+no[x.exerciseId]:[x.muscle,x.kind,lastText(x.last)?'last '+lastText(x.last):'new to you'].filter(Boolean).join(' · ')})))),
             h(OutlineButton,{onClick:onAnything},'Use any other lift')));
 }
 
@@ -137,12 +138,15 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const at=r=>({weekId:v.weekId,dayId:day.dayId,slotId:r.slotId}),where={weekId:v.weekId,dayId:day.dayId};
     const free=!v.locked&&!busy;
     // One change: do it, say what happened, offer Undo, read the page again.
-    const run=async fn=>{if(busy)return;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',why:'It wasn\'t saved. Try again.'};}
-        setBusy(false);setSheet(null);
-        if(r.status!=='program_changed'){setErr({why:r.why});return;}
+    const run=async (fn,stay=false)=>{if(busy)return null;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',why:'It wasn\'t saved. Try again.'};}
+        setBusy(false);
+        // A refused swap says so on its row, so another can be picked.
+        if(stay&&r.status!=='program_changed')return r.why;
+        setSheet(null);
+        if(r.status!=='program_changed'){setErr({why:r.why});return null;}
         setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):''),undo:r.operationId});
         if(r.kept?.length)setErr({kept:true,why:(r.kept.length===1?'Week ':'Weeks ')+r.kept.map(x=>x.week).join(', ')+(r.kept.length===1?' stays':' stay')+' as planned: '+r.kept[0].why+'.'});
-        await onRefresh?.();};
+        await onRefresh?.();return null;};
     const undo=async id=>{setSaid(null);setErr(null);setBusy(true);const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
         if(/undone|committed/.test(r?.status??''))setSaid({text:'Undone'});else setErr({why:'It can\'t be undone any more, because the program changed after it.'});await onRefresh?.();};
     const r=sheet?.r,close=()=>setSheet(null),over=day.minutes!==null&&day.limitMinutes!==null&&day.minutes>day.limitMinutes;
@@ -169,7 +173,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
                 onRewrite&&item('Change anything','Any lift, day or order, saved as a new version',onRewrite,{'data-rewrite':''})].filter(Boolean))),
         sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>setProgramTargets(session,{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
             onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>resetProgramTargets(session,at(r)))}),
-        sheet?.kind==='swap'&&h(SwapSheet,{session,where:at(r),r,busy,onClose:close,onAnything:onRewrite,onPick:x=>void run(()=>swapProgramLift(session,{...at(r),exerciseId:x.exerciseId}))}),
+        sheet?.kind==='swap'&&h(SwapSheet,{session,where:at(r),r,busy,onClose:close,onAnything:onRewrite,onPick:x=>run(()=>swapProgramLift(session,{...at(r),exerciseId:x.exerciseId}),true)}),
         sheet?.kind==='progression'&&h(ProgressionSheet,{session,screen,dayId:day.dayId,exerciseId:r.exerciseId,current:r.progression.method,inWorkout:!!screen.view?.activeWorkout,onClose:close,onApplied:()=>void onRefresh?.(),toast:t=>setSaid({text:t})}),
         sheet?.kind==='more'&&h(Sheet,{title:r.name,onClose:close},h(Grp,{label:'Options'},[
             !r.own&&item('Sets, reps, effort and rest',r.sets+' × '+range(r.reps)+' · RIR '+r.rir+' · '+fmt(r.restSeconds),()=>setSheet({kind:'targets',r})),

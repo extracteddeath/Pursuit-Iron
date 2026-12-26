@@ -40,9 +40,12 @@ export async function ownLiftOptionsOf(session,{dayId}={}){
     const day=next?.sessions.find(d=>d.dayId===dayId);
     if(!day)return {status:'own_lift_options_unavailable',reason:'UNKNOWN_PROGRAM_DAY',options:[]};
     const dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision}),reg=dash?.registry;
-    const gear=new Set(reg?.gyms?.find(g=>g.id===reg.defaultGymId)?.equipment??plan.constructionRecipe?.input?.equipment??[]);
+    // The default gym's equipment, else the program's; with neither known, the
+    // engine checks the lift when it's saved.
+    const known=reg?.gyms?.find(g=>g.id===reg.defaultGymId)?.equipment??plan.constructionRecipe?.input?.equipment;
+    const gear=Array.isArray(known)&&known.length?new Set(known):null;
     const have=new Set([...day.exercises.map(e=>e.exerciseId),...(plan.ownLifts??[]).filter(l=>l.dayId===dayId).map(l=>l.exerciseId)]);
-    const options=(await catalogOf(session,s)).filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&catalogExerciseEligible(e,gear,true,new Set()))
+    const options=(await catalogOf(session,s)).filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&(!gear||catalogExerciseEligible(e,gear,true,new Set())))
         .map(e=>({exerciseId:e.id,name:e.name,mine:e.custom===true,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary')}))
         .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.name.localeCompare(b.name));
     return {status:'own_lift_options_ready',dayId,options};

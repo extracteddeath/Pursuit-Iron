@@ -15,6 +15,7 @@ import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
 import {LiftInfo} from '../layouts/LiftInfo.js';
+import {LiftExtras} from '../screens/lift-extras.js';
 import {Lineup} from '../layouts/Lineup.js';
 import {LiftNotes} from '../layouts/LiftNotes.js';
 import {noteLastsOf} from '../../rewrite-engine/lift-notes-view.mjs';
@@ -1227,7 +1228,7 @@ export class WorkoutAdapter extends Adapter{
         const tl=(x,l,u)=>({v:x?num(Math.round(x.v*10)/10)+(u?' '+u:''):'—',l,s:x?DT(x.at):''});
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
         const custom=this.screen.personalExerciseLibrary?.find?.(x=>x.entry?.id===ex.exerciseId)?.entry;
-        return {title:ex.n,sub:[d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
+        return {extras:h(LiftExtras,{adapter:this,exerciseId:ex.exerciseId}),title:ex.n,sub:[d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
             tab:I.tab,tabs:[['overview','Overview'],['charts','Charts'],['history','History'],['about','About']].map(([k,t])=>({t,on:I.tab===k,go:()=>set({tab:k})})),
             loading:d?.status==='loading'&&I.tab!=='overview'&&I.tab!=='about',err:d?.status==='failed'?'History unavailable right now. Close and open this sheet to try again.':'',
             unit,n0,big,rx,rest:fmt(ex.rest),

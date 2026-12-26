@@ -590,3 +590,21 @@
 .nx-body-key span{display:inline-flex;align-items:center;gap:6px}
 .nx-body-key i{width:10px;height:10px;border-radius:3px}
 .nx-mus button.row{width:100%;min-height:36px;text-align:left;grid-template-columns:92px 1fr 34px;color:var(--os)}
+/* A lift's goal and machines (screens/lift-extras.js), and the share card (screens/share-card.js). */
+.nx-extra,.nx-extra form{display:flex;flex-direction:column;gap:12px;min-width:0}
+.nx-extra{padding:16px;border-radius:28px;background:var(--sch)}
+.nx-extra .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px}
+.nx-extra .s{font-size:13px;line-height:18px;color:var(--osv)}
+.nx-extra .err{font-size:13px;line-height:18px;color:var(--err)}
+.nx-extra .tag{font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;background:var(--pc);color:var(--opc);white-space:nowrap}
+.nx-extra .acts,.nx-extra .three{display:flex;flex-wrap:wrap;gap:8px}
+.nx-extra .three>*{flex:1 1 84px;min-width:0}
+.nx-extra .three input{width:100%;box-sizing:border-box}
+.nx-extra .mrow{display:flex;align-items:center;gap:8px}
+.nx-extra .mrow .b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.nx-extra .mrow .t{font-size:15px;font-weight:600}
+.nx-extra .nx-gyms-field input{background:var(--scl)}
+.nx-sharecard{align-self:center;display:block;width:260px;aspect-ratio:1;border-radius:24px}
+.nx-sharecard[data-story]{width:192px;aspect-ratio:9/16}
+.nx-shareopt{display:flex;align-items:center;justify-content:space-between;min-height:48px;font-size:15px;font-weight:600}
+.nx-shareopt input{width:24px;height:24px;accent-color:var(--p)}

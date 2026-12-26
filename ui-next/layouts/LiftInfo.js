@@ -50,6 +50,7 @@ function Overview(v){
                     h(Wavy,{progress:L.within,label:'Progress to '+L.next.level})):h('div',{className:'s'},'Top level reached.'),
                 h('div',{className:'foot'},'Pursuit strength levels: a benchmark by bodyweight, not a population percentile.')):
                 h('div',{className:'s'},v.levelWhy)),
+        v.extras,
         h('div',{className:'tiles three'},tile(v.n0(v.stats.sets),'Sets logged'),tile(v.big(v.stats.tonnage),'Tonnage',v.unit),tile(v.stats.avgReps??'—','Avg reps')),
         v.warm&&h('section',{className:'card warm'},
             h('div',{className:'hd'},h('span',{className:'emph'},'Warm-up calculator'),h('span',{className:'s'},v.warm.gear)),

@@ -3,7 +3,9 @@
 // duration, records, strength) and the next scheduled session. The session
 // feel (Easy / Right / Hard) is saved as per-exercise fatigue feedback with
 // saveWorkoutFeedback, the closest field the engine records.
+import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {ShareCardSheet} from '../screens/share-card.js';
 import {readRecapHistory} from '../models/recap-history.mjs';
 import {recapModel} from '../../rewrite-engine/recap-view.mjs';
 
@@ -11,7 +13,7 @@ const rad=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':i===n-1?'8px 8px 24px 24
 const FEEL=[['Easy','had more in me','low'],['Right','as planned','moderate'],['Hard','ground it out','high']];
 
 export class RecapAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={share:false,fmt:0,w:true,feel:null};this.hist=null;}
+    constructor(ctx){super(ctx);this.state={share:null,feel:null};this.hist=null;}
     mount(){void this.load();}
     async load(){
         const id=this.ctx.params?.workoutId;
@@ -25,13 +27,13 @@ export class RecapAdapter extends Adapter{
         const id=this.ctx.params?.workoutId,w=this.hist?.selected;
         return w&&(!id||w.workoutId===id)?w:null;
     }
+    // The share card is the picture itself (screens/share-card.js), as on Android.
+    overlay(){const c=this.state.share;return c?h(ShareCardSheet,{card:c,onClose:()=>this.setState({share:null})}):null;}
     renderVals(){
         // Freestyle history is valid even when no scheduled plan is selected.
         const st=this.state,w=this.workout(),v=this.screen?.view??{};
-        const sw=on=>({on:on?'true':'false',track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px'});
-        const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
-        if(!w)return {recapOver:'Workout complete',recapTitle:this.err?'History unavailable':this.hist?'No finished workouts yet':'Loading…',recapSub:this.err?String(this.err).toLowerCase().replace(/_/g,' '):'',hero:[],prs:[],prsOn:false,next:[],mus:[],feel:[],fmts:[],cardPrs:[],sw1:sw(false)};
+        if(!w)return {recapOver:'Workout complete',recapTitle:this.err?'History unavailable':this.hist?'No finished workouts yet':'Loading…',recapSub:this.err?String(this.err).toLowerCase().replace(/_/g,' '):'',hero:[],prs:[],prsOn:false,next:[],mus:[],feel:[]};
         // Every value both apps show comes from the shared recap model.
         const M=recapModel(this.screen,this.hist,this.ctx.params?.workoutId??null);
         const prs=M.records.map(p=>({n:p.name,d:p.detail,v:p.value,up:p.up}));
@@ -63,11 +65,8 @@ export class RecapAdapter extends Adapter{
             mus:M.muscles.map(({name,week:n,today:t})=>({n:name,v:n+(t?' · +'+t:''),wk:(n/mx*100).toFixed(1)+'%',tx:((n-t)/mx*100).toFixed(1)+'%',td:(t/mx*100).toFixed(1)+'%',tg:'-10%'})),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),
             feelTxt:st.feel==null?'':['Logged. Auto Coach reads this alongside your RIR.','Logged. Matches what your RIR said.','Logged. Auto Coach weighs this when it drafts the next block.'][st.feel],
-            share:st.share,openShare:()=>this.setState({share:true}),closeShare:()=>this.setState({share:false}),
-            fmts:['Story','Square'].map((t,i)=>({t,...seg(st.fmt===i),pick:()=>this.setState({fmt:i})})),
-            cardW:st.fmt===0?'168px':'236px',cardH:st.fmt===0?'298px':'236px',
-            sw1:sw(st.w),flipW:()=>this.setState({w:!st.w}),cardVol:st.w&&volume.detail?' · '+volume.detail:'',
-            cardPrs:prs.map(p=>({n:p.n,v:st.w?p.v:'PR'}))
+            share:false,openShare:()=>this.setState({share:{kicker:'Pursuit Iron · '+when.toLocaleDateString('en-US',{month:'short',day:'numeric'}),title:M.title,
+                line:(M.duration?M.duration.text+' · ':'')+M.sets.done+(M.sets.done===1?' set':' sets'),weighedLine:[volume.heroValue,volume.heroLabel].filter(x=>x&&x!=='—').join(' '),rows:prs.map(p=>({name:p.n,value:p.v}))}}),
         };
     }
 }

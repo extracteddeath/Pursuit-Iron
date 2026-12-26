@@ -65,6 +65,18 @@ def targets():
     shot('editor-undone')
 
 
+def done_or_refused(refusals):
+    """True once the notice of a swap shows, False once one more row says why not."""
+    end = time.time() + 60
+    while time.time() < end:
+        words = [t for _, t in seen()]
+        if any(re.search(r'→ .* · week', t) for t in words):
+            return True
+        if sum('Not here' in t for t in words) >= refusals:
+            return False
+    return problems.append('the swap neither saved nor said why') or True
+
+
 def swap_and_progression():
     here()
     shell('input', 'swipe', '540', '1700', '540', '1100', '400'); time.sleep(1)
@@ -75,8 +87,11 @@ def swap_and_progression():
             break
         shot('editor-no-swap'); back()
     shot('editor-swap')
-    need(press(r'new to you', settle=1), 'nothing to swap to')
-    saved('the swap', r'→ .* · week')
+    # A lift the week has no room for says why on its row; the next one is tried.
+    for refused in range(5):
+        need(press(r'new to you', settle=1), 'nothing left to swap to')
+        if done_or_refused(refused + 1):
+            break
     shot('editor-swapped')
     need(tap('#editor_progression_.*', settle=10), 'no progression on a row')
     shot('editor-progression')

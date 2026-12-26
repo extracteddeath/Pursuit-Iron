@@ -1256,8 +1256,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='exercise_notes_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
             return result;
         }),
-        saveExerciseNote:({workspaceRevision,exerciseId,noteId=null,noteRevision=0,action,text,pinned=false}={})=>exclusive(async()=>{
-            const key=JSON.stringify({kind:'exercise_library',workspaceRevision,exerciseId,noteId,noteRevision,action,text,pinned});
+        saveExerciseNote:({workspaceRevision,exerciseId,noteId=null,noteRevision=0,action,text,pinned=false,lasts}={})=>exclusive(async()=>{
+            const key=JSON.stringify({kind:'exercise_library',workspaceRevision,exerciseId,noteId,noteRevision,action,text,pinned,...(lasts===undefined?{}:{lasts})});
             let request;
             if(noteRetry?.key===key)request=noteRetry.request;
             else{
@@ -1270,7 +1270,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(noteId!==null&&!view.notes.some(n=>n.id===noteId&&n.revision===noteRevision))return refuse('NOTE_VIEW_STALE');
                 if(!['save','delete'].includes(action)||action==='delete'&&noteId===null)return refuse('INVALID_NOTE_ACTION');
                 request={operationId:newId(),noteId:noteId??newId(),expectedNoteRevision:noteRevision,expectedWorkspaceRevision:workspaceRevision,
-                    at:clock().wallMs,scope:view.scope,action,...(action==='save'?{text,pinned}:{})};
+                    at:clock().wallMs,scope:view.scope,action,...(action==='save'?{text,pinned,...(lasts===undefined?{}:{lasts})}:{})};
                 noteRetry={key,request};
             }
             const result=await controller.saveNote(request);

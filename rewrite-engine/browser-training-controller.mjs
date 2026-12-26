@@ -25,6 +25,7 @@ import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote,readArchivedExerciseNotes,readArchivedExerciseNoteInventory} from './training-notes.mjs';
+import {liftNotesView} from './lift-notes-view.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
@@ -2158,7 +2159,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     return refused('LEGACY_NOTE_LINK_SOURCE_REQUIRED');
                 linked.push({...reference.reference,linkEventId:link.eventId});
             }
-            return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,activeWorkout:!!w.activeWorkout,
+            return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,liftNotes:liftNotesView(w,exerciseId),activeWorkout:!!w.activeWorkout,
                 linked,archived:archived.status==='archived_exercise_notes_ready'?archived.reference:null,archiveIssue:archived.status!=='archived_exercise_notes_ready'?archived.reason:null};
         },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},

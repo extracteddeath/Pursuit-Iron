@@ -547,7 +547,17 @@ test('the host switches, restarts, refreshes, duplicates and undoes plans in one
         await host.call('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(()=>({load:50,reps:12,rir:2}))}))});}
     assert.equal(await week(),2);
     assert.equal((await host.call('reconstructPlan',{planId:A,operation:'refresh'})).result.status,'plan_unchanged');
-    const r=(await host.call('reconstructPlan',{planId:A,operation:'restart'})).result;
+    assert.equal((await host.call('reviewPlanChange',{planId:A,operation:'refresh'})).result.status,'plan_unchanged');
+    // The review both apps show before applying: the web's rows, and a fingerprint that applies only it.
+    const v=(await host.call('reviewPlanChange',{planId:A,operation:'restart'})).result;
+    assert.equal(v.status,'plan_change_review',JSON.stringify(v));
+    assert.equal(v.rows[0].label,'Working sets');assert.match(v.rows[0].value,/^\d+ → \d+ over \d+ weeks?$/);
+    assert.ok(v.rows.length>=2&&v.fingerprint,JSON.stringify(v));
+    assert.equal((await host.call('reconstructPlan',{planId:A,operation:'restart',fingerprint:'stale'})).result.reason,'PLAN_CHANGED_SINCE_REVIEW');
+    assert.equal(await id(),A,'nothing applied');
+    const v2=(await host.call('reviewPlanChange',{planId:A,operation:'restart'})).result;
+    assert.deepEqual(v2.rows,v.rows,'the same review twice');
+    const r=(await host.call('reconstructPlan',{planId:A,operation:'restart',fingerprint:v2.fingerprint})).result;
     assert.equal(r.status,'plan_changed',JSON.stringify(r));assert.notEqual(r.planId,A);assert.equal(await id(),r.planId);
     assert.equal(await week(),1,'a restart starts at week 1');
     const u=(await host.call('undoPlanChange',{operationId:r.operationId})).result;

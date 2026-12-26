@@ -1356,37 +1356,23 @@ try{
         await page.evaluate(()=>{const d=globalThis.__premium;d.restore();d.mount('ProgramEditor');});
         await page.waitForSelector(host+' [data-program-editor]');
         const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
-        const button=async text=>page.evaluate(text=>{
-            const host=document.querySelector('#premium-mounted'),scope=host.querySelector('[role="dialog"]')??host;
-            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
-            if(!b)throw Error('Missing button '+text);b.click();
-        },text);
-        await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');await button('Done');
-        await click('[data-review]:not(:disabled)');
-        await click('[data-scenario-compare]:not(:disabled)');
-        await page.waitForSelector(host+' [data-scenario="ready"]');
-        const scenario=await page.evaluate(async()=>{
-            const d=globalThis.__premium,el=d.host.querySelector('[data-scenario="ready"]');
-            return {text:el.innerText,weeks:[...el.querySelectorAll('[data-scenario-week]')].map(e=>e.innerText),
-                writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
-        });
-        assert.equal(scenario.weeks.length,2);assert.ok(scenario.weeks.every(t=>t.includes('8 → 8 planned sets')&&t.includes('970 → 1015 s estimated weekly duration')));
-        assert.ok(scenario.text.includes('Audited scenario · not saved'));assert.ok(scenario.text.includes('A fresh review is required to save'));
-        assert.equal(scenario.writes,0);assert.equal(scenario.unchanged,true);
+        // A change to rest saves for both weeks at once, with one Undo.
+        await click('[data-slot="upper:db_curl"] .top');await click('[aria-label="More Rest"]:not(:disabled)');
+        assert.equal(await page.evaluate(()=>globalThis.__premium.writes()),0);
         await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__premium.writes()===1);
-        await page.waitForSelector(host+' [data-undo]');
+        await page.waitForSelector(host+' .nx-snack button');
         const saved=await page.evaluate(async()=>{
             const d=globalThis.__premium,w=await d.store.read();
             return {rests:w.plans[0].weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
                 seconds:w.plans[0].weeks.map(x=>x.audit.days[0].seconds),op:w.operationJournal.at(-1).operation};
         });
         assert.deepEqual(saved,{rests:[105,105],seconds:[1015,1015],op:'edit_program_batch'});
-        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__premium.writes()===2);
+        await click('.nx-snack button');await page.waitForFunction(()=>globalThis.__premium.writes()===2);
         const undone=await page.evaluate(async()=>{
             const d=globalThis.__premium,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
             return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
         });assert.deepEqual(undone,{exact:true,restored:true});
-        console.log('M3E_MOUNTED_PREMIUM_OUTLOOK_SCENARIO',JSON.stringify({outlook,corruptUnavailable:true,scenario,saved,undone}));
+        console.log('M3E_MOUNTED_PREMIUM_OUTLOOK_SCENARIO',JSON.stringify({outlook,corruptUnavailable:true,saved,undone}));
     }catch(error){journeyFailures.push('Premium mounted: '+String(error));console.error('M3E_PREMIUM_MOUNTED_FAILURE',String(error),error.stack);
         console.error('M3E_PREMIUM_MOUNTED_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__premium?.host?.innerText.slice(-4500),writes:globalThis.__premium?.writes()}))));}
     finally{await page.evaluate(()=>{const d=globalThis.__premium;if(d){d.unmount();d.host.remove();delete globalThis.__premium;}});}
@@ -1394,7 +1380,7 @@ try{
     try{
         // Same exact 3→4 catalog isolation construction already exercised
         // by the engine F5 reviewed-dose/rest acceptance. This time drive
-        // the actual comparison and separate transaction through Program.
+        // the actual transaction through Edit program.
         await page.evaluate(async()=>{
             const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
             const {reviewPlanOperation,applyPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
@@ -1446,29 +1432,19 @@ try{
         });
         const host='#specialization-scenario-mount';
         const click=async selector=>{await page.waitForSelector(host+' '+selector,{timeout:30000});await page.click(host+' '+selector);};
-        await click('[data-slot="upper:extension"]');
+        await click('[data-slot="upper:extension"] .top');
         await click('[aria-label="More Sets"]:not(:disabled)');await click('[aria-label="More Rest"]:not(:disabled)');
-        await page.evaluate(()=>{const h=document.querySelector('#specialization-scenario-mount [role="dialog"]');[...h.querySelectorAll('button')].find(b=>b.textContent.trim()==='Done').click();});
-        await click('[data-review]:not(:disabled)');await click('[data-scenario-compare]:not(:disabled)');
-        await page.waitForSelector(host+' [data-scenario="ready"]',{timeout:90000});
-        const compared=await page.evaluate(async()=>{
-            const d=globalThis.__specializationScenario,e=d.host.querySelector('[data-scenario="ready"]'),text=e.innerText;
-            return {dose:text.includes('3 → 4 planned sets')&&text.includes('triceps: 3 → 4 direct planned sets'),
-                capacity:!!e.querySelector('[data-scenario-capacity="upper"]')&&e.querySelector('[data-scenario-target-bound="direct.triceps"]')?.textContent.includes('3–4 direct sets'),
-                seconds:d.result.delta.auditedPlannedSeconds,invalid:d.invalid,readOnly:JSON.stringify(await d.store.read())===JSON.stringify(d.base),writes:d.writes()};
-        });
-        assert.equal(compared.dose,true);assert.equal(compared.capacity,true);assert.equal(compared.seconds,170);
-        assert.equal(compared.readOnly,true);assert.equal(compared.writes,0);
-        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' [data-undo]',{timeout:90000});
+        assert.equal(await page.evaluate(()=>globalThis.__specializationScenario.writes()),0);
+        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' .nx-snack button',{timeout:90000});
         const saved=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),week=w.plans[0].weeks[0],row=week.sessions[0].exercises[0];
             return {sets:row.sets,rest:row.prescription.restSeconds,audit:week.audit.workingSets,seconds:week.audit.days[0].seconds,
                 expected:d.result.after.auditedPlannedSeconds,op:w.operationJournal.at(-1).operation,writes:d.writes()};});
         assert.deepEqual(saved,{sets:4,rest:105,audit:4,seconds:saved.expected,expected:saved.expected,op:'edit_program_batch',writes:1});
-        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===2);
+        await click('.nx-snack button');await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===2);
         const undone=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
             return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};});
         assert.deepEqual(undone,{exact:true,restored:true});
-        console.log('M3E_MOUNTED_SPECIALIZATION_SCENARIO',JSON.stringify({compared,saved,undone}));
+        console.log('M3E_MOUNTED_SPECIALIZATION_SCENARIO',JSON.stringify({saved,undone}));
     }catch(error){journeyFailures.push('Specialization scenario: '+String(error));console.error('M3E_SPECIALIZATION_SCENARIO_FAILURE',String(error),error.stack);}
     finally{await page.evaluate(()=>{const d=globalThis.__specializationScenario;if(d){d.root.unmount();d.host.remove();delete globalThis.__specializationScenario;}});}
 

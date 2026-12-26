@@ -120,6 +120,25 @@ test('a note shows always, through the next session with its lift, or while an i
     assert.equal(readPinnedWorkoutNotes({...w,trainingNotes:[{...w.trainingNotes[0],lasts:{kind:'x',region:null}}]},[]).status,'training_note_unresolved');
 });
 
+test('a next-session note written on the phone before its workout opened here outlasts that workout',async()=>{
+    const H=3600000,row=exerciseId=>({status:'performed',identity:{exerciseId}});
+    const workout=(workoutId,finishedAt,...lifts)=>({workoutId,finishedAt,rows:lifts.map(row)});
+    // Another live workout may be open here and be replaced before the phone's is finished.
+    const r=await applyTrainingNote({revision:0,plans:[],finishedWorkouts:[],injuryEvents:[],activeWorkout:{workoutId:'replaced'}},
+        {operationId:'op',noteId:'n',action:'save',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Seat 4',pinned:true,
+            expectedWorkspaceRevision:0,expectedNoteRevision:0,at:H,lasts:{kind:'next_session',during:true}});
+    assert.deepEqual(r.note.lasts,{kind:'next_session',writtenIn:null,during:true});
+    const shows=(...finished)=>readPinnedWorkoutNotes({...r.workspace,activeWorkout:null,finishedWorkouts:finished},['db_curl']).notes.length===1;
+    const own=workout('own',2*H,'db_curl'),next=workout('next',50*H,'db_curl');
+    assert.equal(shows(own),true);
+    assert.equal(shows(own,workout('legs',40*H,'back_squat')),true);
+    assert.equal(shows(own,next),false);
+    assert.equal(shows(next,own),false);
+    // Its own workout was discarded: the next one with the lift is still the next session.
+    assert.equal(shows(next),false);
+    // Its own workout ended without the lift.
+    assert.equal(shows(workout('own',2*H,'back_squat'),next),false);
+});
 test('both loggers list a lift\'s notes with how long each shows, and the choices for a new one',async()=>{
     let w={revision:0,plans:[],finishedWorkouts:[{workoutId:'arms',finishedAt:300,rows:[{status:'performed',identity:{exerciseId:'db_curl'}}]}],injuryEvents:[],trainingNotes:[
         {id:'a',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Seat 4',pinned:true,revision:1,updatedAt:100,deleted:false},

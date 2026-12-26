@@ -67,7 +67,7 @@ class OwnLiftHost(
 private val ownWhy = mapOf(
     "OWN_LIFT_ALREADY_ADDED" to "It's already added to this day.",
     "LIFT_ALREADY_ON_THIS_DAY" to "This day already has it.",
-    "OWN_LIFT_EXERCISE_NOT_ALLOWED" to "Lifts you made yourself are added in a workout instead.",
+    "OWN_LIFT_EXERCISE_NOT_ALLOWED" to "A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.",
     "OWN_LIFT_NOT_IN_GYM" to "Your gym doesn't have the equipment for it.",
     "OWN_LIFT_LIMIT_REACHED" to "This program already has 64 of your own lifts.",
     "PROGRAM_FINISHED" to "Every week of this program is done.",
@@ -158,7 +158,8 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -
                         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(x.name, style = MaterialTheme.typography.bodyLarge)
-                                if (x.muscles.isNotEmpty()) Text(x.muscles.joinToString(", ") { it.replace('_', ' ') }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ') }.ifEmpty { null }).joinToString(" · ")
+                                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (pick?.exerciseId == x.exerciseId) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }

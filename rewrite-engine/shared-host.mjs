@@ -1505,8 +1505,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read(),r=await session.readExerciseNotes({workspaceRevision:s?.workspaceRevision,exerciseId});
             return r?.liftNotes??{status:'lift_notes_unavailable',reason:r?.reason??'NOTES_UNAVAILABLE'};
         },
-        saveLiftNote:async({exerciseId,noteId=null,text='',lasts}={})=>{
-            const t=String(text??'').trim(),life=lasts===undefined||lasts===null?undefined:noteLastsOf(lasts);
+        // during: a workout is open on the phone, whether or not one is open here yet.
+        saveLiftNote:async({exerciseId,noteId=null,text='',lasts,during=false}={})=>{
+            const t=String(text??'').trim();
+            let life=lasts===undefined||lasts===null?undefined:noteLastsOf(lasts);
+            if(during&&life?.kind==='next_session')life={...life,during:true};
             if(!t)return {status:'lift_note_not_saved',reason:'NOTE_TEXT_REQUIRED'};
             if(lasts!==undefined&&lasts!==null&&life===undefined)return {status:'lift_note_not_saved',reason:'INVALID_NOTE_LIFETIME'};
             return liftNoteChange(session,exerciseId,noteId,{action:'save',text:t,pinned:true,...(life===undefined?{}:{lasts:life})});

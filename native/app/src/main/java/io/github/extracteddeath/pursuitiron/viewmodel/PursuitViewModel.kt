@@ -41,6 +41,10 @@ import iron.shared.muscleMap
 import iron.shared.saveLiftNote
 import iron.shared.recap
 import iron.shared.changeProgression
+import iron.shared.programEditor
+import iron.shared.programLiftMoves
+import iron.shared.programPairOptions
+import iron.shared.programSwapOptions
 import iron.shared.progressionOptions
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.engine.engineLiftId
@@ -878,9 +882,59 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         read = { withContext(Dispatchers.Default) { runCatching { engine().ownLifts() }.getOrNull() } },
         options = { day -> withContext(Dispatchers.Default) { runCatching { engine().ownLiftOptions(day) }.getOrDefault(emptyList()) } },
         review = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().reviewOwnLift(day, id, sets) }.getOrElse { iron.shared.OwnLiftReview("", emptyList(), "ENGINE_UNAVAILABLE") } } },
-        add = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().addOwnLift(day, id, sets) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) refreshEngineToday() } },
-        remove = { slot -> withContext(Dispatchers.Default) { runCatching { engine().removeOwnLift(slot) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) refreshEngineToday() } },
+        add = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().addOwnLift(day, id, sets) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) programChanged() } },
+        remove = { slot -> withContext(Dispatchers.Default) { runCatching { engine().removeOwnLift(slot) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) programChanged() } },
     )
+
+    private val _programRevision = MutableStateFlow(0)
+    /** Goes up when the program changes by another way than the editor's own calls: an Undo, a progression, a lift of the lifter's own. */
+    val programRevision: StateFlow<Int> = _programRevision.asStateFlow()
+
+    /** Edit program (shared engine program-editor-host.mjs, as the web's page): each change saves at once, with Undo. */
+    val programEditorHost = io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorHost(
+        read = { weekId ->
+            withContext(Dispatchers.Default) {
+                val planId = _uiState.value.let { it.enginePlans[it.activeProgramId] }
+                runCatching { engine().let { if (planId != null && it.selectPlan(planId)) it.programEditor(weekId) else null } }.onFailure { android.util.Log.w("PursuitEngine", "program editor", it) }.getOrNull()
+            }
+        },
+        change = { work ->
+            val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).work() }.onFailure { android.util.Log.w("PursuitEngine", "program change", it) }.getOrNull() }
+                ?: iron.shared.EditorChange("program_not_changed", why = "It wasn't saved. Try again in a moment.")
+            if (r.changed) {
+                refreshEngineToday()
+                val undo = r.operationId
+                if (undo == null) postNotice(r.notice) else postNotice(r.notice, "Undo") {
+                    viewModelScope.launch(Dispatchers.Default) {
+                        val back = runCatching { engine().undoPlanChange(undo) }.getOrNull()
+                        postNotice(if (back != null) "Undone" else "It can't be undone any more, because the program changed after it.")
+                        programChanged()
+                    }
+                }
+            }
+            r
+        },
+        swaps = { at -> withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).programSwapOptions(at) }.getOrElse { iron.shared.SwapPicks(why = "Not now. Try again in a moment.") } } },
+        pairs = { week, day, slot, block -> withContext(Dispatchers.Default) { runCatching { engine().programPairOptions(week, day, slot, block) }.getOrElse { iron.shared.PairPicks(why = "Not now. Try again in a moment.") } } },
+        moves = { week -> withContext(Dispatchers.Default) { runCatching { engine().programLiftMoves(week) }.getOrElse { iron.shared.LiftMoves("Not now. Try again in a moment.") } } },
+    )
+
+    /** Takes out a lift the lifter added, for the editor. It has no Undo of its own; adding it again is one tap away. */
+    suspend fun removeOwnLift(lift: iron.shared.EditorLift): iron.shared.EditorChange =
+        if (ownLiftHost.remove(lift.slotId) == null) iron.shared.EditorChange("program_changed", "${lift.name} removed")
+        else iron.shared.EditorChange("program_not_changed", why = "${lift.name} wasn't removed. Try again.")
+
+    private fun programChanged() { _programRevision.update { it + 1 }; refreshEngineToday() }
+
+    fun openProgramEditor() {
+        val s = _uiState.value
+        if (s.enginePlans[s.activeProgramId] != null) openOverlay(ActiveOverlay.ProgramEditor) else openHandProgram(edit = true)
+    }
+
+    fun loadProgression(slot: String) {
+        _progression.value = null
+        viewModelScope.launch(Dispatchers.Default) { _progression.value = EngineProgression(slot, runCatching { engine().progressionOptions(slot) }.getOrNull()) }
+    }
 
     /** The engine's Program detail (the web screen's values) for the main lift at [lift], or null without one. */
     suspend fun programDetail(lift: Int): iron.shared.ProgramDetail? = withContext(Dispatchers.Default) {
@@ -3639,12 +3693,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (show && !s.isEngineLift(s.activeExercise)) return
         _uiState.update { it.copy(showProgressionRulesSheet = show) }
         _progression.value = null
-        if (!show) return
-        val slot = s.activeExercise.slotId
-        viewModelScope.launch(Dispatchers.Default) {
-            val options = runCatching { engine().progressionOptions(slot) }.getOrNull()
-            _progression.value = EngineProgression(slot, options)
-        }
+        if (show) loadProgression(s.activeExercise.slotId)
     }
 
     /** options is null when the program has no more sessions of the lift. */
@@ -3663,7 +3712,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(pendingProgression = change) }
         val unlogged = change.method != null && _progression.value?.takeIf { it.slotId == change.slotId }?.options?.needs == "LOG_LIFT_FIRST"
         if (_uiState.value.hasActiveWorkout || unlogged) {
-            postNotice("${change.label} after this workout", "Undo") { _uiState.update { it.copy(pendingProgression = before) } }
+            postNotice(if (_uiState.value.hasActiveWorkout) "${change.label} after this workout" else "${change.label} once you've logged it", "Undo") { _uiState.update { it.copy(pendingProgression = before) } }
             return
         }
         viewModelScope.launch {
@@ -3691,7 +3740,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         // Still never logged: it keeps waiting for the workout that logs it.
         if (r.reason == "LOG_LIFT_FIRST") { dismissSnackbar(); return false }
         _uiState.update { if (it.pendingProgression == change) it.copy(pendingProgression = null) else it }
-        refreshEngineToday()
+        programChanged()
         postNotice(
             if (r.changed) "${change.label} for ${r.span.replaceFirstChar { it.lowercase() }.ifEmpty { "your upcoming sessions" }}" + if (r.partly) "; the other weeks stay as planned" else ""
             else when (r.reason) {

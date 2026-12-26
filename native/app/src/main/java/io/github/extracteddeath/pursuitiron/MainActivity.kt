@@ -143,6 +143,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.LiftNotesSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
 import iron.shared.HandDraft
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
@@ -258,7 +259,7 @@ fun PursuitIronRoot(
         val result = snackbarHostState.showSnackbar(
             message = notice.message,
             actionLabel = notice.actionLabel,
-            duration = if (notice.actionLabel != null) SnackbarDuration.Short else SnackbarDuration.Short,
+            duration = if (notice.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) {
             viewModel.performSnackbarAction()
@@ -584,6 +585,22 @@ fun PursuitIronRoot(
                         onKeepGoing = viewModel::keepHandDraft,
                         onStartOver = viewModel::handStartOver,
                         onSave = viewModel::saveHandProgram,
+                    )
+
+                    ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
+                        host = viewModel.programEditorHost,
+                        ownLifts = viewModel.ownLiftHost,
+                        revision = viewModel.programRevision.collectAsStateWithLifecycle().value,
+                        workoutOpen = uiState.hasActiveWorkout,
+                        waiting = uiState.pendingProgression,
+                        progression = viewModel.progression.collectAsStateWithLifecycle().value,
+                        onLoadProgression = viewModel::loadProgression,
+                        onChangeProgression = viewModel::changeEngineProgression,
+                        onRemoveOwnLift = viewModel::removeOwnLift,
+                        onNotice = viewModel::notice,
+                        onOpenLift = viewModel::openEngineLift,
+                        onChangeAnything = { viewModel.openHandProgram(edit = true) },
+                        onBack = viewModel::closeOverlay,
                     )
 
                     ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(
@@ -1183,9 +1200,7 @@ private fun MainTabHost(
                 onSelectWeek = viewModel::selectWeek,
                 onSelectPlanDay = viewModel::selectPlanDay,
                 onStartWorkout = { viewModel.startWorkoutFromToday(viewModel.engineToday.value) },
-                // A program is changed in the engine, as on the web (Change anything);
-                // the phone's own editor only ever changed the phone's copy.
-                onOpenProgramEditor = { viewModel.openHandProgram(edit = true) },
+                onOpenProgramEditor = viewModel::openProgramEditor,
                 onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
                 onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
                 onOpenProgramBuilder = { viewModel.openNewProgramBuilder() },

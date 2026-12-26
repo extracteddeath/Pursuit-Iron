@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
@@ -674,7 +675,9 @@ fun WorkoutLoggerScreen(
         // Interactive Progression Rules & Engine Switcher Sheet
         if (uiState.showProgressionRulesSheet && uiState.isEngineLift(activeExercise)) {
             EngineProgressionSheet(
-                exercise = activeExercise,
+                name = activeExercise.name,
+                slot = activeExercise.slotId,
+                standIn = activeExercise.swappedTo != null,
                 planId = uiState.engineWorkoutPlanId.orEmpty(),
                 afterWorkout = uiState.hasActiveWorkout,
                 waiting = uiState.pendingProgression,

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -154,6 +155,9 @@ fun ProgramEditorScreen(
     var sheet by remember { mutableStateOf<EditorSheet?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // The note sits over the lifts, so it comes into view when there is one.
+    val list = rememberLazyListState()
+    LaunchedEffect(problem) { if (problem != null) list.animateScrollToItem(0) }
     LaunchedEffect(weekId, revision) { host.read(weekId).let { if (it != null) view = it; missing = it == null && view == null } }
     // One change: do it, close the sheet, and say so here when a week stays as planned or nothing changed.
     val run: (suspend SharedEngine.() -> EditorChange) -> Unit = { change ->
@@ -198,6 +202,7 @@ fun ProgramEditorScreen(
             val free = v.locked == null && !busy
             val at = { lift: EditorLift -> EditorPlace(v.weekId, day.dayId, lift.slotId) }
             LazyColumn(
+                state = list,
                 modifier = Modifier.fillMaxSize().widthIn(max = 720.dp).testTag("program_editor"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

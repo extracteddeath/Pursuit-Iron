@@ -23,6 +23,12 @@ def here():
         shell('input', 'swipe', '540', '700', '540', '1900', '250'); time.sleep(1)
 
 
+def rows(tag):
+    """The controls of a kind that are well on the screen, from the top."""
+    on = [(int(re.findall(r'\d+', n['bounds'])[1]), int(re.findall(r'\d+', n['bounds'])[3]), n.get('resource-id', '').split('/')[-1]) for n, _ in seen()]
+    return ['#' + t for y1, y2, t in sorted(on) if t.startswith(tag) and y1 > 450 and y2 < 2100]
+
+
 def saved(what, pattern):
     """Waits for the notice a change ends in."""
     end = time.time() + 60
@@ -46,9 +52,9 @@ def targets():
     need(tap('#editor_more_.*', settle=3), 'no menu on a row')
     shot('editor-menu')
     back()
-    # An accessory's own sheet: the second row at least, since a main lift's sets are the program's.
-    rows = [n.get('resource-id').split('/')[-1] for n, _ in seen() if 'editor_lift_' in n.get('resource-id', '')]
-    need(rows and tap('#' + rows[-1], settle=3), 'no lift to open')
+    # An accessory's own sheet: a main lift's sets are the program's.
+    shell('input', 'swipe', '540', '1700', '540', '1100', '400'); time.sleep(1)
+    need(tap(rows('editor_lift_')[-1], settle=3), 'no lift to open')
     shot('editor-targets')
     need(press(r'^More Reps in reserve \(RIR\)$', settle=1), 'RIR does not move')
     shot('editor-targets-changed')
@@ -61,9 +67,14 @@ def targets():
 
 def swap_and_progression():
     here()
-    need(tap('#editor_swap_.*', settle=12), 'no swap on a row')
+    shell('input', 'swipe', '540', '1700', '540', '1100', '400'); time.sleep(1)
+    # A lift the gym has no stand-in for says so; the next one down has some.
+    for row in reversed(rows('editor_swap_')):
+        need(tap(row, settle=12), 'no swap on a row')
+        if any(re.search('new to you', t) for _, t in seen()):
+            break
+        shot('editor-no-swap'); back()
     shot('editor-swap')
-    expect('swap choices', r'new to you|last ')
     need(press(r'new to you', settle=1), 'nothing to swap to')
     saved('the swap', r'→ .* · week')
     shot('editor-swapped')

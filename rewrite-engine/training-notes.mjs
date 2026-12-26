@@ -7,11 +7,16 @@ const validScope=s=>s&&(
     (s.kind==='session'&&key(s.workoutId)&&Object.keys(s).length===2)||
     (s.kind==='exercise'&&key(s.exerciseId)&&Object.keys(s).length===2));
 // How long a lift's note shows. Absent: always. next_session: through the next
-// finished workout with the lift, not counting the one it was written in.
+// finished workout with the lift, not counting the one it was written in. That
+// one is writtenIn, or, with during, the first to finish in the same sitting:
+// the phone's logger opens a workout here only at its first logged set, and
+// opens another when that set is taken back.
 // injury: only while an injury is open, in one region or (null) in any.
-const validLasts=l=>l===undefined||!!l&&typeof l==='object'&&Object.keys(l).length===2&&(
-    l.kind==='next_session'&&(l.writtenIn===null||key(l.writtenIn))||
-    l.kind==='injury'&&(l.region===null||Object.hasOwn(INJURY_REGIONS,l.region)));
+const SITTING_MS=12*3600000;
+const validLasts=l=>l===undefined||!!l&&typeof l==='object'&&(
+    l.kind==='next_session'&&(Object.keys(l).length===2&&(l.writtenIn===null||key(l.writtenIn))||
+        Object.keys(l).length===3&&l.writtenIn===null&&l.during===true)||
+    l.kind==='injury'&&Object.keys(l).length===2&&(l.region===null||Object.hasOwn(INJURY_REGIONS,l.region)));
 const validRow=n=>n&&key(n.id)&&validScope(n.scope)&&typeof n.text==='string'&&
     n.text.length<=4000&&typeof n.pinned==='boolean'&&
     (n.scope.kind!=='session'||n.pinned===false)&&Number.isSafeInteger(n.revision)&&n.revision>=1&&
@@ -43,7 +48,10 @@ export function trainingNoteShows(w,note){
     const l=note.lasts;
     if(!l)return true;
     if(l.kind==='injury')return (readInjuryJournal(w).active??[]).some(e=>l.region===null||e.report?.region===l.region);
-    return !(w.finishedWorkouts??[]).some(x=>x.workoutId!==l.writtenIn&&x.finishedAt>note.updatedAt&&
+    const since=(w.finishedWorkouts??[]).filter(x=>x.finishedAt>note.updatedAt);
+    const first=l.during?since.reduce((a,x)=>!a||x.finishedAt<a.finishedAt?x:a,null):null;
+    const own=l.during?(first&&first.finishedAt-note.updatedAt<=SITTING_MS?first.workoutId:null):l.writtenIn;
+    return !since.some(x=>x.workoutId!==own&&
         (x.rows??[]).some(r=>r.status==='performed'&&r.identity?.exerciseId===note.scope.exerciseId));
 }
 // Incumbent App.js persisted exNotes[id] and exSetup[id][field] as
@@ -142,7 +150,8 @@ export async function applyTrainingNote(w,request){
         // lasts left out keeps the note's own; null shows it always. The engine
         // says which workout a next-session note was written in.
         const asked=request.action==='delete'?null:request.lasts===undefined?old?.lasts??null:request.lasts;
-        const lasts=asked?.kind==='next_session'&&request.lasts!==undefined?{kind:'next_session',writtenIn:w.activeWorkout?.workoutId??null}:asked;
+        const lasts=asked?.kind==='next_session'&&request.lasts!==undefined?
+            asked.during?{kind:'next_session',writtenIn:null,during:true}:{kind:'next_session',writtenIn:w.activeWorkout?.workoutId??null}:asked;
         if(lasts!==null&&(!validLasts(lasts)||scope.kind!=='exercise'))return fail('INVALID_NOTE_LIFETIME');
         const note={id:request.noteId,scope:structuredClone(scope),
             text:request.action==='delete'?'':request.text,pinned:request.action==='delete'?false:request.pinned,

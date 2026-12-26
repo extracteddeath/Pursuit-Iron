@@ -1,4 +1,4 @@
-import {sessionWithOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
+import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -581,8 +581,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             reviewGymBinding(w,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status==='gym_binding_ready');
         const profile=trainingProfileIndex(w.profileEvents);
         // Read-only discovery projection, not a construction catalog.
+        // entry: the lift as the catalog row it moves and loads like, with its own
+        // id and name, for a lift made from a catalog lift (the apps name it from this).
+        const ownEntries=ownCustomSnapshots(w);
         const personalExerciseLibrary=profile.status==='training_profile_index_ready'?profile.customExercises.map(d=>({
-            exerciseId:d.exerciseId,name:d.name,baseExerciseId:d.baseExerciseId,notes:d.notes,archived:d.archived
+            exerciseId:d.exerciseId,name:d.name,baseExerciseId:d.baseExerciseId,notes:d.notes,archived:d.archived,
+            ...(ownEntries.has(d.exerciseId)?{entry:clone(ownEntries.get(d.exerciseId).entry)}:{})
         })):null;
         const exerciseFavorites=profile.status==='training_profile_index_ready'?profile.exerciseFavorites:null;
         const exerciseSetups=profile.status==='training_profile_index_ready'?profile.exerciseSetups:null;

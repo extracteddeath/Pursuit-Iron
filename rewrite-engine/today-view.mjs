@@ -12,7 +12,9 @@ export const phaseTitle=p=>PHASES[p]??words(p);
 const INTENTS={upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',full:'Full Body',chest_back:'Chest + Back',shoulders_arms:'Shoulders + Arms'};
 export const sessionTitle=s=>s?.label&&s.label!==s.dayId?s.label:(INTENTS[s?.intent]??(s?.intent?words(s.intent):'Training session'));
 export function exerciseName(screen,id){
-    return screen?.personalExerciseLibrary?.find?.(x=>x.entry?.id===id)?.entry?.name??EXERCISES.find(e=>e.id===id)?.name??words(id);
+    // The engine lists the lifter's own lifts as {exerciseId,name}; older views as {entry}.
+    const own=screen?.personalExerciseLibrary?.find?.(x=>x.entry?.id===id||x.exerciseId===id);
+    return own?.entry?.name??own?.name??EXERCISES.find(e=>e.id===id)?.name??words(id);
 }
 export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.prescription.reps[0]===e.prescription.reps[1]?e.prescription.reps[0]:e.prescription.reps.join('–')):'reviewed');
 

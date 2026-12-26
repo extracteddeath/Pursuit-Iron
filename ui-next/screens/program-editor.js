@@ -354,7 +354,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite})
                     trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
             (plan.ownLifts??[]).some(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek)&&h(Grp,{label:'Added by you'},(plan.ownLifts??[]).filter(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>
                 h(Li,{key:l.slotId,'data-own-lift':l.slotId,role:'button',tabIndex:0,onClick:()=>{if(!busy&&!draft.length)setSheet({kind:'own'});},title:exerciseName(screen,l.exerciseId),
-                    sub:(r=>r?r.sets+' × '+range(r.prescription.reps)+' · RIR '+r.prescription.rir+' · '+fmt(r.prescription.restSeconds):l.sets+' sets')(ownLiftRow(plan,week,l,EXERCISES))+' · added by you, last in the workout',
+                    sub:(r=>r?r.sets+' × '+range(r.prescription.reps)+' · RIR '+r.prescription.rir+' · '+fmt(r.prescription.restSeconds):l.sets+' sets')(ownLiftRow(plan,week,l,[...EXERCISES,...(screen.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean)]))+' · added by you, last in the workout',
                     trail:h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours')}))),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
             h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),

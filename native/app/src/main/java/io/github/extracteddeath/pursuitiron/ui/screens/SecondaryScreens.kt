@@ -122,6 +122,7 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit,
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
+    onImportHistory: () -> Unit = {},
     onSetReminder: (Boolean, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -491,7 +492,15 @@ fun SettingsScreen(
                             checked = prefs.autoStartRestTimer,
                             onToggle = { onUpdateTrainingPrefs { it.copy(autoStartRestTimer = !it.autoStartRestTimer) } },
                             tag = "settings_auto_rest_switch",
-                            shape = groupedCardShape(0, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(0, 8, outer = 22.dp, inner = 6.dp),
+                        )
+                        SettingsSwitchCard(
+                            title = "Rest timer in the status bar",
+                            subtitle = "Pause, +30 s and Skip from any app, and an alert when rest is over",
+                            checked = prefs.restNotification,
+                            onToggle = { onUpdateTrainingPrefs { it.copy(restNotification = !it.restNotification) } },
+                            tag = "settings_rest_notification_switch",
+                            shape = groupedCardShape(1, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Rest haptics",
@@ -499,7 +508,7 @@ fun SettingsScreen(
                             checked = prefs.restAlertHaptics,
                             onToggle = { onUpdateTrainingPrefs { it.copy(restAlertHaptics = !it.restAlertHaptics) } },
                             tag = "settings_rest_haptics_switch",
-                            shape = groupedCardShape(1, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(2, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Keep screen on",
@@ -507,7 +516,7 @@ fun SettingsScreen(
                             checked = uiState.keepScreenOn,
                             onToggle = { onToggleSetting("keepScreenOn") },
                             tag = "settings_keep_screen_switch",
-                            shape = groupedCardShape(2, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(3, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Next-set coaching",
@@ -515,7 +524,7 @@ fun SettingsScreen(
                             checked = uiState.nextSetCoaching,
                             onToggle = { onToggleReview("nextSetCoaching") },
                             tag = "settings_next_set_switch",
-                            shape = groupedCardShape(3, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(4, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Lighter weights",
@@ -523,7 +532,7 @@ fun SettingsScreen(
                             checked = uiState.lighterWeights,
                             onToggle = { onToggleReview("lighterWeights") },
                             tag = "settings_lighter_switch",
-                            shape = groupedCardShape(4, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(5, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "Adaptive rest",
@@ -531,7 +540,7 @@ fun SettingsScreen(
                             checked = uiState.adaptiveRest,
                             onToggle = { onToggleReview("adaptiveRest") },
                             tag = "settings_adaptive_rest_switch",
-                            shape = groupedCardShape(5, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(6, 8, outer = 22.dp, inner = 6.dp),
                         )
                         SettingsSwitchCard(
                             title = "+/- weight entry",
@@ -539,7 +548,7 @@ fun SettingsScreen(
                             checked = uiState.stepperWeightEntry,
                             onToggle = { onToggleSetting("stepperEntry") },
                             tag = "settings_stepper_entry_switch",
-                            shape = groupedCardShape(6, 7, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(7, 8, outer = 22.dp, inner = 6.dp),
                         )
                     }
                 }
@@ -566,7 +575,7 @@ fun SettingsScreen(
                             trailingText = "Save",
                             onClick = onBackup,
                             testTag = "settings_backup_row",
-                            shape = groupedCardShape(0, 2, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(0, 3, outer = 22.dp, inner = 6.dp),
                         )
                         ActionListRow(
                             badgeText = null,
@@ -576,7 +585,17 @@ fun SettingsScreen(
                             trailingText = "Open",
                             onClick = { confirmRestore = true },
                             testTag = "settings_restore_row",
-                            shape = groupedCardShape(1, 2, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(1, 3, outer = 22.dp, inner = 6.dp),
+                        )
+                        ActionListRow(
+                            badgeText = null,
+                            icon = Icons.Filled.Download,
+                            title = "Import from another app",
+                            subtitle = "A CSV file from Hevy, Strong or Boostcamp",
+                            trailingText = "Open",
+                            onClick = onImportHistory,
+                            testTag = "settings_import_row",
+                            shape = groupedCardShape(2, 3, outer = 22.dp, inner = 6.dp),
                         )
                     }
                 }

@@ -620,6 +620,7 @@ internal fun StickyRestTimerPill(
     onToggleExpand: () -> Unit,
     onAdjustRest: (Int) -> Unit,
     onSkipRest: () -> Unit,
+    onPauseRest: () -> Unit,
     modifier: Modifier = Modifier,
     totalRestSeconds: Int = 165,
     onSetRestPreset: (Int) -> Unit = {},
@@ -638,6 +639,7 @@ internal fun StickyRestTimerPill(
     val headerText = when {
         isRunning && supersetTransitionNote != null -> "SUPERSET · ${supersetTransitionNote.uppercase()}"
         isRunning -> "RESTING"
+        restSecondsRemaining == 0 -> "REST OVER"
         else -> "REST PAUSED"
     }
 
@@ -767,6 +769,14 @@ internal fun StickyRestTimerPill(
                             modifier = Modifier.weight(1f).height(48.dp).testTag("rest_plus_15"),
                         ) {
                             Box(contentAlignment = Alignment.Center) { Text("+15s", style = MaterialTheme.typography.labelLarge) }
+                        }
+                        if (restSecondsRemaining > 0) Surface(
+                            onClick = { haptics.tick(); onPauseRest() },
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            modifier = Modifier.weight(1.1f).height(48.dp).testTag("rest_pause_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) { Text(if (isRunning) "Pause" else "Start", style = MaterialTheme.typography.labelLarge) }
                         }
                         Button(
                             onClick = { haptics.tick(); onSkipRest() },

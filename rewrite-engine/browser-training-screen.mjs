@@ -1429,7 +1429,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             profileReview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite','daily_checkin','block_focus'].includes(type)&&
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite','exercise_goal','daily_checkin','block_focus'].includes(type)&&
                 // A new custom lift may be made during a workout so it can be added to it;
                 // the workout keeps its own copy of every lift it holds, so editing one waits.
                 !(type==='custom_exercise'&&previousEventId===null))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');

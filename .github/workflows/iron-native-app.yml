@@ -27,9 +27,9 @@ on:
         type: boolean
         default: false
       walk:
-        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map'
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note'
         type: choice
-        options: [device_check, feature_check]
+        options: [device_check, feature_check, extras_check]
         default: device_check
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
       - name: Shared engine bridge (runs the real engine bundle in GraalJS)
         run: ./gradlew --no-daemon :engine-js:test
       - name: Saving, history, program-operation and session-length tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ExerciseLibraryTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.ProgressPhotosTest' --tests 'io.github.extracteddeath.pursuitiron.TodaySnapshotTest' --tests 'io.github.extracteddeath.pursuitiron.EffortScaleTest' --tests 'io.github.extracteddeath.pursuitiron.BodyPathTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCheckInTest' --tests 'io.github.extracteddeath.pursuitiron.EngineLiveTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCoachTest' --tests 'io.github.extracteddeath.pursuitiron.EngineScheduleTest' --tests 'io.github.extracteddeath.pursuitiron.EngineStrengthTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ExerciseLibraryTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.ProgressPhotosTest' --tests 'io.github.extracteddeath.pursuitiron.TodaySnapshotTest' --tests 'io.github.extracteddeath.pursuitiron.EffortScaleTest' --tests 'io.github.extracteddeath.pursuitiron.RestClockTest' --tests 'io.github.extracteddeath.pursuitiron.ShareCardTest' --tests 'io.github.extracteddeath.pursuitiron.BodyPathTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCheckInTest' --tests 'io.github.extracteddeath.pursuitiron.EngineLiveTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCoachTest' --tests 'io.github.extracteddeath.pursuitiron.EngineScheduleTest' --tests 'io.github.extracteddeath.pursuitiron.EngineStrengthTest'
       - name: Debug APK
         if: ${{ inputs.apk }}
         run: ./gradlew --no-daemon :app:assembleDebug
@@ -92,7 +92,7 @@ jobs:
           name: pursuit-iron-native-debug
           path: native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py).
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py).
   device:
     if: ${{ inputs.device }}
     runs-on: ubuntu-latest
@@ -140,7 +140,7 @@ jobs:
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
       # Small copies in the log, for a reviewer who can't reach the artifact store.
       - name: Screenshots to review
-        if: ${{ always() && inputs.walk == 'feature_check' }}
+        if: ${{ always() && inputs.walk != 'device_check' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow
           "$RUNNER_TEMP/pil/bin/python" - <<'PY'

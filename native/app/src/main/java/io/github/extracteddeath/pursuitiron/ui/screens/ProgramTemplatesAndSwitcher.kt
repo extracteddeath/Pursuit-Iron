@@ -5,7 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
-import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.RefreshReview
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.PlanReview
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.ReviewedChange
 import androidx.compose.foundation.verticalScroll
 
 import androidx.compose.foundation.rememberScrollState
@@ -397,15 +398,16 @@ fun ProgramSwitcherSheet(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
     onRefresh: (String) -> Unit = {},
-    /** The engine's review of Refresh for a program, asked for with [onReviewRefresh] (null closes it). */
-    refreshReview: Pair<String, RefreshReview>? = null,
-    onReviewRefresh: (String?) -> Unit = {},
+    /** The engine's review of Refresh, Restart or Duplicate, asked for with [onReview] (null closes it). */
+    planReview: ReviewedChange? = null,
+    onReview: (String?, String) -> Unit = { _, _ -> },
     onRestart: (String) -> Unit = {},
     onDuplicate: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var previewId by remember { mutableStateOf<String?>(null) }
-    var confirmRestartId by remember { mutableStateOf<String?>(null) }
+    // The program and operation (refresh, restart, duplicate) whose engine review is open.
+    var reviewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun review(id: String, op: String) { reviewing = id to op; onReview(id, op) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
     confirmDeleteId?.let { id ->
         val name = uiState.savedPrograms.find { it.id == id }?.name ?: return@let
@@ -417,24 +419,19 @@ fun ProgramSwitcherSheet(
             dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("Cancel") } },
         )
     }
-    previewId?.let { id ->
+    reviewing?.let { (id, op) ->
         uiState.savedPrograms.find { it.id == id }?.let { program ->
-            RefreshPreviewDialog(
+            PlanChangeDialog(
                 program = program,
-                review = refreshReview?.takeIf { it.first == id }?.second,
-                onApply = { previewId = null; onRefresh(id) },
-                onDismiss = { previewId = null; onReviewRefresh(null) },
+                operation = op,
+                review = planReview?.takeIf { it.programId == id && it.operation == op }?.review,
+                onApply = {
+                    reviewing = null
+                    when (op) { "restart" -> onRestart(id); "duplicate" -> onDuplicate(id); else -> onRefresh(id) }
+                },
+                onDismiss = { reviewing = null; onReview(null, op) },
             )
         }
-    }
-    confirmRestartId?.let { id ->
-        AlertDialog(
-            onDismissRequest = { confirmRestartId = null },
-            title = { Text("Restart from week 1?") },
-            text = { Text("The plan goes back to the first week. Every workout you've logged stays in your history.") },
-            confirmButton = { TextButton(onClick = { confirmRestartId = null; onRestart(id) }, modifier = Modifier.testTag("switcher_restart_confirm")) { Text("Restart") } },
-            dismissButton = { TextButton(onClick = { confirmRestartId = null }) { Text("Cancel") } },
-        )
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -551,15 +548,15 @@ fun ProgramSwitcherSheet(
                                             Text(" Change anything", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
-                                    FilledTonalButton(onClick = { previewId = prog.id; onReviewRefresh(prog.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
+                                    FilledTonalButton(onClick = { review(prog.id, "refresh") }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
                                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Refresh", style = MaterialTheme.typography.labelMedium)
                                     }
-                                    FilledTonalButton(onClick = { confirmRestartId = prog.id }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_restart_${prog.id}")) {
+                                    FilledTonalButton(onClick = { review(prog.id, "restart") }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_restart_${prog.id}")) {
                                         Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Restart", style = MaterialTheme.typography.labelMedium)
                                     }
-                                    FilledTonalButton(onClick = { onDuplicate(prog.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_duplicate_${prog.id}")) {
+                                    FilledTonalButton(onClick = { review(prog.id, "duplicate") }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_duplicate_${prog.id}")) {
                                         Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Duplicate", style = MaterialTheme.typography.labelMedium)
                                     }
@@ -602,34 +599,51 @@ fun ProgramSwitcherSheet(
     }
 }
 
-/** The engine's review of Refresh, as the web's Update the program screen shows it; Undo follows Apply. */
+/**
+ * The engine's review of Refresh, Restart or Duplicate, as the web's Update the
+ * program screen shows it, before anything changes; Undo follows Apply.
+ */
 @Composable
-private fun RefreshPreviewDialog(
+private fun PlanChangeDialog(
     program: TrainingProgram,
-    review: RefreshReview?,
+    operation: String,
+    review: PlanReview?,
     onApply: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val verb = when (operation) { "restart" -> "Restart"; "duplicate" -> "Duplicate"; else -> "Refresh" }
+    val title = when (operation) {
+        "restart" -> "Restart ${program.name} from week 1?"
+        "duplicate" -> "Duplicate ${program.name} as a new program?"
+        else -> "Refresh ${program.name}?"
+    }
+    val ready = review is PlanReview.Ready || review == PlanReview.NotInEngine
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Refresh ${program.name}?") },
+        title = { Text(title) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 when (review) {
-                    null, RefreshReview.Checking -> Text("Asking the engine what Refresh would change…", style = MaterialTheme.typography.bodyMedium)
-                    RefreshReview.Unchanged -> Text("No changes needed. Refresh found nothing to change.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("refresh_no_changes"))
-                    is RefreshReview.Refused -> Text("Can't refresh this program · ${review.reason}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    RefreshReview.NotInEngine -> Text(
-                        "The engine is still setting this program up, so it can't show what Refresh changes yet. Refresh then runs once the engine has it.",
+                    null, PlanReview.Checking -> Text("Asking the engine what ${verb.lowercase()} would do…", style = MaterialTheme.typography.bodyMedium)
+                    PlanReview.Unchanged -> Text("No changes needed. $verb found nothing to change.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("plan_review_unchanged"))
+                    is PlanReview.Refused -> Text("Can't ${verb.lowercase()} this program · ${review.reason}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    PlanReview.NotInEngine -> Text(
+                        "The engine is still setting this program up, so it can't show what this does yet. It runs once the engine has it.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    is RefreshReview.Ready -> {
-                        Text("FUTURE WEEKS · CURRENT ENGINE RULES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        (review.rows + ("Kept" to "everything you logged")).forEach { (label, value) ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("refresh_row")) {
+                    is PlanReview.Ready -> {
+                        if (operation == "refresh") Text("FUTURE WEEKS · CURRENT ENGINE RULES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        // A duplicate asks once more, as the web's does; refresh and restart list the engine's review.
+                        val rows = when (operation) {
+                            "refresh" -> review.rows + ("Kept" to "everything you logged")
+                            "duplicate" -> listOf("New" to "a copy of this program, from week 1", "This one" to "kept in your library · every workout kept")
+                            else -> review.rows
+                        }
+                        rows.forEach { (label, value) ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("plan_review_row")) {
                                 Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 Text(value, style = MaterialTheme.typography.bodyMedium)
                             }
@@ -640,11 +654,10 @@ private fun RefreshPreviewDialog(
             }
         },
         confirmButton = {
-            val ready = review is RefreshReview.Ready || review == RefreshReview.NotInEngine
-            if (ready) TextButton(onClick = onApply, modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
+            if (ready) TextButton(onClick = onApply, modifier = Modifier.testTag("plan_review_apply")) { Text(if (operation == "refresh") "Apply" else verb) }
             else TextButton(onClick = onDismiss) { Text("Close") }
         },
-        dismissButton = { if (review is RefreshReview.Ready || review == RefreshReview.NotInEngine) TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (ready) TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

@@ -31,7 +31,7 @@ import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
-import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -1577,7 +1577,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 return v&&stock?[{exerciseId:m.exerciseId,gymId:gym.id,equipmentInstanceId:v.id,
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
-            const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
+            const inWeek=x=>x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId);
+            const recorded=weeks.some(x=>swapHeld(inWeek(x),x))&&weeks.every(x=>!swapHeld(inWeek(x),x)||canReplaceRecordedSwap(inWeek(x),x,row.exerciseId));
             if(exerciseId.startsWith('custom:')){
                 const custom=(liveCustomExerciseSnapshots(w)??[]).find(s=>s.entry.id===exerciseId&&s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false);
                 if(p.continuous||p.customCatalogSnapshots||!custom||!bindings.some(b=>b.exerciseId===exerciseId))return refused('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');

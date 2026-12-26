@@ -118,13 +118,17 @@ function composablePersonalRest(row){
         (!row.reviewedPrescription||row.reviewedPrescription.progression==='engine'&&row.reviewedPrescription.method===undefined&&
             Object.keys(row.reviewedPrescription).sort().join(',')==='policyVersion,progression');
 }
+// A swap holds the lift in its slot, never the slot's sets, reps, rest or place.
+export const heldBySwapOnly=(week,row)=>!!row&&!row.userOwned&&!row.protected&&!row.reviewedPrescription&&
+    week?.exerciseSwapSelections?.some(x=>x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===row.slotId&&x.exerciseId===row.exerciseId)===true;
+const slotHeld=(week,row)=>!!week?.protectedSlotIds?.includes(row.slotId)&&!heldBySwapOnly(week,row);
 export function manualProgramPrescriptionBounds(week,session,row,catalog){
     const p=row?.prescription,ex=catalog?.find(e=>e.id===row?.exerciseId);
     const authored=row?.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&row.userOwned===true;
     const authoredMethod=authored&&row.reviewedPrescription.method===p?.progressionMethod&&p?.progressionSelection?.method===p.progressionMethod&&p.progressionSelection.source==='manual'&&p.progressionSelection.reason==='EXPLICIT_METHOD_RETAINED';
     if(week?.status!=='planned'||!ex||!p||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance','peak'].includes(week.phase)||
         !['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)||p.policyVersion!=='reference-prescription-v1'||
-        row.protected||(!authored&&(row.userOwned||week.protectedSlotIds?.includes(row.slotId)||row.reviewedPrescription))||
+        row.protected||(!authored&&(row.userOwned||slotHeld(week,row)||row.reviewedPrescription))||
         p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'&&!authoredMethod||
         !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||p.advancedTechnique||p.strengthScheme||p.straightCurve||
         p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||
@@ -154,7 +158,7 @@ export function personalExerciseOrderEditable(week,session,row,catalog){
     if(!p||p.role!=='hypertrophy_isolation'||p.advancedTechnique||p.percentageProtocol||
         p.legacyPercentageReference||p.legacyAdvancedProgression||row.protected||
         p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual')return false;
-    if(!row.userOwned&&!week.protectedSlotIds?.includes(row.slotId)&&!row.reviewedPrescription)return true;
+    if(!row.userOwned&&!slotHeld(week,row)&&!row.reviewedPrescription)return true;
     const authored=row.reviewedPrescription;
     if(!row.exerciseId.startsWith('custom:')||row.userOwned!==true||
         !week.protectedSlotIds?.includes(row.slotId)||authored?.policyVersion!=='reviewed-program-prescription-v1'||

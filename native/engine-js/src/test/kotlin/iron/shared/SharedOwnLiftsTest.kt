@@ -31,6 +31,9 @@ class SharedOwnLiftsTest {
       assertTrue(review.weeks.isNotEmpty() && review.weeks.all { (it.afterMinutes ?: 0) > (it.beforeMinutes ?: 0) })
       assertNull(engine.addOwnLift(pull, "neck-curl", 3))
       assertEquals("OWN_LIFT_ALREADY_ADDED", engine.addOwnLift(pull, "neck-curl", 3))
+      // A bodyweight lift can be added too.
+      assertNull(engine.addOwnLift(pull, "pushup", 2))
+      assertNull(engine.removeOwnLift("own:$pull:pushup"))
       val added = engine.ownLifts()!!.days[1].lifts.single()
       assertEquals("own:$pull:neck-curl", added.slotId)
       assertNotNull(added.next)

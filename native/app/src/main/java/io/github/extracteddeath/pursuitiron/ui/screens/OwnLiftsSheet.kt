@@ -67,9 +67,9 @@ class OwnLiftHost(
 private val ownWhy = mapOf(
     "OWN_LIFT_ALREADY_ADDED" to "It's already added to this day.",
     "LIFT_ALREADY_ON_THIS_DAY" to "This day already has it.",
-    "OWN_LIFT_EXERCISE_NOT_ALLOWED" to "Lifts loaded by bodyweight can't be added this way yet.",
+    "OWN_LIFT_EXERCISE_NOT_ALLOWED" to "Lifts you made yourself are added in a workout instead.",
     "OWN_LIFT_NOT_IN_GYM" to "Your gym doesn't have the equipment for it.",
-    "OWN_LIFT_LIMIT_REACHED" to "A program can have up to 12 of your own lifts.",
+    "OWN_LIFT_LIMIT_REACHED" to "This program already has 64 of your own lifts.",
     "PROGRAM_FINISHED" to "Every week of this program is done.",
     "ACTIVE_WORKOUT_LOCK" to "Finish or discard the workout in progress first.",
 )

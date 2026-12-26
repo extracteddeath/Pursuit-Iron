@@ -92,6 +92,9 @@ fun PlanScreen(
     onOpenTemplates: () -> Unit,
     /** The engine's Program detail for the main lift at that index, as the web shows it. */
     programDetail: suspend (Int) -> iron.shared.ProgramDetail? = { null },
+    /** The engine's calls for lifts the lifter adds to a day (web: Program editor › Add your own lift); null hides it. */
+    ownLifts: OwnLiftHost? = null,
+    onOwnLiftSaved: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!uiState.hasProgram) {
@@ -127,6 +130,7 @@ fun PlanScreen(
     val weekCount = if (linked) engineWeeks.size else activeProgram.constraints.blockWeeks.coerceIn(4, 8)
     var browsedWeek by rememberSaveable(activeProgram.id) { mutableStateOf<Int?>(null) }
     var showDetails by rememberSaveable(activeProgram.id) { mutableStateOf(false) }
+    var showOwnLifts by rememberSaveable(activeProgram.id) { mutableStateOf(false) }
     if (showDetails && engineWeeks.isNotEmpty()) {
         // Program details, from the engine's weeks, as the web's Plan menu opens them.
         EngineProgramDetailsSheet(
@@ -137,6 +141,10 @@ fun PlanScreen(
             detail = programDetail,
             onDismiss = { showDetails = false },
         )
+    }
+    if (showOwnLifts && ownLifts != null && engineWeeks.isNotEmpty()) {
+        val today = engineWeeks.currentWeek()?.days?.indexOfFirst { it.dayId == uiState.selectedPlanDayId }?.takeIf { it >= 0 } ?: 0
+        OwnLiftsSheet(host = ownLifts, firstDay = today, onSaved = { showOwnLifts = false; onOwnLiftSaved(it) }, onDismiss = { showOwnLifts = false })
     }
     val weekNumber = (if (linked) browsedWeek ?: engineWeeks.currentWeek()?.week ?: 1 else uiState.selectedWeek).coerceIn(1, weekCount)
     val shownWeek = engineWeeks.getOrNull(weekNumber - 1)
@@ -160,6 +168,7 @@ fun PlanScreen(
                     program = activeProgram,
                     shownWeek = shownWeek,
                     onDetails = if (linked) ({ showDetails = true }) else null,
+                    onOwnLifts = if (linked && ownLifts != null) ({ showOwnLifts = true }) else null,
                     savedCount = uiState.savedPrograms.size,
                     onSwitchProgram = onOpenProgramSwitcher,
                     onNewProgram = onOpenProgramBuilder,
@@ -392,6 +401,8 @@ private fun PlanTopHeader(
     shownWeek: PlanWeek?,
     /** Opens Program details; null for a program the engine doesn't hold. */
     onDetails: (() -> Unit)?,
+    /** Opens Your own lifts; null for a program the engine doesn't hold. */
+    onOwnLifts: (() -> Unit)? = null,
     savedCount: Int,
     onSwitchProgram: () -> Unit,
     onNewProgram: () -> Unit,
@@ -447,6 +458,14 @@ private fun PlanTopHeader(
                                 label = "Program details",
                                 icon = Icons.Filled.Info,
                                 testTag = "plan_split_details",
+                                onClick = it,
+                            )
+                        },
+                        onOwnLifts?.let {
+                            SplitMenuAction(
+                                label = "Add your own lift",
+                                icon = Icons.Filled.Add,
+                                testTag = "plan_split_own_lifts",
                                 onClick = it,
                             )
                         },

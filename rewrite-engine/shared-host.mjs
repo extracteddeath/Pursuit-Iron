@@ -449,7 +449,7 @@ async function liftNoteChange(session,exerciseId,noteId,change){
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
     loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
-    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{})}));
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.
@@ -1425,7 +1425,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(x?.status==='live_addition_options_ready'){o=x;outsidePlan=true;}
             }
             if(o?.status!=='live_addition_options_ready')return {status:'add_options_unavailable',reason:o?.reason??'ADDITION_REFUSED',options:[]};
-            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,o.options.filter(x=>!have.has(x.exerciseId)))};
+            // Lifts today's plan has no room for (a barbell lift, for one) are
+            // offered too, as extra work outside the plan (each outsidePlan).
+            let extra=[];
+            if(!outsidePlan){
+                const x=await session.readLiveAdditionOptions({...at,outsidePlan:true}),inPlan=new Set(o.options.map(y=>y.exerciseId));
+                if(x?.status==='live_addition_options_ready')extra=x.options.filter(y=>!inPlan.has(y.exerciseId)).map(y=>({...y,outside:true}));
+            }
+            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,[...o.options,...extra].filter(x=>!have.has(x.exerciseId)))};
         },
         // Adds a lift for today: sets × reps at load, rir reps left. Logged as
         // extra work outside the plan when the plan has no room for it.

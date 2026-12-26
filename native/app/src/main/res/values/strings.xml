@@ -13,4 +13,9 @@
     <string name="cd_lineup">Open workout lineup</string>
     <string name="cd_share">Share summary</string>
     <string name="cd_more">More workout options</string>
+    <string name="widget_name">Next workout</string>
+    <string name="widget_description">Your next workout, or the one you\'re in, and this week\'s sets</string>
+    <string name="widget_sample_over">TODAY</string>
+    <string name="widget_sample_title">Full Body B</string>
+    <string name="widget_sample_sub">~58 min · 6 lifts</string>
 </resources>

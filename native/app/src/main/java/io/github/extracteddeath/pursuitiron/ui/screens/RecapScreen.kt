@@ -4,6 +4,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,13 +85,14 @@ fun WorkoutRecapScreen(
         drift > 0f -> extended.amberContainer to extended.onAmberContainer
         else -> extended.dangerContainer to extended.onDangerContainer
     }
+    val scale = LocalEffortScale.current
     val rated = "${recap.ratedSets} of ${recap.loggedSets} sets rated"
     val driftLabel = when {
         recap.loggedSets == 0 -> "No sets logged"
         drift == null -> "Effort not rated"
         onGoal -> "Effort on goal · $rated"
-        drift > 0f -> "%.1f RIR easier than goal · $rated".format(drift)
-        else -> "%.1f RIR harder than goal · $rated".format(-drift)
+        drift > 0f -> "%.1f ${scale.label} easier than goal · $rated".format(drift)
+        else -> "%.1f ${scale.label} harder than goal · $rated".format(-drift)
     }
 
     Scaffold(
@@ -263,7 +265,7 @@ fun WorkoutRecapScreen(
                                     }
                                     RecapPrRow(
                                         name = ex.name,
-                                        sub = "Set ${set.number} · ${set.weightLbs} × ${set.reps}" + (set.shownRir?.let { " at $it RIR" } ?: ""),
+                                        sub = "Set ${set.number} · ${set.weightLbs} × ${set.reps}" + (set.shownRir?.let { " at ${LocalEffortScale.current.named(it)}" } ?: ""),
                                         value = "$e1rm",
                                         delta = prLabel,
                                         badgeShape = prBadgeShape,

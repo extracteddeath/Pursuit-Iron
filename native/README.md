@@ -55,6 +55,14 @@ unsigned. Nothing here publishes.
   process kill mid-workout.
 - Finished workouts feed lift history, the You stats and the Today recovery tiles.
   With nothing logged those show empty, not sample numbers.
+- Only on Android: check-in photos on Progress › Body (`data/ProgressPhotos.kt`), saved in the
+  app's private folder without their location and left out of backups; the home screen widget and
+  the workout reminder (`platform/`), which read a small saved copy of the engine's next workouts
+  (`model/TodaySnapshot.kt`), so they plan nothing themselves; and both are turned on in Settings.
+- Effort shows as RIR or RPE (`model/EffortScale.kt`); it is always saved and sent to the engine
+  as reps in reserve.
+- A lift's notes (`ui/screens/LiftNotesSheet.kt`) and the muscle map on Progress › Volume
+  (`ui/screens/MuscleMapCard.kt`) are the engine's, with the same words and body as the web.
 - Plan and the weekly set cards on Progress, Coach, Coach review and the workout
   recap read the engine's weeks (`planWeeks`, `engine/EngineWeeks.kt`). A program
   the engine didn't build shows no volume there, not sample numbers.

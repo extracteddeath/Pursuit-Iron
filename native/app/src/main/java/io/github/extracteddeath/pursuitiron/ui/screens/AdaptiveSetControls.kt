@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -270,7 +271,7 @@ internal fun FailureAmrapBanner(
                 )
                 Column {
                     Text(
-                        text = if (set.isAmrap) "AMRAP · All-out (0 RIR locked)" else "To failure · 0 RIR locked",
+                        text = LocalEffortScale.current.named(0).let { if (set.isAmrap) "AMRAP · All-out ($it locked)" else "To failure · $it locked" },
                         style = MaterialTheme.typography.labelMedium,
                         color = extended.onDangerContainer,
                         fontWeight = FontWeight.Bold,

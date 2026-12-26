@@ -4,6 +4,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -613,6 +614,7 @@ fun LiftSessionHistoryList(
     prefs: TrainingPreferences,
     modifier: Modifier = Modifier,
 ) {
+    val scale = LocalEffortScale.current
     val extended = LocalPursuitColors.current
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -623,8 +625,8 @@ fun LiftSessionHistoryList(
             val driftText = when {
                 session.avgRirDrift == null -> "Not rated"
                 abs(drift) < 0.2f -> "On target"
-                drift > 0f -> "+${"%.1f".format(drift)} RIR easier"
-                else -> "${"%.1f".format(drift)} RIR harder"
+                drift > 0f -> "+${"%.1f".format(drift)} ${scale.label} easier"
+                else -> "${"%.1f".format(drift)} ${scale.label} harder"
             }
             val (driftBg, driftFg) = when {
                 session.avgRirDrift == null -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
@@ -706,7 +708,7 @@ fun LiftSessionHistoryList(
                                     modifier = Modifier.width(24.dp),
                                 )
                                 Text(
-                                    text = "${formatLoadDisplay(set.loadLbs, prefs.weightUnit)} × ${set.reps}" + (set.rir?.let { " @ $it RIR" } ?: ""),
+                                    text = "${formatLoadDisplay(set.loadLbs, prefs.weightUnit)} × ${set.reps}" + (set.rir?.let { " @ ${scale.named(it)}" } ?: ""),
                                     style = MonoStatSmall,
                                     fontWeight = FontWeight.Medium,
                                 )

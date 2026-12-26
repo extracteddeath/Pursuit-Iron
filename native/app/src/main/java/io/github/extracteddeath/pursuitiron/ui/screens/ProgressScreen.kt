@@ -65,10 +65,8 @@ import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
 import io.github.extracteddeath.pursuitiron.engine.currentWeek
-import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
 import io.github.extracteddeath.pursuitiron.engine.volumePoints
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
-import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import iron.shared.PlanWeek
 import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.engine.missingText
@@ -93,6 +91,11 @@ fun ProgressScreen(
     onRemoveMeasurement: (String) -> Unit,
     onOpenStrengthStandards: () -> Unit,
     onInspectExercise: (String) -> Unit,
+    muscleMap: iron.shared.MuscleMap?,
+    onLoadMuscleMap: () -> Unit,
+    onOpenLift: (String) -> Unit,
+    photos: List<io.github.extracteddeath.pursuitiron.data.ProgressPhoto>,
+    photoActions: PhotoActions,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -201,17 +204,10 @@ fun ProgressScreen(
 
                 ProgressSubTab.Volume -> {
                     item {
-                        WorkingSetsPerWeekCard(engineWeeks)
+                        MuscleMapCard(muscleMap, onLoadMuscleMap, onOpenLift)
                     }
                     item {
-                        val week = engineWeeks.currentWeek()
-                        if (week != null) WeeklySetsVolumeCard(
-                            title = "Weekly sets by muscle",
-                            subtitle = "Direct · Credited",
-                            volumes = week.muscleVolumes(),
-                            showTodaySplit = false,
-                            footerText = "Planned for week ${week.week}. Tick = the week's minimum. Credited sets come from other lifts.",
-                        )
+                        WorkingSetsPerWeekCard(engineWeeks)
                     }
                 }
 
@@ -282,6 +278,8 @@ fun ProgressScreen(
                         androidx.compose.runtime.LaunchedEffect(Unit) { onLoadMeasurements() }
                         BodyMeasurementsCard(measurements, if (uiState.trainingPrefs.weightUnit == io.github.extracteddeath.pursuitiron.model.WeightUnit.Kg) "cm" else "in", onLogMeasurement, onRemoveMeasurement)
                     }
+
+                    item { ProgressPhotosCard(photos, uiState.trainingPrefs.weightUnit, photoActions) }
 
                     if (uiState.bodyweightHistory.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

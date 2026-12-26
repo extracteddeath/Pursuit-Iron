@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
@@ -140,7 +141,9 @@ fun WorkoutLoggerScreen(
     onToggleAmplifierStages: () -> Unit,
     onAddSet: () -> Unit,
     onOpenLevelSheet: () -> Unit,
-    onOpenPinnedSetup: () -> Unit,
+    /** The lift's own notes that show now, in one line. */
+    noteText: String,
+    onOpenNotes: () -> Unit,
     onOpenSetTypeSheet: (String) -> Unit,
     onOpenLineup: () -> Unit,
     onOpenHurt: () -> Unit,
@@ -184,6 +187,7 @@ fun WorkoutLoggerScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
+    val scale = LocalEffortScale.current
     if (uiState.workoutExercises.isEmpty()) {
         Column(
             modifier = modifier.fillMaxSize().padding(24.dp),
@@ -361,7 +365,7 @@ fun WorkoutLoggerScreen(
                             onPrev = { onStepExercise(-1) },
                             onNext = { onStepExercise(1) },
                             onSwap = { onOpenSwapExercise(activeExercise) },
-                            onPin = onOpenPinnedSetup,
+                            onPin = onOpenNotes,
                             onLineup = onOpenLineup,
                             onHurt = onOpenHurt,
                             onFinish = onOpenFinishEarly,
@@ -409,7 +413,8 @@ fun WorkoutLoggerScreen(
                             onToggleAmplifierStages = onToggleAmplifierStages,
                             onAddSet = onAddSet,
                             onOpenLevelSheet = onOpenLevelSheet,
-                            onOpenPinnedSetup = onOpenPinnedSetup,
+                            noteText = noteText,
+                            onOpenNotes = onOpenNotes,
                             onToggleSetupChip = onToggleSetupChip,
                             onOpenSetTypeSheet = onOpenSetTypeSheet,
                             advice = advice,
@@ -421,7 +426,7 @@ fun WorkoutLoggerScreen(
                         if (uiState.restPillVisible) {
                             StickyRestTimerPill(
                                 restSecondsRemaining = uiState.restSecondsRemaining,
-                                nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${it.targetLabel} · Goal ${it.targetRirText}" } ?: "Next set",
+                                nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                                 expanded = uiState.restPillExpanded,
                                 isRunning = uiState.isRestRunning,
                                 onToggleExpand = onToggleRestPillExpanded,
@@ -545,7 +550,7 @@ fun WorkoutLoggerScreen(
                         onPrev = { onStepExercise(-1) },
                         onNext = { onStepExercise(1) },
                         onSwap = { onOpenSwapExercise(activeExercise) },
-                        onPin = onOpenPinnedSetup,
+                        onPin = onOpenNotes,
                         onLineup = onOpenLineup,
                         onHurt = onOpenHurt,
                         onFinish = onOpenFinishEarly,
@@ -592,7 +597,8 @@ fun WorkoutLoggerScreen(
                         onToggleAmplifierStages = onToggleAmplifierStages,
                         onAddSet = onAddSet,
                         onOpenLevelSheet = onOpenLevelSheet,
-                        onOpenPinnedSetup = onOpenPinnedSetup,
+                        noteText = noteText,
+                            onOpenNotes = onOpenNotes,
                         onToggleSetupChip = onToggleSetupChip,
                         onOpenSetTypeSheet = onOpenSetTypeSheet,
                         advice = advice,
@@ -604,7 +610,7 @@ fun WorkoutLoggerScreen(
                     if (uiState.restPillVisible) {
                         StickyRestTimerPill(
                             restSecondsRemaining = uiState.restSecondsRemaining,
-                            nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${it.targetLabel} · Goal ${it.targetRirText}" } ?: "Next set",
+                            nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                             expanded = uiState.restPillExpanded,
                             isRunning = uiState.isRestRunning,
                             onToggleExpand = onToggleRestPillExpanded,
@@ -737,7 +743,9 @@ private fun WorkoutLoggerBody(
     onToggleAmplifierStages: () -> Unit,
     onAddSet: () -> Unit,
     onOpenLevelSheet: () -> Unit,
-    onOpenPinnedSetup: () -> Unit,
+    /** The lift's own notes that show now, in one line. */
+    noteText: String,
+    onOpenNotes: () -> Unit,
     onToggleSetupChip: () -> Unit,
     onOpenSetTypeSheet: (String) -> Unit,
     advice: io.github.extracteddeath.pursuitiron.engine.LoggerAdvice? = null,
@@ -903,10 +911,8 @@ private fun WorkoutLoggerBody(
                     }
                 }
 
-                // Expandable Pinned Setup, Note & Coaching Explanation (with inline Edit button)
-                val setupChips = activeExercise.pinnedSetup.chips
-                val setupNote = activeExercise.pinnedSetup.note.trim()
-                val setupPeek = setupChips.joinToString(" · ") { "${it.first} ${it.second}" }
+                // The lift's own notes and the coaching cue (with inline Edit button)
+                val setupNote = noteText
                 val cuePeek = activeExercise.coachingCue.trim()
                 val detailsExpanded = uiState.setupChipExpanded || uiState.cueChipExpanded
 
@@ -937,16 +943,14 @@ private fun WorkoutLoggerBody(
                             Icon(
                                 Icons.Filled.PushPin,
                                 contentDescription = null,
-                                tint = if (setupPeek.isNotBlank() || setupNote.isNotBlank()) extended.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (setupNote.isNotBlank()) extended.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
                                 text = when {
-                                    setupPeek.isNotBlank() && cuePeek.isNotBlank() -> "$setupPeek · $cuePeek"
-                                    setupPeek.isNotBlank() -> setupPeek
-                                    cuePeek.isNotBlank() -> cuePeek
                                     setupNote.isNotBlank() -> setupNote
-                                    else -> "Add setup note & cues"
+                                    cuePeek.isNotBlank() -> cuePeek
+                                    else -> "Add a note"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -956,7 +960,7 @@ private fun WorkoutLoggerBody(
                             )
                             Icon(
                                 imageVector = if (detailsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = if (detailsExpanded) "Collapse setup and cues" else "Expand setup and cues",
+                                contentDescription = if (detailsExpanded) "Collapse notes and cues" else "Expand notes and cues",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -968,27 +972,6 @@ private fun WorkoutLoggerBody(
                             exit = shrinkVertically(motion.fastSpatial()) + fadeOut(motion.effects()),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (setupChips.isNotEmpty()) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        setupChips.forEach { (label, value) ->
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            ) {
-                                                Text(
-                                                    text = "$label · $value",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
                                 if (setupNote.isNotBlank()) {
                                     Text(
                                         text = setupNote,
@@ -1011,7 +994,7 @@ private fun WorkoutLoggerBody(
                                 ) {
                                     SlimActionChip(
                                         selected = false,
-                                        onClick = { haptics.tick(); onOpenPinnedSetup() },
+                                        onClick = { haptics.tick(); onOpenNotes() },
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.testTag("workout_setup_edit_button"),
@@ -1022,12 +1005,12 @@ private fun WorkoutLoggerBody(
                                         ) {
                                             Icon(
                                                 Icons.Filled.Edit,
-                                                contentDescription = "Edit setup and note",
+                                                contentDescription = "Edit notes",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(13.dp),
                                             )
                                             Text(
-                                                text = if (setupPeek.isNotBlank() || setupNote.isNotBlank()) "Edit setup & note" else "Add setup & note",
+                                                text = if (setupNote.isNotBlank()) "Edit notes" else "Add a note",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.SemiBold,
@@ -1117,7 +1100,7 @@ private fun WorkoutLoggerBody(
                     }
                     Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
                     Box(modifier = Modifier.width(SetTableMetrics.rirWidth), contentAlignment = Alignment.Center) {
-                        Text("RIR/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${LocalEffortScale.current.label}/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(modifier = Modifier.width(SetTableMetrics.checkGap + SetTableMetrics.checkSlotWidth))
                 }

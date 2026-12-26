@@ -6,6 +6,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.material.icons.filled.SwapHoriz
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.foundation.layout.Arrangement
@@ -160,6 +161,7 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
 /** [keep]: the sets a shorter workout leaves of this lift; null shows all of it. */
 @Composable
 private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
+    val scale = LocalEffortScale.current
     val planned = preview?.lifts?.find { it.slotId == ex.slotId }
     val done = ex.sets.count { it.isLogged }
     Surface(
@@ -176,8 +178,8 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
                     when {
                         keep == 0 -> "Left out today"
                         keep != null && keep < ex.sets.size -> "$keep of ${ex.sets.size} sets"
-                        done > 0 -> "${ex.setSummary} · $done/${ex.sets.size} done"
-                        else -> ex.setSummary + (planned?.rir?.let { if ("RIR" in ex.setSummary) "" else " · $it RIR" } ?: "")
+                        done > 0 -> "${scale.text(ex.setSummary)} · $done/${ex.sets.size} done"
+                        else -> scale.text(ex.setSummary) + (planned?.rir?.let { if ("RIR" in ex.setSummary) "" else " · ${scale.named(it)}" } ?: "")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (done > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

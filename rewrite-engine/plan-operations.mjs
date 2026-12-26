@@ -1596,9 +1596,11 @@ async function programSchemeAttempt(workspace,request,source,{q,option,construct
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_SCHEME_WORKSPACE');
     return envelopeReview(workspace,request,source,next,diff,suffix.map(w=>w.id),{schemeEditRequest:structuredClone(request),recipeUpdated:true});
 }
+// A continuous program (Auto Coach) takes one too: each step passes that
+// program's own checks for a single edit first.
 async function reviewProgramBatch(workspace,request,source){
     const q=request.batchEdits;
-    if(workspace.activeWorkout||source.continuous||source.archivedBlocks?.length||
+    if(workspace.activeWorkout||source.archivedBlocks?.length||
         source.futureBlockIntent||request.targetPolicyVersion!==source.policyVersion||
         Object.keys(request).sort().join(',')!=='batchEdits,catalog,expectedPlanRevision,expectedWorkspaceRevision,operation,sourcePlanId,targetPolicyVersion'||
         !Array.isArray(request.catalog)||!request.catalog.length||!Array.isArray(q)||!int(q.length,2,32))

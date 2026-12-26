@@ -32,6 +32,7 @@ const WHY=Object.freeze({
     ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED:'only accessories can change places',
     PAIRED_ORDER_REQUIRES_PAIR_REVIEW:'this day has paired lifts, so its order is fixed',
     PROGRAM_PRESCRIPTION_UNCHANGED:'already set that way',PROGRAM_REST_UNCHANGED:'already set that way',
+    EXACT_PROGRAM_BATCH_SCOPE_REQUIRED:'this program saves one week at a time',EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED:'after its first block this program sets these itself',
     PROGRAM_EDITOR_SOURCE_CHANGED:'the program changed in the meantime',
     SUPERSET_INCOMPATIBLE_VISITS:'these two can\'t be done back to back (same equipment or muscles)',
     REVIEWED_EXERCISE_ORDER_PAIR_REVIEW_REQUIRED:'this day\'s order was changed by hand; pair before reordering',

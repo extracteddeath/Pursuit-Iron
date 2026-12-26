@@ -16,6 +16,7 @@ import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
+import {reconstructionRows} from './reconstruction-rows.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
@@ -413,6 +414,26 @@ function liveWorkoutView(s){
     return {status:'workout_ready',workoutId:w.workoutId,revision:w.revision,issuedAt:w.issuedAt??null,
         exercises:lifts,next:next?{rowId:next.id,slotId:next.identity?.slotId}:null,
         logged:working.filter(r=>r.status==='performed').length,total:working.length};
+}
+// The engine's review of Refresh, Restart or Duplicate for one plan, as the
+// web asks for it: { review } ready to apply, or { result } to return as is.
+async function reviewReconstructionOf(session,planId,operation){
+    if(!['refresh','restart','duplicate'].includes(operation))return {result:{status:'plan_not_changed',reason:'INVALID_RECONSTRUCTION_OPERATION'}};
+    const sel=await selectPlan(session,planId);
+    if(sel.status!=='plan_selected')return {result:{status:'plan_not_changed',reason:sel.reason}};
+    const s=await session.read();
+    const ask=extra=>session.reviewReconstruction({workspaceRevision:s.workspaceRevision,operation,
+        ...(operation==='refresh'?{}:{calendar:{mode:'flexible'}}),...extra});
+    let r=await ask({});
+    // Auto Coach renewals can't be replayed whole; the web restarts the
+    // original round instead (keeping a saved next-block draft if any).
+    if(operation==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&s.view?.plan?.continuous){
+        const o=await ask({restartScope:'original_round'});
+        r=o?.status==='operation_review'||!s.view?.plan?.futureBlockIntent?o:await ask({restartScope:'original_round_keep_draft'});
+    }
+    if(r?.status==='operation_unchanged')return {result:{status:'plan_unchanged',planId}};
+    if(r?.status!=='operation_review')return {result:{status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'}};
+    return {review:r};
 }
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
@@ -1075,29 +1096,32 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return r.ok?{status:'plan_removed',action,planId:(await session.read())?.selectedPlanId??null}:{status:'plan_not_removed',reason:'REMOVAL_REFUSED',message:r.text};
         },
         undoRemovePlan:async({planId}={})=>{const r=await undoProgramChange(session,planId);return r.ok?{status:'plan_restored',planId}:{status:'plan_not_restored',message:r.text};},
+        // What Refresh, Restart or Duplicate would change, before anything is
+        // applied, as the web's Update the program screen reviews it: the rows
+        // both apps show, and the fingerprint reconstructPlan applies.
+        reviewPlanChange:async({planId,operation}={})=>{
+            const r=await reviewReconstructionOf(session,planId,operation);
+            if(r.result)return r.result;
+            return {status:'plan_change_review',operation,planId,rows:reconstructionRows(r.review),fingerprint:r.review.approvalFingerprint??null};
+        },
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
         // one call: select it, review the reconstruction, accept it. Restart and
         // duplicate make a new plan (planId), which is then selected, as on the
         // web. operationId undoes it while nothing else has changed the plan.
-        reconstructPlan:async({planId,operation}={})=>{
-            if(!['refresh','restart','duplicate'].includes(operation))return {status:'plan_not_changed',reason:'INVALID_RECONSTRUCTION_OPERATION'};
-            const sel=await selectPlan(session,planId);
-            if(sel.status!=='plan_selected')return {status:'plan_not_changed',reason:sel.reason};
-            let s=await session.read();
-            const ask=extra=>session.reviewReconstruction({workspaceRevision:s.workspaceRevision,operation,
-                ...(operation==='refresh'?{}:{calendar:{mode:'flexible'}}),...extra});
-            let r=await ask({});
-            // Auto Coach renewals can't be replayed whole; the web restarts the
-            // original round instead (keeping a saved next-block draft if any).
-            if(operation==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&s.view?.plan?.continuous){
-                const o=await ask({restartScope:'original_round'});
-                r=o?.status==='operation_review'||!s.view?.plan?.futureBlockIntent?o:await ask({restartScope:'original_round_keep_draft'});
+        // fingerprint, from reviewPlanChange, applies only what was reviewed.
+        reconstructPlan:async({planId,operation,fingerprint}={})=>{
+            // With a fingerprint, apply the review the session holds, as the web's
+            // Apply does; anything changed since makes the engine refuse it.
+            let print=fingerprint;
+            if(print==null){
+                const r=await reviewReconstructionOf(session,planId,operation);
+                if(r.result)return r.result;
+                print=r.review.approvalFingerprint;
             }
-            if(r?.status==='operation_unchanged')return {status:'plan_unchanged',planId};
-            if(r?.status!=='operation_review')return {status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'};
-            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:print});
+            if(fingerprint!=null&&a?.status!=='transaction_committed')return {status:'plan_not_changed',reason:'PLAN_CHANGED_SINCE_REVIEW',detail:a?.reason??a?.status??null};
             if(a?.status!=='transaction_committed')return {status:'plan_not_changed',reason:a?.reason??a?.status??'ACCEPT_REFUSED'};
-            s=await session.read();
+            const s=await session.read();
             const made=s.selectedPlanId,undo=await session.readPlanUndo({workspaceRevision:s.workspaceRevision});
             const operationId=undo?.status==='plan_undo_available'?undo.operationId:null;
             return {status:'plan_changed',operation,planId:made,sourcePlanId:planId,operationId};

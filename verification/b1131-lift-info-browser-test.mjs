@@ -73,7 +73,7 @@ try{
     await tap(/^Heavy ramp$/);const heavy=(await sheet()).match(/W\d/g).length;
     await tap(/^Minimal$/);const minimal=(await sheet()).match(/W\d/g).length;
     assert.ok(heavy>minimal,'presets change the ramp '+heavy+' vs '+minimal);
-    await tap(/^About$/);t=await sheet();assert.match(t,/Muscles/);assert.match(t,/Pin a note|Edit pinned note/);
+    await tap(/^About$/);t=await sheet();assert.match(t,/Muscles/);assert.match(t,/Add a note|Edit notes/);
     await close();
     await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
 

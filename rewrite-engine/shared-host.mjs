@@ -14,6 +14,7 @@ import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-lifts-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
@@ -1200,6 +1201,18 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return saveHandProgram(session,draft,reg?.gyms.find(g=>g.id===reg.defaultGymId)?.equipment??[]);
         },
         handProgramDraft:async()=>{const d=handDraftFromPlan((await session.read())?.view?.plan);return d?{status:'hand_draft_ready',draft:d}:{status:'hand_draft_unavailable'};},
+        // Lifts the lifter adds to the selected program themselves
+        // (own-lifts.mjs): kept beside the engine's weeks, joined to their day's
+        // workout when it starts, kept through Refresh, Optimize and copies.
+        // ownLifts: each day with the lifts added to it, and what each week
+        // still to come will ask for. ownLiftOptions: what can be added to a
+        // day (in the gym, not already there). reviewOwnLift: what an add or
+        // remove would do to the day's length, week by week, saving nothing.
+        // saveOwnLift: the same edit, reviewed and saved.
+        ownLifts:()=>ownLiftsOf(session),
+        ownLiftOptions:q=>ownLiftOptionsOf(session,q),
+        reviewOwnLift:edit=>reviewOwnLiftOf(session,edit),
+        saveOwnLift:edit=>saveOwnLiftOf(session,edit),
         handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // The builder's split and Strength lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.

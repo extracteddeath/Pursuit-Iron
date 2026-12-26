@@ -15,7 +15,7 @@ import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst} from './lift-machines.mjs';
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
-import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets} from './program-editor-host.mjs';
+import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-lifts-host.mjs';
@@ -1113,6 +1113,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         moveProgramLift:q=>moveProgramLift(session,q??{}),
         setProgramTargets:q=>setProgramTargets(session,q??{}),
         resetProgramTargets:q=>resetProgramTargets(session,q??{}),
+        programPairOptions:q=>programPairOptions(session,q??{}),
+        pairProgramLifts:q=>pairProgramLifts(session,q??{}),
+        unpairProgramLifts:q=>unpairProgramLifts(session,q??{}),
+        programLiftMoves:q=>programLiftMoves(session,q??{}),
+        changeProgramLifts:q=>changeProgramLifts(session,q??{}),
         // What the engine takes in place of one lift of the next workout, best first.
         // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
         swapOptions:async({slotId}={})=>{

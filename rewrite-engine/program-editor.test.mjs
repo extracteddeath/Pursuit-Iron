@@ -96,3 +96,36 @@ test('an Auto Coach program takes a change over its whole block as one save too'
     const c=await s.read();assert.equal((await s.undoPlanSettings({workspaceRevision:c.workspaceRevision,accepted:true,operationId:r.operationId})).status,'transaction_undone');
     assert.deepEqual(w.plans[0].weeks,before.weeks);
 });
+
+test('a program lift taken out and another put in',{timeout:120000},async()=>{
+    let clock=Date.parse('2026-12-14T15:00:00Z');
+    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock+=200});
+    const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));assert.equal(r.error,undefined,m+' '+r.message);return r.result;};
+    await call('registerHostGym',GYM);
+    assert.equal((await call('createPlanFromDraft',{state:{kind:0,goal:0,exp:1,split:'ulppl',days:5,len:90,mus:{}},adv:{equipment:'full'}})).status,'transaction_committed');
+    const v=await call('programEditor');assert.equal(v.moves,true);
+    // Out, then another in: both over every week of the block.
+    const o=await call('programLiftMoves',{weekId:v.weekId}),out=o.days.flatMap(d=>d.lifts).find(l=>l.remove);
+    assert.equal(o.status,'lift_moves_ready');assert.ok(out);
+    let r=await call('changeProgramLifts',{weekId:v.weekId,...out.remove});
+    assert.equal(r.status,'program_changed',r.why);assert.equal(r.weeks.length,v.weeks.length);
+    for(const w of v.weeks)assert.ok(!(await call('programEditor',{weekId:w.id})).days.some(d=>d.rows.some(x=>x.slotId===out.slotId)));
+    const more=(await call('programLiftMoves',{weekId:v.weekId})).days.find(d=>d.add.length),into=more.add[0];
+    r=await call('changeProgramLifts',{weekId:v.weekId,edit:into.edit,label:into.label,sets:into.sets[0]});
+    assert.equal(r.status,'program_changed',r.why);
+    assert.ok((await call('programEditor')).days.find(d=>d.dayId===more.dayId).rows.some(x=>x.exerciseId===into.exerciseId&&x.sets===into.sets[0]));
+});
+
+test('two lifts paired for the block, then apart again',{timeout:120000},async()=>{
+    const call=await started(),v=await call('programEditor');let r;
+    assert.equal(v.moves,false,'a cycle has more than one block');
+    const at={weekId:v.weekId,dayId:v.days[0].dayId},p=await call('programPairOptions',at);
+    let a=null,b=null;for(const f of p.free){a=f;b=(await call('programPairOptions',{...at,slotId:f.slotId})).with[0];if(b)break;}
+    assert.ok(b);assert.equal(new Set(b.ways.map(x=>x.kind)).size,b.ways.length);
+    r=await call('pairProgramLifts',{...at,slotId:a.slotId,withSlotId:b.slotId,kind:b.ways[0].kind});
+    assert.equal(r.status,'program_changed',r.why);
+    const pair=(await call('programPairOptions',at)).pairs;assert.equal(pair.length,1);
+    assert.deepEqual((await call('programEditor')).days[0].rows.filter(x=>x.pair).map(x=>x.pair).sort(),['A1','A2']);
+    r=await call('unpairProgramLifts',{...at,groupId:pair[0].groupId});
+    assert.equal(r.status,'program_changed',r.why);assert.equal((await call('programPairOptions',at)).pairs.length,0);
+});

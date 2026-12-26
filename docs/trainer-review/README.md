@@ -2,6 +2,8 @@
 
 Use these references with the existing requirements and acceptance register. They are proposals for review. No execution results, training histories or app changes are included. See #1343 for ownership and #1336 for integration evidence.
 
+[Phase 4.31 developer handoff and Phase 5 scope](adoption-review.md#phase-431--consolidated-acceptance-and-developer-handoff) · [Acceptance rows A01–A07](adoption-checks.csv)
+
 ## Start with one round trip
 
 1. Save three disposable drafts with the same 84-minute session. The 60–90 range and custom 90 both fit with 360 seconds spare. Custom 75 exceeds its limit by 540 seconds. Reopen all three with distinct selection identities. Preserve legacy numeric values of uncertain origin. Compare seconds before rounding. Never infer 75 from the midpoint.

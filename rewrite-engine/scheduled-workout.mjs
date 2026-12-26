@@ -2086,7 +2086,9 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         const ex=byId.get(m.exerciseId),customCatalog=custom.find(x=>x.entry.id===m.exerciseId);
         if(m.exerciseId.startsWith('custom:')&&!customCatalog)continue;
         const excluded=policy?.excludedExerciseIds??[];
-        if(!ex||!ex.flags||ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||!outsidePlan&&families.has(ex.movementFamily)||
+        // Outside the plan, a barbell lift can be added too: it's the lifter's
+        // extra work, logged as done, and the plan's barbell limits don't apply.
+        if(!ex||!ex.flags||!outsidePlan&&ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||!outsidePlan&&families.has(ex.movementFamily)||
             excluded.includes(ex.id)||customCatalog&&excluded.includes(customCatalog.definition.baseExerciseId)||!supports(ex,allowed)||!supports(ex,gym.equipment))continue;
         const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
         const p=visitPrescription(ex,role,week.phase,week.weekInBlock,plan.weeks.filter(w=>w.blockId===week.blockId).length)??
@@ -2094,9 +2096,10 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         if(!p)continue;
         for(const v of m.variants.filter(v=>v.active)){
             const raw=gym.stocks.find(s=>s.id===v.stockId)?.inventory,stock=resolveLoadInventory(raw);
-            if(stock.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
+            const loads=stock.loads.filter(n=>n>0);
+            if(stock.status!=='inventory_ready'||!loads.length)continue;
             for(const attachmentId of v.attachments)options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
-                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:stock.loads.filter(n=>n>0).map(n=>n/100),role,
+                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:loads.map(n=>n/100),role,
                 reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,...(customCatalog?{customCatalog}: {})});
         }
     }

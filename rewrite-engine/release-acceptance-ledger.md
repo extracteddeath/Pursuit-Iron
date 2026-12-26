@@ -480,3 +480,8 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 - A full-body peak's speed primer day is titled "Speed primer (optional)", as the owner's SekuFit plan has it ("or full rest"); it can be skipped from the schedule like any day. Prescriptions are unchanged.
 - The owner kept the strength block at its 80 sets (against the plan's 76) as long as workout lengths, overall volume and balance hold; hypertrophy keeps its 111-set start, since a lower builder start broke the advanced high-volume lat floor and a saved program's rest reconstruction.
 - Status changes: none. Totals stay 64 standard, 5 constrained, 1 unresolved (full_body:3:40, same refusal hash). Prescription hashes of cases with a speed day changed for the session title; the strict gate is unchanged.
+
+## Triceps-run baseline re-freeze (2026-12-26)
+
+- The owner reported a ULPPL program training triceps three days in a row. The "triceps on lower days" option placed triceps isolation on the lower day between Upper and Push. With five or more days a week a lower day now takes triceps only where that doesn't make three triceps days running (automatic-intent.mjs); the triceps sets move to other days.
+- Status changes: none. 19 prescription hashes re-frozen (ulppl:5 ×5, pplul:5 ×4, upper_lower:6 ×5, upper_lower:5 ×5), all generated with no recorded issues or violations. Totals stay 64 standard, 5 constrained, 1 unresolved.

@@ -2648,8 +2648,11 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         const candidate=review.candidates?.find(c=>c.exerciseId===q.exerciseId);
         if(review.status!=='swap_review_ready'||!candidate||candidate.history.status==='discomfort_review')
             return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',review);
-        if(defs.get(q.exerciseId)?.setupCost>defs.get(row.exerciseId)?.setupCost)
-            return fail('SWAP_SETUP_ALLOWANCE_REVIEW_REQUIRED',old.id);
+        // A lift that takes longer to set up, or one arm at a time, gets the
+        // time for it; the week's audit below checks the day still fits.
+        const fromDef=defs.get(row.exerciseId),toDef=defs.get(q.exerciseId);
+        const setupScale=toDef?.setupCost>fromDef?.setupCost&&fromDef.setupCost>0?toDef.setupCost/fromDef.setupCost:1;
+        const timeScale=toDef?.flags?.unilateral&&!fromDef?.flags?.unilateral?2:1;
         const before=auditFixedSwapWeek(old,catalog);
         // Recompute source evidence too; stale/incomplete audit provenance
         // cannot authorize a new movement. Sort ledgers by stable identity.
@@ -2658,11 +2661,14 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
             return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
         const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
         changed.exerciseId=q.exerciseId;
+        if(setupScale>1)changed.setupSeconds=Math.min(7200,Math.ceil(changed.setupSeconds*setupScale));
+        if(timeScale>1)changed.activeSeconds=Math.min(600,changed.activeSeconds*timeScale);
         const after=auditFixedSwapWeek(w,catalog);
         if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
-        const priorLedger=new Map(before.ledgers.map(t=>[t.id,t.actual]));
-        if(after.workingSets!==before.workingSets||after.ledgers.some(t=>!t.id.startsWith('fatigue.')&&t.actual!==priorLedger.get(t.id))||
-            contraction(old,w,defs,true))return fail('AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW',old.id);
+        // Weekly sets stay the same and no muscle loses direct sets. Other
+        // credits may move within the week's audited ranges (the audit above
+        // passed); the review shows each weekly change before it's accepted.
+        if(after.workingSets!==before.workingSets||contraction(old,w,defs,false))return fail('AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW',old.id);
         const evidence={status:'swap_review_ready',reviews:[review]};
         const conflict=checkProtection(old,w,q,evidence);
         if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});

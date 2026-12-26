@@ -581,56 +581,96 @@ private fun WeekSelectorRow(
     val haptics = rememberPursuitHaptics()
     // Up to eight weeks share the width; a longer program scrolls.
     val scrolls = weekCount > 8
+    // The engine's blocks over their weeks: each block's name sits above the
+    // weeks it holds (web: the same bands over the week chips).
+    val blocks = weeks.planBlocks().ifEmpty { listOf(PlanBlock(0, "", 1, weekCount, false)) }
     Row(
         modifier = Modifier.fillMaxWidth().then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        (1..weekCount).forEach { week ->
-            val selected = week == selectedWeek
-            Surface(
-                onClick = {
-                    haptics.tick()
-                    onSelectWeek(week)
-                },
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-                modifier = (if (scrolls) Modifier.width(48.dp) else Modifier.weight(1f))
-                    .minimumInteractiveComponentSize()
-                    .testTag("plan_week_$week"),
+        blocks.forEach { block ->
+            val span = block.toWeek - block.fromWeek + 1
+            Column(
+                modifier = if (scrolls) Modifier else Modifier.weight(span.toFloat()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                if (block.title.isNotEmpty()) {
                     Text(
-                        text = "W$week",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        text = if (span == 1 && block.n > 1) block.title else "Block ${block.n} · ${block.title}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (block.current) FontWeight.Bold else FontWeight.Medium,
+                        color = if (block.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("plan_block_${block.n}"),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        // One dot per training day, filled once it's done.
-                        weeks.getOrNull(week - 1)?.days.orEmpty().map { it.done }.sortedDescending().forEach { filled ->
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            selected && filled -> MaterialTheme.colorScheme.onPrimary
-                                            selected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.4f)
-                                            filled -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.outline
-                                        },
-                                    ),
+                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (block.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                }
+                Row(modifier = if (scrolls) Modifier else Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (block.fromWeek..block.toWeek).forEach { week ->
+                    val selected = week == selectedWeek
+                    Surface(
+                        onClick = {
+                            haptics.tick()
+                            onSelectWeek(week)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                        modifier = (if (scrolls) Modifier.width(48.dp) else Modifier.weight(1f))
+                            .minimumInteractiveComponentSize()
+                            .testTag("plan_week_$week"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "W$week",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                // One dot per training day, filled once it's done.
+                                weeks.getOrNull(week - 1)?.days.orEmpty().map { it.done }.sortedDescending().forEach { filled ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    selected && filled -> MaterialTheme.colorScheme.onPrimary
+                                                    selected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.4f)
+                                                    filled -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.outline
+                                                },
+                                            ),
+                                    )
+                                }
+                            }
                         }
+                    }
                     }
                 }
             }
         }
     }
+}
+
+/** A block of the engine's weeks: its number, title (the phase), first and last week, and whether it holds the current week. */
+internal data class PlanBlock(val n: Int, val title: String, val fromWeek: Int, val toWeek: Int, val current: Boolean)
+
+/** The engine's weeks grouped into their blocks, in order (shared-host planWeeks' blockId and phase). */
+internal fun List<PlanWeek>.planBlocks(): List<PlanBlock> {
+    val out = mutableListOf<PlanBlock>()
+    forEach { w ->
+        val last = out.lastOrNull()
+        val same = last != null && w.blockId != null && w.blockId == this[last.toWeek - 1].blockId
+        if (same) out[out.lastIndex] = last!!.copy(toWeek = w.week, current = last.current || w.current)
+        else out += PlanBlock(out.size + 1, if (w.phase == "Recovery") "Deload" else w.phase, w.week, w.week, w.current)
+    }
+    return out
 }
 
 @Composable

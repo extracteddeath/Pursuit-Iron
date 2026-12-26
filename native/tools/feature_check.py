@@ -71,7 +71,7 @@ tap(TABS['progress'])
 tap('Volume', settle=8)
 shot('muscle-map')
 expect('the muscle map', 'Muscle map', r'Planned · week 1', 'Done since Monday', 'Front of the body', 'Lats', 'Upper back')
-if any(text == 'Back' for _, text in seen()):
+if any(text.startswith('Back, ') for _, text in seen()):
     problems.append('a plain Back on the muscle map')
 body = next((n for n, _ in seen() if n.get('resource-id', '').endswith('muscle_map_front')), None)
 if body is None:
@@ -134,7 +134,7 @@ if tap('#photo_take', settle=8):
     for _ in range(4):
         if not press(r'(?i)^(while using the app|next|allow|got it)$', wait=2):
             break
-    if press(r'shutter_button|(?i)^shutter$', wait=8, settle=5) and press(r'done_button|(?i)^(done|ok)$', wait=8, settle=5):
+    if press(r'(?i)shutter_button|^shutter$', wait=8, settle=5) and press(r'(?i)done_button|^(done|ok)$', wait=8, settle=5):
         shot('photo-taken')
         expect('the camera\'s picture', '2 check-ins')
     else:
@@ -248,7 +248,7 @@ tap(TABS['progress'])
 tap('Volume', settle=8)
 tap('Done since Monday', settle=3)
 shot('muscle-map-done')
-expect('the set just logged', r'1( set)?\b')
+expect('the set just logged', r'Chest, [1-9][\d.]* of [\d.]+ sets')
 
 # The same lift again: its note was for one session, and that session is over once this one is.
 tap(TABS['plan'])

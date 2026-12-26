@@ -8,6 +8,7 @@
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {exerciseName} from '../models/today.mjs';
+import {reconstructionRows} from '../../rewrite-engine/reconstruction-rows.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -70,14 +71,8 @@ export class OptimizeRefreshAdapter extends Adapter{
         const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
         this.setState({s:0,done:null,toast:/undone/.test(r?.status??'')?'Undone':'Can’t undo · '+words(r?.reason)});
     }
-    rows(r){
-        const diff=r?.proposal?.diff??[];if(!diff.length)return [];
-        const sum=(f)=>diff.reduce((n,d)=>n+f(d),0);
-        const out=[{k:'Working sets',v:sum(d=>d.previousSets)+' → '+sum(d=>d.proposedSets)+' over '+diff.length+' week'+(diff.length===1?'':'s')}];
-        const m=new Map();for(const d of diff)for(const x of d.doseComparison?.ledger??[])if(x.id.startsWith('direct.')){const o=m.get(x.id)??{b:0,a:0};o.b+=x.before;o.a+=x.after;m.set(x.id,o);}
-        const ch=[...m].filter(([,o])=>o.b!==o.a).map(([id,o])=>({k:cap(words(id.slice(7))),v:o.b/1000/diff.length+' → '+o.a/1000/diff.length+' sets / week'}));
-        return [...out,...(ch.length?ch.slice(0,8):[{k:'Muscles',v:'same sets per muscle'}])];
-    }
+    // The same rows Android shows (shared host reviewPlanChange).
+    rows(r){return reconstructionRows(r).map(x=>({k:x.label,v:x.value}));}
     renderVals(){
         const S=this.state,set=o=>this.setState(o),p=this.screen.view?.plan,lib=this.screen.library?.find(x=>x.id===this.screen.selectedPlanId);
         const name=lib?.name??p?.name??'This program';

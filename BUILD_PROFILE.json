@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1166-rd0d1f8fbc80554f8",
-  "uiMilestone": "Build 1166 · A dumbbell-only plan keeps one lineup per block"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1167-r1483c9318d12204d",
+  "uiMilestone": "Build 1167 · Refresh and Restart show any sets they remove, for your approval"
 }

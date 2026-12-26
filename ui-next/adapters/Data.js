@@ -3,12 +3,15 @@
 // workspace after a saved safety copy; there is no in-place merge or undo).
 // CSV export uses the engine's complete revision-bound, formula-safe packet.
 // "Check my programs" runs readProgramIntegrity (read-only; never repairs).
-// CSV import (ba7e0b32) adds the app's own export as reference-only history after
-// a reviewed preview (never coaching receipts). Engine channels have no API yet.
+// CSV import adds workouts from this app's export or another app's as
+// reference-only history after a preview (never coaching receipts). Engine channels have no API yet.
+import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {Sheet} from '../kit.js';
+import {readHistoryFile,importHistoryFile} from '../../rewrite-engine/history-file.mjs';
 
-const CSV_WHY={CSV_EXPORT_HEADER_REQUIRED:'Only CSV files exported from Pursuit can be imported.',CSV_COLUMN_COUNT:'This file’s columns don’t match a Pursuit export.',
-    CSV_INVALID_SET:'A row in this file isn’t a valid set.',CSV_SIZE_LIMIT:'That file is larger than 8 MB.',CSV_IMPORT_VIEW_STALE_OR_ACTIVE:'Finish your workout before importing.'};
+const plural=(n,what)=>n.toLocaleString('en-US')+' '+what+(n===1?'':'s');
+
 const CHECK={workspace:'Your saved data',plan_structure:'Program structure',construction_recipe:'How the program was built',finished_workouts:'Logged workouts',
     active_workout:'Workout in progress',calendar:'Calendar links',unlinked_history:'Older history',discovered_bases:'Training maxes found in workouts'};
 const MEAN={pass:['var(--p)','checks out'],review_required:['var(--err)','needs a look'],not_available:['var(--ol)','can’t be checked (older data)']};
@@ -50,30 +53,47 @@ export class DataAdapter extends Adapter{
         const r=await this.fetch(rev=>this.session.readProgramIntegrity({workspaceRevision:rev}));
         this.setState({test:r?.status==='program_integrity_ready'?{r}:{err:r?.reason}});
     }
+    // Workouts from this app's own CSV, Hevy, Strong or another app
+    // (rewrite-engine/history-file.mjs, as Android imports them): what the file
+    // holds shows first, and nothing is added before the lifter's yes.
     pickCsv(){
         if(!this.alive||this.busy||this.state.busyCsv)return;
         const generation=++this.csvGeneration;
-        this.session.invalidateCsvHistoryReview?.();this.setState({csvRev:null});
-        const i=document.createElement('input');i.type='file';i.accept='.csv,text/csv';
+        const i=document.createElement('input');i.type='file';i.accept='.csv,.txt,text/csv,text/plain';
         i.onchange=async()=>{const f=i.files?.[0];if(!f||!this.alive||generation!==this.csvGeneration)return;
             if(f.size>8*1024*1024){this.setState({toast:'That file is larger than 8 MB'});return;}
-            let text;try{text=await f.text();}catch{if(this.alive&&generation===this.csvGeneration)this.setState({toast:'Could not read that CSV file.'});return;}
-            if(!this.alive||generation!==this.csvGeneration)return;
-            const r=await this.run(()=>this.session.reviewCsvHistoryImport({workspaceRevision:this.screen.workspaceRevision,csv:text}),{refresh:false});
-            if(!this.alive||generation!==this.csvGeneration)return;
-            if(r?.status==='csv_history_import_review')this.setState({csvRev:{r,text,name:f.name},toast:''});
-            else if(r?.status==='csv_history_import_unchanged')this.setState({csvRev:null,toast:'Nothing new: every set in '+f.name+' is already here'});
-            else this.setState({csvRev:null,toast:CSV_WHY[r?.reason]??('Can’t import this file · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '))});};
+            let text;try{text=await f.text();}catch{if(this.alive&&generation===this.csvGeneration)this.setState({toast:'Could not read that file.'});return;}
+            if(this.alive&&generation===this.csvGeneration)await this.readFile({text,unit:null});};
         i.click();
     }
-    async acceptCsv(){const R=this.state.csvRev;if(!R||!this.alive||this.busy)return;
-        if(R.r.proposal.workspaceRevision!==this.screen.workspaceRevision){this.session.invalidateCsvHistoryReview?.();this.setState({csvRev:null,toast:'Data changed. Choose the CSV again to review.'});return;}
-        const a=await this.run(()=>this.session.acceptCsvHistoryImport({workspaceRevision:this.screen.workspaceRevision,csv:R.text,fingerprint:R.r.approvalFingerprint,accepted:true}));
+    async readFile({text,unit}){
+        const generation=this.csvGeneration;
+        const r=await this.run(()=>this.fetch(()=>readHistoryFile(this.session,{text,unit})),{refresh:false});
+        if(!this.alive||generation!==this.csvGeneration)return;
+        if(r?.reason==='UNIT_REQUIRED'||r?.status==='history_file_ready'&&r.workouts)this.setState({importing:{r,text,unit},toast:''});
+        else this.setState({importing:null,toast:r?.status==='history_file_ready'?'Every workout in this file is already in your history.':r?.message??'This file can’t be imported.'});
+    }
+    async addFile(){
+        const I=this.state.importing;if(!I||!this.alive||this.busy)return;
+        const a=await this.run(()=>this.fetch(()=>importHistoryFile(this.session,{text:I.text,unit:I.unit,fingerprint:I.r.fingerprint})));
         if(!this.alive)return;
-        this.setState({csvRev:null,toast:a?.status==='csv_history_import_committed'?'Imported '+a.summary.newRows+' sets as reference history':'Not imported · '+String(a?.reason??'').toLowerCase().replace(/_/g,' ')});
+        this.setState({importing:null,toast:a?.status==='history_file_imported'?'Added '+plural(a.workouts,'workout')+' from '+a.label+' to your history':a?.message??'Not imported. Try again.'});
         await this.load();
     }
-    unmount(){this.alive=false;this.csvGeneration++;this.session.invalidateCsvHistoryReview?.();if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,csvRev:null,busyCsv:false};}
+    overlay(){
+        const I=this.state.importing;if(!I)return null;
+        const r=I.r,close=()=>this.setState({importing:null}),btn=(label,onClick,kind)=>h('button',{type:'button',className:'nx-btn','data-kind':kind,'data-full':kind?undefined:'',disabled:this.busy,onClick},label);
+        if(r.reason==='UNIT_REQUIRED')return h(Sheet,{title:'Pounds or kilograms?',onClose:close},h('div',{className:'hint'},r.label+'’s file doesn’t say which unit the weights are in.'),
+            h('div',{className:'nx-pacts'},btn('Kilograms',()=>void this.readFile({text:I.text,unit:'kg'}),'tonal'),btn('Pounds',()=>void this.readFile({text:I.text,unit:'lb'}),'tonal')));
+        const day=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+        return h(Sheet,{title:'Add '+plural(r.workouts,'workout')+'?',onClose:close},
+            h('div',null,'From '+r.label+': '+plural(r.sets,'set')+(r.from?', '+day(r.from)+(r.to===r.from?'':' to '+day(r.to)):'')+'.'),
+            r.known>0&&h('div',null,plural(r.known,'workout')+' already in your history '+(r.known===1?'stays as it is.':'stay as they are.')),
+            r.skipped>0&&h('div',null,plural(r.skipped,'row')+' without a weight and reps, like cardio, '+(r.skipped===1?'is':'are')+' left out.'),
+            h('div',{className:'hint'},'They show in History under Imported. Your program’s weights still come only from sets you log here.'),
+            h('div',{className:'nx-pacts'},btn('Cancel',close,'out'),btn('Add',()=>void this.addFile())));
+    }
+    unmount(){this.alive=false;this.csvGeneration++;if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,importing:null,busyCsv:false};}
     testVals(T){
         if(!T)return {testSub:'Reads your programs and workouts. Changes nothing.',testCta:'Run',testRows:[]};
         if(T.busy)return {testSub:'Checking…',testCta:'',testRows:[]};
@@ -89,8 +109,8 @@ export class DataAdapter extends Adapter{
             bkTitle:'Encrypted backup',bkCta:'Back up now',backup:()=>this.ctx.go('BackupRestore',{tab:'backup'}),
             bkSub:c?[c.workouts+' workout'+(c.workouts===1?'':'s'),c.plans+' program'+(c.plans===1?'':'s'),c.gyms+' gym'+(c.gyms===1?'':'s'),'injury journal · settings. Encrypted with your passphrase.'].join(' · '):'Encrypted with your passphrase.',
             openRestore:()=>this.ctx.go('BackupRestore',{tab:'restore'}),restoreOpen:false,restored:false,doRestore:()=>{},undoRestore:()=>{},
-            csv:()=>void this.csv(),csvIn:()=>S.csvRev?void this.acceptCsv():this.pickCsv(),
-            csvInSub:S.csvRev?S.csvRev.r.proposal.summary.newRows+' new sets from '+S.csvRev.r.proposal.summary.newWorkouts+' workouts in '+S.csvRev.name+' · tap again to add as reference history (doesn’t change coaching)':'Pursuit CSV exports · preview before anything is added',share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
+            csv:()=>void this.csv(),csvIn:()=>this.pickCsv(),
+            csvInSub:'From Hevy, Strong, Boostcamp or this app · you see what’s in the file first',share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
             engTitle:'Pursuit training engine',engSub:'Stable · plans, progression and history run on this device',engPending:false,
             ...this.testVals(S.test),runTest:()=>void this.check(),
             deadOn:!!S.toast,deadMsg:S.toast,deadHide:()=>set({toast:''})

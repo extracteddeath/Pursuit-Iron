@@ -4,7 +4,9 @@
 // readHistory, machine variants from the gym registry. Favourite uses
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
+import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
@@ -127,6 +129,7 @@ export class ExercisesAdapter extends Adapter{
             availTxt:gyms.filter(g=>g.active&&g.movements?.some(m=>m.exerciseId===selEx?.id&&m.variants.some(v=>v.active))).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',
             favOn:isFav?'true':'false',favFill:isFav?'currentColor':'none',favFg:isFav?'var(--p)':'var(--os)',flipFav:()=>void flipFav(),
             tabs:['Overview','History','Alternatives'].map((t,i)=>({t,on:st.tab===i?'true':'false',fg:st.tab===i?'var(--p)':'var(--osv)',op:st.tab===i?1:0,go:()=>this.setState({tab:i})})),
+            extras:selEx?h(LiftExtras,{adapter:this,exerciseId:selEx.id}):null,
             tOver:st.tab===0,tHist:st.tab===1,tAlt:st.tab===2,
             gain:series.length>1?((series.at(-1)-series[0]>=0?'+':'−')+Math.abs(Math.round(series.at(-1)-series[0]))+' '+unit+' over '+series.length+' sessions'):'Not enough sessions yet',
             pts:pts.join(' '),area:pts.length?'M'+pts.join(' L')+' L410,135 L10,135 Z':'',

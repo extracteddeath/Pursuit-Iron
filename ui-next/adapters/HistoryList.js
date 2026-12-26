@@ -4,10 +4,11 @@
 // historyPlans / historyExercises); search matches exercise and program names;
 // "This month" and "With PRs" narrow the loaded page. Calendar view marks
 // training days of a month (from/to filter). Rows open Session.
-// "Imported" shows CSV reference history (readCsvHistoryImports): grouped per
-// imported workout, labelled reference-only; it never feeds coaching.
+// "Imported" shows workouts from another app's file (rewrite-engine/history-file.mjs,
+// as Android lists them), labelled reference-only; they never feed coaching.
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
+import {importedWorkouts} from '../../rewrite-engine/history-file.mjs';
 
 const WD=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short'});
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -33,13 +34,8 @@ export class HistoryListAdapter extends Adapter{
         await this.loadRemovals();void this.load(true);
     }
     async loadImports(){
-        if(!this.session.readCsvHistoryImports)return;
-        const rows=[];
-        for(let off=0;off<50000;off+=100){
-            const r=await this.fetch(rev=>this.session.readCsvHistoryImports({workspaceRevision:rev,offset:off,limit:100}));
-            if(r?.status!=='csv_reference_history_ready')break;rows.push(...r.rows);if(!r.hasMore)break;}
-        const by=new Map();for(const r of rows){const g=by.get(r.workout)??{date:r.date,program:r.program,ex:new Set(),sets:0};g.ex.add(r.exercise);if(r.status==='performed'&&r.kind==='working')g.sets++;by.set(r.workout,g);}
-        this.imports=[...by.values()].sort((a,b)=>a.date<b.date?1:-1);this.forceUpdate();
+        const r=await this.fetch(()=>importedWorkouts(this.session));
+        this.imports=r?.workouts??[];this.forceUpdate();
     }
     filter(){const S=this.state,f={};
         if(S.plan)f.planId=S.plan;if(S.ex)f.exerciseId=S.ex;
@@ -101,9 +97,9 @@ export class HistoryListAdapter extends Adapter{
             q:S.q,setQ:e=>{const v=e.target.value;this.setState({q:v});},
             chips:hit&&!S.ex?[chip('Only '+exerciseName(scr,hit),false,()=>set({ex:hit,q:''},true)),...chips]:chips,
             isCal:S.view===1,monthTxt:first.toLocaleDateString('en-US',{month:'long',year:'numeric'}),cal,prevM:()=>shift(-1),nextM:()=>shift(1),
-            groups:S.imp?(()=>{const q=S.q.trim().toLowerCase(),gs=[];for(const g of imp){if(q&&!(g.program+' '+[...g.ex].join(' ')).toLowerCase().includes(q))continue;
+            groups:S.imp?(()=>{const q=S.q.trim().toLowerCase(),gs=[];for(const g of imp){const names=g.lifts.map(x=>x.name);if(q&&!(g.title+' '+g.source+' '+names.join(' ')).toLowerCase().includes(q))continue;
                 const t=new Date(g.date+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'});const T='Imported · '+t;let G=gs.at(-1);if(!G||G.t!==T){G={t:T,rows:[]};gs.push(G);}
-                G.rows.push({n:new Date(g.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',day:'numeric'})+' · '+g.program,d:g.sets+' sets · '+[...g.ex].slice(0,3).join(', ')+(g.ex.size>3?' +'+(g.ex.size-3):'')+' · reference only',href:'HistoryList.dc.html'});}return gs;})():S.view===1&&!S.day?[]:groups,
+                G.rows.push({n:new Date(g.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',day:'numeric'})+' · '+g.title,d:g.text+' · '+names.slice(0,3).join(', ')+(names.length>3?' +'+(names.length-3):'')+' · '+g.source+', reference only',href:'HistoryList.dc.html'});}return gs;})():S.view===1&&!S.day?[]:groups,
             empty:this.meta&&!rows.length&&(S.view===0||S.day),emptyTxt:S.view===1?'Nothing logged that day.':'Try a different word or clear filters.',
             clear:()=>set({q:'',plan:'',ex:'',month:false,prs:false,day:null},true),
             hasOlder:this.more&&S.view===0,older:()=>void this.load(false),

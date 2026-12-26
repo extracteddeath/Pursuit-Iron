@@ -13,6 +13,9 @@ import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
+import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst} from './lift-machines.mjs';
+import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
+import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-lifts-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
@@ -234,16 +237,10 @@ async function registerHostGym(session,g){
     const s=await session.read();
     const dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});
     if(dash?.status!=='gym_registry_ready')return {status:'gym_not_registered',reason:dash?.reason??'GYM_REGISTRY_UNAVAILABLE'};
-    const gym=withCustomMovements(hostGymDraft(g),customs),reg=dash.registry;
-    const gyms=[...reg.gyms.filter(x=>x.id!==gym.id),gym];
-    const prior=reg.gyms.find(x=>x.id===gym.id);
-    // Keep every identity the gym already registered: a stock or movement
-    // the new equipment no longer covers stays, switched off, never dropped.
-    if(prior){
-        for(const st of prior.stocks)if(!gym.stocks.some(x=>x.id===st.id))gym.stocks.push(st);
-        for(const m of prior.movements)if(!gym.movements.some(x=>x.exerciseId===m.exerciseId))
-            gym.movements.push({...m,defaultId:null,variants:m.variants.map(v=>({...v,active:false}))});
-    }
+    const reg=dash.registry,draft=withCustomMovements(hostGymDraft(g),customs),prior=reg.gyms.find(x=>x.id===draft.id);
+    // Every machine and stock the gym already registered stays known, and the
+    // lifter's own machines stay in use (lift-machines.mjs).
+    const gym=keepMachines(draft,prior),gyms=[...reg.gyms.filter(x=>x.id!==gym.id),gym];
     if(prior&&JSON.stringify(prior)===JSON.stringify(gym)&&reg.defaultGymId===gym.id)return {status:'gym_registered',gymId:gym.id,unchanged:true,movements:gym.movements.length};
     const rv=await session.reviewGymChange({workspaceRevision:s.workspaceRevision,registryRevision:reg.revision,gyms,defaultGymId:gym.id});
     if(rv?.status!=='gym_registry_review')return {status:'gym_not_registered',reason:rv?.reason??'GYM_REVIEW_REFUSED',detail:rv?.detail??null};
@@ -326,7 +323,7 @@ async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
     const at={workspaceRevision:s.workspaceRevision,workoutRevision:liveView(s).activeWorkout.revision};
     const o=await session.readLiveSubstitutionOptions({...at,sourceSlotId});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
-    const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads.includes(sets[0].load)));
+    const option=(await usedMachineFirst(session,o?.options)).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads.includes(sets[0].load)));
     if(!option)return {reason:o?.status==='live_substitution_options_ready'?'SWAP_NOT_OFFERED':o?.reason??'SWAP_REFUSED'};
     const choice={sourceSlotId,exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,load:sets[0].load,
         ...(option.requiresManualInventory?{manualInventory:{kind:'exact',unit:option.unit,loads}}:{})};
@@ -348,7 +345,7 @@ async function addOnce(session,s,{exerciseId,sets},outsidePlan){
     const at={workspaceRevision:s.workspaceRevision,workoutRevision:liveView(s).activeWorkout.revision};
     const o=await session.readLiveAdditionOptions({...at,...(outsidePlan?{outsidePlan:true}:{})});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
-    const option=(o?.options??[]).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
+    const option=(await usedMachineFirst(session,o?.options)).find(x=>x.exerciseId===exerciseId&&(x.requiresManualInventory?loads.length&&x.unit==='lb':x.loads?.includes(sets[0].load)));
     if(!option)return {reason:o?.status==='live_addition_options_ready'?'ADDITION_NOT_OFFERED':o?.reason??'ADDITION_REFUSED'};
     const rir=Number.isSafeInteger(sets[0].rir)?sets[0].rir:option.rir??2;
     const choice={exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,
@@ -449,7 +446,9 @@ async function liftNoteChange(session,exerciseId,noteId,change){
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
     loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
-    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{})}));
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{}),
+    // A bodyweight lift outside the plan: zero added load, and the gear the gym doesn't list.
+    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.
@@ -1053,6 +1052,25 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return {status:'progression_ready',slotId,note:m.methodNote,methods:m.methods.map(({id,t,d,r,active,editable})=>({id,title:t,summary:d,rule:r,active,editable})),
                 schemes:m.schemes.map(({key,title,short,summary,basis,span,why,active,weeks})=>({key,title,short,summary,basis,span,why,active,rows:previewRows(weeks[0])}))};
         },
+        // A lift's machines, each with its own weights and records, and the one
+        // its next workout uses (lift-machines.mjs). A new or picked machine is
+        // used from the next workout; during one, useLiftMachine moves the sets
+        // still to do and may answer NEEDS_WEIGHT until load gives a first weight.
+        liftMachines:q=>liftMachinesOf(session,q),
+        saveLiftMachine:q=>saveLiftMachine(session,newId,q),
+        useLiftMachine:q=>useLiftMachine(session,q),
+        removeLiftMachine:q=>removeLiftMachine(session,q),
+        // The one-rep max the lifter is working towards on a lift, and how far
+        // along they are (lift-goal.mjs). It never changes a planned weight.
+        liftGoal:q=>liftGoalOf(session,q),
+        saveLiftGoal:q=>saveLiftGoal(session,q),
+        liftGoals:()=>liftGoalsOf(session),
+        // Workouts from another app's export (Hevy, Strong and others,
+        // history-file.mjs): what a file holds, adding it, and what was added.
+        // Reference only: they show in history and never steer a weight.
+        readHistoryFile:q=>readHistoryFile(session,q),
+        importHistoryFile:q=>importHistoryFile(session,q),
+        importedWorkouts:()=>importedWorkouts(session),
         // Changes it for the weeks still to come, reviewed and accepted in one
         // call: the host's button is the lifter's acceptance. A week the engine
         // won't change stays as planned, as in the web's sheet.
@@ -1317,7 +1335,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(!gym)return {status:'workout_not_started',reason:'LIFT_NOT_OFFERED',
                     exerciseId:list.find(l=>!d.options.some(o=>o.exerciseId===l.exerciseId))?.exerciseId??null};
                 const int=(x,lo,hi,dflt)=>Number.isSafeInteger(x)&&x>=lo&&x<=hi?x:dflt;
-                args={choices:list.map(l=>{const o=d.options.find(x=>x.gymId===gym&&x.exerciseId===l.exerciseId);
+                const options=await usedMachineFirst(session,d.options);
+                args={choices:list.map(l=>{const o=options.find(x=>x.gymId===gym&&x.exerciseId===l.exerciseId);
                     return {exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,
                         targets:Array.from({length:int(l.sets,1,10,3)},()=>({load:null,reps:int(l.reps,1,100,10),rir:int(l.rir,0,10,2),restSeconds:int(l.restSeconds,0,600,90),unit:o.unit}))};})};
             }
@@ -1504,6 +1523,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await session.acceptWorkoutAdvice({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,kind,adviceId,accepted:true});
             if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
             return liveWithRest(session,await session.read());
+        },
+        // The note on a whole finished workout (finishWorkout's note), read, or
+        // saved as text; empty takes it off. One note per workout, as the web's
+        // Session page shows it.
+        workoutNote:async({workoutId}={})=>{
+            const s=await session.read(),r=await session.readWorkoutNotes({workspaceRevision:s?.workspaceRevision,workoutId});
+            return r?.status==='workout_notes_ready'?{status:'workout_note_ready',workoutId,text:r.notes[0]?.text??''}:{status:'workout_note_unavailable',reason:r?.reason??'NOTES_UNAVAILABLE'};
+        },
+        saveWorkoutNote:async({workoutId,text=''}={})=>{
+            const t=String(text??'').trim(),s=await session.read(),at={workspaceRevision:s?.workspaceRevision,workoutId},r=await session.readWorkoutNotes(at);
+            if(r?.status!=='workout_notes_ready')return {status:'workout_note_not_saved',reason:r?.reason??'NOTES_UNAVAILABLE'};
+            const old=r.notes[0]??null;
+            if(t===(old?.text??''))return {status:'workout_note_ready',workoutId,text:t};
+            const a=await session.saveWorkoutNote({...at,...(old?{noteId:old.id,noteRevision:old.revision}:{}),...(t?{action:'save',text:t}:{action:'delete'})});
+            return a?.dashboard?{status:'workout_note_ready',workoutId,text:a.dashboard.notes[0]?.text??''}:{status:'workout_note_not_saved',reason:a?.reason??a?.status??'REFUSED'};
         },
         // A lift's own notes and how long each shows (lift-notes-view.mjs), in or
         // out of a workout. Saving takes a choice's id; a note edited without one

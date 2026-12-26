@@ -53,6 +53,7 @@ function Detail(v){
                     h('path',{d:v.dots,fill:'var(--p)'})):h('div',{className:'nx-foot-note'},'Log two sessions of this lift to see a trend.'),
                 v.pts&&h('div',{className:'axis'},h('span',null,v.axis0),h('span',null,v.axis1)),
                 h('div',{className:'nx-foot-note'},v.sessTxt)),
+            v.extras,
             h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Muscles')),
                 h('div',{className:'nx-mchips'},v.mus.map(m=>h('span',{key:m.t,style:{background:m.bg,color:m.fg,boxShadow:m.bd==='none'?undefined:m.bd}},m.t))),
                 h('div',{className:'nx-foot-note'},'Filled: direct work. Outlined: secondary, credited at its share.')),

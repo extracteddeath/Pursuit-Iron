@@ -55,16 +55,18 @@ test('a neck lift added to a started ULPPL cycle joins its day, progresses, and 
     const after=await call('ownLifts');
     assert.deepEqual(after.days[1].lifts.map(l=>[l.exerciseId,l.sets,l.fromWeek]),[['neck-curl',3,1]]);
     assert.deepEqual(after.days[1].lifts[0].next.reps,[12,20]);
-    // Adding it twice, or a lift loaded by bodyweight, is refused with its reason.
+    // Adding it twice is refused with its reason. A bodyweight lift can be added too.
     assert.equal((await call('reviewOwnLift',edit)).reason,'OWN_LIFT_ALREADY_ADDED');
-    assert.equal((await call('reviewOwnLift',{...edit,exerciseId:'pullup'})).reason,'OWN_LIFT_EXERCISE_NOT_ALLOWED');
+    assert.ok(options.options.some(o=>o.exerciseId==='pushup'),'bodyweight lifts are offered');
+    assert.equal((await call('saveOwnLift',{action:'add',dayId:day,exerciseId:'pushup',sets:2})).status,'own_lift_saved');
     // The next workout is that day, with neck curls last, three working sets.
     const second=await workout();
     const neck=second.exercises.find(e=>e.exerciseId==='neck-curl');
     assert.ok(neck,'neck curls are in the workout');
     assert.equal(neck.slotId,'own:'+day+':neck-curl');
     assert.equal(neck.sets.filter(x=>x.kind==='working').length,3);
-    assert.equal(second.exercises.at(-1).exerciseId,'neck-curl');
+    assert.deepEqual(second.exercises.slice(-2).map(e=>e.exerciseId),['neck-curl','pushup']);
+    assert.equal(second.exercises.at(-1).sets.filter(x=>x.kind==='working').length,2);
     // Refresh and Optimize leave the engine's weeks as they were and keep it.
     for(const operation of ['refresh','optimize']){
         const s=await call('read');
@@ -84,9 +86,11 @@ test('a neck lift added to a started ULPPL cycle joins its day, progresses, and 
     assert.equal((await call('reconstructPlan',{planId:s.view.plan.id,operation:'restart',fingerprint:rv.fingerprint})).status,'plan_changed');
     const copy=(await call('read')).view.plan;
     assert.notEqual(copy.id,s.view.plan.id);
-    assert.deepEqual(copy.ownLifts,[{slotId:'own:'+day+':neck-curl',dayId:day,exerciseId:'neck-curl',sets:3,fromWeek:1}]);
+    assert.deepEqual(copy.ownLifts,[{slotId:'own:'+day+':neck-curl',dayId:day,exerciseId:'neck-curl',sets:3,fromWeek:1},
+        {slotId:'own:'+day+':pushup',dayId:day,exerciseId:'pushup',sets:2,fromWeek:1}]);
     // Removing it takes it off the day.
     assert.equal((await call('saveOwnLift',{action:'remove',slotId:'own:'+day+':neck-curl'})).status,'own_lift_saved');
+    assert.equal((await call('saveOwnLift',{action:'remove',slotId:'own:'+day+':pushup'})).status,'own_lift_saved');
     assert.equal((await call('read')).view.plan.ownLifts,undefined);
 });
 
@@ -109,6 +113,9 @@ test('an own lift: weeks already done keep what they had, a deload week takes ha
     assert.equal(sessionWithOwnLifts(p,p.weeks[3],p.weeks[3].sessions[0],EXERCISES).exercises[0].sets,2,'deload: half the sets');
     assert.equal(sessionWithOwnLifts(p,p.weeks[1],p.weeks[1].sessions[1],EXERCISES).exercises.length,1,'other days are untouched');
     assert.equal(ownLiftRow(p,p.weeks[1],r.lift,EXERCISES).prescription.role,'hypertrophy_isolation');
+    // A bodyweight lift climbs the rep ladder, as in a program written by hand.
+    const push=ownLiftRow(p,p.weeks[1],{slotId:'own:d1:pushup',dayId:'d1',exerciseId:'pushup',sets:3,fromWeek:2},EXERCISES).prescription;
+    assert.deepEqual([push.loadingMode,push.progressionMethod,push.progressionSelection.method],['bodyweight','ladder','ladder']);
     assert.ok(neck);
     // The lift is already on every remaining d2, and an unknown day: refused.
     assert.equal(reviewOwnLiftEdit(plan,{action:'add',dayId:'d2',exerciseId:'neck-curl',sets:3},EXERCISES).reason,'LIFT_ALREADY_ON_THIS_DAY');

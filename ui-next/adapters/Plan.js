@@ -8,6 +8,7 @@ import {Adapter} from '../board.js';
 import {Sheet} from '../kit.js';
 import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
+import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
 import {muscleRows} from '../models/muscle-rows.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
@@ -40,7 +41,7 @@ export class PlanAdapter extends Adapter{
     }
     renderVals(){
         const st=this.state,s=this.screen;
-        if(s?.status!=='training_screen_ready')return {phase:'No program selected',days:[],weeks:[],dose:[],planName:'Plan',planSub:'Choose or build a program',blockLbl:'', menu:false,acts:[],openMenu:()=>this.setState({menu:true})};
+        if(s?.status!=='training_screen_ready')return {phase:'No program selected',days:[],weeks:[],wblocks:[],dose:[],planName:'Plan',planSub:'Choose or build a program',blockLbl:'', menu:false,acts:[],openMenu:()=>this.setState({menu:true})};
         const v=s.view,plan=v.plan,entries=plan.calendar?.entries??[];
         const lib=s.library?.find(p=>p.id===s.selectedPlanId);
         const nextWeekId=v.nextSession?.weekId;
@@ -77,6 +78,9 @@ export class PlanAdapter extends Adapter{
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
         const sel=days[selIdx]??days[0];
+        const chips=plan.weeks.map((w,i)=>{const on=i===wk,n=w.sessions.length,c=entries.filter(e=>e.weekId===w.id&&e.status==='completed').length;
+            return {l:'W'+w.absoluteWeek,sel:on?'true':'false',r:on?'16px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
+                dots:Array.from({length:n},(_,j)=>j<c?(on?'var(--op)':'var(--p)'):(on?'var(--veil2)':'var(--ov)')),pick:()=>this.setState({wk:i,open:null,sel:null})};});
         return {
             planName:lib?.name??plan.preferences?.name??'Program',
             planSub:[SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(Boolean).join(' · '),
@@ -84,9 +88,10 @@ export class PlanAdapter extends Adapter{
             menu:false,acts:[],openMenu:()=>this.setState({menu:true}),
             phase:week?phaseTitle(week.phase)+' · week '+week.weekInBlock+(week.status==='planned'&&!entries.some(e=>e.weekId===week.id)?' · draft':''):'',
             days,sel:sel?{...sel,today:sel.isToday}:{},dose,
-            weeks:plan.weeks.map((w,i)=>{const on=i===wk,n=w.sessions.length,c=entries.filter(e=>e.weekId===w.id&&e.status==='completed').length;
-                return {l:'W'+w.absoluteWeek,sel:on?'true':'false',r:on?'16px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
-                    dots:Array.from({length:n},(_,j)=>j<c?(on?'var(--op)':'var(--p)'):(on?'var(--veil2)':'var(--ov)')),pick:()=>this.setState({wk:i,open:null,sel:null})};})
+            weeks:chips,
+            // The program's blocks over their weeks (shared planBlocks, as Android draws them).
+            wblocks:planBlocks(plan.weeks,nextWeekId).map(b=>({n:String(b.n),l:(b.fromWeek===b.toWeek&&b.n>1?'':'Block '+b.n+' · ')+b.title,
+                fw:b.current?'800':'600',fg:b.current?'var(--p)':'var(--osv)',bar:b.current?'var(--p)':'var(--ov)',weeks:chips.slice(b.fromWeek-1,b.toWeek)}))
         };
     }
 }

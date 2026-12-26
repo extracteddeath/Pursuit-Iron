@@ -449,7 +449,9 @@ async function liftNoteChange(session,exerciseId,noteId,change){
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
     loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
-    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{})}));
+    ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{}),
+    // A bodyweight lift outside the plan: zero added load, and the gear the gym doesn't list.
+    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.

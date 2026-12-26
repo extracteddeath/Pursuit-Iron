@@ -47,9 +47,9 @@ class SharedProgramEditorTest {
 
       val free = engine.programPairOptions(v.weekId, day.dayId).free
       val pair = free.firstNotNullOf { a -> engine.programPairOptions(v.weekId, day.dayId, a.slotId).with!!.firstOrNull()?.let { a to it } }
-      assertTrue(engine.pairProgramLifts(at.copy(slotId = pair.first.slotId), pair.second.slotId, pair.second.ways.first().kind, true).changed)
+      assertTrue(engine.pairProgramLifts(at.copy(slotId = pair.first.slotId), pair.second.slotId, pair.second.ways.first().kind, false).changed)
       val group = engine.programPairOptions(v.weekId, day.dayId).pairs.single()
-      assertTrue(engine.unpairProgramLifts(v.weekId, day.dayId, group.groupId, true).changed)
+      assertTrue(engine.unpairProgramLifts(v.weekId, day.dayId, group.groupId, false).changed)
     }
   }
 }

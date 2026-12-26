@@ -9,7 +9,7 @@ const W=1080,PAD=96,FONT='"Roboto Flex",system-ui,sans-serif';
 export const cardHeight=story=>story?1920:1080;
 export const cardLine=(card,weights)=>weights&&card.weighedLine?card.line+' · '+card.weighedLine:card.line;
 
-/** card: {kicker,title,line,weighedLine,rows:[{name,value}]}. Without weights a row says PR. */
+/** card: {kicker,title,line,weighedLine,rows:[{name,value}]}. Without weights a row says its plain text, or PR. */
 export function drawShareCard(canvas,card,{story,weights}){
     const H=cardHeight(story),wide=W-2*PAD;canvas.width=W;canvas.height=H;
     const g=canvas.getContext('2d'),fill=g.createLinearGradient(0,0,W*.4,H);
@@ -24,7 +24,7 @@ export function drawShareCard(canvas,card,{story,weights}){
     let at=H-PAD-(shown.length+(more>0?1:0))*step+30;
     for(const r of shown){
         g.fillStyle='rgba(255,219,209,.25)';g.fillRect(PAD,at-62,wide,3);
-        const v=weights?r.value:'PR';g.font='800 44px '+FONT;const w=g.measureText(v).width;
+        const v=weights?r.value:r.plain??'PR';g.font='800 44px '+FONT;const w=g.measureText(v).width;
         g.fillStyle='#FBDFA6';g.textAlign='right';g.fillText(v,W-PAD,at);
         g.fillStyle='#FFFFFF';g.textAlign='left';g.font='700 44px '+FONT;g.fillText(cut(r.name,wide-w-40),PAD,at);at+=step;
     }

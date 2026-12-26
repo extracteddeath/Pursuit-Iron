@@ -15,6 +15,7 @@ import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst} from './lift-machines.mjs';
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
+import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-lifts-host.mjs';
@@ -1102,6 +1103,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             }
             return {status:'progression_not_changed',reason:'KEPT_AS_PLANNED'};
         },
+        // The program editor: a week's days, what each trains, and each lift with
+        // its last set, progression and what can change (program-editor-host.mjs).
+        // The changes apply from that week to the block's end unless scope is
+        // 'week', and undoPlanChange takes the last one back.
+        programEditor:q=>programEditorOf(session,q??{}),
+        programSwapOptions:q=>programSwapOptions(session,q??{}),
+        swapProgramLift:q=>swapProgramLift(session,q??{}),
+        moveProgramLift:q=>moveProgramLift(session,q??{}),
+        setProgramTargets:q=>setProgramTargets(session,q??{}),
+        resetProgramTargets:q=>resetProgramTargets(session,q??{}),
+        programPairOptions:q=>programPairOptions(session,q??{}),
+        pairProgramLifts:q=>pairProgramLifts(session,q??{}),
+        unpairProgramLifts:q=>unpairProgramLifts(session,q??{}),
+        programLiftMoves:q=>programLiftMoves(session,q??{}),
+        changeProgramLifts:q=>changeProgramLifts(session,q??{}),
         // What the engine takes in place of one lift of the next workout, best first.
         // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
         swapOptions:async({slotId}={})=>{

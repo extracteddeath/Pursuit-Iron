@@ -551,8 +551,11 @@ test('the host switches, restarts, refreshes, duplicates and undoes plans in one
     // The review both apps show before applying: the web's rows, and a fingerprint that applies only it.
     const v=(await host.call('reviewPlanChange',{planId:A,operation:'restart'})).result;
     assert.equal(v.status,'plan_change_review',JSON.stringify(v));
-    assert.equal(v.rows[0].label,'Working sets');assert.match(v.rows[0].value,/^\d+ → \d+ over \d+ weeks?$/);
+    assert.match(v.rows.find(x=>x.label==='Working sets').value,/^\d+ → \d+ over \d+ weeks?$/);
     assert.ok(v.rows.length>=2&&v.fingerprint,JSON.stringify(v));
+    // A restart lists what it makes and keeps, as the web's restart review does.
+    assert.deepEqual(v.rows.slice(0,2).map(x=>x.label),['New','This one'],JSON.stringify(v.rows));
+    assert.equal(v.rows[2].label,'Working sets');
     assert.equal((await host.call('reconstructPlan',{planId:A,operation:'restart',fingerprint:'stale'})).result.reason,'PLAN_CHANGED_SINCE_REVIEW');
     assert.equal(await id(),A,'nothing applied');
     const v2=(await host.call('reviewPlanChange',{planId:A,operation:'restart'})).result;

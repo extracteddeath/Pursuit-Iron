@@ -37,7 +37,9 @@ const WHY=Object.freeze({
     PROGRAM_EDITOR_SOURCE_CHANGED:'the program changed in the meantime',
     SUPERSET_INCOMPATIBLE_VISITS:'these two can\'t be done back to back (same equipment or muscles)',
     REVIEWED_EXERCISE_ORDER_PAIR_REVIEW_REQUIRED:'this day\'s order was changed by hand; pair before reordering',
-    UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'this lift was set by hand or is a main lift',
+    UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'main lifts and lifts set by hand can\'t be replaced here',
+    AUTOMATIC_SWAP_AUDIT_UNRESOLVED:'it wouldn\'t fit that day\'s time or barbell limit',
+    AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW:'it would take weekly sets away from a muscle',
     ACTIVE_WORKOUT_LOCK:'finish your workout first',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});
 export const editorWhy=r=>WHY[r]??words(r);
 const limitWhy=(r,plan)=>{if(/RETAINED_SET_BOUND_CONFLICT/.test(JSON.stringify(r?.detail??null)))return 'that is more sets than this lift can have in a workout';

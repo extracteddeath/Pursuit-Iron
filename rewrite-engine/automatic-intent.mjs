@@ -372,6 +372,18 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const spread=['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split);
     const finisher=(ex,day)=>spread&&input.workloadPolicy==='spread_v2'&&['lower','legs'].includes(day.intent)&&
         !ex.flags.compound&&!ex.flags.barbell&&ex.muscles.forearms?.credit===1;
+    // Triceps on a lower day balances the upper days' time, but not where it
+    // would make three or more triceps days in a row with the days around it
+    // (ULPPL's Upper, Lower, Push): with five or more days a week neighbouring
+    // days mostly fall on neighbouring dates, and the triceps would get no day
+    // off between them.
+    const tricepsDay=d=>(INTENT[dayIntent(input,d)]??[]).includes('triceps');
+    const tricepsBetween=day=>{const i=days.indexOf(day),n=days.length;
+        if(n<5||i<0)return false;
+        let run=1;
+        for(let k=1;k<n&&tricepsDay(days[(i+n-k)%n]);k++)run++;
+        for(let k=1;k<n&&tricepsDay(days[(i+k)%n]);k++)run++;
+        return run>=3;};
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
@@ -380,7 +392,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         // heavy hinge or squat beside the week's lower days.
         !(dayIntent(input,day)==='glute_core_day'&&ex.muscles.glutes?.credit===1&&!['hip_extension','hip_abduction'].includes(ex.movementFamily)&&
             !['core','adductors','abductors'].some(m=>ex.muscles[m]?.credit===1))&&
-        (matching(ex,input.split==='five31_beginner'?'strength_full':dayIntent(input,day),input.allowTricepsOnLower)||
+        (matching(ex,input.split==='five31_beginner'?'strength_full':dayIntent(input,day),input.allowTricepsOnLower&&!tricepsBetween(day))||
             sbdThreeDayAccessory(ex,day)||alternatingShoulderAccessory(ex,day)||
             finisher(ex,day)||
             // With one leg day, calves also go on a non-leg day to train

@@ -8,7 +8,7 @@
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {exerciseName} from '../models/today.mjs';
-import {reconstructionRows} from '../../rewrite-engine/reconstruction-rows.mjs';
+import {reconstructionRows,restartRows} from '../../rewrite-engine/reconstruction-rows.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -86,14 +86,8 @@ export class OptimizeRefreshAdapter extends Adapter{
             doneT:S.done?(DONE[S.done]+(S.doneN?' · '+S.doneN+' week'+(S.doneN===1?'':'s')+' changed.':'.')):'',
             noneT:'Done',noneD:'Undo puts the program back as it was.',
             rsT:S.orig?'Restart the original round of '+name+'?':'Restart '+name+' from week 1?',
-            rsRows:S.arch?(w=>[{k:'New',v:'the whole original program from week 1'+(w?' ('+w+' week'+(w===1?'':'s')+')':'')+' on the current engine, active from your next workout'},
-                {k:'This one',v:'kept in your library · every workout kept'},
-                ...((S.r?.proposal?.transition?.representationChanges?.length)?[{k:'Converted',v:S.r.proposal.transition.representationChanges.length+' training technique'+(S.r.proposal.transition.representationChanges.length===1?'':'s')+' the current engine runs differently'}]:[]),
-                ...this.rows(S.r).slice(0,1)])(S.r?.proposal?.plan?.weeks?.length):S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
-                {k:'Not included',v:(t?.excludedRenewalWeekIds?.length??0)+' later week'+((t?.excludedRenewalWeekIds?.length??0)===1?'':'s')+' Auto Coach added as renewals'},
-                {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')},
-                ...(t?.pendingFutureIntent?[{k:'Saved draft',v:'stays on this program; not copied'+(d=>d?' ('+Object.keys(d.proposed??{}).map(x=>x==='minutes'?'session '+d.before?.minutes+' → '+d.proposed.minutes+' min':x==='excludedExerciseIds'?'never suggest: '+((d.proposed.excludedExerciseIds??[]).map(id=>exerciseName(this.screen,id)).join(', ')||'none'):x).join(' · ')+')':'')(t.pendingFutureIntent)}]:[])])(S.r?.proposal?.transition):
-                [{k:'New',v:'a fresh copy, active from your next workout'},{k:'This one',v:'kept in your library · every workout kept'},...this.rows(S.r).slice(0,1)],
+            // The same rows Android's restart review shows (shared host reviewPlanChange).
+            rsRows:restartRows(S.r,{original:S.orig,archived:S.arch,name:id=>exerciseName(this.screen,id)}).map(x=>({k:x.label,v:x.value})),
             a:{b0:()=>void this.review('optimize'),b1:()=>void this.review('refresh'),b2:()=>void this.review('restart'),
                 b3:()=>S.dupArm?void this.apply():void this.review('duplicate'),
                 b4:()=>void this.apply(),b5:()=>set({s:0,r:null}),b6:()=>void this.apply(),b7:()=>set({s:0,r:null}),

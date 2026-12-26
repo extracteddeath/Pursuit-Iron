@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-GDOCZBHG.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-VDKEH7ME.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-ZVRD3RDB.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-BHN4MG26.js"
   },
   "inputs": {
-    "files": 529,
-    "aggregate": "f6684a4d01de6073f11d8f06d3d958245c35664a42986868d0003ffd668e29e7"
+    "files": 530,
+    "aggregate": "37b2595c3991dc6d45d6cc500c42560a8c39353182d6a4c2c38dcc299f6e7804"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -158,6 +158,7 @@
     "rewrite-engine/custom-lift.mjs",
     "rewrite-engine/cycle-review.mjs",
     "rewrite-engine/discovery-trends.mjs",
+    "rewrite-engine/dose-reductions.mjs",
     "rewrite-engine/double-progression.mjs",
     "rewrite-engine/draft-set-effort.mjs",
     "rewrite-engine/equipment-switch.mjs",

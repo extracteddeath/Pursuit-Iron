@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
 
 import androidx.compose.foundation.BorderStroke
@@ -854,7 +855,8 @@ fun ExerciseDetailContent(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Logged today", style = MaterialTheme.typography.titleSmall)
                         loggedToday.forEach { set ->
-                            val drift = set.rirDriftInfo
+                            val scale = LocalEffortScale.current
+                            val drift = set.driftInfo(scale)
                             val (bg, fg) = when (drift.drift) {
                                 RirDrift.OnTarget -> extended.successContainer to extended.onSuccessContainer
                                 RirDrift.Easier -> extended.amberContainer to extended.onAmberContainer
@@ -892,7 +894,7 @@ fun ExerciseDetailContent(
                                         }
                                     }
                                     ExpressiveChipBadge(
-                                        text = "RIR ${drift.shortBadge}",
+                                        text = "${scale.label} ${drift.shortBadge}",
                                         containerColor = bg,
                                         contentColor = fg,
                                     )

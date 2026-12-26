@@ -11,6 +11,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -237,7 +238,7 @@ private fun WorkoutHistoryCard(
                                         )
                                         val rir = set.shownRir
                                         if (set.isWorking && rir != null) {
-                                            Text("$rir RIR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(LocalEffortScale.current.named(rir), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         if (set.prTypes.isNotEmpty()) {
                                             ExpressiveChipBadge(
@@ -280,12 +281,13 @@ private fun EditLoggedSetDialog(
 ) {
     var weight by remember(set) { mutableStateOf(set.loadText) }
     var reps by remember(set) { mutableStateOf(set.reps.toString()) }
-    var rir by remember(set) { mutableStateOf(set.shownRir?.toString().orEmpty()) }
+    val scale = LocalEffortScale.current
+    var rir by remember(set) { mutableStateOf(set.shownRir?.let(scale::value).orEmpty()) }
     // The text shows one decimal; a load left alone keeps its exact value.
     val w = if (weight == set.loadText) set.load else weight.toDoubleOrNull()?.takeIf { it in 0.0..2000.0 }
     val r = reps.toIntOrNull()?.takeIf { it in 0..100 }
     // Blank means the set wasn't rated.
-    val e = rir.toIntOrNull()?.takeIf { it in 0..10 }
+    val e = rir.toIntOrNull()?.let(scale::rirOf)
     val rirOk = !set.isWorking || rir.isBlank() || e != null
     val numbers = KeyboardOptions(keyboardType = KeyboardType.Number)
 
@@ -307,7 +309,7 @@ private fun EditLoggedSetDialog(
                 if (set.isWorking) {
                     OutlinedTextField(
                         value = rir, onValueChange = { rir = it.filter(Char::isDigit).take(2) },
-                        label = { Text("RIR") }, singleLine = true, keyboardOptions = numbers, isError = !rirOk,
+                        label = { Text(scale.label) }, singleLine = true, keyboardOptions = numbers, isError = !rirOk,
                         modifier = Modifier.fillMaxWidth().testTag("history_edit_rir"),
                     )
                 }

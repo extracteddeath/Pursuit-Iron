@@ -7,4 +7,9 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- The widget until the app has drawn it in the lifter's theme. -->
+    <color name="widget_card">#FF1E2219</color>
+    <color name="widget_accent">#FFC8F73B</color>
+    <color name="widget_title">#FFF2F5EA</color>
+    <color name="widget_text">#FFC3C9B6</color>
 </resources>

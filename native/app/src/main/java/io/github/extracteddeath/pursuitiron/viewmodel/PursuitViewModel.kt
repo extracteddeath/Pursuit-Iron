@@ -96,14 +96,22 @@ import kotlinx.serialization.Serializable
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import io.github.extracteddeath.pursuitiron.data.ProgressPhoto
+import io.github.extracteddeath.pursuitiron.data.ProgressPhotos
 import io.github.extracteddeath.pursuitiron.data.StateStore
+import io.github.extracteddeath.pursuitiron.model.SnapshotColors
+import io.github.extracteddeath.pursuitiron.model.SnapshotSource
+import io.github.extracteddeath.pursuitiron.model.TodaySnapshot
+import io.github.extracteddeath.pursuitiron.platform.TodaySnapshots
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 import io.github.extracteddeath.pursuitiron.model.todayLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -261,6 +269,9 @@ data class PursuitUiState(
     val adaptiveRest: Boolean = false,
     val stepperWeightEntry: Boolean = true,
     val trainingPrefs: TrainingPreferences = TrainingPreferences(),
+    /** One notification on a workout day, at reminderMinute (minutes after midnight). */
+    val workoutReminder: Boolean = false,
+    val reminderMinute: Int = 12 * 60,
     /** Set only on what Today draws, when the engine says today is a rest day. */
     val isRestDayPreview: Boolean = false,
     /** The time the workout under way was shortened to; null for all of it. */
@@ -1110,6 +1121,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private var snackbarSeq = 0L
     private var undoAction: (() -> Unit)? = null
 
+    // For followSnapshot, which init starts.
+    private val widgetColors = MutableStateFlow<SnapshotColors?>(null)
+    private val today = MutableStateFlow(java.time.LocalDate.now())
+
     init {
         if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
         viewModelScope.launch(Dispatchers.Default) {
@@ -1128,6 +1143,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
         viewModelScope.launch(Dispatchers.Default) { followLogger() }
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
+        viewModelScope.launch(Dispatchers.Default) { followSnapshot() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -2722,7 +2738,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                             RirDrift.OnTarget -> "on goal"
                             RirDrift.Easier -> "+${drift.delta} easy"
                             RirDrift.Harder -> "${-drift.delta} harder"
-                            RirDrift.EarlyFailure -> "0/${set.targetRirText} failure"
+                            RirDrift.EarlyFailure -> "failure, goal ${s.trainingPrefs.effortScale.named(set.targetRirLow, set.targetRirHigh)}"
                         }
                         val sessionVol = ex.sets.filter { it.isLogged }.sumOf { it.weightLbs * (it.reps + it.restPauseClusters.sum()) } +
                             (set.weightLbs * (set.reps + set.restPauseClusters.sum()))
@@ -3934,6 +3950,61 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             draftFocus = focus
             _engineDraft.value = io.github.extracteddeath.pursuitiron.engine.DraftState(loading = false, draft = draft)
         }
+    }
+
+    // Check-in photos, kept only on this phone (data/ProgressPhotos.kt).
+    private val photoStore = ProgressPhotos(application)
+    private val _photos = MutableStateFlow<List<ProgressPhoto>>(emptyList())
+    val photos: StateFlow<List<ProgressPhoto>> = _photos.asStateFlow()
+    private val photoLock = kotlinx.coroutines.sync.Mutex()
+
+    private fun changePhotos(done: String?, failed: String, change: () -> List<ProgressPhoto>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            photoLock.withLock { runCatching(change) }
+                .onSuccess { _photos.value = it; if (done != null) postNotice(done) }
+                .onFailure { android.util.Log.w("ProgressPhotos", failed, it); postNotice(failed) }
+        }
+    }
+
+    private fun addPhoto(uri: Uri, copied: () -> Unit = {}) {
+        val weight = _uiState.value.bodyweightHistory.lastOrNull()?.weightLbs
+        changePhotos("Photo added", "Couldn't add that picture") { try { photoStore.add(uri, weight) } finally { copied() } }
+    }
+
+    private fun cameraUri(): Uri =
+        androidx.core.content.FileProvider.getUriForFile(getApplication(), "${getApplication<Application>().packageName}.camera", photoStore.cameraFile())
+
+    val photoActions = io.github.extracteddeath.pursuitiron.ui.screens.PhotoActions(
+        load = { changePhotos(null, "Couldn't read your photos") { photoStore.load() } },
+        add = { addPhoto(it) },
+        cameraTarget = ::cameraUri,
+        addFromCamera = { addPhoto(cameraUri()) { photoStore.clearCamera() } },
+        remove = { id -> changePhotos("Photo deleted", "Couldn't delete that photo") { photoStore.remove(id) } },
+        picture = { id, side -> withContext(Dispatchers.IO) { photoStore.picture(id, side) } },
+        noCamera = { postNotice("This phone has no camera app. Choose a photo instead") },
+    )
+
+    // The widget and the workout reminder, which read a saved snapshot while the app is closed.
+
+    fun useWidgetColors(colors: SnapshotColors) { widgetColors.value = colors }
+    fun noteDay() { today.value = java.time.LocalDate.now() }
+    fun setReminder(on: Boolean, minuteOfDay: Int) = _uiState.update { it.copy(workoutReminder = on, reminderMinute = minuteOfDay) }
+
+    private fun snapshotSource(s: PursuitUiState, day: java.time.LocalDate, colors: SnapshotColors?) = SnapshotSource(
+        date = day, hasProgram = s.hasProgram, engineProgram = s.activeProgramId in s.enginePlans,
+        trainedOn = s.workoutHistory.maxOfOrNull { it.epochDay }?.let(java.time.LocalDate::ofEpochDay),
+        workoutTitle = s.workoutTitle,
+        // On the recap the sets are still there, but the workout is over.
+        setsLogged = if (s.activeSessionId != null && s.workoutHistory.any { it.id == s.activeSessionId }) 0 else s.loggedSetsCount,
+        setsTotal = s.totalSetsCount, colors = colors, remindAt = s.reminderMinute.takeIf { s.workoutReminder },
+    )
+
+    @OptIn(FlowPreview::class)
+    private suspend fun followSnapshot() {
+        combine(combine(_uiState, today, widgetColors, ::snapshotSource).distinctUntilChanged(), _engineToday, _engineSchedule, _engineWeeks) { source, day, schedule, weeks ->
+            // Until the theme is known the widget would lose its colours.
+            if (source.colors == null) null else TodaySnapshot.of(source, day, schedule, weeks)
+        }.filterNotNull().distinctUntilChanged().debounce(500).collect { TodaySnapshots.save(getApplication(), it) }
     }
 
     // Body measurements, kept by the engine.

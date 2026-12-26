@@ -256,29 +256,33 @@ data class ExerciseSet(
     val targetRirText: String
         get() = formatRirRange(targetRirLow, targetRirHigh)
 
-    val rirDriftInfo: RirDriftInfo
-        get() {
-            val rangeLabel = if (targetRirLow == targetRirHigh) "$targetRirLow" else "$targetRirLow–$targetRirHigh"
+    val rirDriftInfo: RirDriftInfo get() = driftInfo(EffortScale.Rir)
+
+    /** How the set compares with its goal, worded on [scale]. */
+    fun driftInfo(scale: EffortScale): RirDriftInfo {
+            val rangeLabel = scale.range(targetRirLow, targetRirHigh)
+            val goal = scale.named(targetRirLow, targetRirHigh)
+            val badge = "${scale.value(rir)}/$rangeLabel"
             return when {
                 rir == 0 && targetRirLow >= 1 -> RirDriftInfo(
                     drift = RirDrift.EarlyFailure,
                     delta = -targetRirLow,
-                    label = "Hit failure early (0 vs $rangeLabel RIR goal) · monitor next set",
-                    shortBadge = "0/$rangeLabel",
+                    label = "Hit failure early (${scale.value(0)} vs $goal goal) · monitor next set",
+                    shortBadge = badge,
                 )
                 rir in targetRirLow..targetRirHigh -> RirDriftInfo(
                     drift = RirDrift.OnTarget,
                     delta = 0,
-                    label = "On goal · inside $rangeLabel RIR window",
-                    shortBadge = "$rir/$rangeLabel",
+                    label = "On goal · inside the $goal window",
+                    shortBadge = badge,
                 )
                 rir > targetRirHigh -> {
                     val delta = rir - targetRirHigh
                     RirDriftInfo(
                         drift = RirDrift.Easier,
                         delta = delta,
-                        label = "+$delta easier than $rangeLabel RIR goal · room to add load",
-                        shortBadge = "$rir/$rangeLabel",
+                        label = "+$delta easier than $goal goal · room to add load",
+                        shortBadge = badge,
                     )
                 }
                 else -> {
@@ -286,8 +290,8 @@ data class ExerciseSet(
                     RirDriftInfo(
                         drift = RirDrift.Harder,
                         delta = -delta,
-                        label = "$delta harder than $rangeLabel RIR goal · fatigue rising",
-                        shortBadge = "$rir/$rangeLabel",
+                        label = "$delta harder than $goal goal · fatigue rising",
+                        shortBadge = badge,
                     )
                 }
             }

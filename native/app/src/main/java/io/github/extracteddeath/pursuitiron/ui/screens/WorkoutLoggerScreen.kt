@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
@@ -184,6 +185,7 @@ fun WorkoutLoggerScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
+    val scale = LocalEffortScale.current
     if (uiState.workoutExercises.isEmpty()) {
         Column(
             modifier = modifier.fillMaxSize().padding(24.dp),
@@ -421,7 +423,7 @@ fun WorkoutLoggerScreen(
                         if (uiState.restPillVisible) {
                             StickyRestTimerPill(
                                 restSecondsRemaining = uiState.restSecondsRemaining,
-                                nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${it.targetLabel} · Goal ${it.targetRirText}" } ?: "Next set",
+                                nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                                 expanded = uiState.restPillExpanded,
                                 isRunning = uiState.isRestRunning,
                                 onToggleExpand = onToggleRestPillExpanded,
@@ -604,7 +606,7 @@ fun WorkoutLoggerScreen(
                     if (uiState.restPillVisible) {
                         StickyRestTimerPill(
                             restSecondsRemaining = uiState.restSecondsRemaining,
-                            nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${it.targetLabel} · Goal ${it.targetRirText}" } ?: "Next set",
+                            nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                             expanded = uiState.restPillExpanded,
                             isRunning = uiState.isRestRunning,
                             onToggleExpand = onToggleRestPillExpanded,
@@ -1117,7 +1119,7 @@ private fun WorkoutLoggerBody(
                     }
                     Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
                     Box(modifier = Modifier.width(SetTableMetrics.rirWidth), contentAlignment = Alignment.Center) {
-                        Text("RIR/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${LocalEffortScale.current.label}/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(modifier = Modifier.width(SetTableMetrics.checkGap + SetTableMetrics.checkSlotWidth))
                 }

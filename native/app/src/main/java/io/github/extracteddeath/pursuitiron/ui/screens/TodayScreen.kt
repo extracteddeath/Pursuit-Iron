@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
@@ -493,10 +494,11 @@ private fun ActiveWorkoutHeroCard(
                 }
 
                 // The next set, with last time's when there is one.
+                val scale = LocalEffortScale.current
                 val highlight = uiState.workoutExercises.firstNotNullOfOrNull { ex ->
                     val set = ex.sets.firstOrNull { !it.isLogged && it.targetLabel.isNotBlank() } ?: return@firstNotNullOfOrNull null
                     if (!uiState.hasActiveWorkout && set.lastReps == 0) null
-                    else "${ex.name}: ${set.targetLabel}" + if (set.lastReps > 0) " (last ${set.lastWeightLbs} lb × ${set.lastReps})" else ""
+                    else "${ex.name}: ${scale.text(set.targetLabel)}" + if (set.lastReps > 0) " (last ${set.lastWeightLbs} lb × ${set.lastReps})" else ""
                 }
                 if (highlight != null) Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -915,7 +917,7 @@ private fun SessionOutlineCard(
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = if (exLogged > 0) "$exLogged/$exTotal done" else ex.setSummary,
+                                        text = if (exLogged > 0) "$exLogged/$exTotal done" else LocalEffortScale.current.text(ex.setSummary),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = if (exLogged > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

@@ -93,6 +93,8 @@ fun ProgressScreen(
     onRemoveMeasurement: (String) -> Unit,
     onOpenStrengthStandards: () -> Unit,
     onInspectExercise: (String) -> Unit,
+    photos: List<io.github.extracteddeath.pursuitiron.data.ProgressPhoto>,
+    photoActions: PhotoActions,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -282,6 +284,8 @@ fun ProgressScreen(
                         androidx.compose.runtime.LaunchedEffect(Unit) { onLoadMeasurements() }
                         BodyMeasurementsCard(measurements, if (uiState.trainingPrefs.weightUnit == io.github.extracteddeath.pursuitiron.model.WeightUnit.Kg) "cm" else "in", onLogMeasurement, onRemoveMeasurement)
                     }
+
+                    item { ProgressPhotosCard(photos, uiState.trainingPrefs.weightUnit, photoActions) }
 
                     if (uiState.bodyweightHistory.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

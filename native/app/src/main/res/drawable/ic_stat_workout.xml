@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A loaded barbell, for the status bar, which uses only the shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M1,11h2v2h-2zM3.5,8h2v8h-2zM6,5.5h2.5v13h-2.5zM9,11h6v2h-6zM15.5,5.5h2.5v13h-2.5zM18.5,8h2v8h-2zM21,11h2v2h-2z" />
+</vector>

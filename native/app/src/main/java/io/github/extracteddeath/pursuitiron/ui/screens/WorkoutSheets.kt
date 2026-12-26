@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.EffortScaleBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -446,6 +447,7 @@ fun TodayLineupSheet(
     /** The engine planned this workout, so what fits in less time is its answer. */
     engineWorkout: Boolean = false,
     preview: iron.shared.SessionPreview? = null,
+    onSelectScale: (io.github.extracteddeath.pursuitiron.model.EffortScale) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val extended = LocalPursuitColors.current
@@ -687,6 +689,9 @@ fun TodayLineupSheet(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Add exercise to today")
             }
+
+            Text("Effort scale", style = MaterialTheme.typography.titleSmall)
+            EffortScaleBar("lineup_effort", onSelectScale)
 
             Surface(
                 shape = MaterialTheme.shapes.large,

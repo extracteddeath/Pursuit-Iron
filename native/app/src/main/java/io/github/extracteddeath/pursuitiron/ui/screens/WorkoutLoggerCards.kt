@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -126,7 +127,8 @@ internal fun ActiveSetExpandedCard(
     val motion = LocalPursuitMotion.current
     val haptics = rememberPursuitHaptics()
     val backoff10 = ((set.weightLbs * 0.9f) / 5).toInt() * 5
-    val driftInfo = set.rirDriftInfo
+    val scale = LocalEffortScale.current
+    val driftInfo = set.driftInfo(scale)
     var logPulsed by remember(set.id) { mutableStateOf(false) }
 
     val logScale by animateFloatAsState(
@@ -217,7 +219,7 @@ internal fun ActiveSetExpandedCard(
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(set.targetLabel, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(scale.text(set.targetLabel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(
                             text = set.note ?: set.type.title,
@@ -351,7 +353,7 @@ internal fun ActiveSetExpandedCard(
             when (set.type) {
                 SetType.WarmUp -> {
                     Text(
-                        text = "Warm-up set · no RIR tracked",
+                        text = "Warm-up set · no ${scale.label} tracked",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -452,7 +454,7 @@ internal fun ActiveSetExpandedCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (set.shownRir == null) "RIR · TAP TO RATE" else "RIR",
+                                text = if (set.shownRir == null) "${scale.label} · TAP TO RATE" else scale.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -565,7 +567,7 @@ internal fun ActiveSetExpandedCard(
                                                 fontWeight = FontWeight.Bold,
                                             )
                                         }
-                                        Text("$rir", style = MaterialTheme.typography.titleSmall, color = chipFg, fontWeight = if (selected || isGoal) FontWeight.Bold else FontWeight.Medium)
+                                        Text(scale.value(rir), style = MaterialTheme.typography.titleSmall, color = chipFg, fontWeight = if (selected || isGoal) FontWeight.Bold else FontWeight.Medium)
                                     }
                                 }
                             }
@@ -830,7 +832,8 @@ internal fun CompactSetRow(
     val extended = LocalPursuitColors.current
     val motion = LocalPursuitMotion.current
     val haptics = rememberPursuitHaptics()
-    val drift = set.rirDriftInfo
+    val scale = LocalEffortScale.current
+    val drift = set.driftInfo(scale)
 
     val bg by animateColorAsState(
         targetValue = if (set.isLogged) {
@@ -940,7 +943,7 @@ internal fun CompactSetRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (showLast) if (set.lastReps == 0) "First time" else "${set.lastReps} @ ${set.lastWeightLbs}" else set.targetLabel,
+                        text = if (showLast) if (set.lastReps == 0) "First time" else "${set.lastReps} @ ${set.lastWeightLbs}" else scale.text(set.targetLabel),
                         style = MaterialTheme.typography.titleSmall,
                         color = if (set.isLogged) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -953,7 +956,7 @@ internal fun CompactSetRow(
                 } else null
                 val typeTagText = when (set.type) {
                     SetType.WarmUp -> "Warm-up"
-                    SetType.ToFailure -> "0 RIR · All-out"
+                    SetType.ToFailure -> "${scale.named(0)} · All-out"
                     SetType.RestPause -> if (set.restPauseClusters.isNotEmpty()) "RP +${set.restPauseClusters.joinToString("+")}" else "Rest-pause"
                     SetType.MyoReps -> if (set.restPauseClusters.isNotEmpty()) "Myo +${set.restPauseClusters.joinToString("+")}" else "Myo-reps"
                     SetType.DropSet -> if (set.dropStages.isNotEmpty()) "${set.dropStages.size} drops" else "Drop set"
@@ -967,7 +970,7 @@ internal fun CompactSetRow(
                     prTagText != null -> "★ $prTagText"
                     typeTagText != null -> typeTagText
                     set.note != null -> if (set.isPr) "★ ${set.note}" else set.note
-                    else -> "Goal ${set.targetRirText}"
+                    else -> "Goal ${scale.named(set.targetRirLow, set.targetRirHigh)}"
                 }
                 Text(
                     text = subText,
@@ -994,8 +997,8 @@ internal fun CompactSetRow(
             val rirDisplay = when (set.type) {
                 SetType.WarmUp -> "Wu"
                 SetType.TimedHold -> "T"
-                SetType.ToFailure -> "0"
-                else -> if (!set.isLogged) "g${set.targetRir}" else if (set.shownRir == null) "–/${set.targetRir}" else drift.shortBadge
+                SetType.ToFailure -> scale.value(0)
+                else -> if (!set.isLogged) "g${scale.value(set.targetRir)}" else if (set.shownRir == null) "–/${scale.value(set.targetRir)}" else drift.shortBadge
             }
             Surface(
                 modifier = Modifier.width(SetTableMetrics.rirWidth),

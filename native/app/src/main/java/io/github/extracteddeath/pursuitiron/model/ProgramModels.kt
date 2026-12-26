@@ -156,6 +156,7 @@ enum class WarmupPreset(val label: String, val engineId: String) {
 @Serializable
 data class TrainingPreferences(
     val weightUnit: WeightUnit = WeightUnit.Lb,
+    val effortScale: EffortScale = EffortScale.Rir,
     val plateRoundingStepLbs: Float = 5f,
     val defaultRepLow: Int = 8,
     val defaultRepHigh: Int = 12,

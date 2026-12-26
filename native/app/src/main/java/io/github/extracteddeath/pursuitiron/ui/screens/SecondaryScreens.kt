@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.EffortScaleBar
 import io.github.extracteddeath.pursuitiron.ui.components.ActionListRow
 
 import androidx.compose.material3.TextButton
@@ -76,6 +77,7 @@ import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.ToolsTab
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WarmupPreset
+import io.github.extracteddeath.pursuitiron.model.TodaySnapshot
 import io.github.extracteddeath.pursuitiron.model.WeightUnit
 import io.github.extracteddeath.pursuitiron.model.estimateOneRepMax
 import io.github.extracteddeath.pursuitiron.model.rirAdjustedWeight
@@ -118,6 +120,7 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit,
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
+    onSetReminder: (Boolean, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalPursuitColors.current
@@ -205,6 +208,12 @@ fun SettingsScreen(
                                     },
                                     testTagPrefix = "settings_unit",
                                 )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Effort scale", style = MaterialTheme.typography.titleSmall)
+                                EffortScaleBar("settings_effort") { scale -> onUpdateTrainingPrefs { it.copy(effortScale = scale) } }
+                                Text("Reps in reserve, or RPE: 2 RIR is RPE 8. You can also switch it from a workout's lineup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -535,6 +544,14 @@ fun SettingsScreen(
                             shape = groupedCardShape(6, 7, outer = 22.dp, inner = 6.dp),
                         )
                     }
+                }
+
+                item {
+                    Text("REMINDERS & WIDGET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                item {
+                    RemindersCard(uiState.workoutReminder, uiState.reminderMinute, TodaySnapshot.daysText(schedule), onSetReminder)
                 }
 
                 item {

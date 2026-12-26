@@ -108,11 +108,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -121,6 +123,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.viewModels
 import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
 import io.github.extracteddeath.pursuitiron.model.AppTab
+import io.github.extracteddeath.pursuitiron.model.SnapshotColors
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.ui.screens.AddInjurySheet
 import io.github.extracteddeath.pursuitiron.ui.screens.CoachReviewScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.CoachScreen
@@ -182,15 +186,28 @@ class MainActivity : ComponentActivity() {
                 darkTheme = uiState.isDarkTheme,
                 comfortMotion = uiState.comfortMotion,
             ) {
+                // The home screen widget wears the same theme.
+                val scheme = MaterialTheme.colorScheme
+                LaunchedEffect(scheme) {
+                    viewModel.useWidgetColors(SnapshotColors(scheme.surfaceContainerLow.toArgb(), scheme.primary.toArgb(), scheme.onSurface.toArgb(), scheme.onSurfaceVariant.toArgb()))
+                }
                 // Test tags double as resource ids, so native/tools/device_check.py can find controls.
                 Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-                    PursuitIronRoot(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                    )
+                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale) {
+                        PursuitIronRoot(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // The widget and the reminder count from today, and the app may have been open since yesterday.
+    override fun onStart() {
+        super.onStart()
+        pursuitViewModel.noteDay()
     }
 
     // Save when the app leaves the foreground. Android may end the process from
@@ -486,6 +503,7 @@ fun PursuitIronRoot(
                         onReplayOnboarding = viewModel::replayOnboarding,
                         onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                        onSetReminder = viewModel::setReminder,
                     )
 
                     ActiveOverlay.Tools -> ToolsScreen(
@@ -992,6 +1010,7 @@ fun PursuitIronRoot(
             onApplyShortSession = viewModel::applyShortSessionPlan,
             engineWorkout = uiState.engineWorkoutPlanId != null,
             preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value,
+            onSelectScale = { scale -> viewModel.updateTrainingPreferences { it.copy(effortScale = scale) } },
             onDismiss = { viewModel.openLineupSheet(false) },
         )
     }
@@ -1168,6 +1187,8 @@ private fun MainTabHost(
                 onRemoveMeasurement = viewModel::removeMeasurement,
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onInspectExercise = { viewModel.openExerciseSheet(it, 1) },
+                photos = viewModel.photos.collectAsStateWithLifecycle().value,
+                photoActions = viewModel.photoActions,
             )
 
             AppTab.Exercises -> ExercisesScreen(

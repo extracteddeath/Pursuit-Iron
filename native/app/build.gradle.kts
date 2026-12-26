@@ -85,13 +85,16 @@ android {
     applicationId = "io.github.extracteddeath.pursuitiron"
     minSdk = 26
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    // An app file's number is its CI run's, so each file is newer than the last
+    // and Android installs it over the one before. Other builds stay at 1.
+    val build = System.getenv("PI_APP_BUILD")?.toIntOrNull()
+    versionCode = build ?: 1
+    versionName = "0.1.${build ?: 0}"
   }
 
   // Release builds are signed with the Play upload key when CI provides it.
   // Without the variables a release build is left unsigned, never signed with a
-  // throwaway key. Debug builds use the standard Android debug keystore.
+  // throwaway key. Other debug builds use the standard Android debug keystore.
   signingConfigs {
     val keystore = System.getenv("PI_UPLOAD_KEYSTORE")
     if (keystore != null) {
@@ -102,9 +105,25 @@ android {
         keyPassword = System.getenv("PI_UPLOAD_KEY_PASSWORD")
       }
     }
+    // The app file Haiden installs by hand keeps one key from build to build
+    // (native/tools/app_key.py), so a new file goes over the old one.
+    val appKey = System.getenv("PI_APP_KEYSTORE")
+    if (appKey != null) {
+      create("appFile") {
+        val password = file(System.getenv("PI_APP_PASSWORD_FILE")).readText()
+        storeFile = file(appKey)
+        storeType = "PKCS12"
+        storePassword = password
+        keyAlias = "app"
+        keyPassword = password
+      }
+    }
   }
 
   buildTypes {
+    debug {
+      signingConfigs.findByName("appFile")?.let { signingConfig = it }
+    }
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

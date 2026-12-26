@@ -35,6 +35,8 @@ data class SavedState(
     /** Wall-clock time of the save, used to account for a workout clock that kept running while the app was closed. */
     val savedAtMillis: Long,
     val state: PursuitUiState,
+    /** In a backup file only: the shared engine's saved workspace, which holds the program itself, its edits and its workouts. */
+    val engineWorkspace: String? = null,
 ) {
     companion object { const val SCHEMA = 2 }
 }
@@ -104,15 +106,18 @@ class StateStore(context: Context) {
         private val LIFT_LISTS = setOf("favoriteExerciseIds", "bannedExerciseIds")
         private val LIFT_MAPS = setOf("pinnedSetupNotes", "recordProfiles")
 
-        /** The save file format. A backup file is exactly this. */
-        fun encode(state: PursuitUiState, nowMillis: Long): ByteArray =
-            stateJson.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = nowMillis, state = state)).encodeToByteArray()
+        /** The save file format. A backup file is this with the engine's workspace beside it. */
+        fun encode(state: PursuitUiState, nowMillis: Long, engineWorkspace: String? = null): ByteArray =
+            stateJson.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = nowMillis, state = state, engineWorkspace = engineWorkspace)).encodeToByteArray()
 
         /**
          * Reads a backup. Throws [BackupException] with a message for the lifter
          * when the file isn't a backup or was written by a newer app version.
          */
-        fun decodeBackup(bytes: ByteArray, nowMillis: Long): PursuitUiState {
+        fun decodeBackup(bytes: ByteArray, nowMillis: Long): PursuitUiState = readBackup(bytes, nowMillis).state
+
+        /** The same, with the engine's workspace; files from before Dec 26 2026 have none. */
+        fun readBackup(bytes: ByteArray, nowMillis: Long): SavedState {
             val saved = try {
                 decode(bytes.decodeToString())
             } catch (e: Exception) {
@@ -120,7 +125,7 @@ class StateStore(context: Context) {
             }
             if (saved.schema > SavedState.SCHEMA) throw BackupException("That backup is from a newer version of the app")
             // A backup never reopens a workout or a screen; it lands on Today.
-            return restore(saved, nowMillis).copy(activeOverlay = ActiveOverlay.None, activeTab = io.github.extracteddeath.pursuitiron.model.AppTab.Today)
+            return saved.copy(state = restore(saved, nowMillis).copy(activeOverlay = ActiveOverlay.None, activeTab = io.github.extracteddeath.pursuitiron.model.AppTab.Today))
         }
 
         /** Earlier versions started everyone on a sample program and a half-logged sample workout. */

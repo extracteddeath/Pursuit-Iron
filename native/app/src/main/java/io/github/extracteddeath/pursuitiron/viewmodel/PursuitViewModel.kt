@@ -1355,10 +1355,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // A change left waiting when the app closed.
             if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
             // A program made in setup was once never sent to the engine: send it now.
-            val s = _uiState.value
-            if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready && s.hasProgram && !s.hasActiveWorkout &&
-                !s.activeProgram.handWritten && s.activeProgramId !in s.enginePlans && s.activeProgramId !in s.enginePending && s.activeProgramId !in s.engineRefused
-            ) linkEngineProgram(s.activeProgramId, ProgramCatalog.draftOf(s.activeProgram), null)
+            sendUnsentProgram()
         }
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
         viewModelScope.launch(Dispatchers.Default) { followLogger() }
@@ -1596,10 +1593,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     /** Writes everything to a file the lifter picked. */
     fun writeBackup(resolver: ContentResolver, uri: Uri) {
-        val bytes = StateStore.encode(_uiState.value, System.currentTimeMillis())
+        val state = _uiState.value
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { resolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }.isSuccess
+                runCatching {
+                    val bytes = StateStore.encode(state, System.currentTimeMillis(), io.github.extracteddeath.pursuitiron.engine.EngineHost.workspace(getApplication()))
+                    resolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+                }.isSuccess
             }
             postNotice(if (ok) "Backup saved" else "Couldn't write the backup file")
         }
@@ -1611,19 +1611,58 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = resolver.openInputStream(uri)!!.use { it.readBytes() }
-                    StateStore.decodeBackup(bytes, System.currentTimeMillis())
+                    StateStore.readBackup(bytes, System.currentTimeMillis())
                 }
             }
             result.fold(
-                onSuccess = { restored ->
+                onSuccess = { backup ->
                     val prev = _uiState.value
+                    val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
+                    val (restored, engineBefore) = withContext(Dispatchers.Default) {
+                        val before = runCatching { host.workspace(getApplication()) }.getOrNull()
+                        backup.engineWorkspace?.let { w -> runCatching { host.replaceWorkspace(getApplication(), w) }.onFailure { android.util.Log.w("PursuitEngine", "backup's engine workspace", it) } }
+                        linkedOnly(backup.state) to before
+                    }
                     clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
                     _uiState.value = restored
-                    postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") { _uiState.value = prev }
+                    afterEngineSwitch()
+                    postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") {
+                        viewModelScope.launch {
+                            withContext(Dispatchers.Default) { runCatching { host.replaceWorkspace(getApplication(), engineBefore) } }
+                            _uiState.value = prev
+                            afterEngineSwitch()
+                        }
+                    }
                 },
                 onFailure = { e -> postNotice((e as? BackupException)?.message ?: "Couldn't read that file") },
             )
         }
+    }
+
+    // An older backup names engine plans it didn't carry. Those programs lose the
+    // link, so they are built again from their own choices, as a new one is.
+    private suspend fun linkedOnly(state: PursuitUiState): PursuitUiState {
+        val engine = runCatching { engine() }.getOrNull() ?: return state
+        val linked = state.enginePlans.filterValues { runCatching { engine.selectPlan(it) }.getOrDefault(false) }
+        linked[state.activeProgramId]?.let { runCatching { engine.selectPlan(it) } }
+        return state.copy(enginePlans = linked, enginePending = state.enginePending.filterValues { it.sourceProgramId in linked })
+    }
+
+    /** The engine opened another workspace: the screens read it again. */
+    private fun afterEngineSwitch() {
+        viewModelScope.launch(Dispatchers.Default) {
+            settleLive()
+            programChanged()
+            refreshInjuries()
+            sendUnsentProgram()
+        }
+    }
+
+    private fun sendUnsentProgram() {
+        val s = _uiState.value
+        if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready && s.hasProgram && !s.hasActiveWorkout &&
+            !s.activeProgram.handWritten && s.activeProgramId !in s.enginePlans && s.activeProgramId !in s.enginePending && s.activeProgramId !in s.engineRefused
+        ) linkEngineProgram(s.activeProgramId, ProgramCatalog.draftOf(s.activeProgram), null)
     }
 
     /** Writes the current state now. Called when the activity stops. */

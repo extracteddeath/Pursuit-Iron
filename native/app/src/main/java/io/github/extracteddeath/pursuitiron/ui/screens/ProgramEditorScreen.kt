@@ -346,7 +346,8 @@ private fun Hits(hits: List<EditorHit>) {
     var open by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
         Text("This day trains", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The chips' touch areas already keep the lines apart.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             hits.forEach { h ->
                 val on = open == h.muscle
                 Surface(

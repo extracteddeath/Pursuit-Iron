@@ -259,7 +259,7 @@ fun PursuitIronRoot(
         val result = snackbarHostState.showSnackbar(
             message = notice.message,
             actionLabel = notice.actionLabel,
-            duration = if (notice.actionLabel != null) SnackbarDuration.Short else SnackbarDuration.Short,
+            duration = if (notice.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) {
             viewModel.performSnackbarAction()

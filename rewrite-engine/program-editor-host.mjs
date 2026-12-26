@@ -7,6 +7,7 @@
 // A week the engine won't change stays as planned and is reported.
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
 import {programRestEditable} from './plan-operations.mjs';
+import {ownTargets} from './exercise-alternatives.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
 import {weekDose} from './program-audit.mjs';
@@ -116,7 +117,9 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
     const planned=!locked&&week.status==='planned',b=planned?manualProgramPrescriptionBounds(week,day,e,catalog):null;
     const key=methodKey(p),scheme=p.percentageProtocol?.scheme??null;
     const isMain=/_strength$/.test(p.role??'')||!!p.strengthScheme||!!scheme;
-    const move=planned&&!groups.length&&personalExerciseOrderEditable(week,day,e,catalog);
+    // Your own sets and reps go with the lift when it moves.
+    const move=planned&&!groups.length&&(personalExerciseOrderEditable(week,day,e,catalog)||
+        p.role==='hypertrophy_isolation'&&!!b&&!plan.customCatalogSnapshots&&!!e.userOwned&&!!e.reviewedPrescription);
     return {slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),n:i+1,pair,mainLift:isMain,
         muscle:mainMuscle(ex),kind:ex?.flags?.compound?'compound':'isolation',last:last.get(e.exerciseId)??null,bodyweight:!!ex?.flags?.bodyweight,
         sets:e.sets,reps:[...p.reps],rir:p.rir,restSeconds:p.restSeconds,
@@ -124,7 +127,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&!e.userOwned&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 

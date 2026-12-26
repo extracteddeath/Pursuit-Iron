@@ -14,15 +14,23 @@ const REP_SLACK=2;
 const identityFields=['exerciseId','gymId','equipmentInstanceId','attachmentId'];
 // Only a choice recorded by the exact swap transaction can be replaced
 // through renewed consent. Arbitrary/manual protected slots stay locked.
+// A catalog lift whose sets, reps or effort were set by hand keeps them
+// through a swap, so it can be replaced the same way.
+export const ownTargets=e=>e?.userOwned===true&&!e.protected&&!e.exerciseId.startsWith('custom:')&&
+    e.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&e.reviewedPrescription.progression==='engine'&&
+    e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')&&
+    (e.prescription.progressionSelection?.source!=='manual'||e.reviewedPrescription.method===e.prescription.progressionMethod);
 export function canReplaceRecordedSwap(e,w,expectedExerciseId){
     return typeof expectedExerciseId==='string'&&e?.exerciseId===expectedExerciseId&&
-        w?.protectedSlotIds?.includes(e.slotId)&&
+        w?.protectedSlotIds?.includes(e.slotId)&&(ownTargets(e)||
         w.exerciseSwapSelections?.some(x=>x.slotId===e.slotId&&x.exerciseId===expectedExerciseId&&
-            x.policyVersion==='exercise-swap-selection-v1')===true;
+            x.policyVersion==='exercise-swap-selection-v1')===true);
 }
-const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||e.userOwned||
+// Whether a swap of this lift has to say that it replaces a held one.
+export const swapHeld=(e,w)=>!!e&&(e.userOwned===true||w?.protectedSlotIds?.includes(e.slotId)===true);
+const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||(e.userOwned&&!(replaceRecorded&&ownTargets(e)))||
     (w.protectedSlotIds?.includes(e.slotId)&&!replaceRecorded)||
-    e.prescription.owner==='manual'||e.prescription.progressionSelection?.source==='manual'||
+    e.prescription.owner==='manual'||e.prescription.progressionSelection?.source==='manual'&&!(replaceRecorded&&ownTargets(e))||
     Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique||
     e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.percentageProtocol||
     (s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));

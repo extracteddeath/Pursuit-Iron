@@ -18,12 +18,12 @@ import {compileCoachPhase,auditCoachPhase,reviewCoachPhaseStrategy,selectCoachPh
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
-import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,ownTargets,swapHeld} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
+import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,heldBySwapOnly,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
@@ -233,7 +233,7 @@ function protectedSlots(week,planWideMethod=null){
 // protection boundary and the independent final roster audit.
 function expectedSwapRow(selected,q,evidence,weekId){
     if(!selected)return null;
-    let expected={...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}};
+    let expected={...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId,...(evidence?.timing??{})}};
     if(q.prescriptionMode==='review_catalog_prescription'){
         const reviewed=(evidence?.reviews??[evidence]).find(v=>v?.weekId===weekId);
         const adapted=reviewed?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
@@ -270,7 +270,7 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWi
         if(personalStrength&&old&&next&&old.dayId===next.dayId&&
             reviewedPersonalStrengthRow(old.exercise,before,next.exercise,after,personalStrength.weeks,
                 personalStrength.catalog.find(e=>e.id===old.exercise.exerciseId)))continue;
-        if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&!manual(old.exercise)&&
+        if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&(!manual(old.exercise)||ownTargets(old.exercise))&&
             canReplaceRecordedSwap(old.exercise,before,recordedSwap.replaceRecordedExerciseId)&&
             next.exercise.exerciseId===recordedSwap.exerciseId&&
             same(expectedSwapRow(old,recordedSwap,swapEvidence,before.id),next))continue;
@@ -1388,7 +1388,7 @@ function retainReviewedExerciseOrder(old,candidate,catalog){
 export function programRestEditable(week,session,e,catalog,plan=null){
     const p=e?.prescription,reference=p?.role==='hypertrophy_isolation'?90:p?.role==='hypertrophy_compound'?150:null;
     return week?.status==='planned'&&!!p&&reference!==null&&p.policyVersion==='reference-prescription-v1'&&
-        ((!manual(e)&&!week.protectedSlotIds?.includes(e.slotId))||personalAuthoredRestEditable(week,session,e,catalog)||
+        ((!manual(e)&&(!week.protectedSlotIds?.includes(e.slotId)||heldBySwapOnly(week,e)))||personalAuthoredRestEditable(week,session,e,catalog)||
             continuousPersonalRestScope(plan,week)&&continuousPersonalRestSelection(week,session,e))&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
         !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyEffortProfile&&
         !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
@@ -2170,9 +2170,11 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     if(!row||source.weeks.slice(index).some(w=>w.status!=='planned')||
         row.userOwned!==true||row.protected||row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
         row.reviewedPrescription.progression!=='engine'||!old.protectedSlotIds.includes(q.slotId)||
-        old.exerciseSwapSelections?.some(x=>x.slotId===q.slotId)||session.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
+        old.exerciseSwapSelections?.some(x=>x.slotId===q.slotId&&x.exerciseId!==row.exerciseId)||session.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
         old.accessoryRecoverySlotIds?.includes(q.slotId))
         return fail('EXACT_REVIEWED_ORDINARY_RESET_ROW_REQUIRED');
+    // A swapped lift gives back its targets and stays the lift they chose.
+    const swapped=old.exerciseSwapSelections?.some(x=>x.slotId===q.slotId)===true;
     const saved=await restoreSavedConstruction(source,request.catalog);
     if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,request.catalog))
         return fail('EXACT_PROGRAM_RESET_RECIPE_REQUIRED');
@@ -2182,9 +2184,18 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     const built=saved.construction.kind==='automatic'?rebuildReviewedAutomaticTopology(saved.construction.input):planCycle(saved.construction.input);
     const reference=built.status==='cycle_constructed_for_review'&&built.proposal.weeks.find(w=>
         w.blockId===old.blockId&&w.weekInBlock===old.weekInBlock&&w.absoluteWeek===old.absoluteWeek);
-    const canonical=reference&&reference.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+    let canonical=reference&&reference.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+    // The program's row with the lift they swapped in: a swap keeps the
+    // prescription and only makes room for a slower setup or a second arm.
+    if(canonical&&swapped&&canonical.exerciseId!==row.exerciseId){
+        const defs=new Map(request.catalog.map(e=>[e.id,e])),base=canonical;
+        const direct={...base,exerciseId:row.exerciseId,setupSeconds:row.setupSeconds};
+        canonical=[swapTiming(base,defs.get(base.exerciseId),defs.get(row.exerciseId)).activeSeconds,base.activeSeconds,Math.min(600,base.activeSeconds*2)]
+            .map(activeSeconds=>({...direct,activeSeconds})).find(c=>c.activeSeconds<=row.activeSeconds&&
+                Math.max(c.activeSeconds,Math.ceil(c.activeSeconds*row.prescription.reps[1]/c.prescription.reps[1]))===row.activeSeconds)??direct;
+    }
     if(!canonical||canonical.exerciseId!==row.exerciseId||canonical.userOwned||canonical.protected||canonical.reviewedPrescription||
-        reference.protectedSlotIds?.includes(q.slotId)||canonical.prescription.progressionSelection?.source==='manual')
+        !swapped&&reference.protectedSlotIds?.includes(q.slotId)||canonical.prescription.progressionSelection?.source==='manual')
         return fail('CANONICAL_PROGRAM_RESET_REFERENCE_REQUIRED');
     const reset=structuredClone(canonical);
     const eligibility={...old,protectedSlotIds:old.protectedSlotIds.filter(id=>id!==q.slotId)};
@@ -2194,7 +2205,11 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     // Rest can have been reviewed before or after the prescription.
     // Accept only a byte-exact reproduction of one of those two paths.
     const replay=reviewedProgramPrescription(eligibility,referenceDay,canonical,request.catalog,choice);
-    let matches=replay&&same(replay,row);
+    // The rep bridge follows the lift that was in the slot when the targets
+    // were set, which can be the one before the swap.
+    const plain=e=>{if(!swapped)return e;const {repFlex,...prescription}=e.prescription;return {...e,prescription};};
+    const equal=(x,y)=>same(plain(x),plain(y));
+    let matches=replay&&equal(replay,row);
     if(row.prescription.restAdjustment){
         if(!validReviewedRest(row.prescription))return fail('PROGRAM_RESET_REVIEWED_REST_REQUIRED');
         reset.prescription=reviewedAccessoryRest(reset.prescription,row.prescription.restSeconds);
@@ -2202,7 +2217,7 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
         const restFirst=reviewedProgramPrescription(eligibility,{...referenceDay,
             exercises:referenceDay.exercises.map(e=>e.slotId===q.slotId?reset:e)},reset,request.catalog,choice);
         const restAfter=replay&&reviewedAccessoryRest(replay.prescription,row.prescription.restSeconds);
-        matches=!!(restFirst&&same(restFirst,row)||restAfter&&same({...replay,prescription:restAfter},row));
+        matches=!!(restFirst&&equal(restFirst,row)||restAfter&&equal({...replay,prescription:restAfter},row));
     }
     if(!matches)return fail('EXACT_PROGRAM_RESET_REPLAY_REQUIRED');
     const next=structuredClone(source),week=next.weeks[index],day=week.sessions.find(s=>s.dayId===q.dayId);
@@ -2210,7 +2225,7 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     if(!Array.isArray(week.rows)||week.rows.filter(r=>r.optionId===q.slotId&&r.sets===row.sets).length!==1)
         return fail('PROGRAM_RESET_ROSTER_AUDIT_REQUIRED');
     week.rows.find(r=>r.optionId===q.slotId).sets=reset.sets;
-    week.protectedSlotIds=eligibility.protectedSlotIds;
+    if(!swapped)week.protectedSlotIds=eligibility.protectedSlotIds;
     const after=auditFixedSwapWeek(week,request.catalog);
     if(!after||after.status!=='pass'||after.workingSets-before.workingSets!==reset.sets-row.sets)
         return fail('PROGRAM_RESET_DOSE_OR_TIME_REVIEW_REQUIRED',after);
@@ -2598,6 +2613,9 @@ async function reviewExercisePairEdit(workspace,request,source){
     return envelopeReview(workspace,request,source,next,diff,q.weekIds,
         {pairEditRequest:structuredClone(request),recipeUpdated});
 }
+const swapTiming=(row,from,to)=>({
+    setupSeconds:to?.setupCost>from?.setupCost&&from.setupCost>0?Math.min(7200,Math.ceil(row.setupSeconds*to.setupCost/from.setupCost)):row.setupSeconds,
+    activeSeconds:to?.flags?.unilateral&&!from?.flags?.unilateral?Math.min(600,row.activeSeconds*2):row.activeSeconds});
 async function reviewAutomaticRecipeSwap(workspace,request,source){
     const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId],construction=request.construction;
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||
@@ -2638,7 +2656,7 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
             row.prescription.role!=='hypertrophy_isolation'))return fail('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED',old.id);
         if(!row||selected.dayId!==q.dayId||!day||old.audit?.status!=='pass'||
             (reviews.length&&reviews[0].sourceExerciseId!==row.exerciseId)||
-            (q.replaceRecordedExerciseId!==undefined&&!canReplaceRecordedSwap(row,old,q.replaceRecordedExerciseId)))
+            (q.replaceRecordedExerciseId!==undefined&&swapHeld(row,old)&&!canReplaceRecordedSwap(row,old,q.replaceRecordedExerciseId)))
             return fail('EXACT_AUTOMATIC_SWAP_SOURCE_REQUIRED',old.id);
         const review=reviewExerciseAlternatives({workspace,planId:source.id,weekId:old.id,dayId:q.dayId,slotId:q.slotId,
             catalog,equipment:day.equipmentOverride??construction.input.equipment,allowBodyweight:construction.input.allowBodyweight,
@@ -2650,8 +2668,6 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         // A lift that takes longer to set up, or one arm at a time, gets the
         // time for it; the week's audit below checks the day still fits.
         const fromDef=defs.get(row.exerciseId),toDef=defs.get(q.exerciseId);
-        const setupScale=toDef?.setupCost>fromDef?.setupCost&&fromDef.setupCost>0?toDef.setupCost/fromDef.setupCost:1;
-        const timeScale=toDef?.flags?.unilateral&&!fromDef?.flags?.unilateral?2:1;
         const before=auditFixedSwapWeek(old,catalog);
         // Recompute source evidence too; stale/incomplete audit provenance
         // cannot authorize a new movement. Sort ledgers by stable identity.
@@ -2659,16 +2675,14 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(old.audit)))
             return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
         const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
-        changed.exerciseId=q.exerciseId;
-        if(setupScale>1)changed.setupSeconds=Math.min(7200,Math.ceil(changed.setupSeconds*setupScale));
-        if(timeScale>1)changed.activeSeconds=Math.min(600,changed.activeSeconds*timeScale);
+        changed.exerciseId=q.exerciseId;Object.assign(changed,swapTiming(row,fromDef,toDef));
         const after=auditFixedSwapWeek(w,catalog);
         if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
         // Weekly sets stay the same and no muscle loses direct sets. Other
         // credits may move within the week's audited ranges (the audit above
         // passed); the review shows each weekly change before it's accepted.
         if(after.workingSets!==before.workingSets||contraction(old,w,defs,false))return fail('AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW',old.id);
-        const evidence={status:'swap_review_ready',reviews:[review]};
+        const evidence={status:'swap_review_ready',reviews:[review],timing:swapTiming(row,fromDef,toDef)};
         const conflict=checkProtection(old,w,q,evidence);
         if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
         w.audit=after;

@@ -79,6 +79,32 @@ test('swap, drag and new targets each change the rest of the block, with one Und
     assert.equal(again.status,'program_changed',again.why);assert.deepEqual(again.weeks,weeks.map(w=>w.week));
 });
 
+test('a lift can be edited, swapped, edited again, dragged and given back, in any order',{timeout:300000},async()=>{
+    const call=await started(),v=await call('programEditor'),day=v.days.find(d=>d.rows.filter(r=>r.can.move).length>2),movable=day.rows.filter(r=>r.can.move);
+    const [first,second]=[movable.at(-1),movable.at(-2)],at=r=>({weekId:v.weekId,dayId:day.dayId,slotId:r.slotId}),now=async r=>lift(await call('programEditor'),day.dayId,r.slotId);
+    const change=async(m,a)=>{const r=await call(m,a);assert.equal(r.status,'program_changed',m+' '+r.why);assert.deepEqual(r.kept,[]);return r;};
+    const swap=async r=>{
+        const o=await call('programSwapOptions',at(r));
+        for(const c of o.options??[])if((await call('swapProgramLift',{...at(r),exerciseId:c.exerciseId})).status==='program_changed')return c.exerciseId;
+        assert.fail('nothing to swap to '+o.why);
+    };
+    // Your own effort and rest stay with the slot through a swap.
+    await change('setProgramTargets',{...at(first),rir:first.rir+1,restSeconds:first.restSeconds+15});
+    const other=await swap(first);let x=await now(first);
+    assert.deepEqual([x.exerciseId,x.rir,x.restSeconds,x.sets],[other,first.rir+1,first.restSeconds+15,first.sets]);
+    // The new lift takes new targets, a drag and another swap.
+    assert.ok(x.can.targets&&x.can.rest&&x.can.move&&x.can.swap);
+    await change('setProgramTargets',{...at(first),rir:first.rir+2});
+    await change('moveProgramLift',{...at(first),to:x.n-2});
+    const third=await swap(first);x=await now(first);assert.deepEqual([x.exerciseId,x.rir],[third,first.rir+2]);
+    // Given back, it keeps the lift and takes the program's effort again.
+    await change('resetProgramTargets',at(first));x=await now(first);
+    assert.deepEqual([x.exerciseId,x.rir,x.can.reset],[third,first.rir,false]);
+    // Swapped first and edited after.
+    const swapped=await swap(second);await change('setProgramTargets',{...at(second),rir:second.rir+1,sets:second.sets+1});
+    x=await now(second);assert.deepEqual([x.exerciseId,x.rir,x.sets],[swapped,second.rir+1,second.sets+1]);
+});
+
 test('an Auto Coach program takes a change over its whole block as one save too',{timeout:120000},async()=>{
     const {construction,preferences,accept}=await import('./volume-experiment-pilot.mjs');
     const {reviewPlanOperation,fingerprint}=await import('./plan-operations.mjs');

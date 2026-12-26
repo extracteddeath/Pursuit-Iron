@@ -56,18 +56,17 @@ def program():
 
 def machines():
     lift_page('Leg Extension')
-    need(settle_on('#lift_machines_card'), 'no machines on a machine lift')
+    # A sheet's own ids don't reach the emulator, only its words.
+    need(settle_on('Add a machine'), 'no Add a machine')
     shot('machines-before')
     expect('the goal before the lift is logged', 'Log this lift once')
-    need(settle_on('#machine_add'), 'no Add a machine')
-    tap('#machine_add', settle=3)
-    need(settle_on('#machine_name'), 'no name to enter')
-    tap('#machine_name', settle=2)
+    tap('Add a machine', settle=3)
+    need(press(r'^Name$', settle=2), 'no name to enter')
     shell('input', 'text', 'Matrix'); time.sleep(1)
-    back()
+    back()  # the keyboard
     shot('machine-new')
-    need(settle_on('#machine_save'), 'no Add machine')
-    tap('#machine_save', settle=8)
+    need(settle_on('Add machine'), 'no Add machine')
+    tap('Add machine', settle=8)
     shot('machine-added')
     expect('the machine added', 'Matrix', 'IN USE', r'lb steps')
     close_lift()
@@ -87,6 +86,8 @@ def rest_and_note():
     press(r'^Allow$', wait=6)
     shell('input', 'keyevent', 'HOME'); time.sleep(3)
     shot('rest-status-bar')
+    print('-- service:', [x.strip()[:160] for x in shell('dumpsys', 'activity', 'services', 'RestTimerService').splitlines() if 'isForeground' in x or 'ServiceRecord' in x], flush=True)
+    print('-- log:', adb('logcat', '-d', '-s', 'RestTimer:*').splitlines()[-4:], flush=True)
     shade('rest-running', 'Resting', 'Pause', r'\+30 s', 'Skip')
     if press(r'^Pause$', wait=5):
         shot('rest-paused')
@@ -105,7 +106,7 @@ def rest_and_note():
     if find('#workout_finish_early_button', wait=5) is None:
         tap(TABS['today']); need(tap('Resume', wait=5, settle=6), 'Resume')
     need(tap('#workout_finish_early_button', wait=5, settle=4), 'no way to finish')
-    need(tap('#finish_note', wait=5, settle=2), 'no note on the Finish sheet')
+    need(press(r'^Note on this workout$', settle=2), 'no note on the Finish sheet')
     shell('input', 'text', 'Slept%sbadly'); time.sleep(1)
     back()
     shot('finish-note')
@@ -115,14 +116,16 @@ def rest_and_note():
     shot('share-story')
     expect('the share card', 'Share card', 'Story', 'Square', 'Show weights')
     tap('Square', settle=3)
-    tap('#share_weights', settle=3)
+    at = find('Show weights', wait=5)
+    if at:
+        shell('input', 'tap', '960', str(at[1])); time.sleep(3)  # the switch at the end of its row
     shot('share-square')
-    need(tap('#share_card_send', wait=5, settle=6), 'no Share picture')
+    need(tap('Share picture', wait=5, settle=6), 'no Share picture')
     shot('share-sheet')
     if in_app():
         problems.append('the share sheet did not open')
     back()
-    if find('#share_card_send', wait=3):
+    if find('Share picture', wait=3):
         back()
     need(tap('#recap_done_button', wait=5, scroll=6, settle=6), 'the recap has no Done')
 
@@ -130,13 +133,13 @@ def rest_and_note():
 def goal():
     need(lift, 'the workout never got to a lift')
     lift_page(lift)
-    need(settle_on('#lift_goal_edit'), 'no goal to set')
+    need(settle_on('Set a goal'), 'no goal to set')
     shot('goal-before')
     expect('a first goal', 'Set a goal', 'Best so far')
-    tap('#lift_goal_edit', settle=3)
-    need(settle_on('#lift_goal_save'), 'no Save goal')
+    press(r'^Set a goal$', settle=3, last=True)
+    need(settle_on('Save goal'), 'no Save goal')
     shot('goal-new')
-    tap('#lift_goal_save', settle=6)
+    tap('Save goal', settle=6)
     shot('goal-set')
     expect('the goal', r'Goal · [\d.]+ lb', r'\d+%', 'lb to go')
     close_lift()
@@ -155,7 +158,7 @@ def import_file():
         need(press(r'^hevy\.csv$', wait=6, settle=8), 'the file is not in the picker')
     shot('import-review')
     expect('what the file holds', r'Add 2 workouts\?', 'From Hevy: 3 sets', 'left out')
-    need(tap('#import_confirm', wait=5, settle=10), 'no Add')
+    need(tap('Add', wait=5, settle=10), 'no Add')
     shot('import-done')
     expect('the notice', 'Added 2 workouts from Hevy')
     back()

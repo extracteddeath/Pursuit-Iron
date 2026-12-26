@@ -61,6 +61,9 @@ object RestTimer {
         }
     }
 
+    /** Notifications were just allowed: a countdown posted before that never showed, so it is posted again. */
+    fun allowed(context: Context) { if (_clock.value != null) set(context, _clock.value, notify = true) }
+
     fun change(change: (RestClock, Long) -> RestClock?) = _clock.update { c -> c?.let { change(it, System.currentTimeMillis()) } }
     fun next(line: String) { next.value = line }
 

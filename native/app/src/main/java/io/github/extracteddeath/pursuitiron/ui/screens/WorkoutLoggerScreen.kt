@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
@@ -232,7 +233,7 @@ fun WorkoutLoggerScreen(
     }
 
     // The first rest asks Android for the countdown in the status bar, once.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed -> if (allowed) RestTimer.allowed(view.context) }
     LaunchedEffect(uiState.isRestRunning) {
         if (!uiState.isRestRunning || uiState.restNotificationAsked || !uiState.trainingPrefs.restNotification) return@LaunchedEffect
         onNotificationsAsked()

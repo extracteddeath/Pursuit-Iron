@@ -1046,6 +1046,8 @@ fun PursuitIronRoot(
             uiState = uiState,
             onSwitchProgram = viewModel::switchProgram,
             onRefresh = viewModel::applyProgramRefresh,
+            refreshReview = viewModel.refreshReview.collectAsStateWithLifecycle().value,
+            onReviewRefresh = viewModel::reviewRefresh,
             onRestart = viewModel::restartProgram,
             onDuplicate = viewModel::duplicateProgram,
             onNewProgram = { viewModel.openNewProgramBuilder() },

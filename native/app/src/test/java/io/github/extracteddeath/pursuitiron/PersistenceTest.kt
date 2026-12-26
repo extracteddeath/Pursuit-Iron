@@ -135,7 +135,7 @@ class PersistenceTest {
         // The numbers screens read are safe with no lift and no program.
         assertEquals("" to "No program", s.activeExercise.id to s.activeProgram.name)
         assertEquals(0, s.sessionRecapSummary.totalSets)
-        assertTrue(s.liveSessionMetrics.totalSets == 0 && s.programEditsDiff.isEmpty() && s.allExercises.isNotEmpty())
+        assertTrue(s.liveSessionMetrics.totalSets == 0 && s.allExercises.isNotEmpty())
         assertTrue(StateStore.restore(roundTrip(s), 0L).let { !it.hasProgram && it.workoutExercises.isEmpty() })
         assertTrue("no lift starts at a guessed weight", s.allExercises.all { ex -> ex.sets.all { it.load == 0.0 && it.lastReps == 0 } })
         assertEquals(7, WorkoutHistory.weekStrip(emptyList()).size)

@@ -1,8 +1,8 @@
 // Pursuit Iron — iron/shared/SharedPlans.kt
 //
 // Program actions the native switcher takes, as the shared engine's own:
-// select a plan, refresh / restart / duplicate one (shared-host
-// reconstructPlan), and undo that change.
+// select a plan, review and refresh / restart / duplicate one (shared-host
+// reviewPlanChange, reconstructPlan), and undo that change.
 package iron.shared
 
 import kotlinx.serialization.json.JsonObject
@@ -31,12 +31,32 @@ suspend fun SharedEngine.selectPlan(planId: String): Boolean =
  * duplicate). Restart and duplicate make a new plan, selected afterwards. A
  * refresh with nothing to change comes back unchanged with the same plan.
  */
-suspend fun SharedEngine.reconstructPlan(planId: String, operation: String): PlanChange {
-  val r = plain("reconstructPlan", buildJsonObject { put("planId", planId); put("operation", operation) })
+suspend fun SharedEngine.reconstructPlan(planId: String, operation: String, fingerprint: String? = null): PlanChange {
+  val r = plain("reconstructPlan", buildJsonObject { put("planId", planId); put("operation", operation); fingerprint?.let { put("fingerprint", it) } })
   return when (r.s("status")) {
     "plan_changed" -> PlanChange(true, r.s("planId"), r.s("operationId"), null)
     "plan_unchanged" -> PlanChange(false, planId, null, null)
     else -> PlanChange(false, null, null, r.s("reason") ?: "refused")
+  }
+}
+
+/**
+ * What refresh, restart or duplicate would change for planId, before anything
+ * is applied: the rows the web's Update the program screen shows, and the
+ * fingerprint reconstructPlan applies. unchanged: nothing to change; refused:
+ * the engine's reason it can't.
+ */
+data class PlanChangeReview(val rows: List<Pair<String, String>>, val fingerprint: String?, val unchanged: Boolean, val refused: String?)
+
+suspend fun SharedEngine.reviewPlanChange(planId: String, operation: String): PlanChangeReview {
+  val r = plain("reviewPlanChange", buildJsonObject { put("planId", planId); put("operation", operation) })
+  return when (r.s("status")) {
+    "plan_change_review" -> PlanChangeReview(
+      (r["rows"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let { o -> (o.s("label") ?: return@mapNotNull null) to (o.s("value") ?: "") } },
+      r.s("fingerprint"), unchanged = false, refused = null,
+    )
+    "plan_unchanged" -> PlanChangeReview(emptyList(), null, unchanged = true, refused = null)
+    else -> PlanChangeReview(emptyList(), null, unchanged = false, refused = r.s("reason") ?: "refused")
   }
 }
 

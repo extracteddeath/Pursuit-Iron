@@ -122,10 +122,8 @@ fun ContextualSwapperSheet(
         )
     }
 
-    val isAdding = state.mode == SwapperMode.AddToEditorDay || state.mode == SwapperMode.AddToLogger
+    val isAdding = state.mode == SwapperMode.AddToLogger
     val title = when (state.mode) {
-        SwapperMode.ReplaceInEditor -> "Swap exercise"
-        SwapperMode.AddToEditorDay -> "Add exercise"
         SwapperMode.SwapInLogger -> "Swap lift"
         SwapperMode.AddToLogger -> "Add to workout"
         SwapperMode.SwapInPreview -> "Swap for this workout"

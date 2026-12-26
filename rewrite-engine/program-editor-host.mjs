@@ -13,6 +13,7 @@ import {weekDose} from './program-audit.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
@@ -160,6 +161,10 @@ export async function programEditorOf(session,{weekId=null}={}){
         // The week under way, when the page opens on the one after it.
         underWay:!locked&&week.status==='planned'&&next!==week&&next.status!=='planned'&&next.absoluteWeek===week.absoluteWeek-1?next.absoluteWeek:null,
         workoutOpen:locked,
+        // Program lifts can be moved to another day or taken out in place (programLiftMoves)
+        // only while a program of one block is untouched; Change anything does the rest.
+        moves:!locked&&blocks.length===1&&!plan.continuous&&!plan.archivedBlocks?.length&&plan.weeks.every(w=>w.status==='planned'&&!w.reviewedPairEdit&&!w.reviewedExerciseOrder&&
+            !w.exerciseSwapSelections?.length&&!w.protectedSlotIds?.length&&w.sessions.every(d=>!d.executionGroups?.length&&d.exercises.every(e=>!e.reviewedPrescription&&!e.prescription.restAdjustment))),
         days};
 }
 
@@ -256,4 +261,70 @@ export async function resetProgramTargets(session,where={}){
     const r=await session.reviewPlanSettings({workspaceRevision:x.s.workspaceRevision,kind:'reset_program_prescription',prescriptionReset:{weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId}});
     if(r?.status!=='operation_review')return no(r?.reason??r?.status??'REFUSED',limitWhy(r,x.plan));
     return accept(session,r,{label:x.name+' back to automatic',weeks:[x.week.absoluteWeek],kept:[]});
+}
+
+// ---- pairs, and lifts added, moved or removed ----
+const PAIR={superset:'Superset · alternate sets',ordered_sequence:'One after the other'};
+const dayLabels=week=>{const t=week.sessions.map(sessionTitle);return week.sessions.map((d,i)=>t.filter(x=>x===t[i]).length>1||t[i]==='Training session'?'Day '+(i+1)+(t[i]==='Training session'?'':' · '+t[i]):t[i]);};
+async function review(session,x,req,check){
+    const r=await session.reviewPlanSettings({workspaceRevision:x.s.workspaceRevision,...req});
+    if(r?.status!=='operation_review')return {no:no(r?.reason??r?.status??'REFUSED',limitWhy(r,x.plan))};
+    return check&&!check(r.proposal?.diff??[])?{no:no('PROGRAM_EDITOR_SOURCE_CHANGED')}:{r};
+}
+const dayAt=async(session,{weekId,dayId})=>{
+    const s=await session.read(),plan=s?.view?.plan,week=plan?.weeks.find(w=>w.id===weekId),day=week?.sessions.find(d=>d.dayId===dayId);
+    if(s?.selectionLocked||s?.view?.activeWorkout)return {refused:'ACTIVE_WORKOUT_LOCK'};
+    return !week||dayId!==undefined&&!day||week.status!=='planned'?{refused:'NOT_A_PLANNED_DAY'}:{s,plan,week,day};
+};
+// The day's pairs, the lifts free to pair, and with slotId the lifts the
+// engine would pair with it, each with the ways to do it.
+export async function programPairOptions(session,{slotId=null,scope='block',...where}={}){
+    const x=await dayAt(session,where);if(x.refused)return {status:'pair_options_unavailable',why:cap(editorWhy(x.refused))+'.'};
+    const groups=x.day.executionGroups??[],name=id=>exerciseName(x.s,x.day.exercises.find(e=>e.slotId===id)?.exerciseId);
+    const out={status:'pair_options_ready',pairs:groups.map((g,i)=>({groupId:g.id,label:String.fromCharCode(65+i)+' · '+g.optionIds.map(name).join(' + '),how:g.kind==='superset'?'Superset':'One after the other'})),
+        free:x.day.exercises.filter(e=>!groups.some(g=>g.optionIds.includes(e.slotId))).map(e=>({slotId:e.slotId,name:name(e.slotId)})),with:null,why:null};
+    if(!slotId)return out;
+    const r=await session.readProgramPairCompatibility({workspaceRevision:x.s.workspaceRevision,weekIds:weeksFor(x,scope).map(w=>w.id),dayId:x.day.dayId,slotId});
+    if(r?.status!=='planned_pair_compatibility_ready')return {...out,with:[],why:'It can\'t be paired here: '+editorWhy(r?.reason)+'.'};
+    out.with=r.candidates.filter(c=>c.eligible).map(c=>({slotId:c.slotId,name:name(c.slotId),ways:c.options.filter((o,i)=>o.eligible&&c.options.findIndex(y=>y.eligible&&y.kind===o.kind)===i).map(o=>({kind:o.kind,label:PAIR[o.kind]??cap(words(o.kind))}))})).filter(c=>c.ways.length);
+    if(!out.with.length)out.why=name(slotId)+' can\'t be paired with anything on this day (equipment, muscles or rest).';
+    return out;
+}
+export async function pairProgramLifts(session,{slotId,withSlotId,kind,scope='block',...where}={}){
+    const x=await dayAt(session,where);if(x.refused)return no(x.refused);
+    const weeks=weeksFor(x,scope),r=await session.readProgramPairCompatibility({workspaceRevision:x.s.workspaceRevision,weekIds:weeks.map(w=>w.id),dayId:x.day.dayId,slotId});
+    const o=r?.candidates?.find(c=>c.slotId===withSlotId)?.options.find(o=>o.kind===kind&&o.eligible);if(!o)return no(r?.reason??'SUPERSET_INCOMPATIBLE_VISITS');
+    const q=await review(session,x,{kind:'edit_exercise_pair',pairEdit:o.pairEdit},diff=>JSON.stringify(diff)===JSON.stringify(o.diff));if(q.no)return q.no;
+    const name=id=>exerciseName(x.s,x.day.exercises.find(e=>e.slotId===id).exerciseId);
+    return accept(session,q.r,{label:name(slotId)+' and '+name(withSlotId)+' paired',weeks:weeks.map(w=>w.absoluteWeek),kept:[]});
+}
+export async function unpairProgramLifts(session,{groupId,scope='block',...where}={}){
+    const x=await dayAt(session,where);if(x.refused)return no(x.refused);
+    const q=await review(session,x,{kind:'edit_exercise_pair',pairEdit:{weekId:x.week.id,scope,action:'remove',dayId:x.day.dayId,groupId}});if(q.no)return q.no;
+    return accept(session,q.r,{label:'Lifts unpaired',weeks:weeksFor(x,scope).map(w=>w.absoluteWeek),kept:[]});
+}
+// Lifts the block can gain, lose or move to another day within its volume and
+// time limits. Each comes with the edit changeProgramLifts takes. It reviews
+// every option, so it can take several seconds.
+const TOPO=/^EXACT_\w*TOPOLOGY\w*REQUIRED$/,TOPO_TEXT='This program\'s lifts can\'t be moved or taken out in place once it has more than one block, or after a change to it. Change anything can still do it.';
+export async function programLiftMoves(session,where={}){
+    const x=await dayAt(session,{weekId:where.weekId});if(x.refused)return {status:'lift_moves_unavailable',why:cap(editorWhy(x.refused))+'.',days:[]};
+    const r=await session.readProgramTopologyOptions({workspaceRevision:x.s.workspaceRevision,blockId:x.week.blockId});
+    if(r?.status!=='program_topology_options_ready')return {status:'lift_moves_unavailable',why:TOPO.test(r?.reason)?TOPO_TEXT:cap(editorWhy(r?.reason))+'.',days:[]};
+    const labels=dayLabels(x.week),label=id=>labels[x.week.sessions.findIndex(d=>d.dayId===id)],name=id=>exerciseName(x.s,id),p=x.plan.preferences??{};
+    const fits=(c,dayId)=>{const ex=EXERCISES.find(e=>e.id===c.exerciseId),gear=x.week.constructionLimits?.swapPolicy?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??p.equipment;
+        return !ex||!Array.isArray(gear)||catalogExerciseEligible(ex,new Set(gear),p.allowBodyweight!==false,new Set(p.excludedExerciseIds??[]));};
+    const days=r.days.map(d=>({dayId:d.dayId,label:label(d.dayId),
+        lifts:(d.slots??[]).map(q=>({slotId:q.slotId,name:name(q.exerciseId),
+            remove:q.canRemove?{label:name(q.exerciseId)+' removed',edit:q.remove.topologyEdit}:null,
+            to:(q.destinations??[]).filter(y=>y.eligible).map(y=>({day:label(y.dayId),label:name(q.exerciseId)+' moved to '+label(y.dayId),edit:y.topologyEdit}))})).filter(q=>q.remove||q.to.length),
+        add:d.canAdd?(d.addCandidates??[]).filter(c=>fits(c,d.dayId)).map(c=>({exerciseId:c.exerciseId,name:name(c.exerciseId),sets:c.allowedSets,label:name(c.exerciseId)+' added to '+label(d.dayId),
+            edit:{action:'add',blockId:x.week.blockId,dayId:d.dayId,exerciseId:c.exerciseId,slotId:c.slotId}})):[]}));
+    const any=days.some(d=>d.lifts.length||d.add.length);
+    return {status:'lift_moves_ready',why:any?null:TOPO.test(r.scopeReason??'')?TOPO_TEXT:'Nothing can be added, moved or removed in this block without breaking its volume or time limits. Change anything can still do it.',days};
+}
+export async function changeProgramLifts(session,{weekId,edit,label='Lifts changed',sets}={}){
+    const x=await dayAt(session,{weekId});if(x.refused)return no(x.refused);
+    const q=await review(session,x,{kind:'edit_program_topology',topologyEdit:edit?.action==='add'?{...edit,sets}:edit});if(q.no)return q.no;
+    return accept(session,q.r,{label,weeks:x.plan.weeks.filter(w=>w.blockId===x.week.blockId).map(w=>w.absoluteWeek),kept:[]});
 }

@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-RTBSVFQD.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-7KGPQGLY.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-JEEIGEX5.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-6BYD2IPO.js"
   },
   "inputs": {
-    "files": 523,
-    "aggregate": "f0b2e5adf75d54a66fe3feab209d1a66ce04e65215e9248be82edf087249a4b3"
+    "files": 528,
+    "aggregate": "cd8ab133b88f99a33e6352b65a603093197a9e583c1953e3dec5e62490ad9ac7"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -172,6 +172,7 @@
     "rewrite-engine/gym-registry.mjs",
     "rewrite-engine/gzclp-progression.mjs",
     "rewrite-engine/hand-program.mjs",
+    "rewrite-engine/history-file.mjs",
     "rewrite-engine/independent-exercise-definition.mjs",
     "rewrite-engine/injury-adjustment.mjs",
     "rewrite-engine/injury-catalog.mjs",
@@ -200,8 +201,10 @@
     "rewrite-engine/legacy-settings.mjs",
     "rewrite-engine/legacy-starting-load.mjs",
     "rewrite-engine/legacy-technique-bridge.mjs",
+    "rewrite-engine/lift-goal.mjs",
     "rewrite-engine/lift-info-view.mjs",
     "rewrite-engine/lift-info.mjs",
+    "rewrite-engine/lift-machines.mjs",
     "rewrite-engine/lift-notes-view.mjs",
     "rewrite-engine/live-adjustment.mjs",
     "rewrite-engine/load-inventory.mjs",
@@ -522,11 +525,13 @@
     "ui-next/screens/gym-loads.js",
     "ui-next/screens/hand-program.js",
     "ui-next/screens/hold-timer.js",
+    "ui-next/screens/lift-extras.js",
     "ui-next/screens/peak.js",
     "ui-next/screens/prep.js",
     "ui-next/screens/program-editor.js",
     "ui-next/screens/progression-sheet.js",
     "ui-next/screens/session-preview.js",
+    "ui-next/screens/share-card.js",
     "ui-next/screens/share.js",
     "ui-next/screens/strength.js",
     "ui-next/screens/themes.js",

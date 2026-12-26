@@ -34,20 +34,6 @@ def close_lift():
     tap('#exercises_search_clear', wait=5)
 
 
-def program():
-    for _ in range(3):
-        tap('#onboarding_continue_button')
-    tap('#onboarding_open_builder_button')
-    for _ in range(14):
-        if find('#floating_start_fab', wait=1) or not tap('#program_builder_(next|save)_button', wait=60, settle=3):
-            break
-    time.sleep(60)  # the engine builds it
-    tap(TABS['plan'])
-    if tap('#plan_schedule_card', scroll=6):
-        tap('#schedule_any_day', scroll=2, settle=6)
-        back()
-
-
 def machines():
     lift_page('Leg Extension')
     # A sheet's own ids don't reach the emulator, only its words.

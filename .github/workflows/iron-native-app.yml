@@ -27,9 +27,9 @@ on:
         type: boolean
         default: false
       walk:
-        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note'
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program'
         type: choice
-        options: [device_check, feature_check, extras_check]
+        options: [device_check, feature_check, extras_check, editor_check]
         default: device_check
 permissions:
   contents: read
@@ -92,7 +92,7 @@ jobs:
           name: pursuit-iron-native-debug
           path: native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py).
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py).
   device:
     if: ${{ inputs.device }}
     runs-on: ubuntu-latest

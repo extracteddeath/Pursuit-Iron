@@ -161,7 +161,9 @@ test('two lifts paired for the block, then apart again',{timeout:120000},async()
     assert.equal(r.status,'program_changed',r.why);assert.equal((await call('programPairOptions',at)).pairs.length,0);
 });
 
-// In a gym with little to choose from, a block's weeks don't all have the same lifts.
+// A change reaches every later week of the block that has the lift, and names
+// any week that doesn't. A dumbbell-only block now keeps one lineup, so every
+// later week takes the change.
 test('a change names the weeks that don\'t have the lift',{timeout:120000},async()=>{
     let clock=Date.parse('2026-12-14T15:00:00Z');
     const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock+=200});
@@ -180,5 +182,11 @@ test('a change names the weeks that don\'t have the lift',{timeout:120000},async
         assert.deepEqual(r.kept.filter(k=>/isn't in/.test(k.why)).map(k=>k.week),without);
         assert.equal(r.weeks.length+r.kept.length,later.length);return;
     }
-    assert.fail('every week had every lift');
+    // Every week of the block has every lift: a change reaches them all.
+    const p=pages[0],d=p.days.find(d=>d.rows.some(x=>x.can.rest&&x.restSeconds+15<=x.can.rest[1])),x=d.rows.find(x=>x.can.rest&&x.restSeconds+15<=x.can.rest[1]);
+    assert.ok(pages.every(y=>has(y,d.dayId,x)),'the block keeps its lifts');
+    const r=await call('setProgramTargets',{weekId:p.weekId,dayId:d.dayId,slotId:x.slotId,restSeconds:x.restSeconds+15});
+    assert.equal(r.status,'program_changed',r.why);
+    assert.deepEqual(r.kept.filter(k=>/isn't in/.test(k.why)),[]);
+    assert.equal(r.weeks.length+r.kept.length,pages.length);
 });

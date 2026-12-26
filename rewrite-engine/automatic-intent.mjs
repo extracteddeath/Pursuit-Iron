@@ -995,8 +995,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(input.visitBalance==='session_budget_v1'&&p.phase==='peak'&&FULL_PEAK_SPLITS.includes(input.split)&&p.weeks>=2&&
                 !p.anchors.some(a=>a?.percentage!==undefined)?{mainLiftTaperSets:2,
                     // and the last week is a test week: a short primer of the
-                    // main lifts on their own days, nothing else.
-                    terminalPrimer:true}:{}),
+                    // main lifts on their own days, nothing else. A gym with
+                    // no main lift to test (dumbbells only) tapers that week
+                    // like the others.
+                    ...(p.anchors.some(a=>a?.role==='primary_strength')?{terminalPrimer:true}:{})}:{}),
             ...(fullPeak?{minimumDoseCurve:curve(0),targetMinimumCurves:Object.fromEntries(MAJOR_MUSCLES
                 .filter(m=>athlete.bounds.some(t=>t.id==='fractional.'+m))
                 .map(m=>['fractional.'+m,phaseCurve]))}:{}),

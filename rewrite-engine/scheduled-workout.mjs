@@ -806,6 +806,10 @@ export function reviewSessionOnlySubstitution(workspace,request){
     if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))
         return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
     const replacement={...structuredClone(row),exerciseId:request.choice.exerciseId};
+    // A one-arm (or one-leg) lift takes each set twice: its working time
+    // doubles, and the week's audit checks the day still fits.
+    const oneSided=id=>EXERCISES.find(e=>e.id===id)?.flags?.unilateral===true;
+    if(oneSided(replacement.exerciseId)&&!oneSided(row.exerciseId))replacement.activeSeconds=Math.min(600,row.activeSeconds*2);
     const candidate=structuredClone(week),day=candidate.sessions.find(s=>s.dayId===session.dayId);
     day.exercises=day.exercises.map(e=>e.slotId===row.slotId?replacement:e);
     const after=auditFixedSwapWeek(candidate,EXERCISES);
@@ -2244,9 +2248,13 @@ function liveSubstitutionContext(workspace,request){
     const options=[];
     for(const a of alternatives.candidates){
         const movement=gym?.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
-        if(!ex||ex.flags.bodyweight||ex.flags.barbell||!compatibleLiveSubstitution(issued,ex)||
+        if(!ex||ex.flags.bodyweight||!compatibleLiveSubstitution(issued,ex)||
             workoutExercises(c.state).some(e=>e.identity.exerciseId===ex.id))continue;
         if(c.logical){
+            // Without saved weights, only a dumbbell, cable or machine lift can
+            // take typed-in weights (as the review below requires); a barbell
+            // or Smith lift needs the gym's own setup.
+            if(ex.equipment.some(k=>['barbell','smith'].includes(k))||!ex.equipment.some(k=>['dumbbell','cable','machine'].includes(k)))continue;
             const scope=reviewUnconfiguredWorkoutBinding(workspace,{slotId:slot,exerciseId:ex.id,unit:issued.unit});
             if(scope.status==='gym_binding_ready'&&scope.binding.gymId===issued.identity.gymId){
                 const b=scope.binding;
@@ -2324,7 +2332,9 @@ export function reviewScheduledLiveSubstitution(workspace,request){
             return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
         before=projected;
     }
-    const replacement=EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=c.row.activeSeconds,
+    // A one-arm (or one-leg) lift for a two-sided one takes each set twice.
+    const replacement=EXERCISES.find(e=>e.id===q.exerciseId),
+        activeSeconds=replacement.flags.unilateral&&!EXERCISES.find(e=>e.id===c.row.exerciseId)?.flags?.unilateral?Math.min(600,c.row.activeSeconds*2):c.row.activeSeconds,
         setupSeconds=Math.max(c.row.setupSeconds,replacement.flags.compound?165:45);
     const partial=!!c.omit.preservedRowIds?.length;
     day.exercises=day.exercises.flatMap(e=>e.slotId!==c.row.slotId?[e]:partial?

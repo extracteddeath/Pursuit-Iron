@@ -104,7 +104,9 @@ const WHY={
     ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED:'only accessories can swap places with a neighbour',
     SUPERSET_INCOMPATIBLE_VISITS:'these two can\'t be done back to back (same equipment or muscles)',
     REVIEWED_EXERCISE_ORDER_PAIR_REVIEW_REQUIRED:'this day\'s order was changed by hand; pair before reordering',
-    UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'this lift was set by hand, so it can\'t be replaced here',
+    UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'main lifts and lifts set by hand can\'t be replaced here',
+    AUTOMATIC_SWAP_AUDIT_UNRESOLVED:'it wouldn\'t fit that day\'s time or barbell limit',
+    AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW:'it would take weekly sets away from a muscle',
     ACTIVE_WORKOUT_LOCK:'finish your workout first',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first',
     DIFFERENT_CHANGE:'the program proposed a different change than this one'};
 const why=r=>WHY[r]??words(r);

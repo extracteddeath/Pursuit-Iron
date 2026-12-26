@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readTrainingNotes,applyTrainingNote,commitTrainingNote,readArchivedExerciseNotes,readArchivedExerciseNoteInventory} from './training-notes.mjs';
+import {liftNotesView,noteLastsOf} from './lift-notes-view.mjs';
+import {readPinnedWorkoutNotes,readTrainingNotes,applyTrainingNote,commitTrainingNote,readArchivedExerciseNotes,readArchivedExerciseNoteInventory} from './training-notes.mjs';
 import {fingerprint} from './plan-operations.mjs';
 test('pinned exercise and session notes are athlete-owned, revision-bound and independent from coaching',async()=>{
     const w={revision:0,plans:[{id:'p'}],history:[{id:'actual'}],
@@ -67,4 +68,72 @@ test('pinned exercise and session notes are athlete-owned, revision-bound and in
     const next=await readArchivedExerciseNoteInventory(w,{catalog,offset:2,limit:2});
     assert.equal(next.hasMore,false);assert.equal(new Set([...all.rows,...next.rows].map(r=>r.exerciseId)).size,4);
     assert.deepEqual(w,before);
+});
+
+test('a note shows always, through the next session with its lift, or while an injury is open',async()=>{
+    const row=(exerciseId,status='performed')=>({status,identity:{exerciseId}});
+    const workout=(workoutId,finishedAt,...rows)=>({workoutId,finishedAt,rows});
+    let w={revision:0,plans:[],finishedWorkouts:[workout('old',50,row('db_curl'))],injuryEvents:[]};
+    let n=0;
+    const save=async(noteId,lasts,extra={})=>{
+        const old=(w.trainingNotes??[]).find(x=>x.id===noteId);
+        const r=await applyTrainingNote(w,{operationId:'op-'+ ++n,noteId,action:'save',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Note '+noteId,
+            pinned:true,expectedWorkspaceRevision:w.revision,expectedNoteRevision:old?.revision??0,at:100+n,...(lasts===undefined?{}:{lasts}),...extra});
+        if(r.workspace)w=r.workspace;return r;
+    };
+    const shown=()=>readPinnedWorkoutNotes(w,['db_curl']).notes.map(x=>x.id).sort();
+    await save('always');await save('next',{kind:'next_session'});await save('knee',{kind:'injury',region:'knee'});await save('any',{kind:'injury',region:null});
+    assert.deepEqual(shown(),['always','next']);
+    // A workout without the lift, or one where it was skipped, isn't its next session.
+    w={...w,finishedWorkouts:[...w.finishedWorkouts,workout('legs',200,row('back_squat')),workout('skipped',210,row('db_curl','skipped'))]};
+    assert.deepEqual(shown(),['always','next']);
+    w={...w,finishedWorkouts:[...w.finishedWorkouts,workout('arms',220,row('db_curl'))]};
+    assert.deepEqual(shown(),['always']);
+    // Deleting that workout brings the note back; nothing was rewritten.
+    w={...w,finishedWorkouts:w.finishedWorkouts.slice(0,-1)};
+    assert.deepEqual(shown(),['always','next']);
+    // Written during a workout, it is for the one after.
+    w={...w,activeWorkout:{workoutId:'today'}};
+    await save('mid',{kind:'next_session'});
+    assert.deepEqual(w.trainingNotes.find(x=>x.id==='mid').lasts,{kind:'next_session',writtenIn:'today'});
+    w={...w,activeWorkout:null,finishedWorkouts:[...w.finishedWorkouts,workout('today',300,row('db_curl'))]};
+    assert.deepEqual(shown(),['always','mid']);
+    w={...w,finishedWorkouts:[...w.finishedWorkouts,workout('later',400,row('db_curl'))]};
+    assert.deepEqual(shown(),['always']);
+    // Injury notes come and go with the journal.
+    const report=(id,injuryId,region,action='report',previousEventId=null)=>({id,injuryId,previousEventId,at:500,action,
+        report:action==='report'?{region,side:'left',level:'sore',impact:'reduce',note:''}:null});
+    w={...w,injuryEvents:[report('e1','i1','shoulder')]};
+    assert.deepEqual(shown(),['always','any']);
+    w={...w,injuryEvents:[...w.injuryEvents,report('e2','i2','knee')]};
+    assert.deepEqual(shown(),['always','any','knee']);
+    w={...w,injuryEvents:[...w.injuryEvents,report('e3','i2',null,'resolve','e2')]};
+    assert.deepEqual(shown(),['always','any']);
+    // Saving the words alone keeps how long it shows; null shows it always.
+    await save('knee',undefined,{at:600});
+    assert.deepEqual(w.trainingNotes.find(x=>x.id==='knee').lasts,{kind:'injury',region:'knee'});
+    await save('knee',null,{at:601});
+    assert.equal(w.trainingNotes.find(x=>x.id==='knee').lasts,undefined);
+    assert.equal((await save('bad',{kind:'injury',region:'tail'})).reason,'INVALID_NOTE_LIFETIME');
+    assert.equal((await save('bad',{kind:'until_friday'})).reason,'INVALID_NOTE_LIFETIME');
+    // A backup with an unknown lifetime is refused, not guessed at.
+    assert.equal(readPinnedWorkoutNotes({...w,trainingNotes:[{...w.trainingNotes[0],lasts:{kind:'x',region:null}}]},[]).status,'training_note_unresolved');
+});
+
+test('both loggers list a lift\'s notes with how long each shows, and the choices for a new one',async()=>{
+    let w={revision:0,plans:[],finishedWorkouts:[{workoutId:'arms',finishedAt:300,rows:[{status:'performed',identity:{exerciseId:'db_curl'}}]}],injuryEvents:[],trainingNotes:[
+        {id:'a',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Seat 4',pinned:true,revision:1,updatedAt:100,deleted:false},
+        {id:'b',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Try 30s',pinned:true,revision:1,updatedAt:200,deleted:false,lasts:{kind:'next_session',writtenIn:null}},
+        {id:'c',scope:{kind:'exercise',exerciseId:'db_curl'},text:'Slow down',pinned:true,revision:1,updatedAt:250,deleted:false,lasts:{kind:'injury',region:'elbow'}}]};
+    let v=liftNotesView(w,'db_curl');
+    assert.deepEqual(v.notes.map(n=>[n.id,n.showing,n.label]),[['a',true,'Always'],['c',false,'Hidden until your elbow is hurt'],['b',false,'Done: your next session has passed']]);
+    assert.deepEqual(v.choices.map(c=>c.id),['always','next_session','injury:any','injury:elbow']);
+    assert.match(v.injuryNote,/stays hidden until you report one/);
+    w={...w,injuryEvents:[{id:'e1',injuryId:'i1',previousEventId:null,at:500,action:'report',report:{region:'elbow',side:'left',level:'sore',impact:'reduce',note:''}}]};
+    v=liftNotesView(w,'db_curl');
+    assert.deepEqual(v.notes.find(n=>n.id==='c'),{id:'c',revision:1,text:'Slow down',pinned:true,lasts:'injury:elbow',showing:true,label:'While your elbow is hurt'});
+    assert.deepEqual(v.choices.map(c=>c.label),['Always','Until next session','While your elbow is hurt']);
+    assert.equal(v.injuryNote,null);
+    for(const c of v.choices)assert.notEqual(noteLastsOf(c.id),undefined);
+    assert.equal(noteLastsOf('injury:tail'),undefined);
 });

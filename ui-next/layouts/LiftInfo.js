@@ -88,8 +88,8 @@ function About(v){
             h('div',{className:'s'},'Filled: direct work. Outlined: secondary.')),
         v.equip&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Equipment')),h('div',{className:'s'},v.equip)),
         h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Pinned note')),
-            h('div',{className:'s'},v.pin||'Nothing pinned. A pinned note shows every time you do this exercise.'),
-            h('button',{type:'button',className:'nx-btn','data-kind':'out',onClick:v.openPin},v.pin?'Edit pinned note':'Pin a note')),
+            h('div',{className:'s'},v.pin||'No notes showing. A note can stay for good, until your next session, or while an injury is open.'),
+            h('button',{type:'button',className:'nx-btn','data-kind':'out',onClick:v.openPin},v.pin?'Edit notes':'Add a note')),
         h('button',{type:'button',className:'nx-btn','data-kind':'tonal',onClick:v.openNotes},'Notes for this workout'));
 }
 

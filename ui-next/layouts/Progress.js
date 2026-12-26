@@ -5,6 +5,7 @@
 import {createElement as h,Fragment} from 'react';
 import {Scroll} from '../kit.js';
 import {Badge,Ring,Header,Waiting} from './parts.js';
+import {MuscleMap,MuscleSheet} from './MuscleMap.js';
 
 const chev=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('path',{d:'M9 6l6 6-6 6'}));
 const medal=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
@@ -60,14 +61,6 @@ function Weekly(v){
             h('span',{className:'l'},w.l)))):h('div',{className:'nx-empty'},'No logged weeks yet.'),
         h('div',{className:'nx-foot-note'},v.volumeNote));
 }
-function Muscles(v){
-    return h('section',{className:'nx-wk'},
-        h('div',{className:'hd'},h('span',{className:'emph'},'Weekly sets by muscle'),h('span',{className:'s'},'Direct · Credited')),
-        v.vol.length?h('div',{className:'nx-mus'},v.vol.map(m=>h('div',{key:m.m,className:'row'},h('span',{className:'m'},m.m),
-            h('span',{className:'bar'},h('b',{style:{width:m.d}}),h('i',{style:{width:m.c}})),h('span',{className:'t mono'},m.t)))):
-            h('div',{className:'nx-empty'},'Nothing logged this week yet.'),
-        h('div',{className:'nx-foot-note'},'Credited sets come from secondary movers, counted at their share.'));
-}
 function Body(v){
     const L=v.layout;
     return h(Fragment,null,
@@ -112,9 +105,10 @@ export function render(v){
         h(Header,{title:'Progress'}),
         h(Scroll,null,
             h('div',{className:'nx-seg',role:'tablist','aria-label':'Progress view','data-wide':v.$wide?'true':'false'},v.tabs.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on,'aria-checked':t.on,onClick:t.pick},t.t))),
-            v.loading?h(Waiting,{label:'Loading your progress',heights:[170,64,64,64,180]}):tab==='ov'?ov:tab==='vol'?h(Fragment,null,Weekly(v),Muscles(v),v.timeOn&&h('section',{className:'nx-sec'},
+            v.loading?h(Waiting,{label:'Loading your progress',heights:[170,64,64,64,180]}):tab==='ov'?ov:tab==='vol'?h(Fragment,null,h(MuscleMap,v.layout.muscle),Weekly(v),v.timeOn&&h('section',{className:'nx-sec'},
                 h('div',{className:'hd'},h('span',{className:'emph'},'Planned vs actual time')),
                 h('div',{className:'nx-gr'},v.timeRows.map(r=>h('div',{key:r.d,className:'nx-kv'},h('span',null,r.d),h('span',{className:'mono',style:{color:r.fg}},r.v+' ('+r.diff+')')))),
                 h('div',{className:'nx-foot-note'},v.timeNote))):
-            tab==='body'?Body(v):History(v)));
+            tab==='body'?Body(v):History(v)),
+        tab==='vol'&&h(MuscleSheet,L.muscle));
 }

@@ -1,3 +1,5 @@
+import {sessionWithOwnLifts} from './own-lifts.mjs';
+import {EXERCISES as OWN_LIFT_CATALOG} from '../modules/next-engine/exercise-db.js';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -543,7 +545,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             peakEventChoices:active?[]:peakEventChoices(plan,today),
             peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
-                phase:week.phase,session:clone(session)}:null,
+                phase:week.phase,session:clone(sessionWithOwnLifts(plan,week,session,OWN_LIFT_CATALOG))}:null,
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};

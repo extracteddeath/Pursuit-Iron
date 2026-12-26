@@ -9,64 +9,6 @@ from walk import *
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def seen():
-    return [(n, (n.get('text') or n.get('content-desc') or '').strip()) for n in nodes()]
-
-
-class Stop(Exception):
-    """A step the rest of its part can't do without."""
-
-
-def need(done, what):
-    if not done:
-        raise Stop(what)
-    return done
-
-
-def part(walk):
-    """Runs one part. When a step it needs is missing, says so once and goes on with the next."""
-    try:
-        walk()
-    except Stop as e:
-        problems.append(f'{walk.__name__} stopped: {e}')
-        print(f'!! {problems[-1]}', flush=True)
-        shot(f'{walk.__name__}-stopped')
-        shell('am', 'force-stop', APP); launch()
-
-
-def press(pattern, wait=10, settle=3, last=False):
-    """Taps the first (or last) thing whose words or id match, in whatever app is in front."""
-    end = time.time() + wait
-    while time.time() < end:
-        for n, text in reversed(seen()) if last else seen():
-            if re.search(pattern, text) or re.search(pattern, n.get('resource-id', '')):
-                x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
-                print(f'-- press {text or n.get("resource-id")}', flush=True)
-                adb('shell', 'input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
-                time.sleep(settle)
-                return True
-    return False
-
-
-def in_app():
-    return any(n.get('package') == APP for n in nodes())
-
-
-def settle_on(tag, tries=16):
-    """Scrolls slowly until the control is well above the bottom edge."""
-    for _ in range(tries):
-        at = find(tag, wait=0)
-        if at and at[1] < 1800:
-            return at
-        adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '1200'); time.sleep(1)
-    problems.append(f'not found: {tag}')
-    return None
-
-
-def shell(*args):
-    return adb('shell', *args)
-
-
 wake()
 adb('root'); time.sleep(3); adb('wait-for-device')  # to send the reminder by hand
 for name in ['check-in-1.jpg', 'check-in-2.jpg']:

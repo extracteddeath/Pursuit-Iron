@@ -138,6 +138,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.InjuryJournalScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.LevelRemainingSetsSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.LogBodyweightSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.OnboardingScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportDialog
 import io.github.extracteddeath.pursuitiron.ui.screens.LiftNotesSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
@@ -165,6 +166,7 @@ import io.github.extracteddeath.pursuitiron.engine.engineSchedule
 import io.github.extracteddeath.pursuitiron.engine.engineWeeks
 import io.github.extracteddeath.pursuitiron.engine.forToday
 import io.github.extracteddeath.pursuitiron.engine.status
+import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
@@ -207,6 +209,7 @@ class MainActivity : ComponentActivity() {
     // The widget and the reminder count from today, and the app may have been open since yesterday.
     override fun onStart() {
         super.onStart()
+        RestTimer.appShown(this)
         pursuitViewModel.noteDay()
     }
 
@@ -214,6 +217,7 @@ class MainActivity : ComponentActivity() {
     // the background without another callback.
     override fun onStop() {
         super.onStop()
+        RestTimer.appHidden()
         pursuitViewModel.flush()
     }
 }
@@ -333,6 +337,12 @@ fun PursuitIronRoot(
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.readBackup(resolver, uri)
     }
+    val historyFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.openHistoryFile(resolver, uri)
+    }
+    viewModel.historyImport.collectAsStateWithLifecycle().value?.let { importing ->
+        HistoryImportDialog(importing, onUnit = viewModel::setHistoryUnit, onImport = viewModel::importHistory, onDismiss = viewModel::closeHistoryImport)
+    }
     BackHandler(enabled = uiState.activeOverlay == ActiveOverlay.None && uiState.activeTab != AppTab.Today) {
         viewModel.selectTab(AppTab.Today)
     }
@@ -406,6 +416,8 @@ fun PursuitIronRoot(
                         onToggleRestPillExpanded = viewModel::toggleRestPillExpanded,
                         onAdjustRest = viewModel::adjustRestTimer,
                         onSkipRest = viewModel::skipRestTimer,
+                        onPauseRest = viewModel::pauseRestTimer,
+                        onNotificationsAsked = viewModel::restNotificationAsked,
                         onOpenFinishEarly = { viewModel.openFinishEarlySheet(true) },
                         onOpenSwapExercise = { ex ->
                             viewModel.openSwapper(
@@ -506,6 +518,7 @@ fun PursuitIronRoot(
                         onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                         onSetReminder = viewModel::setReminder,
+                        onImportHistory = { historyFileLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) },
                     )
 
                     ActiveOverlay.Tools -> ToolsScreen(
@@ -605,6 +618,9 @@ fun PursuitIronRoot(
                         onBack = viewModel::closeOverlay,
                         onEditSet = { ref, w, r, rir -> viewModel.editHistorySet(ref.workoutId, ref.exerciseId, ref.setNumber, w, r, rir) },
                         onDeleteWorkout = viewModel::deleteHistoryWorkout,
+                        onSaveNote = viewModel::saveHistoryNote,
+                        imported = viewModel.importedWorkouts.collectAsStateWithLifecycle().value,
+                        onLoadImported = viewModel::loadImportedWorkouts,
                     )
 
                     ActiveOverlay.None -> Unit
@@ -930,6 +946,7 @@ fun PursuitIronRoot(
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
+                            extras = viewModel.liftExtras,
                             onSwapLift = {
                                 viewModel.closeExerciseSheet()
                                 viewModel.openSwapper(
@@ -1037,6 +1054,8 @@ fun PursuitIronRoot(
             totalSets = uiState.totalSetsCount,
             volumeLbs = uiState.totalVolumeMovedLbs,
             prCount = uiState.sessionRecapSummary.prCount,
+            note = uiState.workoutNote,
+            onNote = viewModel::setWorkoutNote,
             onKeepGoing = { viewModel.openFinishEarlySheet(false) },
             onSaveWorkout = viewModel::completeWorkoutToRecap,
         )
@@ -1201,6 +1220,7 @@ private fun MainTabHost(
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 warmups = viewModel::warmups,
                 liftInfo = viewModel::liftInfo,
+                extras = viewModel.liftExtras,
                 onSearchChanged = viewModel::updateExerciseSearch,
                 onClearSearch = viewModel::clearExerciseSearch,
                 onSelectCategory = viewModel::selectExerciseCategory,

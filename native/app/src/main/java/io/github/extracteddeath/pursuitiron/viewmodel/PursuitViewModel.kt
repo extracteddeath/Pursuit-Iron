@@ -25,7 +25,18 @@ import iron.shared.customLifts
 import iron.shared.setBlockFocus
 import iron.shared.deleteLiftNote
 import iron.shared.liftInfo
+import iron.shared.importHistoryFile
+import iron.shared.importedWorkouts
+import iron.shared.latestWorkoutId
+import iron.shared.liftGoal
+import iron.shared.liftMachines
 import iron.shared.liftNotes
+import iron.shared.readHistoryFile
+import iron.shared.removeLiftMachine
+import iron.shared.saveLiftGoal
+import iron.shared.saveLiftMachine
+import iron.shared.saveWorkoutNote
+import iron.shared.useLiftMachine
 import iron.shared.muscleMap
 import iron.shared.saveLiftNote
 import iron.shared.recap
@@ -111,6 +122,8 @@ import io.github.extracteddeath.pursuitiron.data.StateStore
 import io.github.extracteddeath.pursuitiron.model.SnapshotColors
 import io.github.extracteddeath.pursuitiron.model.SnapshotSource
 import io.github.extracteddeath.pursuitiron.model.TodaySnapshot
+import io.github.extracteddeath.pursuitiron.model.RestClock
+import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.platform.TodaySnapshots
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
@@ -118,6 +131,7 @@ import io.github.extracteddeath.pursuitiron.model.todayLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
@@ -331,6 +345,7 @@ data class PursuitUiState(
     val isRestRunning: Boolean = false,
     val restPillVisible: Boolean = true,
     val restPillExpanded: Boolean = false,
+    val restNotificationAsked: Boolean = false,
     val sparklineExpanded: Boolean = false,
     val activeRestPauseSetId: String? = null,
     val restPauseDurationSec: Int = 15,
@@ -354,6 +369,8 @@ data class PursuitUiState(
     /** The weight for the rest of the lift, for Lighter today. */
     val hurtLighterLbs: Int? = null,
     val workoutEffort: WorkoutEffort = WorkoutEffort.Right,
+    /** The note on the workout under way, written on the Finish sheet. */
+    val workoutNote: String = "",
     // Coach & Decision History
     // Tools & Search & Injuries
     val toolsTab: ToolsTab = ToolsTab.Plates,
@@ -872,14 +889,59 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     /** The engine's records and trend for a lift, or null when it has none of it. */
     suspend fun liftInfo(exercise: WorkoutExercise): iron.shared.LiftInfo? = withContext(Dispatchers.Default) {
-        runCatching {
-            val engine = engine()
-            // The library names some lifts its own way; a logged workout has the engine's id.
-            val id = WorkoutHistory.engineLiftId(_uiState.value.workoutHistory, exercise) ?: exercise.engineLiftId
-            val lift = engine.catalog().let { all -> all.find { it.id == id } ?: all.find { it.name.equals(exercise.name, ignoreCase = true) } }
-            lift?.let { engine.liftInfo(it.id) }
-        }.getOrNull()
+        runCatching { engine().let { engine -> liftIn(engine, exercise)?.let { engine.liftInfo(it) } } }.getOrNull()
     }
+
+    /** The engine's id for a lift: the library names some lifts its own way, and a logged workout has the engine's. Null for one it doesn't know. */
+    private suspend fun liftIn(engine: iron.shared.SharedEngine, exercise: WorkoutExercise): String? {
+        val id = WorkoutHistory.engineLiftId(_uiState.value.workoutHistory, exercise) ?: exercise.engineLiftId
+        val lift = engine.catalog().let { all -> all.find { it.id == id } ?: all.find { it.name.equals(exercise.name, ignoreCase = true) } }
+        return lift?.id
+    }
+
+    // A lift's goal and machines (shared engine lift-goal.mjs, lift-machines.mjs).
+    private fun <T> notNow() = iron.shared.ExtrasChange<T>(null, "ENGINE_UNAVAILABLE", "Not saved. Try again in a moment.")
+
+    private suspend fun <T> changeLift(exercise: WorkoutExercise, change: suspend iron.shared.SharedEngine.(String) -> iron.shared.ExtrasChange<T>) =
+        withContext(Dispatchers.Default) { runCatching { engine().let { e -> liftIn(e, exercise)?.let { e.change(it) } } }.getOrNull() ?: notNow() }
+
+    /** A machine change: at the active gym, and the open workout then carries on with the machine now in use. */
+    private suspend fun changeMachine(exercise: WorkoutExercise, change: suspend iron.shared.SharedEngine.(String) -> iron.shared.ExtrasChange<iron.shared.LiftMachines>) =
+        withContext(Dispatchers.Default) {
+            liveLock.withLock {
+                runCatching {
+                    val engine = if (liveStarted) engine() else engineWithGym(_uiState.value)
+                    val id = liftIn(engine, exercise) ?: return@runCatching null
+                    engine.change(id).also { if (it.view != null) followMachine(engine, id) }
+                }.getOrNull() ?: notNow()
+            }
+        }
+
+    /** The weights still to do of [liftId] in the open workout, from the machine it is on now. */
+    private suspend fun followMachine(engine: iron.shared.SharedEngine, liftId: String) {
+        val s = _uiState.value
+        val lift = s.workoutExercises.find { it.engineLiftId == liftId && it.sets.any { set -> !set.isLogged } } ?: return
+        if (liveStarted) {
+            val starts = live.sync(engine, s.workoutExercises, s.workoutMinutes, s.isQuickWorkout).starts
+            _uiState.update { now ->
+                now.copy(workoutExercises = now.workoutExercises.map { ex ->
+                    if (ex.id != lift.id) ex else ex.copy(sets = ex.sets.map { set -> starts[set.id]?.takeIf { !set.isLogged }?.let(set::withLoad) ?: set })
+                })
+            }
+        } else if (s.engineWorkoutPlanId != null) {
+            val preview = engine.previewWorkout(s.workoutMinutes) ?: return
+            _uiState.update { now -> now.copy(workoutExercises = io.github.extracteddeath.pursuitiron.engine.EngineTargets.replan(now.workoutExercises, preview, lift.slotId)) }
+        }
+    }
+
+    val liftExtras = io.github.extracteddeath.pursuitiron.ui.screens.LiftExtrasHost(
+        goal = { ex -> withContext(Dispatchers.Default) { runCatching { engine().let { e -> liftIn(e, ex)?.let { e.liftGoal(it) } } }.getOrNull() } },
+        saveGoal = { ex, target -> changeLift(ex) { saveLiftGoal(it, target) } },
+        machines = { ex -> withContext(Dispatchers.Default) { runCatching { (if (liveStarted) engine() else engineWithGym(_uiState.value)).let { e -> liftIn(e, ex)?.let { e.liftMachines(it) } } }.getOrNull() } },
+        saveMachine = { ex, id, label, weights -> changeMachine(ex) { saveLiftMachine(it, id, label, weights) } },
+        useMachine = { ex, id, load -> changeMachine(ex) { useLiftMachine(it, id, load) } },
+        removeMachine = { ex, id -> changeMachine(ex) { removeLiftMachine(it, id) } },
+    )
 
     // A workout started from the engine's session is recorded in the engine as
     // well (iron.shared.recordWorkout), so its history, progression and next
@@ -963,6 +1025,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .onSuccess { (r, outside) ->
                     val extra = outside ?: unplaced
                     if (r.recorded) {
+                        keepNote(state.activeSessionId)
                         refreshEngineToday()
                         // It counts only what it recorded, so a workout with sets kept on this phone keeps the phone's recap.
                         if (r.refused == 0 && extra == 0 && r.refusedSwaps.isEmpty()) _engineRecap.value = runCatching { engine().recap() }.getOrNull()
@@ -1003,6 +1066,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.getOrElse { "UNAVAILABLE" }
             _uiState.update { it.copy(engineOwes = null) }
+            if (why == null || why == "PARTIAL") keepNote(state.activeSessionId)
             when (why) {
                 null -> refreshEngineToday()
                 "PARTIAL" -> {
@@ -1014,10 +1078,88 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setWorkoutNote(text: String) = _uiState.update { it.copy(workoutNote = text.take(NOTE_LIMIT)) }
+
+    /** Ties the workout on this phone to the one the engine just recorded, and gives that one the note too. */
+    private suspend fun keepNote(sessionId: String?) {
+        if (sessionId == null) return
+        runCatching {
+            val engine = engine()
+            val id = engine.latestWorkoutId() ?: return
+            _uiState.update { s -> s.copy(workoutHistory = s.workoutHistory.map { if (it.id == sessionId) it.copy(engineWorkoutId = id) else it }) }
+            val note = _uiState.value.workoutHistory.find { it.id == sessionId }?.note.orEmpty()
+            if (note.isNotBlank()) engine.saveWorkoutNote(id, note)
+        }.onFailure { android.util.Log.i("PursuitEngine", "workout note: ${it.message}") }
+    }
+
+    /** Changes or, when empty, removes the note on a workout in history. */
+    fun saveHistoryNote(workoutId: String, text: String) {
+        val note = text.trim().take(NOTE_LIMIT)
+        val workout = _uiState.value.workoutHistory.find { it.id == workoutId } ?: return
+        if (workout.note == note) return
+        _uiState.update { s -> s.copy(workoutHistory = s.workoutHistory.map { if (it.id == workoutId) it.copy(note = note) else it }) }
+        postNotice(if (note.isEmpty()) "Note removed" else "Note saved")
+        val id = workout.engineWorkoutId ?: return
+        viewModelScope.launch(Dispatchers.Default) { runCatching { engine().saveWorkoutNote(id, note) } }
+    }
+
+    // Workouts from another app's file. The engine reads it, says what it holds
+    // and adds it on the lifter's yes; they are history to look at only.
+    private val _historyImport = MutableStateFlow<io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportState?>(null)
+    val historyImport: StateFlow<io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportState?> = _historyImport.asStateFlow()
+    private val _importedWorkouts = MutableStateFlow<List<iron.shared.ImportedWorkout>>(emptyList())
+    val importedWorkouts: StateFlow<List<iron.shared.ImportedWorkout>> = _importedWorkouts.asStateFlow()
+
+    private fun unreadable(message: String) = iron.shared.HistoryFile("history_file_refused", "UNREADABLE", message)
+
+    fun openHistoryFile(resolver: ContentResolver, uri: Uri) {
+        _historyImport.value = io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportState("")
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = runCatching { resolver.openInputStream(uri)!!.use { it.readNBytesUpTo(IMPORT_LIMIT + 1) } }.getOrNull()
+            when {
+                bytes == null -> _historyImport.update { it?.copy(file = unreadable("The file couldn't be opened.")) }
+                bytes.size > IMPORT_LIMIT -> _historyImport.update { it?.copy(file = unreadable("That file is larger than 8 MB.")) }
+                else -> readHistory(io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportState(bytes.decodeToString()))
+            }
+        }
+    }
+
+    private suspend fun readHistory(state: io.github.extracteddeath.pursuitiron.ui.screens.HistoryImportState) {
+        if (_historyImport.value == null) return
+        _historyImport.value = state
+        val file = runCatching { engine().readHistoryFile(state.text, state.unit) }.getOrElse { unreadable("The file couldn't be read right now. Try again.") }
+        _historyImport.update { it?.copy(file = file) }
+    }
+
+    fun setHistoryUnit(unit: String) {
+        val now = _historyImport.value ?: return
+        viewModelScope.launch(Dispatchers.Default) { readHistory(now.copy(unit = unit, file = null)) }
+    }
+
+    fun importHistory() {
+        val now = _historyImport.value ?: return
+        val fingerprint = now.file?.fingerprint ?: return
+        _historyImport.value = now.copy(saving = true)
+        viewModelScope.launch(Dispatchers.Default) {
+            val done = runCatching { engine().importHistoryFile(now.text, now.unit, fingerprint) }.getOrElse { unreadable("The workouts weren't added. Try again.") }
+            if (done.imported) {
+                _historyImport.value = null
+                postNotice("Added ${done.workouts} workout${if (done.workouts == 1) "" else "s"} from ${done.label} to your history")
+                loadImportedWorkouts()
+            } else _historyImport.value = now.copy(file = done, saving = false)
+        }
+    }
+
+    fun closeHistoryImport() { _historyImport.value = null }
+
+    fun loadImportedWorkouts() {
+        viewModelScope.launch(Dispatchers.Default) { runCatching { engine().importedWorkouts() }.onSuccess { _importedWorkouts.value = it } }
+    }
+
     /** Drops the workout under way: nothing is saved or recorded. Undo brings it back. */
     fun discardWorkout() {
         val before = _uiState.value
-        restJob?.cancel()
+        stopRest()
         amplifierRestJob?.cancel()
         clockJob?.cancel()
         val inEngine = before.engineHasWorkout || before.isQuickWorkout && liveStarted
@@ -1063,7 +1205,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun PursuitUiState.fresh(title: String, exercises: List<WorkoutExercise>, planId: String? = null, minutes: Int? = null) = copy(
-        workoutTitle = title, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0,
+        workoutTitle = title, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, workoutNote = "",
         workoutClockSeconds = 0, isWorkoutPaused = false, activeSessionId = null, engineWorkoutPlanId = planId, workoutMinutes = minutes,
         isRestRunning = false, restPillVisible = false,
     )
@@ -1136,7 +1278,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private var clockJob: Job? = null
-    private var restJob: Job? = null
     private var restPauseJob: Job? = null
     private var amplifierRestJob: Job? = null
     private var snackbarSeq = 0L
@@ -1170,6 +1311,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
         viewModelScope.launch(Dispatchers.Default) { followSnapshot() }
         viewModelScope.launch(Dispatchers.Default) { followNotes() }
+        viewModelScope.launch { followRest() }
+        viewModelScope.launch(Dispatchers.Default) { followRestNext() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -1420,7 +1563,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             result.fold(
                 onSuccess = { restored ->
                     val prev = _uiState.value
-                    clockJob?.cancel(); restJob?.cancel(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
+                    clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
                     _uiState.value = restored
                     postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") { _uiState.value = prev }
                 },
@@ -2885,7 +3028,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             } else {
-                startRestTimer(restDurationForNext)
+                restAfterSet(restDurationForNext)
                 val noticeMsg = if (autoAdvancePartner != null) {
                     "Logged $setNumberLabel · Next: ${autoAdvancePartner?.partnerBadge}"
                 } else {
@@ -2910,7 +3053,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // Quick Rest-Pause Cluster Logging (15-20s mini-rest inside sticky rest pill)
     fun startRestPause(setId: String, durationSec: Int = _uiState.value.restPauseDurationSec) {
         val safeSec = durationSec.coerceIn(10, 30)
-        restJob?.cancel()
+        stopRest()
         restPauseJob?.cancel()
         _uiState.update { s ->
             val exId = s.activeExercise.id
@@ -3071,7 +3214,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (finished) {
             amplifierRestJob?.cancel()
             postNotice("Amplifier complete · all stages logged")
-            startRestTimer(90)
+            restAfterSet(90)
         } else {
             startAmplifierInterStageTimer()
         }
@@ -3345,34 +3488,56 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // Rest timer
-    fun startRestTimer(seconds: Int = _uiState.value.restSecondsRemaining) {
-        restJob?.cancel()
-        val safe = seconds.coerceIn(15, 600)
-        _uiState.update { it.copy(restSecondsRemaining = safe, restTotalSeconds = safe, isRestRunning = true, restPillVisible = true) }
-        restJob = viewModelScope.launch {
-            while (_uiState.value.restSecondsRemaining > 0) {
-                delay(1000L)
-                _uiState.update { s ->
-                    val next = (s.restSecondsRemaining - 1).coerceAtLeast(0)
-                    s.copy(restSecondsRemaining = next, isRestRunning = next > 0)
-                }
-            }
+    fun startRestTimer(seconds: Int = _uiState.value.restSecondsRemaining) = rest(RestClock.of(seconds, System.currentTimeMillis()))
+
+    private fun rest(clock: RestClock) {
+        _uiState.update { it.copy(restPillVisible = true) }
+        RestTimer.set(getApplication(), clock, _uiState.value.trainingPrefs.restNotification)
+    }
+
+    /** The rest after a logged set. With auto-start off it waits, full, for Start. */
+    private fun restAfterSet(seconds: Int) {
+        val clock = RestClock.of(seconds, System.currentTimeMillis())
+        rest(if (_uiState.value.trainingPrefs.autoStartRestTimer) clock else clock.pause(System.currentTimeMillis()))
+    }
+
+    /** The logger's countdown follows the one clock, whoever changes it: the logger or the notification. */
+    private suspend fun followRest() = RestTimer.clock.collectLatest { clock ->
+        if (clock == null) _uiState.update { if (it.restPillVisible && it.activeRestPauseSetId == null) it.copy(isRestRunning = false, restPillVisible = false, restPillExpanded = false, supersetTransitionNote = null) else it }
+        else while (true) {
+            val now = System.currentTimeMillis()
+            _uiState.update { it.copy(restSecondsRemaining = clock.left(now), restTotalSeconds = clock.total, isRestRunning = clock.running(now)) }
+            if (!clock.running(now)) break
+            delay(clock.untilTick(now))
         }
     }
+
+    private suspend fun followRestNext() = _uiState
+        .map { s -> RestClock.next(s.workoutExercises, s.activeExerciseIndex, s.activeSetIndex, s.trainingPrefs.effortScale).orEmpty() }
+        .distinctUntilChanged().collect(RestTimer::next)
 
     fun setRestPreset(seconds: Int) {
         startRestTimer(seconds)
     }
 
     fun adjustRestTimer(deltaSec: Int) {
-        _uiState.update { s ->
-            val next = (s.restSecondsRemaining + deltaSec).coerceIn(0, 600)
-            s.copy(restSecondsRemaining = next, restTotalSeconds = maxOf(s.restTotalSeconds, next))
-        }
+        val clock = RestTimer.clock.value ?: return
+        rest(clock.plus(deltaSec, System.currentTimeMillis()))
     }
 
+    fun pauseRestTimer() {
+        val clock = RestTimer.clock.value ?: return
+        val now = System.currentTimeMillis()
+        rest(if (clock.paused) clock.resume(now) else clock.pause(now))
+    }
+
+    private fun stopRest() = RestTimer.set(getApplication(), null, false)
+
+    /** Android asks once, at the first rest. After that it is a switch in Settings. */
+    fun restNotificationAsked() = _uiState.update { it.copy(restNotificationAsked = true) }
+
     fun skipRestTimer() {
-        restJob?.cancel()
+        stopRest()
         restPauseJob?.cancel()
         _uiState.update {
             it.copy(
@@ -3923,11 +4088,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun openFinishEarlySheet(show: Boolean) = _uiState.update { it.copy(showFinishEarlySheet = show) }
 
     fun completeWorkoutToRecap() {
-        restJob?.cancel()
+        stopRest()
         amplifierRestJob?.cancel()
-        recordInEngine(_uiState.value)
+        val sessionId = _uiState.value.activeSessionId ?: "w_${System.currentTimeMillis()}"
+        recordInEngine(_uiState.value.copy(activeSessionId = sessionId))
         _uiState.update { s ->
-            val sessionId = s.activeSessionId ?: "w_${System.currentTimeMillis()}"
             val record = WorkoutHistory.capture(
                 id = sessionId,
                 title = s.workoutTitle,
@@ -3935,6 +4100,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 durationSeconds = s.workoutClockSeconds,
                 effort = s.workoutEffort,
                 exercises = s.workoutExercises,
+                note = s.workoutNote,
             )
             // A workout with nothing logged is not history.
             val history = s.workoutHistory.filterNot { it.id == sessionId } +
@@ -3969,6 +4135,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeExerciseIndex = 0,
                 activeSetIndex = 0,
                 workoutEffort = WorkoutEffort.Right,
+                workoutNote = "",
                 workoutExercises = emptyList(),
             )
         }
@@ -4221,6 +4388,23 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
  * PR list.
  */
 private fun freshState() = PursuitUiState()
+
+private const val NOTE_LIMIT = 2000
+
+/** What the engine takes from another app's file. */
+private const val IMPORT_LIMIT = 8 * 1024 * 1024
+
+/** At most [limit] bytes: a file too large is found out without holding all of it. */
+private fun java.io.InputStream.readNBytesUpTo(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val part = ByteArray(64 * 1024)
+    while (out.size() < limit) {
+        val n = read(part, 0, minOf(part.size, limit - out.size()))
+        if (n < 0) break
+        out.write(part, 0, n)
+    }
+    return out.toByteArray()
+}
 
 /** What the logger's numbers read when no lift is open. */
 private val noExercise = WorkoutExercise(

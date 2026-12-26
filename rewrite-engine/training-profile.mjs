@@ -208,7 +208,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,preferredUnit:index.preferredUnit,preferredUnitEventId:index.preferredUnitEventId,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,dailyCheckIns:index.dailyCheckIns,blockFocus:index.blockFocus,blockFocusEventIds:index.blockFocusEventIds,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseGoals:index.exerciseGoals,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,dailyCheckIns:index.dailyCheckIns,blockFocus:index.blockFocus,blockFocusEventIds:index.blockFocusEventIds,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a

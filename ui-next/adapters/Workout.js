@@ -68,6 +68,8 @@ const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set 
     DEFERRED_PERCENTAGE_APPROVAL_REQUIRED:'Approve today’s max first.',
     EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED:'Finishing without this lift is only possible for a two-lift first-week Rippler or J&T session with everything else done.',
     SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED:'Saved training maxes changed since this workout started. Reopen the workout.'};
+// Gear a bodyweight lift needs that the gym doesn't list.
+const GEAR_NAME={pullup_bar:'pull-up bar',pullup:'pull-up bar',dip:'dip station'};
 export class WorkoutAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
@@ -784,7 +786,17 @@ export class WorkoutAdapter extends Adapter{
         const why={LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION:'Extra exercises can be added in building weeks of a planned program.',
             LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT:'This workout has a special structure (supersets, techniques or percentages), so extra exercises can’t be added.',
             LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT:'Not while an injury report is active.',LIVE_ADDITION_EXACT_GYM_REQUIRED:'Set up this gym first; extra exercises need registered equipment.'}[r?.reason];
-        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(await this.gymFits()).slice(0,30);
+        // Lifts today's plan has no room for (a barbell lift, for one) are offered
+        // too, as extra work outside the plan.
+        if(!outside&&r?.status==='live_addition_options_ready'){
+            const x=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,outsidePlan:true}));
+            const inPlan=new Set((r.options??[]).map(o=>o.exerciseId));
+            if(x?.status==='live_addition_options_ready')r={...r,options:[...r.options,...x.options.filter(o=>!inPlan.has(o.exerciseId)).map(o=>({...o,outside:true}))]};
+        }
+        // A bodyweight lift is listed even when the gym lacks its gear; the gear is
+        // named on it instead (shared engine gearMissing).
+        const fits=await this.gymFits();
+        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(o=>o.bodyweight||fits(o)).slice(0,300);
         this.setState({swap:{...this.state.swap,loading:false,outside,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
     // Switch equipment for the rest of this exercise today (readWorkoutEquipment →
@@ -819,7 +831,7 @@ export class WorkoutAdapter extends Adapter{
             if(ld!==''&&!(Number(ld)>0))return {bad:'Enter a starting weight, or leave it blank to use your history on that setup'};
             const started=this.active.rows.some(r=>r.identity.slotId===w.slot&&r.status==='performed');
             return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{}),allowLiveCoaching:true}};}
-        const load=Number(w.raw.load);
+        const load=o.bodyweight?0:Number(w.raw.load);
         if(o.requiresManualInventory){
             const a=Number(w.raw.from),b=Number(w.raw.to),d=Number(w.raw.step);
             if(!(a>0&&b>=a&&d>0))return {bad:'Enter the lightest and heaviest weight you can load and the step'};
@@ -829,7 +841,7 @@ export class WorkoutAdapter extends Adapter{
             return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,manualInventory:{kind:'exact',unit:o.unit,loads}}};
         }
         if(!o.loads.includes(load))return {bad:'Pick a starting weight this equipment can make'};
-        if(w.mode==='add')return {choice:{exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,
+        if(w.mode==='add')return {outside:o.outside===true,choice:{exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,
             sets:3,reps:o.reps?.[0]??10,rir:o.rir??2,restSeconds:o.restSeconds??90}};
         return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load}};
     }
@@ -845,9 +857,10 @@ export class WorkoutAdapter extends Adapter{
         }
         if(this.state.swap.mode==='add'){
             const at={workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice};
-            let r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,...(this.state.swap.outside?{outsidePlan:true}:{})}));
+            const outside=this.state.swap.outside||c.outside;
+            let r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,...(outside?{outsidePlan:true}:{})}));
             // Past today's planned time or sets: offered as extra work outside the plan.
-            if(!this.state.swap.outside&&r?.reason==='LIVE_ADDITION_DOSE_OR_TIME_REFUSED'){
+            if(!outside&&r?.reason==='LIVE_ADDITION_DOSE_OR_TIME_REFUSED'){
                 const x=await this.ev2(()=>this.session.reviewLiveExerciseAddition({...at,outsidePlan:true}));
                 if(x?.status==='live_exercise_addition_review')r=x;
             }
@@ -926,18 +939,18 @@ export class WorkoutAdapter extends Adapter{
         const w=this.state.swap,setW=o=>this.setState({swap:{...this.state.swap,...o,review:null,err:''}});
         if(!w)return {swRevT:'Review swap',swGoT:'Swap for today',alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
         const o=w.options[w.sel],unit=o?.unit??'lb';
-        const loadsTxt=o&&o.loads&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
+        const loadsTxt=o?.bodyweight?'none':o&&o.loads&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
         const field=k=>({v:w.raw[k]??'',set:e=>setW({raw:{...w.raw,[k]:e.target.value}})});
         return {
             scopes:[],
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
             swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
-            swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
-            swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
+            swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt==='none'?'Your bodyweight, no added weight':loadsTxt?'This equipment can load '+loadsTxt:'',
+            swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:o?.bodyweight?{v:'0',set:()=>{}}:field('load'),
             swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':
-                w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+                w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+(o?.bodyweight?' at bodyweight':' at '+w.review.choice.load+' '+unit)+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
             swRevT:w.mode==='amp'?'Reviewed':w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='amp'?(w.review?.status==='manual_amplifier_hold_review'?'Record straight sets':'Start'):w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
             swapErrOn:!!w.err,swapErr:w.err??'',

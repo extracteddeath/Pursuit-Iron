@@ -3,7 +3,7 @@ import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWork
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
-import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock} from './manual-workout-context.mjs';
+import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock,unconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -2086,7 +2086,9 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         const ex=byId.get(m.exerciseId),customCatalog=custom.find(x=>x.entry.id===m.exerciseId);
         if(m.exerciseId.startsWith('custom:')&&!customCatalog)continue;
         const excluded=policy?.excludedExerciseIds??[];
-        if(!ex||!ex.flags||ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||!outsidePlan&&families.has(ex.movementFamily)||
+        // Outside the plan, a barbell lift can be added too: it's the lifter's
+        // extra work, logged as done, and the plan's barbell limits don't apply.
+        if(!ex||!ex.flags||!outsidePlan&&ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||!outsidePlan&&families.has(ex.movementFamily)||
             excluded.includes(ex.id)||customCatalog&&excluded.includes(customCatalog.definition.baseExerciseId)||!supports(ex,allowed)||!supports(ex,gym.equipment))continue;
         const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
         const p=visitPrescription(ex,role,week.phase,week.weekInBlock,plan.weeks.filter(w=>w.blockId===week.blockId).length)??
@@ -2094,10 +2096,35 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         if(!p)continue;
         for(const v of m.variants.filter(v=>v.active)){
             const raw=gym.stocks.find(s=>s.id===v.stockId)?.inventory,stock=resolveLoadInventory(raw);
-            if(stock.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
+            const loads=stock.loads.filter(n=>n>0);
+            if(stock.status!=='inventory_ready'||!loads.length)continue;
             for(const attachmentId of v.attachments)options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
-                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:stock.loads.filter(n=>n>0).map(n=>n/100),role,
+                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:loads.map(n=>n/100),role,
                 reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,...(customCatalog?{customCatalog}: {})});
+        }
+    }
+    // Outside the plan, a bodyweight lift is offered even when the gym lists
+    // no movement for it: it is logged at zero added load under the gym's
+    // unrecorded scope. Gear the gym doesn't list (a pull-up bar, a dip
+    // station) is named on the option rather than hiding the lift. Lifts
+    // that take external load (assisted machines, bands, a dumbbell) stay
+    // with their registered stock above.
+    if(outsidePlan){
+        const unit=state.rows.find(r=>r.kind==='working')?.target.unit??'lb',offered=new Set(options.map(o=>o.exerciseId));
+        const own=new Set(['bodyweight','pullup_bar','pullup','dip']),gear=[...gym.equipment,'bodyweight'];
+        for(const ex of EXERCISES){
+            if(!ex.flags?.bodyweight||offered.has(ex.id)||existingIds.has(ex.id)||(policy?.excludedExerciseIds??[]).includes(ex.id))continue;
+            const groups=[ex.equipment,...(ex.equipmentAlternatives??[])].filter(g=>g.every(k=>own.has(k)));
+            if(!groups.length)continue;
+            const binding=unconfiguredWorkoutBinding({slotId:'live-add-option',exerciseId:ex.id,unit,defaultGymId:gym.id});
+            if(!binding)continue;
+            const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+            const p=visitPrescription(ex,role,week.phase,week.weekInBlock,plan.weeks.filter(w=>w.blockId===week.blockId).length)??
+                {reps:[6,20],rir:2,restSeconds:role==='hypertrophy_isolation'?90:150};
+            const missing=groups.some(g=>g.every(k=>gear.includes(k)))?null:[...new Set(groups[0].filter(k=>k!=='bodyweight'))];
+            options.push({exerciseId:ex.id,name:ex.name,gymId:binding.gymId,gymLabel:gym.label,equipmentInstanceId:binding.equipmentInstanceId,
+                equipmentLabel:'Bodyweight',attachmentId:binding.attachmentId,unit,loads:[0],role,reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,
+                bodyweight:true,...(missing?{gearMissing:missing}:{})});
         }
     }
     return {status:'live_addition_context_ready',state,plan,week,day,options,auditCatalog,registryRevision:saved.registry.revision};
@@ -2326,8 +2353,11 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     if(!option||!(outside?int(q.reps,1,30)&&int(q.restSeconds,0,600):int(q.reps,...option.reps)&&int(q.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300)))
         return fail('LIVE_ADDITION_CATALOG_OR_SCOPE_REFUSED');
     const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
-    const b=reviewGymBinding(workspace,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
-    if(stock?.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||q.load<=0)
+    // A bodyweight lift outside the plan: zero added load is the lift itself,
+    // not a registered stock.
+    const b=option.bodyweight?{status:'gym_binding_ready',binding:{inventory:{kind:'exact',unit:q.unit,loads:[0]}}}:reviewGymBinding(workspace,identity);
+    const stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+    if(stock?.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||(option.bodyweight?q.load!==0:q.load<=0))
         return fail('LIVE_ADDITION_EXACT_STOCK_REQUIRED');
     const ex=option.customCatalog?.entry??EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=Math.max(ex.flags.unilateral?70:35,q.reps*4*(ex.flags.unilateral?2:1)),
         setupSeconds=ex.flags.compound?165:45;

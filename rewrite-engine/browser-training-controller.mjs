@@ -2184,7 +2184,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read();
             // A new custom lift may be made during a workout, to be added to it; the
             // workout keeps its own copy of each lift it holds, so edits wait.
-            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite','daily_checkin','block_focus'].includes(type)&&
+            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite','exercise_goal','daily_checkin','block_focus'].includes(type)&&
                 !(type==='custom_exercise'&&previousEventId===null))return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
             if(type==='exercise_goal'){
                 const performance=reviewScheduledPerformance(w);

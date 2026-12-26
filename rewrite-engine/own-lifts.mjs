@@ -10,11 +10,15 @@
 //   slotId    'own:'+dayId+':'+exerciseId, the lift's identity in workouts
 //   fromWeek  the first absoluteWeek it joins (weeks already done keep what
 //             they had)
-// A recovery (deload) week takes half the sets, at least one.
+// A recovery (deload) week takes half the sets, at least one. A lift loaded by
+// bodyweight (pull-ups, dips) climbs the rep ladder, as in a program written by
+// hand; every other lift uses double progression.
 import {visitPrescription} from './prescription-policy.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 
-export const OWN_LIFT_LIMIT=12;
+// Not a training limit: every list the engine saves has a bound, so a bad save
+// can't grow without end. Far more than a program's days hold in practice.
+export const OWN_LIFT_LIMIT=64;
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 export const ownLiftSlotId=(dayId,exerciseId)=>'own:'+dayId+':'+exerciseId;
@@ -33,12 +37,12 @@ const effortOf=plan=>{
     const x=plan?.preferences?.experience,v=plan?.preferences?.volumeApproach;
     return ['novice','intermediate','advanced'].includes(x)&&['minimalist','balanced','high_volume'].includes(v)?{experience:x,volumeApproach:v}:undefined;
 };
-// Who can add what: any lift with its own external load, never one loaded by
-// bodyweight (that needs the bodyweight ladder the engine doesn't give an
-// added lift).
+// Any catalog lift can be added, loaded or bodyweight. Lifts the lifter made
+// (custom:) live in their own exercises and are added in a workout instead.
 export function ownLiftExerciseAllowed(ex){
-    return !!ex&&!!ex.flags&&ex.flags.bodyweight!==true&&Array.isArray(ex.practicalReps)&&!String(ex.id).startsWith('custom:');
+    return !!ex&&!!ex.flags&&Array.isArray(ex.practicalReps)&&!String(ex.id).startsWith('custom:');
 }
+const bodyweight=ex=>ex.flags?.bodyweight===true;
 export const ownLiftSets=(lift,week)=>week.phase==='recovery'?Math.max(1,Math.ceil(lift.sets/2)):lift.sets;
 
 // The lift as that week's workout row, or null when the week's phase gives no
@@ -50,7 +54,9 @@ export function ownLiftRow(plan,week,lift,catalog){
     const p=visitPrescription(ex,role(ex),week.phase,Math.min(week.weekInBlock,weeks),weeks,effortOf(plan));
     if(!p)return null;
     return {slotId:lift.slotId,exerciseId:ex.id,sets:ownLiftSets(lift,week),
-        prescription:{...p,progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'ROBUST_REP_FIRST_DEFAULT'},loadingMode:'external_load'},
+        prescription:bodyweight(ex)?
+            {...p,progressionMethod:'ladder',progressionSelection:{status:'method_selected',method:'ladder',source:'auto',reason:'BODYWEIGHT_REP_PROGRESSION'},loadingMode:'bodyweight'}:
+            {...p,progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'ROBUST_REP_FIRST_DEFAULT'},loadingMode:'external_load'},
         activeSeconds:ex.flags.unilateral?70:35,setupSeconds:45};
 }
 // Seconds the lift adds to its day: setup, the sets and the rests between them.

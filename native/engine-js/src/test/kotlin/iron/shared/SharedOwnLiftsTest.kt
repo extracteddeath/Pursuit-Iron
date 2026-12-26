@@ -39,6 +39,14 @@ class SharedOwnLiftsTest {
       assertNotNull(added.next)
       assertNull(engine.removeOwnLift(added.slotId))
       assertTrue(engine.ownLifts()!!.days[1].lifts.isEmpty())
+      // A lift the lifter made is offered first, marked as theirs, and can be added.
+      val made = engine.createCustomLift("Seated shrug", "db-shrug")
+      val id = made.lift?.exerciseId ?: error("not made: ${made.reason}")
+      val first = engine.ownLiftOptions(pull).first()
+      assertEquals(id, first.exerciseId)
+      assertTrue(first.mine)
+      assertNull(engine.addOwnLift(pull, id, 3))
+      assertEquals("Seated shrug", engine.ownLifts()!!.days[1].lifts.single().name)
     }
   }
 }

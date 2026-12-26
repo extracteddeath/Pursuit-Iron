@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-W2NHK4HQ.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-IT47TTEI.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-NOMDEQND.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-72RXGAUL.js"
   },
   "inputs": {
-    "files": 528,
-    "aggregate": "69dc25d2faaeab0d263c846dd70626d058feae7d13e1c6613091799d0a6a07db"
+    "files": 529,
+    "aggregate": "9ddb279c12febdb4bf022acb2d4a918577c6bf5643aae1c927ae97b4d494ba22"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -242,6 +242,7 @@
     "rewrite-engine/prescription-policy.mjs",
     "rewrite-engine/program-audit.mjs",
     "rewrite-engine/program-detail-view.mjs",
+    "rewrite-engine/program-editor-host.mjs",
     "rewrite-engine/program-integrity.mjs",
     "rewrite-engine/program-library.mjs",
     "rewrite-engine/program-scenario.mjs",
@@ -506,7 +507,6 @@
     "ui-next/models/muscle-rows.mjs",
     "ui-next/models/plan-undo.mjs",
     "ui-next/models/prep.mjs",
-    "ui-next/models/program-editor-draft.mjs",
     "ui-next/models/programs.mjs",
     "ui-next/models/progression-sheet.mjs",
     "ui-next/models/recap-history.mjs",
@@ -528,6 +528,7 @@
     "ui-next/screens/lift-extras.js",
     "ui-next/screens/peak.js",
     "ui-next/screens/prep.js",
+    "ui-next/screens/program-editor-sheets.js",
     "ui-next/screens/program-editor.js",
     "ui-next/screens/progression-sheet.js",
     "ui-next/screens/session-preview.js",

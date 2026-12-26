@@ -53,4 +53,15 @@ test('the swaps Haiden expected are offered, and still pass the week\'s audit',{
     assert.equal((await call('acceptPlanSettings',{accepted:true,fingerprint:save.approvalFingerprint})).status,'transaction_committed');
     const after=(await call('read')).view.plan.weeks.find(w=>w.id===week.id);
     assert.ok(after.sessions.some(d=>d.exercises.some(x=>x.slotId===slotOf('cable-rdl').slotId&&x.exerciseId==='rdl')),'the program now has the RDL');
+    // A swap made in the program survives Refresh and Restart.
+    const planId=(await call('read')).selectedPlanId;
+    for(const operation of ['refresh','restart']){
+        const r=await call('reviewPlanChange',{planId,operation});
+        assert.ok(['plan_change_review','plan_unchanged'].includes(r.status),operation+' '+JSON.stringify(r).slice(0,300));
+        if(r.status!=='plan_change_review')continue;
+        const a=await call('reconstructPlan',{planId,operation,fingerprint:r.fingerprint});
+        assert.equal(a.status,'plan_changed',operation+' '+JSON.stringify(a).slice(0,300));
+        const p=(await call('read')).view.plan;
+        assert.ok(p.weeks.some(w=>w.status==='planned'&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===slotOf('cable-rdl').slotId&&x.exerciseId==='rdl'))),operation+' keeps the RDL');
+    }
 });

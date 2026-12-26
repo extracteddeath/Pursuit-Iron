@@ -1207,323 +1207,83 @@ try{
     finally{await page.evaluate(()=>{const d=globalThis.__actualProposal;if(d){d.root.unmount();d.host.remove();}});}
 
 
-    // Independently constructed finite and continuous plans. Exercise actual
-    // Program controls, review/commit, exact receipts and stale source refusal.
-    for(const continuous of [false,true]){
+    // The program editor on real finite, continuous and peaking plans: each
+    // change saves at once for the rest of the block, is one commit with one
+    // Undo, and never overwrites a change made elsewhere.
+    const openEditor=async shape=>{await page.evaluate(async shape=>{
+        const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+        const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+        const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+        const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},continuous=shape==='continuous';
+        const c=construction('editor',2);
+        if(shape==='peak')c.input.phases.push({...structuredClone(c.input.phases[0]),id:'later',phase:'peak',days:[{...c.input.phases[0].days[0],maximumSeconds:1800}]});
+        const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':shape==='peak'?'create_cycle':'create_program',expectedWorkspaceRevision:0,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:c,calendar:{},recordConstructionRecipe:true,
+            ...(continuous?{configuration:continuousPreset('auto_coach').configuration}:{})});
+        if(rv.status!=='operation_review')throw Error(JSON.stringify(rv));
+        const made=await accept(empty,rv);
+        if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
+        const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
+        const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+            if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);writes++;return true;}};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'program-editor',elapsedMs:0}),
+            newId:()=> 'editor-'+(++serial)});
+        const session=open(),host=document.createElement('div');host.id='actual-program-editor-mount';document.body.append(host);
+        const root=createRoot(host);globalThis.__actualEditor={base,store,session,open,host,root,writes:()=>writes};
+        root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
+    },shape);await page.waitForSelector('#actual-program-editor-mount [data-program-editor] [data-slot]');};
+    const edClick=async q=>{await page.waitForSelector('#actual-program-editor-mount '+q);await page.click('#actual-program-editor-mount '+q);};
+    const edWrites=n=>page.waitForFunction(n=>globalThis.__actualEditor.writes()===n,{timeout:90000},n);
+    // Undo shows on the notice under the change it takes back.
+    const edUndo=async n=>{await edClick('.nx-snack button');await edWrites(n);await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount .nx-snack')?.innerText.includes('Undone'));};
+    const edRow=slot=>page.evaluate(async slot=>{const d=globalThis.__actualEditor,w=await d.store.read(),b=d.base.plans[0];
+        const at=p=>p.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId===slot)).map(e=>[e.sets,e.prescription.rir,e.prescription.restSeconds]);
+        return {now:at(w.plans[0]),was:at(b),same:JSON.stringify(w.plans[0].weeks)===JSON.stringify(b.weeks),audited:w.plans[0].weeks.every(x=>x.audit.status==='pass'),op:w.operationJournal.at(-1)?.operation};},slot);
+    for(const shape of ['finite','continuous','peak']){
         try{
-            await page.evaluate(async continuous=>{
-                const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
-                const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
-                const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
-                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
-                const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
-                const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
-                const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
-                const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':'create_program',expectedWorkspaceRevision:0,
-                    targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:construction('editor',2),calendar:{},recordConstructionRecipe:true,
-                    ...(continuous?{configuration:continuousPreset('auto_coach').configuration}:{})});
-                if(rv.status!=='operation_review')throw Error(JSON.stringify(rv));
-                const made=await accept(empty,rv);
-                if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
-                const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
-                const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
-                    if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
-                    w=structuredClone(next);writes++;return true;}};
-                const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
-                    today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'program-editor',elapsedMs:0}),
-                    newId:()=> 'editor-'+(++serial)});
-                const session=open(),host=document.createElement('div');host.id='actual-program-editor-mount';document.body.append(host);
-                const root=createRoot(host);globalThis.__actualEditor={base,store,session,open,host,root,writes:()=>writes};
-                root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
-            },continuous);
-            const host='#actual-program-editor-mount';
-            await page.waitForSelector(host+' [data-program-editor]');
-            const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
-            const button=async text=>page.evaluate(text=>{
-                const b=[...document.querySelectorAll('#actual-program-editor-mount button')].find(b=>!b.disabled&&b.textContent.trim()===text);
-                if(!b)throw Error('Missing button '+text);b.click();
-            },text);
-            // Rest-only edit on both planned weeks. No prescription is fabricated.
-            await click('[data-slot="upper:db_curl"]');
-            await click('[aria-label="More Rest"]:not(:disabled)');
-            await button('Done');
-            // Separate slot for method-only change; preserve every load/rep target.
-            await click('[data-slot="upper:overhead_cable_triceps"]');
-            const method=await page.evaluate(()=>{
-                const g=document.querySelector('#actual-program-editor-mount [aria-label="Progression"]');
-                const b=g?.querySelector('button[aria-checked="false"]');
-                if(!b)throw Error('No alternative progression method');const label=b.textContent.trim();b.click();return label;
-            });
-            await button('Done');
-            await click('[data-review]:not(:disabled)');
-            await page.waitForSelector(host+' [data-save]:not(:disabled)');
-            const before=await page.evaluate(()=>globalThis.__actualEditor.writes());assert.equal(before,0);
-            if(!continuous){
-                await click('[data-scenario-compare]:not(:disabled)');
-                await page.waitForSelector(host+' [data-scenario="ready"]',{timeout:90000});
-                const composed=await page.evaluate(async()=>{
-                    const d=globalThis.__actualEditor,el=d.host.querySelector('[data-scenario="ready"]');
-                    const base=d.base.plans[0],cur=await d.store.read();
-                    return {weeks:[...el.querySelectorAll('[data-scenario-week]')].map(x=>x.innerText),writes:d.writes(),
-                        exact:JSON.stringify(cur)===JSON.stringify(d.base),audits:base.weeks.map(w=>w.audit.workingSets)};
-                });
-                assert.equal(composed.weeks.length,2);
-                assert.ok(composed.weeks.every(s=>s.includes('8 → 8 planned sets')&&s.includes('970 → 1015 s estimated weekly duration')));
-                assert.deepEqual(composed.audits,[8,8]);assert.equal(composed.writes,0);assert.equal(composed.exact,true);
-                console.log('M3E_MOUNTED_COMPOSED_PROGRAM_SCENARIO',JSON.stringify(composed));
+            await openEditor(shape);
+            const curl='[data-slot="upper:db_curl"]',page0=await page.evaluate(()=>{const h=document.querySelector('#actual-program-editor-mount');
+                return {hits:h.querySelectorAll('[data-hit]').length,progression:h.querySelectorAll('[data-progression]').length,more:h.querySelectorAll('[data-more]').length};});
+            assert.ok(page0.hits>0&&page0.progression===2&&page0.more===2,JSON.stringify(page0));
+            if(shape==='peak'){
+                // In a peak only the effort can change, and only to make it easier.
+                await edClick('[aria-label^="Week 4,"]');await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount .nx-ed-rows')?.innerText.includes('RIR 4'));
+                await edClick(curl+' .top');await page.waitForSelector('#actual-program-editor-mount [data-save]');
+                const can=await page.evaluate(()=>{const on=l=>!!document.querySelector('#actual-program-editor-mount [aria-label="'+l+'"]:not(:disabled)');
+                    return {easier:on('More Reps in reserve (RIR)'),harder:on('Less Reps in reserve (RIR)'),sets:on('More Sets')||on('Less Sets')};});
+                assert.deepEqual(can,{easier:true,harder:false,sets:false});
+                await edClick('[aria-label="More Reps in reserve (RIR)"]');await edClick('[data-save]:not(:disabled)');await edWrites(1);
+                const r=await edRow('upper:db_curl');assert.deepEqual(r.now.map(x=>x[1]),r.was.map((x,i)=>x[1]+(i===3?1:0)));assert.equal(r.audited,true);
+                await edUndo(2);assert.equal((await edRow('upper:db_curl')).same,true);
+                console.log('M3E_MOUNTED_PEAK_EFFORT',JSON.stringify({can,r}));continue;
             }
-            await click('[data-save]:not(:disabled)');
-            await page.waitForSelector(host+' [data-undo]',{timeout:90000});
-            const accepted=await page.evaluate(async()=>{
-                const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],base=d.base.plans[0];
-                return {writes:d.writes(),rest:p.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
-                    methods:p.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.progressionMethod),
-                    previousMethods:base.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.progressionMethod),
-                    audits:p.weeks.every(x=>x.audit.status==='pass'),history:JSON.stringify(w.finishedWorkouts)===JSON.stringify(d.base.finishedWorkouts),
-                    journal:w.operationJournal.filter(x=>x.kind==='commit').map(x=>x.operation)};
-            });
-            assert.equal(accepted.writes,continuous?4:1);assert.deepEqual(accepted.rest,[105,105]);
-            assert.ok(accepted.methods.every((m,i)=>m!==accepted.previousMethods[i]));assert.equal(accepted.methods[0],accepted.methods[1]);
-            assert.equal(accepted.audits,true);assert.equal(accepted.history,true);
-            assert.equal(accepted.journal.at(-1),continuous?'edit_program_prescription':'edit_program_batch');
-            await click('[data-undo]');
-            await page.waitForFunction(n=>globalThis.__actualEditor.writes()===n,{timeout:30000},accepted.writes+1);
-            const undone=await page.evaluate(async()=>{
-                const d=globalThis.__actualEditor,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
-                return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
-            });
-            assert.equal(undone.exact,true);assert.equal(undone.restored,!continuous);
-            // Stage another rest change then commit an unrelated reviewed rename
-            // through an independent session, without refreshing the mounted view.
-            await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');await button('Done');
-            await click('[data-review]:not(:disabled)');
-            const external=await page.evaluate(async()=>{
-                const d=globalThis.__actualEditor,s=d.open(),cur=await s.read();
+            // Effort and rest together: every week of the block, one commit.
+            await edClick(curl+' .top');await edClick('[aria-label="More Reps in reserve (RIR)"]');await edClick('[aria-label="More Rest"]');
+            assert.equal(await page.evaluate(()=>globalThis.__actualEditor.writes()),0);
+            await edClick('[data-save]:not(:disabled)');await edWrites(1);
+            const saved=await edRow('upper:db_curl');
+            assert.deepEqual(saved.now,saved.was.map(([s,rir,rest])=>[s,rir+1,rest+15]));assert.equal(saved.audited,true);assert.equal(saved.op,'edit_program_batch');
+            await edUndo(2);assert.equal((await edRow('upper:db_curl')).same,true);
+            // Another change made elsewhere: the notice's Undo refuses it, and nothing is lost.
+            await edClick(curl+' .top');await edClick('[aria-label="More Rest"]');await edClick('[data-save]:not(:disabled)');await edWrites(3);
+            await page.waitForSelector('#actual-program-editor-mount .nx-snack button');
+            const external=await page.evaluate(async()=>{const d=globalThis.__actualEditor,s=d.open(),cur=await s.read();
                 const r=await s.reviewPlanSettings({workspaceRevision:cur.workspaceRevision,kind:'rename_program',programName:'Independent rename'});
                 if(r.status!=='operation_review')throw Error(JSON.stringify(r));
-                const a=await s.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});return a.status;
-            });assert.equal(external,'transaction_committed');
-            // Save must either be disabled or refuse the stale source without a write.
-            await page.evaluate(()=>document.querySelector('#actual-program-editor-mount [data-save]:not(:disabled)')?.click());
-            await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Program changed')||
-                document.querySelector('#actual-program-editor-mount')?.innerText.includes('The program changed')||
-                document.querySelector('#actual-program-editor-mount [data-save]')?.disabled,{timeout:30000});
-            assert.equal(await page.evaluate(()=>globalThis.__actualEditor.writes()),accepted.writes+2);
-            console.log('M3E_MOUNTED_PROGRAM_EDITOR',JSON.stringify({continuous,method,accepted,undone,staleRefused:true}));
-        }catch(error){journeyFailures.push('Program editor '+continuous+': '+String(error));console.error('M3E_PROGRAM_EDITOR_FAILURE',continuous,String(error),error.stack);
+                const a=await s.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});return {status:a.status,workspace:await d.store.read()};});
+            assert.equal(external.status,'transaction_committed');
+            await edClick('.nx-snack button');await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes("can't be undone any more"));
+            assert.deepEqual(await page.evaluate(()=>globalThis.__actualEditor.store.read()),external.workspace);
+            console.log('M3E_MOUNTED_PROGRAM_EDITOR',JSON.stringify({shape,saved}));
+        }catch(error){journeyFailures.push('Program editor '+shape+': '+String(error));console.error('M3E_PROGRAM_EDITOR_FAILURE',shape,String(error),error.stack);
             console.error('M3E_PROGRAM_EDITOR_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__actualEditor?.host?.innerText.slice(-4500),writes:globalThis.__actualEditor?.writes()}))));}
         finally{await page.evaluate(()=>{const d=globalThis.__actualEditor;if(d){d.root.unmount();d.host.remove();delete globalThis.__actualEditor;}});}
     }
-
-
-    try{
-        // Two different planned phases; one actual time-constrained block.
-            await page.evaluate(async continuous=>{
-                const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
-                const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
-                const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
-                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
-                const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
-                const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
-                const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
-                const c=construction('editor',2);c.input.phases[0].days[0].maximumSeconds=1150;
-                c.input.phases.push({...structuredClone(c.input.phases[0]),id:'later',phase:'intensification',days:[{...c.input.phases[0].days[0],maximumSeconds:1800}]});
-                const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':'create_cycle',expectedWorkspaceRevision:0,
-                    targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:c,calendar:{},recordConstructionRecipe:true,
-                    ...(continuous?{configuration:continuousPreset('auto_coach').configuration}:{})});
-                if(rv.status!=='operation_review')throw Error(JSON.stringify(rv));
-                const made=await accept(empty,rv);
-                if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
-                const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
-                const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
-                    if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
-                    w=structuredClone(next);writes++;return true;}};
-                const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
-                    today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'program-editor',elapsedMs:0}),
-                    newId:()=> 'editor-'+(++serial)});
-                const session=open(),host=document.createElement('div');host.id='actual-program-editor-mount';document.body.append(host);
-                const root=createRoot(host);globalThis.__actualEditor={base,store,session,open,host,root,writes:()=>writes};
-                root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
-            },false);
-        const host='#actual-program-editor-mount';
-        await page.waitForSelector(host+' [data-program-editor]');
-        const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
-        const button=async text=>page.evaluate(text=>{
-            const host=document.querySelector('#actual-program-editor-mount'),scope=host.querySelector('[role="dialog"]')??host;
-            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
-            if(!b)throw Error('Missing button '+text);b.click();
-        },text);
-        await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');
-        await button('Week 1 only');await button('Done');
-        await button('Week 2');await click('[data-slot="upper:db_curl"]');
-        for(let i=0;i<6;i++)await click('[aria-label="More Rest"]:not(:disabled)');
-        await button('Done');
-        await click('[data-review]:not(:disabled)');await click('[data-save]:not(:disabled)');
-        await page.waitForSelector(host+' [data-undo]',{timeout:90000});
-        const partial=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read();
-            return {writes:d.writes(),rests:w.plans[0].weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
-                retained:d.host.innerText.includes('1 unsaved change'),reason:d.host.innerText.includes('still in your draft'),audited:w.plans[0].weeks.every(x=>x.audit.status==='pass')};
-        });
-        assert.deepEqual(partial,{writes:1,rests:[105,90,90,90],retained:true,reason:true,audited:true});
-        console.log('M3E_PROGRAM_PARTIAL_INITIAL',JSON.stringify(partial));
-        // Correct only the residual target; the saved week is not re-applied.
-        await click('[data-slot="upper:db_curl"]');
-        for(let i=0;i<5;i++)await click('[aria-label="Less Rest"]:not(:disabled)');
-        await button('Done');await click('[data-review]:not(:disabled)');await click('[data-save]:not(:disabled)');
-        await page.waitForFunction(()=>globalThis.__actualEditor.writes()===2,{timeout:90000});
-        await page.waitForFunction(()=>!document.querySelector('#actual-program-editor-mount')?.innerText.includes('unsaved change'));
-        const retried=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read();
-            return {rests:w.plans[0].weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),writes:d.writes()};
-        });assert.deepEqual(retried,{rests:[105,105,90,90],writes:2});
-        // Access a later phase through real Program controls, not a synthetic route.
-        await click('[aria-label="Training block"] button:nth-child(2)');
-        await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Weeks 3–4'));
-        await click('[data-slot="upper:overhead_cable_triceps"]');
-        await click('[aria-label="More Effort (reps in reserve)"]:not(:disabled)');
-        await button('Done');await click('[data-review]:not(:disabled)');
-        await page.waitForSelector(host+' [data-preview-week]');
-        const phaseReview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));
-        assert.equal(phaseReview.length,2);assert.ok(phaseReview.every(t=>t.includes('intensification')&&t.includes('RIR')));
-        await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===3,{timeout:90000});
-        await page.waitForFunction(()=>!document.querySelector('#actual-program-editor-mount')?.innerText.includes('unsaved change'));
-        await page.waitForSelector(host+' [data-undo]',{timeout:90000});
-        const phase=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],b=d.base.plans[0];
-            const row=x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps');
-            return {writes:d.writes(),rir:p.weeks.map(x=>row(x).prescription.rir),before:b.weeks.map(x=>row(x).prescription.rir),
-                sets:p.weeks.map(x=>row(x).sets),audits:p.weeks.every(x=>x.audit.status==='pass')};
-        });
-        assert.equal(phase.writes,3);assert.deepEqual(phase.rir,phase.before.map((n,i)=>n+(i>=2?1:0)));assert.deepEqual(phase.sets,[4,4,4,4]);assert.equal(phase.audits,true);
-        // A different real commit supersedes the displayed Undo. The old
-        // card must not undo the rename or claim it reversed the phase edit.
-        const external=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,s=d.open(),cur=await s.read();
-            const r=await s.reviewPlanSettings({workspaceRevision:cur.workspaceRevision,kind:'rename_program',programName:'Unrelated phase rename'});
-            if(r.status!=='operation_review')throw Error(JSON.stringify(r));
-            const a=await s.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
-            return {status:a.status,workspace:await d.store.read()};
-        });assert.equal(external.status,'transaction_committed');
-        await click('[data-undo]');
-        await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes("Can't undo"));
-        const after=await page.evaluate(async()=>({writes:globalThis.__actualEditor.writes(),workspace:await globalThis.__actualEditor.store.read()}));
-        assert.equal(after.writes,4);assert.deepEqual(after.workspace,external.workspace);
-        console.log('M3E_PROGRAM_PARTIAL_PHASE_UNDO',JSON.stringify({partial,retried,phase,phaseReview,unrelatedUndoRefused:true,externalPreserved:true}));
-    }catch(error){journeyFailures.push('Program partial phase: '+String(error));console.error('M3E_PROGRAM_PARTIAL_PHASE_FAILURE',String(error),error.stack);
-        console.error('M3E_PROGRAM_PARTIAL_PHASE_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__actualEditor?.host?.innerText.slice(-4500),writes:globalThis.__actualEditor?.writes()}))));}
-    finally{await page.evaluate(()=>{const d=globalThis.__actualEditor;if(d){d.root.unmount();d.host.remove();delete globalThis.__actualEditor;}});}
-
-
-    try{
-        // Independent real planned peak, not a modified prescription projection.
-            await page.evaluate(async continuous=>{
-                const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
-                const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
-                const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
-                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
-                const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
-                const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
-                const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
-                const c=construction('editor',2);
-                c.input.phases.push({...structuredClone(c.input.phases[0]),id:'later',phase:'peak',days:[{...c.input.phases[0].days[0],maximumSeconds:1800}]});
-                const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':'create_cycle',expectedWorkspaceRevision:0,
-                    targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:c,calendar:{},recordConstructionRecipe:true,
-                    ...(continuous?{configuration:continuousPreset('auto_coach').configuration}:{})});
-                if(rv.status!=='operation_review')throw Error(JSON.stringify(rv));
-                const made=await accept(empty,rv);
-                if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
-                const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
-                const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
-                    if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
-                    w=structuredClone(next);writes++;return true;}};
-                const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
-                    today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'program-editor',elapsedMs:0}),
-                    newId:()=> 'editor-'+(++serial)});
-                const session=open(),host=document.createElement('div');host.id='actual-program-editor-mount';document.body.append(host);
-                const root=createRoot(host);globalThis.__actualEditor={base,store,session,open,host,root,writes:()=>writes};
-                root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
-            },false);
-        const host='#actual-program-editor-mount';
-        await page.waitForSelector(host+' [data-program-editor]');
-        const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
-        const button=async text=>page.evaluate(text=>{
-            const host=document.querySelector('#actual-program-editor-mount'),scope=host.querySelector('[role="dialog"]')??host;
-            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
-            if(!b)throw Error('Missing button '+text);b.click();
-        },text);
-        await click('[aria-label="Training block"] button:nth-child(2)');
-        await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Weeks 3–4'));
-        await button('Week 4');await click('[data-slot="upper:db_curl"]');
-        const controls=await page.evaluate(()=>{
-            const d=document.querySelector('#actual-program-editor-mount [role="dialog"]');
-            const enabled=l=>!!d.querySelector('[aria-label="'+l+'"]:not(:disabled)');
-            return {disclosed:d.innerText.includes('Peak accessories can be made easier'),lighter:enabled('More Effort (reps in reserve)'),
-                harder:enabled('Less Effort (reps in reserve)'),moreSets:enabled('More Sets'),lessSets:enabled('Less Sets'),
-                method:!!d.querySelector('[aria-label="Progression"]')};
-        });
-        assert.deepEqual(controls,{disclosed:true,lighter:true,harder:false,moreSets:false,lessSets:false,method:false});
-        await click('[aria-label="More Effort (reps in reserve)"]:not(:disabled)');await button('Done');
-        await click('[data-review]:not(:disabled)');
-        const preview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));
-        assert.deepEqual(preview,['Week 4 · peak · RIR 4 → 5']);
-        await click('[data-save]:not(:disabled)');
-        await page.waitForFunction(()=>globalThis.__actualEditor.writes()===1,{timeout:90000});
-        await page.waitForSelector(host+' [data-undo]');
-        const accepted=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],b=d.base.plans[0];
-            const before=b.weeks.at(-1).sessions[0].exercises[0],after=p.weeks.at(-1).sessions[0].exercises[0];
-            return {writes:d.writes(),rir:after.prescription.rir,before:before.prescription.rir,sets:after.sets===before.sets,
-                reps:JSON.stringify(after.prescription.reps)===JSON.stringify(before.prescription.reps),method:after.prescription.progressionMethod===before.prescription.progressionMethod,
-                prior:JSON.stringify(p.weeks.slice(0,-1))===JSON.stringify(b.weeks.slice(0,-1)),
-                audit:JSON.stringify(p.weeks.at(-1).audit)===JSON.stringify(b.weeks.at(-1).audit)};
-        });
-        assert.deepEqual(accepted,{writes:1,rir:5,before:4,sets:true,reps:true,method:true,prior:true,audit:true});
-        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===2);
-        const undone=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
-            return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
-        });assert.deepEqual(undone,{exact:true,restored:true});
-        console.log('M3E_MOUNTED_PEAK_EFFORT',JSON.stringify({controls,preview,accepted,undone}));
-        // Reapply across the full remaining peak block, then restore just
-        // the terminal week to its canonical automatic prescription.
-        await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Last change undone'));
-        await button('Week 3 · next');await click('[data-slot="upper:db_curl"]');
-        await click('[aria-label="More Effort (reps in reserve)"]:not(:disabled)');
-        await button('Done');await click('[data-review]:not(:disabled)');
-        const blockPreview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));
-        // Peak accessories hold 3 RIR, then 4 in the last week (SekuFit plan).
-        assert.deepEqual(blockPreview,['Week 3 · peak · RIR 3 → 4','Week 4 · peak · RIR 4 → 5']);
-        await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===3);
-        await page.waitForSelector(host+' [data-undo]');
-        const batch=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],b=d.base.plans[0];
-            const row=x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl');
-            return {rir:p.weeks.slice(-2).map(x=>row(x).prescription.rir),before:b.weeks.slice(-2).map(x=>row(x).prescription.rir),
-                audit:p.weeks.every((x,i)=>JSON.stringify(x.audit)===JSON.stringify(b.weeks[i].audit)),
-                op:w.operationJournal.at(-1).operation};
-        });
-        assert.deepEqual(batch,{rir:[4,5],before:[3,4],audit:true,op:'edit_program_batch'});
-        await button('Week 4');await click('[data-slot="upper:db_curl"]');
-        await click('[data-auto]:not(:disabled)');
-        await page.waitForFunction(()=>globalThis.__actualEditor.writes()===4,{timeout:90000});
-        await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('back to automatic · saved'));
-        const reset=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],b=d.base.plans[0];
-            return {terminal:JSON.stringify(p.weeks.at(-1))===JSON.stringify(b.weeks.at(-1)),
-                priorRir:p.weeks.at(-2).sessions[0].exercises[0].prescription.rir,op:w.operationJournal.at(-1).operation,
-                earlier:JSON.stringify(p.weeks.slice(0,-2))===JSON.stringify(b.weeks.slice(0,-2))};
-        });assert.deepEqual(reset,{terminal:true,priorRir:4,op:'reset_program_prescription',earlier:true});
-        await button('Undo');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===5);
-        const resetUndo=await page.evaluate(async()=>{
-            const d=globalThis.__actualEditor,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
-            return {exact:u.kind==='undo'&&u.commitId===c.id,rir:w.plans[0].weeks.slice(-2).map(x=>x.sessions[0].exercises[0].prescription.rir)};
-        });assert.deepEqual(resetUndo,{exact:true,rir:[4,5]});
-        console.log('M3E_MOUNTED_PEAK_BLOCK_RESET',JSON.stringify({blockPreview,batch,reset,resetUndo}));
-
-    }catch(error){journeyFailures.push('Peak effort: '+String(error));console.error('M3E_PEAK_EFFORT_FAILURE',String(error),error.stack);
-        console.error('M3E_PEAK_EFFORT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__actualEditor?.host?.innerText.slice(-4500),writes:globalThis.__actualEditor?.writes()}))));}
-    finally{await page.evaluate(()=>{const d=globalThis.__actualEditor;if(d){d.root.unmount();d.host.remove();delete globalThis.__actualEditor;}});}
 
 
     try{
@@ -1596,37 +1356,23 @@ try{
         await page.evaluate(()=>{const d=globalThis.__premium;d.restore();d.mount('ProgramEditor');});
         await page.waitForSelector(host+' [data-program-editor]');
         const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
-        const button=async text=>page.evaluate(text=>{
-            const host=document.querySelector('#premium-mounted'),scope=host.querySelector('[role="dialog"]')??host;
-            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
-            if(!b)throw Error('Missing button '+text);b.click();
-        },text);
-        await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');await button('Done');
-        await click('[data-review]:not(:disabled)');
-        await click('[data-scenario-compare]:not(:disabled)');
-        await page.waitForSelector(host+' [data-scenario="ready"]');
-        const scenario=await page.evaluate(async()=>{
-            const d=globalThis.__premium,el=d.host.querySelector('[data-scenario="ready"]');
-            return {text:el.innerText,weeks:[...el.querySelectorAll('[data-scenario-week]')].map(e=>e.innerText),
-                writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
-        });
-        assert.equal(scenario.weeks.length,2);assert.ok(scenario.weeks.every(t=>t.includes('8 → 8 planned sets')&&t.includes('970 → 1015 s estimated weekly duration')));
-        assert.ok(scenario.text.includes('Audited scenario · not saved'));assert.ok(scenario.text.includes('A fresh review is required to save'));
-        assert.equal(scenario.writes,0);assert.equal(scenario.unchanged,true);
+        // A change to rest saves for both weeks at once, with one Undo.
+        await click('[data-slot="upper:db_curl"] .top');await click('[aria-label="More Rest"]:not(:disabled)');
+        assert.equal(await page.evaluate(()=>globalThis.__premium.writes()),0);
         await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__premium.writes()===1);
-        await page.waitForSelector(host+' [data-undo]');
+        await page.waitForSelector(host+' .nx-snack button');
         const saved=await page.evaluate(async()=>{
             const d=globalThis.__premium,w=await d.store.read();
             return {rests:w.plans[0].weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
                 seconds:w.plans[0].weeks.map(x=>x.audit.days[0].seconds),op:w.operationJournal.at(-1).operation};
         });
         assert.deepEqual(saved,{rests:[105,105],seconds:[1015,1015],op:'edit_program_batch'});
-        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__premium.writes()===2);
+        await click('.nx-snack button');await page.waitForFunction(()=>globalThis.__premium.writes()===2);
         const undone=await page.evaluate(async()=>{
             const d=globalThis.__premium,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
             return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
         });assert.deepEqual(undone,{exact:true,restored:true});
-        console.log('M3E_MOUNTED_PREMIUM_OUTLOOK_SCENARIO',JSON.stringify({outlook,corruptUnavailable:true,scenario,saved,undone}));
+        console.log('M3E_MOUNTED_PREMIUM_OUTLOOK_SCENARIO',JSON.stringify({outlook,corruptUnavailable:true,saved,undone}));
     }catch(error){journeyFailures.push('Premium mounted: '+String(error));console.error('M3E_PREMIUM_MOUNTED_FAILURE',String(error),error.stack);
         console.error('M3E_PREMIUM_MOUNTED_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__premium?.host?.innerText.slice(-4500),writes:globalThis.__premium?.writes()}))));}
     finally{await page.evaluate(()=>{const d=globalThis.__premium;if(d){d.unmount();d.host.remove();delete globalThis.__premium;}});}
@@ -1634,7 +1380,7 @@ try{
     try{
         // Same exact 3→4 catalog isolation construction already exercised
         // by the engine F5 reviewed-dose/rest acceptance. This time drive
-        // the actual comparison and separate transaction through Program.
+        // the actual transaction through Edit program.
         await page.evaluate(async()=>{
             const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
             const {reviewPlanOperation,applyPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
@@ -1686,29 +1432,19 @@ try{
         });
         const host='#specialization-scenario-mount';
         const click=async selector=>{await page.waitForSelector(host+' '+selector,{timeout:30000});await page.click(host+' '+selector);};
-        await click('[data-slot="upper:extension"]');
+        await click('[data-slot="upper:extension"] .top');
         await click('[aria-label="More Sets"]:not(:disabled)');await click('[aria-label="More Rest"]:not(:disabled)');
-        await page.evaluate(()=>{const h=document.querySelector('#specialization-scenario-mount [role="dialog"]');[...h.querySelectorAll('button')].find(b=>b.textContent.trim()==='Done').click();});
-        await click('[data-review]:not(:disabled)');await click('[data-scenario-compare]:not(:disabled)');
-        await page.waitForSelector(host+' [data-scenario="ready"]',{timeout:90000});
-        const compared=await page.evaluate(async()=>{
-            const d=globalThis.__specializationScenario,e=d.host.querySelector('[data-scenario="ready"]'),text=e.innerText;
-            return {dose:text.includes('3 → 4 planned sets')&&text.includes('triceps: 3 → 4 direct planned sets'),
-                capacity:!!e.querySelector('[data-scenario-capacity="upper"]')&&e.querySelector('[data-scenario-target-bound="direct.triceps"]')?.textContent.includes('3–4 direct sets'),
-                seconds:d.result.delta.auditedPlannedSeconds,invalid:d.invalid,readOnly:JSON.stringify(await d.store.read())===JSON.stringify(d.base),writes:d.writes()};
-        });
-        assert.equal(compared.dose,true);assert.equal(compared.capacity,true);assert.equal(compared.seconds,170);
-        assert.equal(compared.readOnly,true);assert.equal(compared.writes,0);
-        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' [data-undo]',{timeout:90000});
+        assert.equal(await page.evaluate(()=>globalThis.__specializationScenario.writes()),0);
+        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' .nx-snack button',{timeout:90000});
         const saved=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),week=w.plans[0].weeks[0],row=week.sessions[0].exercises[0];
             return {sets:row.sets,rest:row.prescription.restSeconds,audit:week.audit.workingSets,seconds:week.audit.days[0].seconds,
                 expected:d.result.after.auditedPlannedSeconds,op:w.operationJournal.at(-1).operation,writes:d.writes()};});
         assert.deepEqual(saved,{sets:4,rest:105,audit:4,seconds:saved.expected,expected:saved.expected,op:'edit_program_batch',writes:1});
-        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===2);
+        await click('.nx-snack button');await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===2);
         const undone=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
             return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};});
         assert.deepEqual(undone,{exact:true,restored:true});
-        console.log('M3E_MOUNTED_SPECIALIZATION_SCENARIO',JSON.stringify({compared,saved,undone}));
+        console.log('M3E_MOUNTED_SPECIALIZATION_SCENARIO',JSON.stringify({saved,undone}));
     }catch(error){journeyFailures.push('Specialization scenario: '+String(error));console.error('M3E_SPECIALIZATION_SCENARIO_FAILURE',String(error),error.stack);}
     finally{await page.evaluate(()=>{const d=globalThis.__specializationScenario;if(d){d.root.unmount();d.host.remove();delete globalThis.__specializationScenario;}});}
 

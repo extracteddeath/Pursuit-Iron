@@ -69,7 +69,7 @@ export function Sheet({title,label,onClose,children}){
             h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
 }
 export function Snackbar({text,action,onAction,onClose}){
-    useEffect(()=>{const t=setTimeout(()=>onClose?.(),6000);return ()=>clearTimeout(t);},[text]);
+    useEffect(()=>{const t=setTimeout(()=>onClose?.(),action?10000:6000);return ()=>clearTimeout(t);},[text]);
     return h('div',{className:'nx-snack',role:'status'},h('span',{style:{flex:1}},text),
         action&&h('button',{type:'button',onClick:onAction,style:{height:40,padding:'0 12px',borderRadius:999,color:'var(--ip)',fontWeight:800}},action));
 }

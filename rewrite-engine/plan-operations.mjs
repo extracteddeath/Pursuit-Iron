@@ -347,6 +347,48 @@ function contraction(before,after,catalog,preserveFractional=false){
     }
     return null;
 }
+// The rebuilt week with each swap-held lift of the old week put back in its
+// slot (identity, timing and reps of the swapped lift; the slot's new sets),
+// re-audited; held is the old week as the protection check should see it.
+// null when a swapped lift can't go back.
+function carrySwaps(old,w,catalog){
+    const rows=old.sessions.flatMap(d=>d.exercises.filter(e=>heldBySwapOnly(old,e)).map(e=>({dayId:d.dayId,e})));
+    if(!rows.length)return {week:w,held:old};
+    const week=structuredClone(w),held=structuredClone(old);let changed=false;
+    for(const {dayId,e} of rows){
+        const d=week.sessions.find(s=>s.dayId===dayId),i=d?.exercises.findIndex(x=>x.slotId===e.slotId)??-1;
+        if(i<0)return null;
+        const n=d.exercises[i];
+        if(n.exerciseId!==e.exerciseId){
+            if(d.exercises.some(x=>x.exerciseId===e.exerciseId))return null;
+            d.exercises[i]={...n,exerciseId:e.exerciseId,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
+                ...Object.fromEntries(['gymId','equipmentInstanceId','attachmentId'].filter(k=>e[k]!==undefined).map(k=>[k,e[k]])),
+                prescription:{...n.prescription,reps:e.prescription.reps,...(e.prescription.repSource?{repSource:e.prescription.repSource}:{})}};
+            changed=true;
+        }
+        const hd=held.sessions.find(s=>s.dayId===dayId),hi=hd.exercises.findIndex(x=>x.slotId===e.slotId);
+        hd.exercises[hi]=structuredClone(d.exercises[i]);
+        const sel=(old.exerciseSwapSelections??[]).filter(x=>x.slotId===e.slotId);
+        week.exerciseSwapSelections=[...(week.exerciseSwapSelections??[]).filter(x=>x.slotId!==e.slotId),...structuredClone(sel)];
+    }
+    if(changed){
+        const audit=auditFixedSwapWeek(week,catalog);
+        if(audit?.status!=='pass')return null;
+        week.audit=audit;
+    }
+    return {week,held};
+}
+// Every working-set and direct-muscle reduction from one week to its rebuild,
+// for a Refresh or Restart the athlete reviews before approving.
+function reductions(before,after,catalog){
+    const a=doseFor(before,catalog),b=doseFor(after,catalog);
+    if(!a||!b)return null;
+    const out=[];
+    if(b.sets<a.sets)out.push({reason:'WORKING_SET_CONTRACTION',before:a.sets,after:b.sets});
+    for(const [muscle,sets] of a.direct)if((b.direct.get(muscle)??0)<sets)
+        out.push({reason:'DIRECT_DOSE_CONTRACTION',muscle,before:sets,after:b.direct.get(muscle)??0});
+    return out;
+}
 function summarize(before,after,catalog){
     const a=before?bySlot(before):new Map(),b=bySlot(after);
     const sets=m=>[...m.values()].reduce((n,r)=>n+r.exercise.sets,0);
@@ -427,6 +469,21 @@ export async function reviewPlanOperation(workspace,request){
     return carryOwnLifts(workspace,request,await reviewPlanOperationAll(workspace,request));
 }
 async function reviewPlanOperationAll(workspace,request){
+    // A Refresh or Restart the athlete reviews may lower some sets, but only
+    // where the plan can't be rebuilt without: the ordinary review runs first,
+    // then one that keeps the plan's lifts, then the plain rebuild, each
+    // listing every reduction (transition.doseReductions) for approval.
+    if(request?.reviewedDoseReduction===true&&request.retentionMode===undefined&&['refresh','restart'].includes(request.operation)){
+        const {reviewedDoseReduction,...plain}=request;
+        const base=await reviewPlanOperationAll(workspace,plain);
+        if(base.status!=='operation_unresolved'||!['DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(base.reason))return base;
+        for(const q of [{...request,retentionMode:'constructive'},request]){
+            const r=await reviewPlanOperationOnce(workspace,q);
+            if(r.status==='operation_review'&&preservesFutureExerciseIntent(
+                workspace.plans.find(p=>p.id===r.proposal.sourcePlanId),r.proposal.plan,r.proposal.operation))return r;
+        }
+        return base;
+    }
     let ordinary=await reviewPlanOperationOnce(workspace,request);
     if(ordinary.status==='operation_review'&&!preservesFutureExerciseIntent(
         workspace.plans.find(p=>p.id===ordinary.proposal.sourcePlanId),ordinary.proposal.plan,ordinary.proposal.operation))
@@ -5656,7 +5713,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             generatedPairMode==='superset'&&(preferences.allowSupersets!==true||constructionInput.allowSupersets!==true))
             return fail('INVALID_GENERATED_PAIR_PREFERENCE');
         const generatedPairReview=!source&&['ordered_sequence','superset'].includes(generatedPairMode)?{kind:generatedPairMode,weeks:[]}:null;
-        const proposed=[],diff=[];
+        const proposed=[],diff=[],doseReductions=[];
         for(const [i,originalWeek] of weeks.entries()){
             let w=originalWeek;
             if(generatedPairReview){
@@ -5695,11 +5752,26 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         return fail('AMPLIFIER_SUSPENSION_STILL_OPEN',{weekId:old.id,slotId:row.slotId,
                             suspensionWeekId:suspended.suspensionWeekId});
                 }
-                const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
+                // A reviewed reduction keeps each lift the athlete swapped in:
+                // the rebuilt slot takes the swapped lift back, and the week is
+                // audited again with it (time, gear and dose).
+                let held=old;
+                if(request.reviewedDoseReduction===true&&['refresh','restart'].includes(op)){
+                    const kept=carrySwaps(old,w,constructionInput.catalog);
+                    if(kept===null)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict:'SWAP_NOT_CARRIED'});
+                    w=kept.week;held=kept.held;
+                }
+                const conflict=checkProtection(held,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
                 const loss=contraction(old,w,catalog,constructionInput.preserveRetainedFractionalDose===true||
                     source?.constructionRecipe?.input?.preserveRetainedFractionalDose===true);
-                if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
+                // A Refresh or Restart the athlete asked to review may lower a
+                // week's sets; every reduction is listed in the review and
+                // nothing applies until they approve it.
+                const listed=loss&&request.reviewedDoseReduction===true&&['refresh','restart'].includes(op)&&
+                    ['WORKING_SET_CONTRACTION','DIRECT_DOSE_CONTRACTION'].includes(loss.reason)?reductions(old,w,catalog):null;
+                if(loss&&!listed?.length)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
+                if(listed)for(const r of listed)doseReductions.push({weekId:old.id,week:i+1,...r});
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[],...(old?.reviewedPairEdit===true||w.reviewedPairEdit===true?{reviewedPairEdit:true}:{})};
@@ -5834,6 +5906,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
             {constructionRequest:structuredClone(request),
+                ...(doseReductions.length?{doseReductions}:{}),
                 ...(directLatReview?{directLatReview}:{}),
                 ...(generatedPairReview?{generatedPairReview}:{}),
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
@@ -6134,7 +6207,12 @@ export async function applyPlanOperation(workspace,review,approval){
                 const allowed=new Set(p.scopeWeekIds??[]);
                 if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                     locked.has(w.status)&&!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
-                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
+                const reviewedReduction=p.transition?.constructionRequest?.reviewedDoseReduction===true&&['refresh','restart'].includes(p.operation);
+                // A reviewed reduction carried each swapped lift back: its slot's
+                // sets may change, its lift may not.
+                const held=w=>{if(!reviewedReduction)return w;const i=current.weeks.indexOf(w);
+                    return carrySwaps(w,p.plan.weeks[i],p.transition.constructionRequest.construction.input.catalog)?.held??w;};
+                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(held(w),p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
         if(p.operation==='restart_archived'){

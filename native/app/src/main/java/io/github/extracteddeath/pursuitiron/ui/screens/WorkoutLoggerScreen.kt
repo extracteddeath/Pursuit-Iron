@@ -948,6 +948,8 @@ private fun WorkoutLoggerBody(
                             )
                             Text(
                                 text = when {
+                                    // Open, they stand in full below.
+                                    detailsExpanded && (setupNote.isNotBlank() || cuePeek.isNotBlank()) -> if (setupNote.isNotBlank()) "Notes" else "Cue"
                                     setupNote.isNotBlank() -> setupNote
                                     cuePeek.isNotBlank() -> cuePeek
                                     else -> "Add a note"

@@ -36,9 +36,12 @@ private suspend fun SharedEngine.notes(method: String, arg: JsonObject): LiftNot
 
 suspend fun SharedEngine.liftNotes(exerciseId: String): LiftNotes = notes("liftNotes", buildJsonObject { put("exerciseId", exerciseId) })
 
-/** A new note, or [noteId] changed. The list as it now stands; throws with the engine's reason when it isn't saved. */
-suspend fun SharedEngine.saveLiftNote(exerciseId: String, noteId: String?, text: String, lasts: String): LiftNotes =
-  notes("saveLiftNote", buildJsonObject { put("exerciseId", exerciseId); if (noteId != null) put("noteId", noteId); put("text", text); put("lasts", lasts) })
+/**
+ * A new note, or [noteId] changed. The list as it now stands; throws with the engine's reason when it isn't saved.
+ * [during]: a workout is under way, which the engine may not know of before its first logged set.
+ */
+suspend fun SharedEngine.saveLiftNote(exerciseId: String, noteId: String?, text: String, lasts: String, during: Boolean = false): LiftNotes =
+  notes("saveLiftNote", buildJsonObject { put("exerciseId", exerciseId); if (noteId != null) put("noteId", noteId); put("text", text); put("lasts", lasts); put("during", during) })
 
 suspend fun SharedEngine.deleteLiftNote(exerciseId: String, noteId: String): LiftNotes =
   notes("deleteLiftNote", buildJsonObject { put("exerciseId", exerciseId); put("noteId", noteId) })

@@ -154,6 +154,8 @@ class SharedTodayTest {
       assertEquals(a, engine.today().program!!.planId)
       // The review the web shows before applying, then exactly that review applied.
       assertTrue(engine.reviewPlanChange(a, "refresh").unchanged)
+      // A restart lists what it makes and keeps, as the web's restart review does.
+      assertEquals(listOf("New", "This one", "Working sets"), engine.reviewPlanChange(a, "restart").rows.map { it.first })
       val review = engine.reviewPlanChange(a, "duplicate")
       assertTrue(review.toString(), review.refused == null && review.fingerprint != null && review.rows.firstOrNull()?.first == "Working sets")
       assertEquals("PLAN_CHANGED_SINCE_REVIEW", engine.reconstructPlan(a, "duplicate", "stale").reason)

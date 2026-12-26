@@ -1212,12 +1212,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 if (owed == null) { engine.selectPlan(linked!!); return@runCatching }
                 var plan = _uiState.value.enginePlans[owed.sourceProgramId]
                 var undo: String? = null
-                // A refresh the lifter just reviewed applies exactly that review, as on the web.
-                val reviewed = reviewedRefresh?.takeIf { it.first == programId && owed.operations == listOf("refresh") }?.second
-                reviewedRefresh = null
+                // A refresh or restart the lifter just reviewed applies exactly that review, as on the web.
+                val reviewed = reviewedChange?.takeIf { it.first == programId && owed.operations == listOf(it.second) }?.third
+                reviewedChange = null
                 if (plan != null) for (op in owed.operations) {
                     val r = engine.reconstructPlan(plan!!, op, reviewed)
-                    if (r.reason == "PLAN_CHANGED_SINCE_REVIEW") { postNotice("This program changed since you looked, so the engine didn't refresh it. Open Refresh again"); break }
+                    if (r.reason == "PLAN_CHANGED_SINCE_REVIEW") { postNotice("This program changed since you looked, so the engine didn't $op it. Try again"); break }
                     if (r.reason != null) { postNotice("The engine couldn't $op this program (${r.reason})"); break }
                     if (r.changed && r.planId != null) { plan = r.planId; undo = r.operationId }
                 }
@@ -1237,44 +1237,49 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * What Refresh would change for programId, from the engine, before it is
-     * applied, as the web's Update the program screen shows it.
+     * What Refresh, Restart or Duplicate would do to a program, from the engine,
+     * before it is applied, as the web's Update the program screen reviews it.
      */
-    sealed interface RefreshReview {
-        data object Checking : RefreshReview
-        data class Ready(val rows: List<Pair<String, String>>, val fingerprint: String?) : RefreshReview
-        data object Unchanged : RefreshReview
-        data class Refused(val reason: String) : RefreshReview
+    sealed interface PlanReview {
+        data object Checking : PlanReview
+        data class Ready(val rows: List<Pair<String, String>>, val fingerprint: String?) : PlanReview
+        data object Unchanged : PlanReview
+        data class Refused(val reason: String) : PlanReview
         /** The engine doesn't hold the program yet, so the change waits until it does. */
-        data object NotInEngine : RefreshReview
+        data object NotInEngine : PlanReview
     }
-    private val _refreshReview = MutableStateFlow<Pair<String, RefreshReview>?>(null)
-    val refreshReview: StateFlow<Pair<String, RefreshReview>?> = _refreshReview.asStateFlow()
-    // The engine review Apply may use: only one of the active program, which the engine keeps selected.
-    private var reviewedRefresh: Pair<String, String>? = null
+    /** The program and operation (refresh, restart, duplicate) under review, and the engine's review. */
+    data class ReviewedChange(val programId: String, val operation: String, val review: PlanReview)
+    private val _planReview = MutableStateFlow<ReviewedChange?>(null)
+    val planReview: StateFlow<ReviewedChange?> = _planReview.asStateFlow()
+    // The engine review Apply may use (program, operation, fingerprint): only one
+    // of the active program, which the engine keeps selected.
+    private var reviewedChange: Triple<String, String, String>? = null
 
-    fun reviewRefresh(programId: String?) {
-        reviewedRefresh = null
-        if (programId == null) { _refreshReview.value = null; return }
+    /** Asks the engine to review operation on programId; null programId closes the review. */
+    fun reviewPlanChange(programId: String?, operation: String = "refresh") {
+        reviewedChange = null
+        if (programId == null) { _planReview.value = null; return }
         val s = _uiState.value
         val plan = s.enginePlans[programId]
-        if (plan == null || programId in s.enginePending) { _refreshReview.value = programId to RefreshReview.NotInEngine; return }
-        _refreshReview.value = programId to RefreshReview.Checking
+        if (plan == null || programId in s.enginePending) { _planReview.value = ReviewedChange(programId, operation, PlanReview.NotInEngine); return }
+        _planReview.value = ReviewedChange(programId, operation, PlanReview.Checking)
         viewModelScope.launch(Dispatchers.Default) {
             val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
-            val r = runCatching { engine.reviewPlanChange(plan, "refresh") }.getOrNull()
+            val r = runCatching { engine.reviewPlanChange(plan, operation) }.getOrNull()
             val active = _uiState.value.let { it.enginePlans[it.activeProgramId] }
             // Reviewing selects that plan in the engine; give the engine back the one being trained.
             if (active != null && active != plan) runCatching { engine.selectPlan(active) }
             val shown = when {
-                r == null -> RefreshReview.Refused("the engine couldn't review it right now")
-                r.unchanged -> RefreshReview.Unchanged
-                r.refused != null -> RefreshReview.Refused(r.refused.orEmpty().lowercase().replace('_', ' '))
-                else -> RefreshReview.Ready(r.rows, r.fingerprint)
+                r == null -> PlanReview.Refused("the engine couldn't review it right now")
+                r.unchanged -> PlanReview.Unchanged
+                r.refused != null -> PlanReview.Refused(r.refused.orEmpty().lowercase().replace('_', ' '))
+                else -> PlanReview.Ready(r.rows, r.fingerprint)
             }
             val print = r?.fingerprint
-            if (shown is RefreshReview.Ready && active == plan && print != null) reviewedRefresh = programId to print
-            _refreshReview.update { if (it?.first == programId) programId to shown else it }
+            // A duplicate is made when its copy is first opened, so only a refresh or restart can apply this review.
+            if (shown is PlanReview.Ready && active == plan && print != null && operation != "duplicate") reviewedChange = Triple(programId, operation, print)
+            _planReview.update { if (it?.programId == programId && it.operation == operation) it.copy(review = shown) else it }
         }
     }
 
@@ -1282,7 +1287,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (programLocked()) return
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
-        _refreshReview.value = null
+        _planReview.value = null
         _uiState.update { replaceProgram(it, ProgramOperations.refreshed(program)) }
         lastEngineChange = null
         queueEngineOp(programId, programId, "refresh")
@@ -1294,6 +1299,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (programLocked()) return
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
+        _planReview.value = null
         _uiState.update { replaceProgram(it, program.copy(currentBlock = 1, currentWeek = 1)) }
         lastEngineChange = null
         queueEngineOp(programId, programId, "restart")
@@ -1305,6 +1311,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
         val copy = ProgramOperations.duplicate(program, "prog_${System.currentTimeMillis()}")
+        _planReview.value = null
         _uiState.update { s ->
             val i = s.savedPrograms.indexOfFirst { it.id == programId }
             s.copy(savedPrograms = s.savedPrograms.toMutableList().apply { add(i + 1, copy) })

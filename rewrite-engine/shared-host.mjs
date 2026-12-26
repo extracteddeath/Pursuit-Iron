@@ -16,7 +16,7 @@ import {withCustomMovements} from './custom-lift.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
-import {reconstructionRows} from './reconstruction-rows.mjs';
+import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
@@ -424,16 +424,17 @@ async function reviewReconstructionOf(session,planId,operation){
     const s=await session.read();
     const ask=extra=>session.reviewReconstruction({workspaceRevision:s.workspaceRevision,operation,
         ...(operation==='refresh'?{}:{calendar:{mode:'flexible'}}),...extra});
-    let r=await ask({});
+    let r=await ask({}),scope=null;
     // Auto Coach renewals can't be replayed whole; the web restarts the
     // original round instead (keeping a saved next-block draft if any).
     if(operation==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&s.view?.plan?.continuous){
-        const o=await ask({restartScope:'original_round'});
-        r=o?.status==='operation_review'||!s.view?.plan?.futureBlockIntent?o:await ask({restartScope:'original_round_keep_draft'});
+        const o=await ask({restartScope:'original_round'});scope='original_round';
+        if(o?.status!=='operation_review'&&s.view?.plan?.futureBlockIntent){r=await ask({restartScope:'original_round_keep_draft'});scope='original_round_keep_draft';}
+        else r=o;
     }
     if(r?.status==='operation_unchanged')return {result:{status:'plan_unchanged',planId}};
     if(r?.status!=='operation_review')return {result:{status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'}};
-    return {review:r};
+    return {review:r,scope};
 }
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
@@ -1102,7 +1103,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         reviewPlanChange:async({planId,operation}={})=>{
             const r=await reviewReconstructionOf(session,planId,operation);
             if(r.result)return r.result;
-            return {status:'plan_change_review',operation,planId,rows:reconstructionRows(r.review),fingerprint:r.review.approvalFingerprint??null};
+            const s0=await session.read();
+            // A restart lists what it makes and keeps, as the web's restart review does.
+            const rows=operation==='restart'?restartRows(r.review,{original:!!r.scope,name:id=>exerciseName(s0,id)}):reconstructionRows(r.review);
+            return {status:'plan_change_review',operation,planId,scope:r.scope??null,rows,fingerprint:r.review.approvalFingerprint??null};
         },
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
         // one call: select it, review the reconstruction, accept it. Restart and

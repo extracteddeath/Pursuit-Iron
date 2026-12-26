@@ -574,7 +574,7 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
 // Restart, and are never refused for length: the sheet shows how long the day
 // becomes against the session length, and the lifter decides.
 const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
-    OWN_LIFT_EXERCISE_NOT_ALLOWED:'Lifts you made yourself are added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
+    OWN_LIFT_EXERCISE_NOT_ALLOWED:'A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
     OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
 function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
@@ -603,7 +603,7 @@ function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
                     h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
                         style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
                 h(Grp,{label:'Lifts your gym has'},rows.map(o=>h(Li,{key:o.exerciseId,role:'button',tabIndex:0,'data-own-cand':o.exerciseId,title:o.name,
-                    sub:o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')||null,onClick:()=>setPick(o.exerciseId),
+                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
                     trail:pick===o.exerciseId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
                 pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
                 pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),

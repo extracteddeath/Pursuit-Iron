@@ -15,6 +15,8 @@
 // hand; every other lift uses double progression.
 import {visitPrescription} from './prescription-policy.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {liveCustomExerciseSnapshots} from './custom-exercise-catalog.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 // Not a training limit: every list the engine saves has a bound, so a bad save
 // can't grow without end. Far more than a program's days hold in practice.
@@ -37,10 +39,20 @@ const effortOf=plan=>{
     const x=plan?.preferences?.experience,v=plan?.preferences?.volumeApproach;
     return ['novice','intermediate','advanced'].includes(x)&&['minimalist','balanced','high_volume'].includes(v)?{experience:x,volumeApproach:v}:undefined;
 };
-// Any catalog lift can be added, loaded or bodyweight. Lifts the lifter made
-// (custom:) live in their own exercises and are added in a workout instead.
+// Any catalog lift can be added, loaded or bodyweight, and any lift the
+// lifter made from a catalog lift (custom:), which moves, loads and
+// progresses like the lift it's based on and keeps its own history.
 export function ownLiftExerciseAllowed(ex){
-    return !!ex&&!!ex.flags&&Array.isArray(ex.practicalReps)&&!String(ex.id).startsWith('custom:');
+    return !!ex&&!!ex.flags&&Array.isArray(ex.practicalReps)&&(!String(ex.id).startsWith('custom:')||ex.custom===true);
+}
+// The lifter's own lifts made from a catalog lift, as the engine snapshots
+// them for a workout (custom-exercise-catalog.mjs), by id.
+export function ownCustomSnapshots(workspace){
+    return new Map((liveCustomExerciseSnapshots(workspace)??[]).filter(s=>s.schemaVersion===1).map(s=>[s.entry.id,s]));
+}
+// What own lifts are chosen from: the catalog and the lifter's own lifts.
+export function ownLiftCatalog(workspace){
+    return [...EXERCISES,...[...ownCustomSnapshots(workspace).values()].map(s=>s.entry)];
 }
 const bodyweight=ex=>ex.flags?.bodyweight===true;
 export const ownLiftSets=(lift,week)=>week.phase==='recovery'?Math.max(1,Math.ceil(lift.sets/2)):lift.sets;

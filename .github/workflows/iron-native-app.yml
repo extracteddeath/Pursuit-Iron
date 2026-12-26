@@ -26,6 +26,11 @@ on:
         description: 'Walk the app on an emulator and save screenshots (skips the unit tests)'
         type: boolean
         default: false
+      walk:
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map'
+        type: choice
+        options: [device_check, feature_check]
+        default: device_check
 permissions:
   contents: read
 concurrency:
@@ -87,7 +92,7 @@ jobs:
           name: pursuit-iron-native-debug
           path: native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py).
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py).
   device:
     if: ${{ inputs.device }}
     runs-on: ubuntu-latest
@@ -130,7 +135,7 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb shell dumpsys webviewupdate | grep -i current || true
           adb install -r native/app/build/outputs/apk/debug/*.apk
-          mkdir -p shots; python3 native/tools/device_check.py shots
+          mkdir -p shots; python3 native/tools/${{ inputs.walk }}.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
       - uses: actions/upload-artifact@v4

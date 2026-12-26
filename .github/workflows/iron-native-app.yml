@@ -27,9 +27,9 @@ on:
         type: boolean
         default: false
       walk:
-        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map'
+        description: 'What the walk covers: the whole app; photos, widget, reminder, RPE, notes and the muscle map; or only that the app file opens, which also keeps the file'
         type: choice
-        options: [device_check, feature_check]
+        options: [device_check, feature_check, open_check]
         default: device_check
 permissions:
   contents: read
@@ -138,9 +138,24 @@ jobs:
           mkdir -p shots; python3 native/tools/${{ inputs.walk }}.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
+      # The very file the emulator just installed and opened, named after its commit.
+      - name: App file
+        if: ${{ inputs.walk == 'open_check' }}
+        run: |
+          set -euo pipefail
+          file="pursuit-iron-0.1.0-${GITHUB_SHA:0:7}.apk"
+          mkdir -p apk && cp native/app/build/outputs/apk/debug/*.apk "apk/$file"
+          (cd apk && sha256sum "$file" && ls -l "$file")
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging "apk/$file" | grep -E '^(package|minSdk|sdkVersion|targetSdk|native-code)' || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.walk == 'open_check' }}
+        with:
+          name: pursuit-iron-native-debug
+          path: apk/*.apk
+          if-no-files-found: error
       # Small copies in the log, for a reviewer who can't reach the artifact store.
       - name: Screenshots to review
-        if: ${{ always() && inputs.walk == 'feature_check' }}
+        if: ${{ always() && inputs.walk != 'device_check' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow
           "$RUNNER_TEMP/pil/bin/python" - <<'PY'

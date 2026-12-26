@@ -573,3 +573,20 @@
 .nx-prog .a{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 16px 14px}
 .nx-prog .q{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px;padding-top:2px}
 .nx-prog .q>span{padding:0 16px}
+/* A lift's notes and the muscle map's lifts: one tappable row each. */
+.nx-note{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:56px;padding:10px 16px;text-align:left;justify-content:center}
+.nx-note .t{font-size:15px;font-weight:600;color:var(--os);overflow-wrap:anywhere}
+.nx-note .s{font-size:12px;line-height:16px;color:var(--osv)}
+.nx-note[data-showing="false"] .t{color:var(--osv)}
+.nx-sheet .nx-gr>.nx-note[aria-checked="true"]{background:var(--pc)}
+.nx-note[aria-checked="true"] .t,.nx-note[aria-checked="true"] .s{color:var(--opc)}
+.nx-note-text{width:100%;box-sizing:border-box;border-radius:18px;border:1.5px solid var(--ov);background:var(--sch);color:var(--os);padding:12px 14px;font:inherit;font-size:16px;line-height:22px;resize:vertical}
+.nx-note-acts{display:flex;gap:8px}
+.nx-body{display:flex;justify-content:center;gap:8px}
+.nx-body figure{margin:0;flex:1;max-width:190px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.nx-body svg{width:100%;height:auto;display:block}
+.nx-body figcaption{font-size:12px;color:var(--osv)}
+.nx-body-key{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;font-size:12px;color:var(--osv)}
+.nx-body-key span{display:inline-flex;align-items:center;gap:6px}
+.nx-body-key i{width:10px;height:10px;border-radius:3px}
+.nx-mus button.row{width:100%;min-height:36px;text-align:left;grid-template-columns:92px 1fr 34px;color:var(--os)}

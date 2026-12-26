@@ -75,10 +75,10 @@ Rules that keep it simple:
 |---|---|---|
 | Today | hand-ported (screens/today.js) | `read()` |
 | Workout preparation | hand-ported (screens/prep.js) | `reviewStart`, `acceptStart` |
-| Workout logger | Workout, WorkoutTablet | `event` (complete/undo/edit_actual/skip/finish/reorder/pause/resume/edit_live_sequence), `adjustRest`, `recoverClock`, `applyLevel`, live set addition, `saveExerciseNote`, `readHistory` |
+| Workout logger | Workout, WorkoutTablet | `event` (complete/undo/edit_actual/skip/finish/reorder/pause/resume/edit_live_sequence), `adjustRest`, `recoverClock`, `applyLevel`, live set addition, `readExerciseNotes`/`saveExerciseNote` (notes and how long each shows, layouts/LiftNotes.js), `readHistory` |
 | Recap | Recap, RecapTablet | `readHistory` (recapEvidence), `saveWorkoutFeedback` |
 | Plan | Plan, PlanTablet | plan weeks, calendar, week audit ledgers |
-| Progress | Progress, ProgressTablet | `readHistory`, `readPerformanceDashboard`, `readStrengthDashboard`, `readProfileDashboard` |
+| Progress | Progress, ProgressTablet | `readMuscleMap` (layouts/MuscleMap.js), `readHistory`, `readPerformanceDashboard`, `readStrengthDashboard`, `readProfileDashboard` |
 | Exercises | Exercises, ExercisesTablet | catalog, favourites (`reviewProfileChange`), `readHistory`, `readGymDashboard` |
 | You, Settings | You(+Tablet), Settings(+Tablet) | strength/achievements, profile, gyms, injuries; palette via `applyPresentationTheme` |
 | Coach | Coach, CoachTablet | plan/mode, `readHistory`, `reviewNextBlock` |

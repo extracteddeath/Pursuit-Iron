@@ -2,14 +2,15 @@
 // Overview: readStrengthDashboard (1,000 lb club, standards) and
 // readPerformanceDashboard.overview.recentImprovements (verified records).
 // Lift trends and History: readHistory (replayed finished workouts).
-// Volume: weekly working sets from history vs the plan's sets; muscle sets
-// from catalog credit. Body: readProfileDashboard (weights, measurements);
+// Volume: the muscle map (readMuscleMap) and weekly working sets from history
+// vs the plan's sets. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
 import {consistencyModel} from '../models/consistency.mjs';
 import {Adapter} from '../board.js';
 import {strengthClubValues} from '../models/strength-values.mjs';
 import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
 import {readWeeklyVolume} from '../../rewrite-engine/weekly-volume.mjs';
+import {readMuscleMap} from '../../rewrite-engine/muscle-map-view.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -29,18 +30,19 @@ export class ProgressAdapter extends Adapter{
     async load(){
         const generation=this.loadGeneration=(this.loadGeneration??0)+1;
         const current=()=>generation===this.loadGeneration;
-        const [hist,perf,str,prof,volume]=await Promise.all([
+        const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+        const [hist,perf,str,prof,volume,map]=await Promise.all([
             this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),
             this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev})),
             this.fetch(async(rev,screen)=>{
-                const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
                 return readWeeklyVolume(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current});
-            })]);
+            }),
+            this.fetch(async(rev,screen)=>readMuscleMap(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current}))]);
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
-            str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null};
+            str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null,map};
         this.loading=false;this.forceUpdate();
     }
     // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
@@ -117,12 +119,6 @@ export class ProgressAdapter extends Adapter{
         const volumeScope=volume?.scope==='selected_program'?'Selected program · logged vs dated plan':'All logged sets';
         const extra=dose.reduce((n,w)=>n+w.extraActual,0);
         const volumeNote=volume?(dose.some(w=>w.planned!==null)?'Line = dated plan. Skipped sessions retain planned dose.':'No dated target available; logged sets only.')+(extra?' '+extra+' extra sets outside the selected program.':''):'Weekly history unavailable.';
-        const thisWeek=volume?.rows.at(-1)?.date,direct=new Map(),credit=new Map();
-        for(const w of (volume?.workouts??[]).filter(w=>thisWeek&&w.completedDate>=thisWeek))for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){
-            for(const [m,c] of Object.entries(EXERCISES.find(e=>e.id===r.identity.exerciseId)?.muscles??{})){
-                if(c.role==='primary')direct.set(m,(direct.get(m)??0)+1);else credit.set(m,(credit.get(m)??0)+(c.credit??0.5));}}
-        const mus=[...new Set([...direct.keys(),...credit.keys()])].map(m=>[m,direct.get(m)??0,credit.get(m)??0]).sort((a,b)=>(b[1]+b[2])-(a[1]+a[2])).slice(0,8);
-        const vmx=Math.max(8,...mus.map(m=>m[1]+m[2]))*1.1;
         const words=x=>x.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
         // Body
         // Weigh-ins are {observedAt, mass:{value, unit}}; show them in the display unit.
@@ -133,7 +129,9 @@ export class ProgressAdapter extends Adapter{
         const bw=weights.at(-1),bw0=weights[0];
         const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
         const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));
-        const layout={vault,prChips,vaultCount:allGroups.length,tab,setTab:k=>this.setState({tab:k}),
+        const layout={muscle:{map:this.d.map,mode:st.mapMode,setMode:k=>this.setState({mapMode:k}),open:st.muscle??null,onOpen:k=>this.setState({muscle:k}),
+                onLift:id=>this.ctx.go('LiftDetail',{exerciseId:id})},
+            vault,prChips,vaultCount:allGroups.length,tab,setTab:k=>this.setState({tab:k}),
             standards:()=>this.ctx.go('StrengthStandards'),logWeight:()=>this.ctx.go('Body'),
             lift:id=>()=>this.ctx.go('LiftDetail',{exerciseId:id}),
             weighIns:weights.slice(-6).reverse().map(x=>({v:num(x.value)+' '+unit,d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})})),
@@ -150,7 +148,7 @@ export class ProgressAdapter extends Adapter{
             scoreV:stdOk?String(str.standards.score??'—'):'—',scoreT:stdOk?'Strength Score':'Strength Score',
             scoreD:stdOk?(str.standards.summary??''):'Add bodyweight, sex and age in You to see standards',
             prSub:imp.length?'Recent · '+imp.length:'None yet',prs,trends,
-            weeksV,volumeScope,volumeNote,volumeEvidence:volume?{scope:volume.scope,rows:volume.rows,window:volume.window}:null,vol:mus.map(([m,d,c])=>({m:words(m),d:(d/vmx*100).toFixed(1)+'%',c:(c/vmx*100).toFixed(1)+'%',t:Math.round(d+c)})),
+            weeksV,volumeScope,volumeNote,volumeEvidence:volume?{scope:volume.scope,rows:volume.rows,window:volume.window}:null,
             bwV:bw?num(bw.value)+' '+unit:'No entries',bwD:bw&&bw0&&bw!==bw0?((bw.value-bw0.value>=0?'+':'−')+num(Math.abs(bw.value-bw0.value))+' since '+new Date(bw0.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})):'',bwPts,
             lenU:['in','cm'].map(t=>({t,on:st.len===t?'true':'false',bg:st.len===t?'var(--s)':'transparent',pick:()=>this.setState({len:t})})),meas,
             consistency:consistencyModel(workouts.map(w=>w.finishedAt),Date.now()),

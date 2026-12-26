@@ -16,6 +16,8 @@ import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
 import {LiftInfo} from '../layouts/LiftInfo.js';
 import {Lineup} from '../layouts/Lineup.js';
+import {LiftNotes} from '../layouts/LiftNotes.js';
+import {noteLastsOf} from '../../rewrite-engine/lift-notes-view.mjs';
 import {warmupStock} from '../models/lift-info.mjs';
 import {readLiftInfoSources,liftInfoFromSources} from '../../rewrite-engine/lift-info-view.mjs';
 import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
@@ -68,11 +70,15 @@ const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set 
     DEFERRED_PERCENTAGE_APPROVAL_REQUIRED:'Approve today’s max first.',
     EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED:'Finishing without this lift is only possible for a two-lift first-week Rippler or J&T session with everything else done.',
     SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED:'Saved training maxes changed since this workout started. Reopen the workout.'};
+// RIR or RPE, kept on this device from one workout to the next.
+const SCALE_KEY='pi:effort-scale';
+const savedScale=()=>{try{return globalThis.localStorage?.getItem(SCALE_KEY)==='rpe'?'rpe':'rir';}catch{return 'rir';}};
+const saveScale=k=>{try{globalThis.localStorage?.setItem(SCALE_KEY,k);}catch{}return k;};
 export class WorkoutAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
         this.drafts={};   // rowId → {w,r,rir}: what the athlete has typed but not logged
-        this.state={pos:null,sel:null,sheet:null,last:false,warmOpen:false,focus:false,scale:'rir',dark:false,gripOn:false,restMin:false,
+        this.state={pos:null,sel:null,sheet:null,last:false,warmOpen:false,focus:false,scale:savedScale(),dark:false,gripOn:false,restMin:false,
             snack:null,lineup:false,exTab:'today',whyOpen:false,skipConfirm:false,levelW:null,levelAvg:true,feel:{},finNote:''};
         this.hist=null;this.notes=null;
     }
@@ -482,6 +488,8 @@ export class WorkoutAdapter extends Adapter{
             if(!off)return {hint:'',hintFg:'var(--osv)',hintW:500};
             return {hint:'Estimated ~'+x+' RIR'+planTxt+(x>plan?' · lighter than planned':' · harder than planned'),hintFg:'var(--p)',hintW:700};
         };
+        // Effort as the lifter reads it; it is always saved as reps in reserve.
+        const effLabel=st.scale==='rpe'?'RPE':'RIR',effort=v=>st.scale==='rpe'&&v!=='?'&&v!=='–'&&v!==''?String(10-Number(v)):String(v);
         const sets=ex.rows.map((row,i)=>({row,i})).filter(({i})=>!st.focus||i===selIdx||i===ex.rows.findIndex((r,j)=>j>selIdx&&r.status==='pending'))
             .filter(({row})=>!(hideWarm&&warm(row))).map(({row,i})=>{
             const d=row.status==='performed'&&!this.drafts[row.id]?{w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir===null?'':String(row.actual.rir)}:this.draft(row);
@@ -494,10 +502,10 @@ export class WorkoutAdapter extends Adapter{
             const beat=working(row)&&best&&estimate!==null&&estimate>best;
             const skipped=row.status==='skipped';
             const firstCal=calR?.percentageCalibrationRetry?ex.rows.find(r=>r.id===calR.retrySourceRowId):null;
-            const sub=row===firstCal?'First calibration · kept':row===calR?(done?'Calibration · '+(row.actual.rir!=null?row.actual.rir+' left':'no RIR'):'Calibration · about 5 reps, 1–4 left'):(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage)?'Locked · approve today’s max':warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
-                st.last?(last?'RIR '+(last.rir??'–'):'—'):
-                (i===bestIdx?(beat?'★ Above prior estimate · e1RM '+num(estimate):'★ Best today · e1RM '+num(estimate)):(beat&&!done?'PR pace · e1RM '+num(estimate)+' if logged':'RIR '+(t.rir??'–')));
-            const rirShown=warm(row)&&row!==calR?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
+            const sub=row===firstCal?'First calibration · kept':row===calR?(done?'Calibration · '+(row.actual.rir!=null?row.actual.rir+' left':'no '+effLabel):'Calibration · about 5 reps, 1–4 left'):(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage)?'Locked · approve today’s max':warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
+                st.last?(last?effLabel+' '+effort(last.rir??'–'):'—'):
+                (i===bestIdx?(beat?'★ Above prior estimate · e1RM '+num(estimate):'★ Best today · e1RM '+num(estimate)):(beat&&!done?'PR pace · e1RM '+num(estimate)+' if logged':effLabel+' '+effort(t.rir??'–')));
+            const rirShown=warm(row)&&row!==calR?'–':d.rir===''?(done?'–':effort(t.rir??'–')):effort(d.rir);
             const edited=done&&!skipped&&this.drafts[row.id];
             return {
                 ...(()=>{const g=!done&&this.adviceFor(row);if(!g)return {sugOn:false,sugTxt:'',sugWhy:'',sugKeep:()=>{},sugApply:()=>{}};
@@ -593,7 +601,7 @@ export class WorkoutAdapter extends Adapter{
             headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
             coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
-            openPin:()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''}),
+            openPin:()=>this.openNotes(ex),
             notFocus:!st.focus,focusOn:st.focus,exitFocus:()=>this.setState({focus:false}),
             tP:st.last?'false':'true',lP:st.last?'true':'false',tBg:st.last?'transparent':'var(--pc)',lBg:st.last?'var(--pc)':'transparent',
             showTarget:()=>this.setState({last:false}),showLast:()=>this.setState({last:true}),refLabel:st.last?'Last':'Target',
@@ -628,7 +636,7 @@ export class WorkoutAdapter extends Adapter{
                 .map((o,k)=>{const on=o[0]==='dark'?readTheme().gymDark:!!st[o[0]];return {t:o[1],d:o[2],on:on?'true':'false',line:k?'1px solid var(--schh)':'0',
                     track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',
                     flip:()=>{if(o[0]==='dark')setGymDark(!on);else this.setState({[o[0]]:!st[o[0]]});}};}),
-            scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:k})})),
+            scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:saveScale(k)})})),
             cal:this.calVals(list,ex),saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?(st.recovered.sets===0?'Nothing logged yet; your workout is where you left it':st.recovered.sets===1?'Your 1 logged set is here':'All '+st.recovered.sets+' logged sets are here')+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
         };
     }
@@ -979,7 +987,7 @@ export class WorkoutAdapter extends Adapter{
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
         this.exVals=null;
-        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='amp'?[st.swap.review?.status==='manual_amplifier_hold_review'?'Keep straight sets?':'Start '+(AMP_NAME[st.swap.ampType]??'extra work').toLowerCase()+'?',ex.n]:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='amp'?[st.swap.review?.status==='manual_amplifier_hold_review'?'Keep straight sets?':'Start '+(AMP_NAME[st.swap.ampType]??'extra work').toLowerCase()+'?',ex.n]:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -1019,8 +1027,7 @@ export class WorkoutAdapter extends Adapter{
         const nextW=pend.find(r=>r.kind==='working');
         return this.exVals={exSlot:ex.slotId,
             sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
-            closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.wv.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
-                this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
+            closeSheet:()=>{this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
             discardLabel:st.discardConfirm?(doneAll?'Tap again to delete '+doneAll+(doneAll===1?' set':' sets'):'Tap again to discard'):'Discard workout',
             discardGo:async()=>{
                 if(!st.discardConfirm){this.setState({discardConfirm:true});return;}
@@ -1079,12 +1086,7 @@ export class WorkoutAdapter extends Adapter{
                         this.setState({sheet:null,skipConfirm:false,pos:Math.min(list.length-1,(st.pos??ex.idx)+1)});}}
             ].map((x,i,arr)=>({...x,fg:x.fg||'var(--os)',rad:i===arr.length-1?'8px 8px 24px 24px':'8px'})),
             tuners:[],platOpts:[],progOpts:[],
-            pinNoteRaw:st.pinDraft??'',setPinNote:e=>this.setState({pinDraft:e.target.value}),setupEdit:[],setupNone:true,setupAdd:[],
-            savePin:()=>this.savePin(ex),
-            _unused:async()=>{const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
-                const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-                    ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
-                if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
+            pinNoteRaw:'',setPinNote:()=>{},setupEdit:[],setupNone:true,setupAdd:[],
             finStats:[{v:doneAll+'/'+workAll,l:'working sets'},{v:Math.round(vol/100)/10+'k',l:unit+' moved'},{v:'—',l:'PRs'}],
             finEarly:!allDone,finEarlyTxt:(workAll-doneAll)+' sets not logged will be saved as omitted, not failed. Progression, volume and streaks ignore them.',
             finPre:!st.saved,finSaved:!!st.saved,save:()=>void finish(),
@@ -1123,12 +1125,30 @@ export class WorkoutAdapter extends Adapter{
             ssSuggest:false
         };
     }
-    async savePin(ex){
-        const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
-        const p=pins[0];if(!p&&!text)return;
-        const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
-            ...(p?{noteId:p.id,noteRevision:p.revision}:{}),action:text?'save':'delete',text,pinned:true}));
-        if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
+    // The lift's own notes: straight to a new one when it has none.
+    async openNotes(ex){
+        const r=await this.fetch(rev=>this.session.readExerciseNotes({workspaceRevision:rev,exerciseId:ex.exerciseId})),v=r?.liftNotes;
+        if(v?.status!=='lift_notes_ready'){this.fail(r??{},'Notes can’t be read right now');return;}
+        this.setState({sheet:null,liftNotes:{exerciseId:ex.exerciseId,name:ex.n,view:v,edit:v.notes.length?null:{id:null,text:'',lasts:'always'}}});
+    }
+    notesProps(){
+        const N=this.state.liftNotes,set=o=>this.setState({liftNotes:{...this.state.liftNotes,...o}}),edit=N.edit,saved=edit?.id?N.view.notes.find(n=>n.id===edit.id):null;
+        const close=()=>this.setState({liftNotes:null});
+        const change=async(action,after)=>{
+            if(N.busy)return;set({busy:true});
+            const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:N.exerciseId,
+                ...(saved?{noteId:saved.id,noteRevision:saved.revision}:{}),action,...(action==='save'?{text:edit.text.trim(),pinned:true,
+                    ...(saved&&saved.lasts===edit.lasts&&edit.lasts!=='next_session'?{}:{lasts:noteLastsOf(edit.lasts)})}:{})}));
+            const v=r?.dashboard?.liftNotes;
+            if(v?.status!=='lift_notes_ready'){set({busy:false});this.fail(r??{},'Note not saved');return;}
+            this.snack(action==='delete'?'Note deleted':saved?'Note updated':'Note added to '+N.name);
+            if(after==='close'||!v.notes.length)close();else set({busy:false,view:v,edit:null});
+        };
+        // Closing keeps words typed but not saved, as this sheet always has.
+        const typed=edit&&edit.text.trim()&&(edit.text.trim()!==(saved?.text??'')||edit.lasts!==(saved?.lasts??'always'));
+        return {name:N.name,...N.view,edit,busy:!!N.busy,onOpen:n=>set({edit:{id:n.id,text:n.text,lasts:n.lasts}}),onNew:()=>set({edit:{id:null,text:'',lasts:'always'}}),
+            onText:text=>set({edit:{...edit,text}}),onLasts:lasts=>set({edit:{...edit,lasts}}),onSave:()=>void change('save'),onDelete:()=>void change('delete'),
+            onBack:()=>set({edit:null}),onClose:()=>typed?void change('save','close'):close()};
     }
     // Android "Progression engine" sheet for the current lift. Plan edits are
     // locked during a workout, so a choice waits until it ends (Today).
@@ -1212,8 +1232,8 @@ export class WorkoutAdapter extends Adapter{
             repMax:(M?.repMax??[]).map(r=>({label:r.label,v:num(r.load)+' '+unit,at:DT(r.at)})),
             hist:(M?.history??[]).map(x=>({k:x.workoutId,d:DAY(x.t),e:x.e1rm!=null?'e1RM '+num(Math.round(x.e1rm*10)/10)+' '+unit:'',
                 sets:x.sets.map(r=>num(r.load)+' × '+r.reps).join(' · '),vol:Math.round(x.tonnage).toLocaleString('en-US')+' '+unit+' × reps · '+x.sets.length+(x.sets.length===1?' set':' sets')})),
-            mus:V?.infoMus??[],equip:V?.equipTxt||(custom?'Custom exercise':''),pin:pins[0]?.text??'',
-            openPin:leave(()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''})),openNotes:leave(()=>this.setState({sheet:'notes',ret:null}))};
+            mus:V?.infoMus??[],equip:V?.equipTxt||(custom?'Custom exercise':''),pin:pins.map(n=>n.text).join(' · '),
+            openPin:leave(()=>this.openNotes(ex)),openNotes:leave(()=>this.setState({sheet:'notes',ret:null}))};
     }
     // Today's lifts for the lineup sheet. A lift moves while none of its sets is
     // done; the engine still has the last word on each step.
@@ -1248,6 +1268,7 @@ export class WorkoutAdapter extends Adapter{
     overlay(){
         const a=this.active,p=this.state.prog;if(!a)return null;
         if(this.state.lineup&&!p)return h(Lineup,this.lineupProps());
+        if(this.state.liftNotes&&!p)return h(LiftNotes,this.notesProps());
         if(this.state.info&&!p){
             const ex=this.model().find(e=>e.slotId===this.state.info.slotId);
             if(ex)return h(LiftInfo,this.infoProps(ex));

@@ -5,14 +5,14 @@
 // One view model from the program audit; web and Android render it as is.
 import {auditProgram} from './program-audit.mjs';
 
-const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
+export const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
     shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
     forearms:'Forearms',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',adductors:'Adductors',abductors:'Abductors',
     core:'Abs',traps:'Traps',neck:'Neck'});
 // Groups show one row; heads show its parts. Back always shows as its parts
 // (lats, upper back, lower back), never as a whole.
 export const REVIEW_GROUPS=Object.freeze({shoulders:['front_delts','side_delts','rear_delts']});
-const ORDER=Object.freeze(['chest','lats','upper_back','lower_back','shoulders','front_delts','side_delts','rear_delts','biceps','triceps',
+export const ORDER=Object.freeze(['chest','lats','upper_back','lower_back','shoulders','front_delts','side_delts','rear_delts','biceps','triceps',
     'forearms','quads','hamstrings','glutes','calves','adductors','abductors','core','traps','neck']);
 const PHASE=Object.freeze({hypertrophy_accumulation:'Hypertrophy',mixed_accumulation:'Mixed',strength_accumulation:'Strength',
     foundation:'Foundation',intensification:'Intensification',peak:'Peak',maintenance:'Maintenance',recovery:'Deload'});

@@ -1,3 +1,5 @@
+import {sessionWithOwnLifts} from './own-lifts.mjs';
+import {EXERCISES as OWN_LIFT_CATALOG} from '../modules/next-engine/exercise-db.js';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -25,6 +27,7 @@ import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote,readArchivedExerciseNotes,readArchivedExerciseNoteInventory} from './training-notes.mjs';
+import {liftNotesView} from './lift-notes-view.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
@@ -542,7 +545,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             peakEventChoices:active?[]:peakEventChoices(plan,today),
             peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
-                phase:week.phase,session:clone(session)}:null,
+                phase:week.phase,session:clone(sessionWithOwnLifts(plan,week,session,OWN_LIFT_CATALOG))}:null,
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};
@@ -2158,7 +2161,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     return refused('LEGACY_NOTE_LINK_SOURCE_REQUIRED');
                 linked.push({...reference.reference,linkEventId:link.eventId});
             }
-            return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,activeWorkout:!!w.activeWorkout,
+            return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,liftNotes:liftNotesView(w,exerciseId),activeWorkout:!!w.activeWorkout,
                 linked,archived:archived.status==='archived_exercise_notes_ready'?archived.reference:null,archiveIssue:archived.status!=='archived_exercise_notes_ready'?archived.reason:null};
         },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},

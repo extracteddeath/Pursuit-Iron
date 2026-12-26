@@ -218,8 +218,8 @@ def open_notes():
     need(tap('#workout_setup_edit_button', wait=5, settle=4), 'no way to edit the notes')
 
 
-def log_and_look(name):
-    for _ in range(9):
+def log_and_look(name, taps):
+    for _ in range(taps):
         need(tap('Increase Weight · lb', wait=5, settle=1), 'no set to log')
     need(tap('#active_set_log_button', wait=5, settle=5), 'no Log button')
     shot(name)
@@ -228,6 +228,10 @@ def log_and_look(name):
 def finish_workout(name):
     need(tap('#workout_finish_early_button', wait=5), 'no way to finish')
     need(tap('Save workout', wait=5, settle=20), 'no Save workout')
+    said = [x.split('live workout', 1)[1] for x in adb('logcat', '-d', '-s', 'PursuitEngine:I').splitlines() if 'live workout' in x]
+    print('-- in the engine:', said[-2:], flush=True)
+    if not said or 'in step' not in said[-1] or 'not in step' in said[-1]:
+        problems.append(f'{name}: the engine did not take the workout as logged')
     shot(name)
     need(tap('#recap_done_button', wait=5, scroll=6, settle=6), 'the recap has no Done')
 
@@ -284,7 +288,7 @@ def workout():
     expect('the saved note', 'Seat 4', 'Until your next session is done')
     back()
     expect('the note in the logger', 'Seat 4')
-    log_and_look('set-logged-rpe')
+    log_and_look('set-logged-rpe', 9)
     tap('Open workout lineup', settle=3)
     shot('lineup')
     back()
@@ -315,7 +319,7 @@ def note_expires():
     need(lift, 'the first workout never got to a lift')
     start_with_first_lift('second-session')
     expect('the note in its next session', 'Seat 4')
-    log_and_look('second-session-logged')
+    log_and_look('second-session-logged', 1)  # from the first workout's 45: 90 is past this gym's dumbbells
     finish_workout('second-recap')
     start_with_first_lift('third-session')
     if any('Seat 4' in text for _, text in seen()):

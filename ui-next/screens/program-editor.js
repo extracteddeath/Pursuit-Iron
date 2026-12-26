@@ -354,7 +354,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite})
                     trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
             (plan.ownLifts??[]).some(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek)&&h(Grp,{label:'Added by you'},(plan.ownLifts??[]).filter(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>
                 h(Li,{key:l.slotId,'data-own-lift':l.slotId,role:'button',tabIndex:0,onClick:()=>{if(!busy&&!draft.length)setSheet({kind:'own'});},title:exerciseName(screen,l.exerciseId),
-                    sub:(r=>r?r.sets+' × '+range(r.prescription.reps)+' · RIR '+r.prescription.rir+' · '+fmt(r.prescription.restSeconds):l.sets+' sets')(ownLiftRow(plan,week,l,EXERCISES))+' · added by you, last in the workout',
+                    sub:(r=>r?r.sets+' × '+range(r.prescription.reps)+' · RIR '+r.prescription.rir+' · '+fmt(r.prescription.restSeconds):l.sets+' sets')(ownLiftRow(plan,week,l,[...EXERCISES,...(screen.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean)]))+' · added by you, last in the workout',
                     trail:h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours')}))),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
             h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
@@ -574,7 +574,7 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
 // Restart, and are never refused for length: the sheet shows how long the day
 // becomes against the session length, and the lifter decides.
 const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
-    OWN_LIFT_EXERCISE_NOT_ALLOWED:'Lifts you made yourself are added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
+    OWN_LIFT_EXERCISE_NOT_ALLOWED:'A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
     OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
 function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
@@ -603,7 +603,7 @@ function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
                     h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
                         style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
                 h(Grp,{label:'Lifts your gym has'},rows.map(o=>h(Li,{key:o.exerciseId,role:'button',tabIndex:0,'data-own-cand':o.exerciseId,title:o.name,
-                    sub:o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')||null,onClick:()=>setPick(o.exerciseId),
+                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
                     trail:pick===o.exerciseId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
                 pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
                 pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),

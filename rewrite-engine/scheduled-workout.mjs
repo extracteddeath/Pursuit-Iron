@@ -37,7 +37,7 @@ import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {sessionWithOwnLifts} from './own-lifts.mjs';
+import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots,isOwnLiftSlot} from './own-lifts.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,createStrictFinishedPerformanceReader,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -856,7 +856,10 @@ function startWorkout(workspace,request,shadow){
     let session=week?.sessions.find(s=>s.dayId===today.next.dayId),sessionSubstitution=null;
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
     // The lifter's own lifts for this day join it here (own-lifts.mjs).
-    session=sessionWithOwnLifts(plan,week,session,EXERCISES);
+    // A lift the lifter made (custom:) carries its own snapshot, like a live
+    // addition of it, not the plan's planned custom catalog.
+    const ownCustom=ownCustomSnapshots(workspace);
+    session=sessionWithOwnLifts(plan,week,session,ownLiftCatalog(workspace));
     if(request.sessionSubstitution!==undefined){
         if(shadow||request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined)
             return fail('SESSION_SUBSTITUTION_CONFLICT');
@@ -870,7 +873,7 @@ function startWorkout(workspace,request,shadow){
             structuredClone(review.replacement):structuredClone(e))};
     }
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
-    const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
+    const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:')&&!isOwnLiftSlot(e.slotId));
     if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
         request.readiness?.temporaryLoads!==undefined||shadow))
         return fail('PLANNED_CUSTOM_ISSUANCE_REVIEW_REQUIRED');
@@ -959,7 +962,7 @@ function startWorkout(workspace,request,shadow){
     };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
-        const customCatalog=source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
+        const customCatalog=isOwnLiftSlot(e.slotId)?ownCustom.get(e.exerciseId):source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
         if(customCatalog?.schemaVersion===3&&(bindings.status!=='gym_bindings_ready'||!independentExerciseFitsGym(customCatalog.entry,
             workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===b?.gymId))))
             return fail('CUSTOM_PLANNED_ORDINARY_EXACT_STOCK_REQUIRED',e.slotId);

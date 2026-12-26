@@ -1153,6 +1153,8 @@ private fun MainTabHost(
                 onOpenProgramBuilder = { viewModel.openNewProgramBuilder() },
                 onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
                 programDetail = viewModel::programDetail,
+                ownLifts = viewModel.ownLiftHost,
+                onOwnLiftSaved = { viewModel.notice(it) },
             )
 
             AppTab.Progress -> ProgressScreen(

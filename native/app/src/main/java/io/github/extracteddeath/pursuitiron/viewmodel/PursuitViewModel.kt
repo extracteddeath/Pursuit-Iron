@@ -64,6 +64,11 @@ import iron.shared.setRecords
 import iron.shared.planWeeks
 import iron.shared.youStats
 import iron.shared.programDetail
+import iron.shared.ownLifts
+import iron.shared.ownLiftOptions
+import iron.shared.reviewOwnLift
+import iron.shared.addOwnLift
+import iron.shared.removeOwnLift
 import iron.shared.schedule
 import iron.shared.setAutoCoach
 import iron.shared.setCoachPermission
@@ -833,6 +838,19 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Lifts the lifter adds to the active program's days themselves, such as neck
+     * work (shared engine own-lifts.mjs, as the web Program editor's Add your own
+     * lift). A save refreshes Today and Plan, since the day's workout changes.
+     */
+    val ownLiftHost = io.github.extracteddeath.pursuitiron.ui.screens.OwnLiftHost(
+        read = { withContext(Dispatchers.Default) { runCatching { engine().ownLifts() }.getOrNull() } },
+        options = { day -> withContext(Dispatchers.Default) { runCatching { engine().ownLiftOptions(day) }.getOrDefault(emptyList()) } },
+        review = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().reviewOwnLift(day, id, sets) }.getOrElse { iron.shared.OwnLiftReview("", emptyList(), "ENGINE_UNAVAILABLE") } } },
+        add = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().addOwnLift(day, id, sets) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) refreshEngineToday() } },
+        remove = { slot -> withContext(Dispatchers.Default) { runCatching { engine().removeOwnLift(slot) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) refreshEngineToday() } },
+    )
+
     /** The engine's Program detail (the web screen's values) for the main lift at [lift], or null without one. */
     suspend fun programDetail(lift: Int): iron.shared.ProgramDetail? = withContext(Dispatchers.Default) {
         runCatching { engine().programDetail(lift) }.getOrNull()
@@ -1392,6 +1410,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val snapshot = _uiState.value
         viewModelScope.launch(Dispatchers.IO) { store.save(snapshot) }
     }
+
+    /** A short notice under the screen, such as a sheet's saved message. */
+    fun notice(message: String) = postNotice(message)
 
     private fun postNotice(message: String, actionLabel: String? = null, onUndo: (() -> Unit)? = null) {
         undoAction = onUndo

@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
 import {ownLiftRow,reviewOwnLiftEdit,sessionWithOwnLifts,validOwnLifts,carriedOwnLifts} from './own-lifts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {exerciseName} from './today-view.mjs';
 
 const GYM={id:'home',label:'Home',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press'],
     barbell:{barWeight:45,platePairs:[{weight:45,pairs:6},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
@@ -140,6 +141,10 @@ test('a lift the lifter made from a catalog lift can be one of their own lifts, 
     assert.equal(review.name,'Seated shrug');
     assert.equal((await call('saveOwnLift',{action:'add',dayId:day,exerciseId:made.exerciseId,sets:3})).status,'own_lift_saved');
     assert.equal((await call('ownLifts')).days.find(d=>d.dayId===day).lifts[0].name,'Seated shrug');
+    // The apps name it from the engine's library: its name and the lift it moves like.
+    const screen=await call('read'),item=screen.personalExerciseLibrary.find(x=>x.exerciseId===made.exerciseId);
+    assert.deepEqual([item.entry?.name,item.entry?.movementFamily],['Seated shrug',EXERCISES.find(e=>e.id==='db-shrug').movementFamily]);
+    assert.equal(exerciseName(screen,made.exerciseId),'Seated shrug');
     const w=await workout();
     const row=w.exercises.find(e=>e.exerciseId===made.exerciseId);
     assert.ok(row,'the workout has it: '+w.exercises.map(e=>e.exerciseId).join());

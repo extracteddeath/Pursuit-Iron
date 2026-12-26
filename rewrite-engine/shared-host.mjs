@@ -1522,6 +1522,21 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
             return liveWithRest(session,await session.read());
         },
+        // The note on a whole finished workout (finishWorkout's note), read, or
+        // saved as text; empty takes it off. One note per workout, as the web's
+        // Session page shows it.
+        workoutNote:async({workoutId}={})=>{
+            const s=await session.read(),r=await session.readWorkoutNotes({workspaceRevision:s?.workspaceRevision,workoutId});
+            return r?.status==='workout_notes_ready'?{status:'workout_note_ready',workoutId,text:r.notes[0]?.text??''}:{status:'workout_note_unavailable',reason:r?.reason??'NOTES_UNAVAILABLE'};
+        },
+        saveWorkoutNote:async({workoutId,text=''}={})=>{
+            const t=String(text??'').trim(),s=await session.read(),at={workspaceRevision:s?.workspaceRevision,workoutId},r=await session.readWorkoutNotes(at);
+            if(r?.status!=='workout_notes_ready')return {status:'workout_note_not_saved',reason:r?.reason??'NOTES_UNAVAILABLE'};
+            const old=r.notes[0]??null;
+            if(t===(old?.text??''))return {status:'workout_note_ready',workoutId,text:t};
+            const a=await session.saveWorkoutNote({...at,...(old?{noteId:old.id,noteRevision:old.revision}:{}),...(t?{action:'save',text:t}:{action:'delete'})});
+            return a?.dashboard?{status:'workout_note_ready',workoutId,text:a.dashboard.notes[0]?.text??''}:{status:'workout_note_not_saved',reason:a?.reason??a?.status??'REFUSED'};
+        },
         // A lift's own notes and how long each shows (lift-notes-view.mjs), in or
         // out of a workout. Saving takes a choice's id; a note edited without one
         // keeps its own. Both come back with the list as it now stands.

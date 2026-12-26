@@ -308,7 +308,8 @@ private fun WorkoutHistoryCard(
 private fun CompletedWorkout.shareCard() = ShareCard(
     kicker = "Pursuit Iron · $dateLabel", title = title, line = "${durationSeconds / 60} min · $workingSets set" + if (workingSets == 1) "" else "s",
     weighedLine = "%,d lb".format(volumeLbs),
-    rows = exercises.flatMap { ex -> ex.sets.filter { it.prTypes.isNotEmpty() }.map { ShareCard.Row(ex.name, "${it.loadText} lb × ${it.reps}") } },
+    rows = exercises.flatMap { ex -> ex.sets.filter { it.prTypes.isNotEmpty() }.map { ShareCard.Row(ex.name, "${it.loadText} lb × ${it.reps}") } }
+        .ifEmpty { exercises.mapNotNull { ex -> ShareCard.lift(ex.name, ex.sets.filter { it.isWorking }.map { it.load to it.reps }) } },
 )
 
 /** Correct a logged set. Values outside a plausible range can't be saved. */

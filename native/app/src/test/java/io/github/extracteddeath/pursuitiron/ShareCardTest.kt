@@ -18,6 +18,9 @@ class ShareCardTest {
     val record = ShareCard("Pursuit Iron · Dec 26", "Bench Press", "New personal record", "225 lb × 5", big = "225 lb")
     assertEquals("Bench Press\nNew personal record · 225 lb × 5\n225 lb", record.caption(true))
     assertFalse(record.caption(false).contains("225"))
+    assertEquals(ShareCard.Row("Curl", "32.5 lb × 9", "3 sets"), ShareCard.lift("Curl", listOf(30.0 to 12, 32.5 to 8, 32.5 to 9)))
+    assertEquals(ShareCard.Row("Pull Up", "9 reps", "1 set"), ShareCard.lift("Pull Up", listOf(0.0 to 9)))
+    assertEquals(null, ShareCard.lift("Row", emptyList()))
   }
 
   @Test

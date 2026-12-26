@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import io.github.extracteddeath.pursuitiron.model.loadText
 import java.io.File
 
 /**
@@ -37,6 +38,14 @@ data class ShareCard(
 
     fun subtitle(weights: Boolean) = if (weights && weighedLine.isNotBlank()) "$line · $weighedLine" else line
     fun bigText(weights: Boolean) = if (weights) big else big?.let { "New record" }
+
+    companion object {
+        /** A lift with its best set (pounds to reps), or how many sets without weights. Null when none was done. */
+        fun lift(name: String, sets: List<Pair<Double, Int>>): Row? {
+            val (load, reps) = sets.maxWithOrNull(compareBy({ it.first }, { it.second })) ?: return null
+            return Row(name, if (load > 0) "${loadText(load)} lb × $reps" else "$reps reps", "${sets.size} set" + if (sets.size == 1) "" else "s")
+        }
+    }
 
     /** The words that go with the picture, for apps that show them. */
     fun caption(weights: Boolean) = listOfNotNull(title, subtitle(weights), bigText(weights)).joinToString("\n")

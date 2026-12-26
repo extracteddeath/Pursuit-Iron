@@ -16,12 +16,6 @@ HEVY = '''"title","start_time","end_time","description","exercise_title","supers
 lift = None
 
 
-def shade(name, *texts):
-    shell('cmd', 'statusbar', 'expand-notifications'); time.sleep(3)
-    shot(name)
-    expect(name, *texts)
-
-
 def close_shade():
     shell('cmd', 'statusbar', 'collapse'); time.sleep(2)
 
@@ -86,21 +80,27 @@ def rest_and_note():
     press(r'^Allow$', wait=6)
     shell('input', 'keyevent', 'HOME'); time.sleep(3)
     shot('rest-status-bar')
-    print('-- service:', [x.strip()[:160] for x in shell('dumpsys', 'activity', 'services', 'RestTimerService').splitlines() if 'isForeground' in x or 'ServiceRecord' in x], flush=True)
-    print('-- log:', adb('logcat', '-d', '-s', 'RestTimer:*').splitlines()[-4:], flush=True)
-    shade('rest-running', 'Resting', 'Pause', r'\+30 s', 'Skip')
-    if press(r'^Pause$', wait=5):
-        shot('rest-paused')
-        expect('the paused rest', r'Rest paused · \d+:\d\d left', 'Resume')
-        press(r'^\+30 s$', wait=5)
-        shot('rest-more')
-        press(r'^Resume$', wait=5)
-        press(r'^Skip$', wait=5)
-        if any(re.search(r'^Rest(ing| paused)', text) for _, text in seen()):
-            problems.append('the rest stays after Skip')
-        shot('rest-skipped')
-    else:
-        problems.append('no Pause on the notification')
+    # Android's screen reader waits for a still screen, and a running countdown never is one:
+    # it is seen in the picture and read from the notification itself.
+    shell('cmd', 'statusbar', 'expand-notifications'); time.sleep(3)
+    with open(f'{out}/00-rest-running.png', 'wb') as f:
+        f.write(adb('exec-out', 'screencap', '-p', raw=True))
+    said = shell('dumpsys', 'notification', '--noredact')
+    for want in [r'android\.title=String \(Resting\)', r'"Pause"', r'"\+30 s"', r'"Skip"']:
+        if not re.search(want, said):
+            problems.append(f'the rest notification: no {want}')
+    shell('am', 'startservice', '-a', f'{APP}.REST_PAUSE', '-n', f'{APP}/.platform.RestTimerService'); time.sleep(3)
+    shot('rest-paused')
+    expect('the paused rest', r'Rest paused · \d+:\d\d left', 'Resume')
+    left = lambda: next((int(m[1]) * 60 + int(m[2]) for _, text in seen() if (m := re.search(r'paused · (\d+):(\d\d) left', text))), None)
+    before = left()
+    press(r'^\+30 s$', wait=5)
+    print('-- left:', before, left(), flush=True)
+    if before is None or left() != before + 30:
+        problems.append('+30 s did not add 30 seconds')
+    if press(r'^Skip$', wait=5) and re.search(r'android\.title=String \(Rest', shell('dumpsys', 'notification', '--noredact').split('Archive')[0]):
+        problems.append('the rest stays after Skip')
+    shot('rest-skipped')
     close_shade()
     launch()
     if find('#workout_finish_early_button', wait=5) is None:
@@ -158,7 +158,7 @@ def import_file():
         need(press(r'^hevy\.csv$', wait=6, settle=8), 'the file is not in the picker')
     shot('import-review')
     expect('what the file holds', r'Add 2 workouts\?', 'From Hevy: 3 sets', 'left out')
-    need(tap('Add', wait=5, settle=10), 'no Add')
+    need(tap('Add', wait=5, settle=1), 'no Add')
     shot('import-done')
     expect('the notice', 'Added 2 workouts from Hevy')
     back()

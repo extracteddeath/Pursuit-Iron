@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.PrType
+import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
 import io.github.extracteddeath.pursuitiron.model.todayLabel
 import io.github.extracteddeath.pursuitiron.platform.ShareCard
@@ -105,7 +106,9 @@ fun WorkoutRecapScreen(
     fun workoutCard() = ShareCard(
         kicker = kicker, title = uiState.workoutTitle,
         line = "$mins min · ${recap.loggedSets} set" + if (recap.loggedSets == 1) "" else "s", weighedLine = "${volume.first} ${volume.second}",
-        rows = engineRecap?.records?.map { ShareCard.Row(it.name, it.value) } ?: prSets.map { (ex, set) -> ShareCard.Row(ex.name, "${set.loadText} lb × ${set.reps}") },
+        rows = (engineRecap?.records?.map { ShareCard.Row(it.name, it.value) } ?: prSets.map { (ex, set) -> ShareCard.Row(ex.name, "${set.loadText} lb × ${set.reps}") })
+            // Without a record, the lifts that were done.
+            .ifEmpty { uiState.workoutExercises.mapNotNull { ex -> ShareCard.lift(ex.name, ex.sets.filter { it.isLogged && it.type != SetType.WarmUp }.map { it.load to it.reps }) } },
     )
     fun recordCard(name: String, value: String, detail: String) =
         ShareCard(kicker = kicker, title = name, line = "New personal record", weighedLine = detail, big = value)

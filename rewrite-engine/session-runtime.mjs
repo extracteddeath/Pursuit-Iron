@@ -1103,9 +1103,12 @@ export function compatibleLiveSubstitution(source,replacement){
     const original=EXERCISES.find(e=>e.id===source?.identity?.exerciseId);
     return !!original&&!!replacement&&original.id!==replacement.id&&
         original.movementFamily===replacement.movementFamily&&
-        ['compound','barbell','bodyweight','unilateral'].every(k=>!!original.flags[k]===!!replacement.flags[k])&&
+        // As exercise-alternatives.mjs: loading (bodyweight or not) stays, an
+        // isolation slot never takes a compound lift, and a barbell or one-arm
+        // version of the movement may stand in; reps within two of its range.
+        !!original.flags.bodyweight===!!replacement.flags.bodyweight&&!(replacement.flags.compound&&!original.flags.compound)&&
         Array.isArray(source.targets)&&source.targets.length>0&&
-        source.targets.every(t=>t.reps>=replacement.practicalReps[0]&&t.reps<=replacement.practicalReps[1]);
+        source.targets.every(t=>t.reps>=replacement.practicalReps[0]-2&&t.reps<=replacement.practicalReps[1]+2);
 }
 export function reviewLiveSubstitutionSource(state,slotId){
     return reviewLiveRosterOmissionInternal(state,{slotId,action:'omit'},true);

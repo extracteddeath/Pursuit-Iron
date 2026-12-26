@@ -132,6 +132,8 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
     useEffect(()=>{let live=true;programEditorOf(session,{weekId}).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[weekId,screen.workspaceRevision,screen.selectedPlanId]);
+    // The note sits over the lifts, so it comes into view when there is one.
+    const note=useRef(null);useEffect(()=>{if(err)note.current?.scrollIntoView?.({block:'center'});},[err]);
     const day=v?.days?.find(d=>d.dayId===dayId)??v?.days?.find(d=>d.next)??v?.days?.[0];
     if(!plan||v?.status==='program_editor_unavailable')return h('div',{className:'nx-screen'},h(DetailBar,{title:'Edit program',onBack}),h(Scroll,null,h(Note,null,'Pick or build a program first.')));
     if(!v)return h('div',{className:'nx-screen'},h(DetailBar,{title:plan.preferences?.name??'Edit program',onBack}),h(Scroll,null,h('div',{className:'nx-wait'},[72,48,160,320].map(n=>h('i',{key:n,style:{height:n}})))));
@@ -158,7 +160,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),
             v.locked&&h(Note,null,v.locked),
             v.underWay&&h('p',{className:'nx-ed-small'},'Week '+v.underWay+' is under way, so changes start with week '+v.week+'.'),
-            err&&h(Note,{tone:err.kept?undefined:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr(null)},'OK')]},err.why),
+            err&&h('div',{ref:note},h(Note,{tone:err.kept?undefined:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr(null)},'OK')]},err.why)),
             h('div',{className:'nx-ed-sum','data-day-sum':'','data-over':over?'':undefined},h('b',null,day.rows.length),day.rows.length===1?' lift':' lifts',h('b',null,day.sets),day.sets===1?' set':' sets',
                 day.minutes!==null&&h(Fragment,null,h('b',null,day.minutes),day.limitMinutes?' of '+day.limitMinutes+' min':' min')),
             h(Hits,{key:v.weekId+day.dayId,hits:day.hits}),

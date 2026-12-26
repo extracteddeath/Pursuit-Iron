@@ -187,8 +187,8 @@ async function accept(session,r,extra){
 const field=op=>({edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder'})[op];
 // Up to 32 single-week steps as one save. A step the engine refuses drops its
 // whole week, which stays as planned; the rest is reviewed again.
-async function saveWeeks(session,plan,items,label){
-    const kept=[];
+// Weeks without the lift come in as kept.
+async function saveWeeks(session,plan,items,label,kept=[]){
     for(let left=items.filter(x=>x.steps.length);left.length;){
         while(left.reduce((n,x)=>n+x.steps.length,0)>32){const x=left.at(-1);kept.push({week:x.week,why:'too many changes for one save'});left=left.slice(0,-1);}
         if(!left.length)break;
@@ -207,6 +207,7 @@ async function saveWeeks(session,plan,items,label){
     return kept.length?{...no(kept[0].reason??'KEPT_AS_PLANNED',kept[0].why),kept}:no('NOTHING_TO_CHANGE','Already set that way');
 }
 const weeksFor=(x,scope)=>scope==='week'?[x.week]:plannedBlock(x.plan,x.week).filter(w=>w.absoluteWeek>=x.week.absoluteWeek);
+const MISSING='the lift isn\'t in that day then';
 const rowIn=(w,x)=>{const d=w.sessions.find(q=>q.dayId===x.day.dayId),e=d?.exercises.find(q=>q.slotId===x.row.slotId);return e?.exerciseId===x.row.exerciseId?{d,e}:null;};
 
 // Sets, reps, effort (RIR) and rest. scope 'block': this week to the block's
@@ -214,30 +215,30 @@ const rowIn=(w,x)=>{const d=w.sessions.find(q=>q.dayId===x.day.dayId),e=d?.exerc
 // its lower sets) and reps and rest are the same; 'week': this week only.
 export async function setProgramTargets(session,{scope='block',sets,reps,rir,restSeconds,...where}={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);
-    const p0=x.row.prescription,items=[];
+    const p0=x.row.prescription,items=[],kept=[];
     for(const w of weeksFor(x,scope)){
-        const q=rowIn(w,x);if(!q)continue;
+        const q=rowIn(w,x);if(!q){kept.push({week:w.absoluteWeek,why:MISSING});continue;}
         const p=q.e.prescription,to={sets:sets==null?q.e.sets:q.e.sets+sets-x.row.sets,reps:reps?[...reps]:[...p.reps],rir:rir==null?p.rir:Math.max(0,p.rir+rir-p0.rir)},id={weekId:w.id,dayId:q.d.dayId,slotId:q.e.slotId},steps=[];
         if(to.sets!==q.e.sets||!same(to.reps,p.reps)||to.rir!==p.rir)steps.push({operation:'edit_program_prescription',prescriptionEdit:{...id,...to}});
         if(restSeconds!=null&&restSeconds!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{...id,restSeconds}});
         items.push({week:w.absoluteWeek,steps});
     }
-    return saveWeeks(session,x.plan,items,x.name+' updated');
+    return saveWeeks(session,x.plan,items,x.name+' updated',kept);
 }
 // Drag a lift to another place in its day (to: 0-based), this week to the
 // block's end. It moves past accessories only, one place at a time in the
 // engine, as one save.
 export async function moveProgramLift(session,{to,scope='block',...where}={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);
-    const from=x.day.exercises.indexOf(x.row),over=x.day.exercises[to]?.slotId,items=[];
+    const from=x.day.exercises.indexOf(x.row),over=x.day.exercises[to]?.slotId,items=[],kept=[];
     if(!over||from===to)return no('NOTHING_TO_CHANGE','Already in that place');
     for(const w of weeksFor(x,scope)){
-        const q=rowIn(w,x);if(!q)continue;
-        const a=q.d.exercises.indexOf(q.e),b=q.d.exercises.findIndex(e=>e.slotId===over);if(b<0||a===b)continue;
+        const q=rowIn(w,x);if(!q){kept.push({week:w.absoluteWeek,why:MISSING});continue;}
+        const a=q.d.exercises.indexOf(q.e),b=q.d.exercises.findIndex(e=>e.slotId===over);if(b<0){kept.push({week:w.absoluteWeek,why:'the lift it changed places with isn\'t in that day then'});continue;}if(a===b)continue;
         items.push({week:w.absoluteWeek,steps:Array.from({length:Math.abs(b-a)},()=>({operation:'reorder_exercises',
             exerciseOrder:{weekId:w.id,dayId:q.d.dayId,slotId:q.e.slotId,direction:b>a?1:-1}}))});
     }
-    return saveWeeks(session,x.plan,items,x.name+' moved');
+    return saveWeeks(session,x.plan,items,x.name+' moved',kept);
 }
 // What can take a lift's place for the rest of the block, best match first,
 // with only lifts the default gym has the equipment for.

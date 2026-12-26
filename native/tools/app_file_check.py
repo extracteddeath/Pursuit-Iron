@@ -71,7 +71,9 @@ def holding():
 def settings_row(tag):
     tap(TABS['you'])
     need(tap('#you_settings_icon_button', settle=3), 'no Settings')
-    need(settle_on(tag, tries=30), f'no {tag} in Settings')
+    for _ in range(6):  # the rows for data are at the end
+        shell('input', 'swipe', '540', '1800', '540', '500', '150'); time.sleep(1)
+    need(find(tag, wait=5), f'no {tag} in Settings')
 
 
 def pick(name):
@@ -89,6 +91,20 @@ def history():
     need(tap('Add', wait=8, settle=1), 'no Add')
     saved('the import', 'Added 2 workouts')
     back()
+
+
+def workout():
+    """One set logged and saved, so there is a finished workout to keep."""
+    tap(TABS['plan'])
+    need(tap('#floating_start_fab', settle=20), 'no Start')
+    need(press(r'^Next exercise', settle=4), 'the next lift')
+    for _ in range(9):
+        need(tap('Increase Weight · lb', wait=5, settle=1), 'no set to log')
+    need(tap('#active_set_log_button', wait=5, settle=4), 'no Log button')
+    press(r'^Allow$', wait=6); press(r'^Skip$', wait=2)
+    need(tap('#workout_finish_early_button', wait=5, settle=4), 'no way to finish')
+    need(tap('Save workout', wait=5, settle=20), 'no Save workout')
+    need(tap('#recap_done_button', wait=5, scroll=6, settle=6), 'the recap has no Done')
 
 
 def backup(name):
@@ -110,7 +126,7 @@ def backup(name):
 def restore(name, workouts):
     settings_row('#settings_restore_row')
     tap('#settings_restore_row', settle=3)
-    need(tap('#settings_restore_confirm', settle=6), 'no Choose file')
+    need(press(r'^Choose file$', settle=6), 'no Choose file')
     pick(r'^pursuit-iron-backup.*json$')
     saved('the restore', rf'^Backup restored · {workouts} workouts$')
     shot(name)
@@ -147,7 +163,7 @@ def from_before():
         print('no earlier app file given'); return
     need(install(EARLIER)[0], 'the earlier file does not install')
     print('EARLIER', number()); launch()
-    program(); history()
+    program(); workout(); history()
     holding(); launch()
     backup('earlier-backup')
     over, said = install(NEW, '-r')
@@ -161,10 +177,11 @@ def new_file():
     shot('first-open')
     if EARLIER:
         tap('#onboarding_skip_button')
-        restore('restored-from-before', 2)
+        restore('restored-from-before', 1)
         works('program-from-before')
+        holding(); launch(); editor()
     else:
-        program(); history(); works('program')
+        program(); workout(); history(); works('program')
     edit()
 
 

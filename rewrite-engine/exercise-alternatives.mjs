@@ -10,6 +10,7 @@ const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 const order=(a,b)=>a<b?-1:a>b?1:0;
+const REP_SLACK=2;
 const identityFields=['exerciseId','gymId','equipmentInstanceId','attachmentId'];
 // Only a choice recorded by the exact swap transaction can be replaced
 // through renewed consent. Arbitrary/manual protected slots stay locked.
@@ -53,6 +54,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     if(!source||!key(source.movementFamily))return fail('SOURCE_CATALOG_REQUIRED');
     const targets=[...new Set([...Object.keys(source.muscles).flatMap(m=>['direct.'+m,'fractional.'+m]),
         ...(source.muscles.back?['direct.lats','direct.upper_back']:[])])];
+    const worked=new Set(Object.entries(source.muscles).filter(([,m])=>m.role==='primary').flatMap(([m])=>m==='back'?['back','lats','upper_back']:[m]));
     const credits=ex=>executablePredecessor({sessions:[{dayId,exercises:[{slotId,exerciseId:ex.id,sets:row.sets}]}]},catalog,targets);
     const baseline=credits(source);
     if(baseline.status!=='predecessor_ready')return fail('SOURCE_DOSE_UNRESOLVED');
@@ -66,11 +68,17 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         let reason=null,adaptation=null;
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
-        else if(ex.flags.compound!==source.flags?.compound||ex.flags.barbell!==source.flags?.barbell||
-            ex.flags.bodyweight!==source.flags?.bodyweight||
-            Boolean(ex.flags.unilateral)!==Boolean(source.flags?.unilateral))reason='EXECUTION_TYPE_CHANGE';
-        else if(!adapt&&(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]||
-            ex.practicalReps[1]<row.prescription.reps[1]))reason='REP_RANGE_INCOMPATIBLE';
+        // Bodyweight or loaded keeps the slot's loading, and an isolation slot
+        // never takes a compound lift (its rest and recovery are an isolation's).
+        // A compound slot may take an isolation of the same movement (an
+        // adductor machine for a wide-stance squat), on the compound's longer
+        // rest. A barbell or one-arm version of the same movement is a fair
+        // swap: the week's audit still holds the barbell cap and time.
+        else if(ex.flags.compound&&!source.flags?.compound||ex.flags.bodyweight!==source.flags?.bodyweight)reason='EXECUTION_TYPE_CHANGE';
+        // A lift's practical reps are a range, not a wall: two reps either side
+        // of the prescription still fits (a seated calf raise for 10-15).
+        else if(!adapt&&(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]+REP_SLACK||
+            ex.practicalReps[1]<row.prescription.reps[1]-REP_SLACK))reason='REP_RANGE_INCOMPATIBLE';
         else if(![ex.suitability?.hypertrophy,ex.stability,ex.loadability,ex.fatigue?.systemic,ex.setupCost].every(Number.isFinite))
             reason='CATALOG_METADATA_REQUIRED';
         if(!reason&&adapt){
@@ -93,9 +101,12 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
                     timingBasis:'conservative_existing_allowance_scaled_by_upper_reps'};
             }
         }
+        // The muscles the lift is for (its primary ones) keep their dose; a
+        // secondary or minor credit (lower back on a cable RDL) may change, and
+        // the week's audit still holds every muscle's weekly floor.
         const dose=reason?null:credits(ex);
         if(!reason&&(dose.status!=='predecessor_ready'||baseline.predecessor.ledger.some((t,i)=>
-            dose.predecessor.ledger[i].actual<t.actual)))reason='DOSE_LOSS';
+            worked.has(t.id.slice(t.id.indexOf('.')+1))&&dose.predecessor.ledger[i].actual<t.actual)))reason='DOSE_LOSS';
         if(reason){rejected.push({exerciseId:ex.id,reason});continue;}
         candidates.push({exerciseId:ex.id,catalogScore:score(ex),preservedWorkingSets:row.sets,
             dose:dose.predecessor.ledger,history:{status:'no_exact_equipment_evidence',exposures:0},

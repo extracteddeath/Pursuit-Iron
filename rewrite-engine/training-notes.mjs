@@ -1,14 +1,22 @@
 import {fingerprint} from './plan-operations.mjs';
+import {INJURY_REGIONS,readInjuryJournal} from './injury-journal.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'training_note_unresolved',reason,detail});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validScope=s=>s&&(
     (s.kind==='session'&&key(s.workoutId)&&Object.keys(s).length===2)||
     (s.kind==='exercise'&&key(s.exerciseId)&&Object.keys(s).length===2));
+// How long a lift's note shows. Absent: always. next_session: through the next
+// finished workout with the lift, not counting the one it was written in.
+// injury: only while an injury is open, in one region or (null) in any.
+const validLasts=l=>l===undefined||!!l&&typeof l==='object'&&Object.keys(l).length===2&&(
+    l.kind==='next_session'&&(l.writtenIn===null||key(l.writtenIn))||
+    l.kind==='injury'&&(l.region===null||Object.hasOwn(INJURY_REGIONS,l.region)));
 const validRow=n=>n&&key(n.id)&&validScope(n.scope)&&typeof n.text==='string'&&
     n.text.length<=4000&&typeof n.pinned==='boolean'&&
     (n.scope.kind!=='session'||n.pinned===false)&&Number.isSafeInteger(n.revision)&&n.revision>=1&&
     Number.isSafeInteger(n.updatedAt)&&n.updatedAt>0&&typeof n.deleted==='boolean'&&
+    validLasts(n.lasts)&&(n.lasts===undefined||n.scope.kind==='exercise'&&!n.deleted)&&
     (n.deleted?n.text===''&&!n.pinned:n.text.trim().length>0);
 function validState(w){
     const rows=w?.trainingNotes??[],journal=w?.trainingNoteJournal??[];
@@ -28,6 +36,15 @@ export function readTrainingNotes(w,scope){
         .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt||
             (a.id<b.id?-1:a.id>b.id?1:0));
     return {status:'training_notes_ready',workspaceRevision:w.revision,notes:structuredClone(notes)};
+}
+// Whether a note shows now. Nothing is rewritten when one stops showing, so a
+// workout taken back, or an injury reported again, brings its note back.
+export function trainingNoteShows(w,note){
+    const l=note.lasts;
+    if(!l)return true;
+    if(l.kind==='injury')return (readInjuryJournal(w).active??[]).some(e=>l.region===null||e.report?.region===l.region);
+    return !(w.finishedWorkouts??[]).some(x=>x.workoutId!==l.writtenIn&&x.finishedAt>note.updatedAt&&
+        (x.rows??[]).some(r=>r.status==='performed'&&r.identity?.exerciseId===note.scope.exerciseId));
 }
 // Incumbent App.js persisted exNotes[id] and exSetup[id][field] as
 // user-authored strings. Preserve original text; never interpret setup
@@ -90,7 +107,7 @@ export function readPinnedWorkoutNotes(w,exerciseIds){
     if(!validState(w)||!Array.isArray(exerciseIds)||exerciseIds.some(id=>!key(id)))
         return fail('INVALID_NOTE_SCOPE_OR_STATE');
     const ids=new Set(exerciseIds);
-    const notes=(w.trainingNotes??[]).filter(n=>!n.deleted&&n.pinned&&n.scope.kind==='exercise'&&ids.has(n.scope.exerciseId))
+    const notes=(w.trainingNotes??[]).filter(n=>!n.deleted&&n.pinned&&n.scope.kind==='exercise'&&ids.has(n.scope.exerciseId)&&trainingNoteShows(w,n))
         .sort((a,b)=>b.updatedAt-a.updatedAt||a.id.localeCompare(b.id));
     return {status:'pinned_workout_notes_ready',workspaceRevision:w.revision,notes:structuredClone(notes)};
 }
@@ -122,9 +139,15 @@ export async function applyTrainingNote(w,request){
             request.text.length>4000||typeof request.pinned!=='boolean'||
             scope.kind==='session'&&request.pinned))
             return fail('INVALID_NOTE_CONTENT');
+        // lasts left out keeps the note's own; null shows it always. The engine
+        // says which workout a next-session note was written in.
+        const asked=request.action==='delete'?null:request.lasts===undefined?old?.lasts??null:request.lasts;
+        const lasts=asked?.kind==='next_session'&&request.lasts!==undefined?{kind:'next_session',writtenIn:w.activeWorkout?.workoutId??null}:asked;
+        if(lasts!==null&&(!validLasts(lasts)||scope.kind!=='exercise'))return fail('INVALID_NOTE_LIFETIME');
         const note={id:request.noteId,scope:structuredClone(scope),
             text:request.action==='delete'?'':request.text,pinned:request.action==='delete'?false:request.pinned,
-            revision:(old?.revision??0)+1,updatedAt:request.at,deleted:request.action==='delete'};
+            revision:(old?.revision??0)+1,updatedAt:request.at,deleted:request.action==='delete',
+            ...(lasts?{lasts:structuredClone(lasts)}:{})};
         const next=structuredClone(w);next.revision++;
         next.trainingNotes=[...rows.filter(n=>n.id!==note.id).map(n=>structuredClone(n)),note];
         const receipt={id:request.operationId,noteId:note.id,fingerprint:digest,workspaceRevision:next.revision};

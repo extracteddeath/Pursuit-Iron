@@ -51,6 +51,8 @@ import {loggerPrefill} from './logger-prefill.mjs';
 import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
+import {noteLastsOf} from './lift-notes-view.mjs';
+import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -399,9 +401,9 @@ function liveWorkoutView(s){
     for(const row of w.rows){
         const slotId=row.identity?.slotId,exerciseId=row.identity?.exerciseId;
         if(!by.has(slotId)){
-            // The lift's pinned note, shown each time it comes up (the web's pin).
-            const pin=(v.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===exerciseId);
-            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pin?.text??null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
+            // The lift's own notes that show now (the web's pin).
+            const pins=(v.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===exerciseId);
+            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pins.map(n=>n.text).join(' · ')||null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
         const t=row.target??row.issuedTarget??{},a=row.actual;
         by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
@@ -435,6 +437,13 @@ async function reviewReconstructionOf(session,planId,operation){
     if(r?.status==='operation_unchanged')return {result:{status:'plan_unchanged',planId}};
     if(r?.status!=='operation_review')return {result:{status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'}};
     return {review:r,scope};
+}
+async function liftNoteChange(session,exerciseId,noteId,change){
+    const s=await session.read(),at={workspaceRevision:s?.workspaceRevision,exerciseId};
+    const old=noteId?(await session.readExerciseNotes(at))?.notes?.find(n=>n.id===noteId):null;
+    if(!old&&(noteId||change.action==='delete'))return {status:'lift_note_not_saved',reason:'NOTE_NOT_FOUND'};
+    const r=await session.saveExerciseNote({...at,...(old?{noteId:old.id,noteRevision:old.revision}:{}),...change});
+    return r?.dashboard?.liftNotes??{status:'lift_note_not_saved',reason:r?.reason??r?.status??'REFUSED'};
 }
 // Live swap and addition options as both loggers list them.
 const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exerciseName(s,x.exerciseId),unit:x.unit,
@@ -723,6 +732,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
                 rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
         },
+        // The body with each muscle's sets this week, planned and done, and the
+        // lifts behind them (muscle-map-view.mjs), as the web's Volume tab has it.
+        muscleMap:async()=>{const screen=await session.read();return readMuscleMap(session,{workspaceRevision:screen?.workspaceRevision,screen,today:screen?.view?.calendar?.today??today??civil()});},
         // Every week of the selected program, with sets planned, done and per muscle.
         planWeeks:async()=>{
             const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
@@ -1473,11 +1485,26 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(/unresolved|refus/.test(r?.status??''))return {status:'workout_not_changed',reason:r?.reason??r?.status};
             return liveWithRest(session,await session.read());
         },
+        // A lift's own notes and how long each shows (lift-notes-view.mjs), in or
+        // out of a workout. Saving takes a choice's id; a note edited without one
+        // keeps its own. Both come back with the list as it now stands.
+        liftNotes:async({exerciseId}={})=>{
+            const s=await session.read(),r=await session.readExerciseNotes({workspaceRevision:s?.workspaceRevision,exerciseId});
+            return r?.liftNotes??{status:'lift_notes_unavailable',reason:r?.reason??'NOTES_UNAVAILABLE'};
+        },
+        saveLiftNote:async({exerciseId,noteId=null,text='',lasts}={})=>{
+            const t=String(text??'').trim(),life=lasts===undefined||lasts===null?undefined:noteLastsOf(lasts);
+            if(!t)return {status:'lift_note_not_saved',reason:'NOTE_TEXT_REQUIRED'};
+            if(lasts!==undefined&&lasts!==null&&life===undefined)return {status:'lift_note_not_saved',reason:'INVALID_NOTE_LIFETIME'};
+            return liftNoteChange(session,exerciseId,noteId,{action:'save',text:t,pinned:true,...(life===undefined?{}:{lasts:life})});
+        },
+        deleteLiftNote:async({exerciseId,noteId}={})=>liftNoteChange(session,exerciseId,noteId,{action:'delete'}),
         // A lift's pinned note (empty text removes it), shown each time the lift comes up.
         pinNote:async({exerciseId,text=''}={})=>{
             const s=await session.read(),t=String(text??'').trim();
             const notes=await session.readExerciseNotes({workspaceRevision:s?.workspaceRevision,exerciseId});
-            const pin=(notes?.notes??[]).find(n=>n.pinned);
+            const shown=(notes?.liftNotes?.notes??[]).find(n=>n.showing);
+            const pin=(notes?.notes??[]).find(n=>n.id===shown?.id);
             if(!pin&&!t)return {status:'note_unchanged'};
             const r=await session.saveExerciseNote({workspaceRevision:s.workspaceRevision,exerciseId,
                 ...(pin?{noteId:pin.id,noteRevision:pin.revision}:{}),action:t?'save':'delete',text:t,pinned:true});

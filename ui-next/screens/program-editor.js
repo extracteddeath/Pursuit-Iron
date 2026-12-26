@@ -574,8 +574,8 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
 // Restart, and are never refused for length: the sheet shows how long the day
 // becomes against the session length, and the lifter decides.
 const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
-    OWN_LIFT_EXERCISE_NOT_ALLOWED:'Lifts loaded by bodyweight can\'t be added this way yet.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
-    OWN_LIFT_LIMIT_REACHED:'A program can have up to 12 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
+    OWN_LIFT_EXERCISE_NOT_ALLOWED:'Lifts you made yourself are added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
+    OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
 function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
     const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');

@@ -266,9 +266,11 @@ def workout():
         problems.append('RIR still on the logger: ' + ' / '.join(text for _, text in seen() if re.search(r'\bRIR\b', text))[:300])
     # The second lift: the engine takes no barbell lift added during a workout, which is how the next two get theirs.
     need(press(r'^Next exercise', settle=4), 'the next lift')
-    words = [text for _, text in seen()]
+    words = [text for _, text in seen() if text]
     lift = need(words[words.index('Exercise info') - 1] if 'Exercise info' in words else None, "the lift's name")
     print('-- the note is for', lift, flush=True)
+    if any(re.search(r'\bRIR\b', text) for text in words):
+        problems.append('RIR still on the second lift')
     open_notes()
     shot('note-new')
     expect('a new note', f'New note for {lift}', 'Always', 'Until next session', 'While you have an injury')

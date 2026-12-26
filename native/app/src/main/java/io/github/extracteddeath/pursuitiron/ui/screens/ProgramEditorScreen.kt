@@ -167,6 +167,14 @@ fun ProgramEditorScreen(
             if (!r.changed) view = before
         }
     }
+    // A refused swap says so on its row, so another can be picked.
+    val swap: suspend (EditorPlace, String) -> String? = { at, id ->
+        busy = true; problem = null
+        val r = host.change { swapProgramLift(at, id) }
+        if (r.changed) { host.read(weekId)?.let { view = it }; sheet = null }
+        busy = false
+        if (r.changed) null else r.why ?: "It wasn't saved. Try again."
+    }
     val v = view
     val day = v?.days?.let { days -> days.find { it.dayId == dayId } ?: days.find { it.next } ?: days.firstOrNull() }
     Scaffold(
@@ -261,7 +269,7 @@ fun ProgramEditorScreen(
         is EditorSheet.Targets -> TargetsSheet(open.lift, v, busy, onSwap = { sheet = EditorSheet.Swap(open.lift) },
             onProgression = { onLoadProgression(open.lift.slotId); sheet = EditorSheet.Progression(open.lift) },
             onReset = { run { resetProgramTargets(at(open.lift)) } }, onSave = { block, sets, reps, rir, rest -> run { setProgramTargets(at(open.lift), block, sets, reps, rir, rest) } }, onClose = close)
-        is EditorSheet.Swap -> SwapSheet(open.lift, busy, load = { host.swaps(at(open.lift)) }, onPick = { id -> run { swapProgramLift(at(open.lift), id) } }, onAnything = onChangeAnything, onClose = close)
+        is EditorSheet.Swap -> SwapSheet(open.lift, busy, load = { host.swaps(at(open.lift)) }, onPick = { id -> swap(at(open.lift), id) }, onAnything = onChangeAnything, onClose = close)
         is EditorSheet.Progression -> EngineProgressionSheet(
             name = open.lift.name, slot = open.lift.slotId, planId = v.planId, afterWorkout = workoutOpen, waiting = waiting, progression = progression,
             onChange = { sheet = null; onChangeProgression(it) }, onDismiss = close,
@@ -508,9 +516,11 @@ private fun TargetsSheet(
 }
 
 @Composable
-private fun SwapSheet(r: EditorLift, busy: Boolean, load: suspend () -> SwapPicks, onPick: (String) -> Unit, onAnything: () -> Unit, onClose: () -> Unit) {
+private fun SwapSheet(r: EditorLift, busy: Boolean, load: suspend () -> SwapPicks, onPick: suspend (String) -> String?, onAnything: () -> Unit, onClose: () -> Unit) {
     var picks by remember { mutableStateOf<SwapPicks?>(null) }
     var query by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var refused by remember { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(Unit) { picks = load() }
     HandSheetFrame("Swap ${r.name}", onClose) {
         val o = picks
@@ -521,7 +531,9 @@ private fun SwapSheet(r: EditorLift, busy: Boolean, load: suspend () -> SwapPick
             if (o.options.size > 8) OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Links(o.options.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { x ->
-                Triple(x.name, listOfNotNull(x.muscle, x.kind.ifEmpty { null }, x.last?.text?.let { "last $it" } ?: "new to you").joinToString(" · ")) { if (!busy) onPick(x.exerciseId) }
+                Triple(x.name, refused[x.exerciseId]?.let { "Not here: $it" } ?: listOfNotNull(x.muscle, x.kind.ifEmpty { null }, x.last?.text?.let { "last $it" } ?: "new to you").joinToString(" · ")) {
+                    if (!busy && x.exerciseId !in refused) scope.launch { onPick(x.exerciseId)?.let { why -> refused = refused + (x.exerciseId to why) } }
+                }
             })
         }
         OutlinedButton(onClick = onAnything) { Text("Use any other lift") }

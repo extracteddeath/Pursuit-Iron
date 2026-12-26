@@ -26,6 +26,11 @@ on:
         description: 'Walk the app on an emulator and save screenshots (skips the unit tests)'
         type: boolean
         default: false
+      walk:
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map'
+        type: choice
+        options: [device_check, feature_check]
+        default: device_check
 permissions:
   contents: read
 concurrency:
@@ -87,7 +92,7 @@ jobs:
           name: pursuit-iron-native-debug
           path: native/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py).
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py).
   device:
     if: ${{ inputs.device }}
     runs-on: ubuntu-latest
@@ -130,9 +135,26 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb shell dumpsys webviewupdate | grep -i current || true
           adb install -r native/app/build/outputs/apk/debug/*.apk
-          mkdir -p shots; python3 native/tools/device_check.py shots
+          mkdir -p shots; python3 native/tools/${{ inputs.walk }}.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
+      # Small copies in the log, for a reviewer who can't reach the artifact store.
+      - name: Screenshots to review
+        if: ${{ always() && inputs.walk == 'feature_check' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/pil/bin/python" - <<'PY'
+          import base64, io, pathlib, textwrap
+          from PIL import Image
+          for path in sorted(pathlib.Path('shots').glob('*.png')):
+              try: shot = Image.open(path).convert('RGB')
+              except OSError: continue
+              shot.thumbnail((720, 1600), Image.Resampling.LANCZOS)
+              out = io.BytesIO(); shot.save(out, 'WEBP', quality=82)
+              print(f'SHOT_BEGIN {path.stem}')
+              print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))
+              print('SHOT_END')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

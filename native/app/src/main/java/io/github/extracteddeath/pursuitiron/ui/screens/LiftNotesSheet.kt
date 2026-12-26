@@ -64,7 +64,7 @@ fun LiftNotesSheet(name: String, view: LiftNotes, onSave: (id: String?, text: St
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (!editing) "Notes for $name" else if (id == null) "New note" else "Edit note", style = MaterialTheme.typography.headlineMedium)
+            Text(if (!editing) "Notes for $name" else if (id == null) "New note for $name" else "Edit note for $name", style = MaterialTheme.typography.headlineMedium)
             if (!editing) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     view.notes.forEachIndexed { i, n ->
@@ -74,7 +74,7 @@ fun LiftNotesSheet(name: String, view: LiftNotes, onSave: (id: String?, text: St
                 FilledTonalButton(onClick = { edit(null, "", "always") }, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("lift_note_new")) { Text("Add a note") }
             } else {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it.take(LONGEST_NOTE) }, label = { Text(name) },
+                    value = text, onValueChange = { text = it.take(LONGEST_NOTE) },
                     placeholder = { Text("Seat height, grip, a cue to remember") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("lift_note_text"),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
@@ -1090,8 +1091,8 @@ fun VolumeStyleSelector(
                             Text(style.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             ExpressiveChipBadge(
                                 text = when (style) {
-                                    TrainingVolume.Minimalist -> "0–1 RIR · −1 set"
-                                    TrainingVolume.Standard -> "1–3 RIR buffer"
+                                    TrainingVolume.Minimalist -> LocalEffortScale.current.text("0–1 RIR · −1 set")
+                                    TrainingVolume.Standard -> LocalEffortScale.current.text("1–3 RIR buffer")
                                     TrainingVolume.High -> "More sets"
                                 },
                                 containerColor = if (style == TrainingVolume.Minimalist) extended.amberContainer else MaterialTheme.colorScheme.surfaceContainerHigh,

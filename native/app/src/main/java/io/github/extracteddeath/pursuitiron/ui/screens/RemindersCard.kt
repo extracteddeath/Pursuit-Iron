@@ -74,7 +74,7 @@ internal fun RemindersCard(on: Boolean, minuteOfDay: Int, days: String, onChange
                     val use24 = DateFormat.is24HourFormat(context)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         REMINDER_TIMES.forEach { at ->
-                            FilterChip(selected = at == minuteOfDay, onClick = { onChange(true, at) }, label = { Text(clockText(at, use24)) }, modifier = Modifier.testTag("settings_reminder_${at / 60}"))
+                            FilterChip(selected = at == minuteOfDay, onClick = { onChange(true, at) }, label = { Text(clockText(at, use24).replace(":00 ", " ")) }, modifier = Modifier.testTag("settings_reminder_${at / 60}"))
                         }
                     }
                     if (!allowed) {

@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -103,7 +104,7 @@ internal fun CycleReviewCard(
                     HorizontalDivider(color = cs.outlineVariant, modifier = Modifier.padding(vertical = 6.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(l.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (l.main) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                        Text("${l.sets} × ${l.reps}" + (l.rir?.let { " · RIR $it" } ?: ""), style = MaterialTheme.typography.labelLarge)
+                        Text("${l.sets} × ${l.reps}" + (l.rir?.let { " · ${LocalEffortScale.current.text("RIR $it")}" } ?: ""), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

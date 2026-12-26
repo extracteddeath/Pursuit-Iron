@@ -22,6 +22,7 @@ class EffortScaleTest {
         assertEquals("5 × 10–15 @ RPE 7–9", rpe.text("5 × 10–15 @ 1–3 RIR"))
         assertEquals("RPE 9", rpe.text("RIR 1"))
         assertEquals("8–10 reps", rpe.text("8–10 reps"))
+        assertEquals("the target reps with the RPE shown", rpe.text("the target reps with the RIR shown"))
         assertEquals("5 × 10–15 @ 1–3 RIR", EffortScale.Rir.text("5 × 10–15 @ 1–3 RIR"))
     }
 

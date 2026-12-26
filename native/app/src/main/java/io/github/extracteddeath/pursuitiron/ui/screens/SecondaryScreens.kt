@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.EffortScale
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.ui.EffortScaleBar
 import io.github.extracteddeath.pursuitiron.ui.components.ActionListRow
 
@@ -258,7 +260,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             AnimatedStatText(
-                                text = "Preview: 4 × ${prefs.defaultRepLow}–${prefs.defaultRepHigh} @ ${prefs.defaultRirLow}–${prefs.defaultRirHigh} RIR",
+                                text = "Preview: 4 × ${prefs.defaultRepLow}–${prefs.defaultRepHigh} @ ${LocalEffortScale.current.named(prefs.defaultRirLow, prefs.defaultRirHigh)}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -294,21 +296,17 @@ fun SettingsScreen(
                                 },
                                 tagPrefix = "settings_rep_high",
                             )
+                            val scale = LocalEffortScale.current
+                            // A higher RPE is fewer reps in reserve.
+                            fun moveEffort(by: Int) = onUpdateTrainingPrefs {
+                                val low = (it.defaultRirLow + if (scale == EffortScale.Rpe) -by else by).coerceIn(0, 3)
+                                it.copy(defaultRirLow = low, defaultRirHigh = (low + 2).coerceAtMost(5))
+                            }
                             SettingsStepperRow(
-                                label = "Default RIR range",
-                                valueLabel = "${prefs.defaultRirLow}–${prefs.defaultRirHigh} RIR",
-                                onMinus = {
-                                    onUpdateTrainingPrefs {
-                                        val low = (it.defaultRirLow - 1).coerceIn(0, 3)
-                                        it.copy(defaultRirLow = low, defaultRirHigh = (low + 2).coerceAtMost(5))
-                                    }
-                                },
-                                onPlus = {
-                                    onUpdateTrainingPrefs {
-                                        val low = (it.defaultRirLow + 1).coerceIn(0, 3)
-                                        it.copy(defaultRirLow = low, defaultRirHigh = (low + 2).coerceAtMost(5))
-                                    }
-                                },
+                                label = "Default ${scale.label} range",
+                                valueLabel = scale.named(prefs.defaultRirLow, prefs.defaultRirHigh),
+                                onMinus = { moveEffort(-1) },
+                                onPlus = { moveEffort(1) },
                                 tagPrefix = "settings_rir",
                             )
 

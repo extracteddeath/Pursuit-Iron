@@ -64,7 +64,7 @@ fun HistoryImportDialog(state: HistoryImportState, onUnit: (String) -> Unit, onI
                 empty -> Text("Every workout in this file is already in your history.")
                 f.ready -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val from = f.from; val to = f.to
-                    Text("From ${f.label}: ${count(f.sets, "set")}" + if (from != null && to != null) ", ${day(from)} to ${day(to)}." else ".")
+                    Text("From ${f.label}: ${count(f.sets, "set")}" + if (from == null || to == null) "." else if (from == to) ", ${day(from)}." else ", ${day(from)} to ${day(to)}.")
                     if (f.known > 0) Text("${count(f.known, "workout")} already in your history stay${if (f.known == 1) "s" else ""} as ${if (f.known == 1) "it is" else "they are"}.")
                     if (f.skipped > 0) Text("${count(f.skipped, "row")} without a weight and reps, like cardio, ${if (f.skipped == 1) "is" else "are"} left out.")
                     Text("They show in Workout history. Your program's weights still come only from sets you log here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

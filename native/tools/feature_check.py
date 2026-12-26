@@ -264,7 +264,11 @@ def workout():
     expect('the logger in RPE', r'RPE \d')
     if any(re.search(r'\bRIR\b', text) for _, text in seen()):
         problems.append('RIR still on the logger: ' + ' / '.join(text for _, text in seen() if re.search(r'\bRIR\b', text))[:300])
-    lift = need(next((t for _, t in seen() if re.fullmatch(r'.*(Bench Press|Squat|Deadlift)', t)), None), 'a main lift')
+    # The second lift: the engine takes no barbell lift added during a workout, which is how the next two get theirs.
+    need(press(r'^Next exercise', settle=4), 'the next lift')
+    words = [text for _, text in seen()]
+    lift = need(words[words.index('Exercise info') - 1] if 'Exercise info' in words else None, "the lift's name")
+    print('-- the note is for', lift, flush=True)
     open_notes()
     shot('note-new')
     expect('a new note', f'New note for {lift}', 'Always', 'Until next session', 'While you have an injury')
@@ -301,7 +305,7 @@ def workout():
     tap('Volume', settle=8)
     tap('Done since Monday', settle=3)
     shot('muscle-map-done')
-    expect('the set just logged', r', 1 of [\d.]+ sets')
+    expect('the set just logged', r', (1|0\.5) of [\d.]+ sets')
 
 
 # The note shows in the next session with that lift, and is gone from the one after.

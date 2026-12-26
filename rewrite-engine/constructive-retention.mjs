@@ -129,7 +129,10 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const maximumSets=expandable?Math.max(e.sets,cap):e.sets;
         const fixed={...prior,id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
             role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets,
-            activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
+            // A speed primer's visit carries the lift's ordinary rest, as it was
+            // built; realization sets the primer's own shorter rest again.
+            activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
+            restSeconds:p.speedPrimer===true&&prior?.speedPrimer===true?prior.restSeconds:p.restSeconds,
             retained:true,protected:true,...(seed?{}:{exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily})};
         if(!seed&&!prior?.exclusiveGroup)unranked.add(e.slotId);
         delete fixed.reviewedRestSeconds;

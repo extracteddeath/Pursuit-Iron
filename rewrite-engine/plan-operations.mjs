@@ -26,7 +26,7 @@ import {authoredTechnique} from './constructive-retention.mjs';
 import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
-import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts} from './own-lifts.mjs';
+import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
@@ -3769,7 +3769,7 @@ async function reviewOwnLiftsOperation(workspace,request,source){
     if(Object.keys(request).sort().join(',')!=='expectedPlanRevision,expectedWorkspaceRevision,operation,ownLiftEdit,sourcePlanId,targetPolicyVersion')
         return fail('EXACT_OWN_LIFT_SCOPE_REQUIRED');
     if(request.targetPolicyVersion!==source.policyVersion||source.continuous)return fail('OWN_LIFTS_NEED_A_FINITE_PROGRAM');
-    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const catalog=ownLiftCatalog(workspace);
     const registry=workspace.gymRegistry,gym=registry?.gyms?.find(g=>g.active&&g.id===registry.defaultGymId)??registry?.gyms?.find(g=>g.active);
     const r=reviewOwnLiftEdit(source,request.ownLiftEdit,catalog,{equipment:gym?.equipment??source.constructionRecipe?.input?.equipment});
     if(r.status!=='own_lifts_ready')return fail(r.reason);

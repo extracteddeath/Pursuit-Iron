@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
 import {ownLiftRow,reviewOwnLiftEdit,sessionWithOwnLifts,validOwnLifts,carriedOwnLifts} from './own-lifts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {exerciseName} from './today-view.mjs';
 
 const GYM={id:'home',label:'Home',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press'],
     barbell:{barWeight:45,platePairs:[{weight:45,pairs:6},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
@@ -124,4 +125,31 @@ test('an own lift: weeks already done keep what they had, a deload week takes ha
     // A copy keeps the lifts on days it has, from its week 1.
     assert.deepEqual(carriedOwnLifts(p,{weeks:[{sessions:[{dayId:'d1'}]}]},{copy:true}).map(l=>l.fromWeek),[1]);
     assert.equal(carriedOwnLifts(p,{weeks:[{sessions:[{dayId:'d3'}]}]},{copy:true}),undefined);
+});
+
+test('a lift the lifter made from a catalog lift can be one of their own lifts, and its workout carries it',{timeout:1200000},async()=>{
+    const {call,workout}=await engine();
+    const made=await call('createCustomLift',{name:'Seated shrug',baseExerciseId:'db-shrug'});
+    assert.equal(made.status,'custom_lift_created',JSON.stringify(made));
+    const day=(await call('read')).view.nextSession.session.dayId;
+    const options=await call('ownLiftOptions',{dayId:day});
+    const mine=options.options.find(o=>o.exerciseId===made.exerciseId);
+    assert.ok(mine?.mine,'offered as your lift');
+    assert.equal(options.options[0].mine,true,'your lifts come first');
+    const review=await call('reviewOwnLift',{action:'add',dayId:day,exerciseId:made.exerciseId,sets:3});
+    assert.equal(review.status,'own_lift_review',JSON.stringify(review));
+    assert.equal(review.name,'Seated shrug');
+    assert.equal((await call('saveOwnLift',{action:'add',dayId:day,exerciseId:made.exerciseId,sets:3})).status,'own_lift_saved');
+    assert.equal((await call('ownLifts')).days.find(d=>d.dayId===day).lifts[0].name,'Seated shrug');
+    // The apps name it from the engine's library: its name and the lift it moves like.
+    const screen=await call('read'),item=screen.personalExerciseLibrary.find(x=>x.exerciseId===made.exerciseId);
+    assert.deepEqual([item.entry?.name,item.entry?.movementFamily],['Seated shrug',EXERCISES.find(e=>e.id==='db-shrug').movementFamily]);
+    assert.equal(exerciseName(screen,made.exerciseId),'Seated shrug');
+    const w=await workout();
+    const row=w.exercises.find(e=>e.exerciseId===made.exerciseId);
+    assert.ok(row,'the workout has it: '+w.exercises.map(e=>e.exerciseId).join());
+    assert.equal(row.sets.filter(x=>x.kind==='working').length,3);
+    const s=await call('read');
+    const r=await call('reviewReconstruction',{workspaceRevision:s.workspaceRevision,operation:'refresh'});
+    assert.ok(['operation_unchanged','operation_review'].includes(r.status),r.status+' '+r.reason);
 });

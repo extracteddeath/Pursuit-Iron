@@ -111,6 +111,8 @@ import io.github.extracteddeath.pursuitiron.data.StateStore
 import io.github.extracteddeath.pursuitiron.model.SnapshotColors
 import io.github.extracteddeath.pursuitiron.model.SnapshotSource
 import io.github.extracteddeath.pursuitiron.model.TodaySnapshot
+import io.github.extracteddeath.pursuitiron.model.RestClock
+import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.platform.TodaySnapshots
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
@@ -118,6 +120,7 @@ import io.github.extracteddeath.pursuitiron.model.todayLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
@@ -331,6 +334,7 @@ data class PursuitUiState(
     val isRestRunning: Boolean = false,
     val restPillVisible: Boolean = true,
     val restPillExpanded: Boolean = false,
+    val restNotificationAsked: Boolean = false,
     val sparklineExpanded: Boolean = false,
     val activeRestPauseSetId: String? = null,
     val restPauseDurationSec: Int = 15,
@@ -1017,7 +1021,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     /** Drops the workout under way: nothing is saved or recorded. Undo brings it back. */
     fun discardWorkout() {
         val before = _uiState.value
-        restJob?.cancel()
+        stopRest()
         amplifierRestJob?.cancel()
         clockJob?.cancel()
         val inEngine = before.engineHasWorkout || before.isQuickWorkout && liveStarted
@@ -1136,7 +1140,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private var clockJob: Job? = null
-    private var restJob: Job? = null
     private var restPauseJob: Job? = null
     private var amplifierRestJob: Job? = null
     private var snackbarSeq = 0L
@@ -1170,6 +1173,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
         viewModelScope.launch(Dispatchers.Default) { followSnapshot() }
         viewModelScope.launch(Dispatchers.Default) { followNotes() }
+        viewModelScope.launch { followRest() }
+        viewModelScope.launch(Dispatchers.Default) { followRestNext() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -1420,7 +1425,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             result.fold(
                 onSuccess = { restored ->
                     val prev = _uiState.value
-                    clockJob?.cancel(); restJob?.cancel(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
+                    clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
                     _uiState.value = restored
                     postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") { _uiState.value = prev }
                 },
@@ -2885,7 +2890,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             } else {
-                startRestTimer(restDurationForNext)
+                restAfterSet(restDurationForNext)
                 val noticeMsg = if (autoAdvancePartner != null) {
                     "Logged $setNumberLabel · Next: ${autoAdvancePartner?.partnerBadge}"
                 } else {
@@ -2910,7 +2915,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // Quick Rest-Pause Cluster Logging (15-20s mini-rest inside sticky rest pill)
     fun startRestPause(setId: String, durationSec: Int = _uiState.value.restPauseDurationSec) {
         val safeSec = durationSec.coerceIn(10, 30)
-        restJob?.cancel()
+        stopRest()
         restPauseJob?.cancel()
         _uiState.update { s ->
             val exId = s.activeExercise.id
@@ -3071,7 +3076,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (finished) {
             amplifierRestJob?.cancel()
             postNotice("Amplifier complete · all stages logged")
-            startRestTimer(90)
+            restAfterSet(90)
         } else {
             startAmplifierInterStageTimer()
         }
@@ -3345,34 +3350,56 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // Rest timer
-    fun startRestTimer(seconds: Int = _uiState.value.restSecondsRemaining) {
-        restJob?.cancel()
-        val safe = seconds.coerceIn(15, 600)
-        _uiState.update { it.copy(restSecondsRemaining = safe, restTotalSeconds = safe, isRestRunning = true, restPillVisible = true) }
-        restJob = viewModelScope.launch {
-            while (_uiState.value.restSecondsRemaining > 0) {
-                delay(1000L)
-                _uiState.update { s ->
-                    val next = (s.restSecondsRemaining - 1).coerceAtLeast(0)
-                    s.copy(restSecondsRemaining = next, isRestRunning = next > 0)
-                }
-            }
+    fun startRestTimer(seconds: Int = _uiState.value.restSecondsRemaining) = rest(RestClock.of(seconds, System.currentTimeMillis()))
+
+    private fun rest(clock: RestClock) {
+        _uiState.update { it.copy(restPillVisible = true) }
+        RestTimer.set(getApplication(), clock, _uiState.value.trainingPrefs.restNotification)
+    }
+
+    /** The rest after a logged set. With auto-start off it waits, full, for Start. */
+    private fun restAfterSet(seconds: Int) {
+        val clock = RestClock.of(seconds, System.currentTimeMillis())
+        rest(if (_uiState.value.trainingPrefs.autoStartRestTimer) clock else clock.pause(System.currentTimeMillis()))
+    }
+
+    /** The logger's countdown follows the one clock, whoever changes it: the logger or the notification. */
+    private suspend fun followRest() = RestTimer.clock.collectLatest { clock ->
+        if (clock == null) _uiState.update { if (it.restPillVisible && it.activeRestPauseSetId == null) it.copy(isRestRunning = false, restPillVisible = false, restPillExpanded = false, supersetTransitionNote = null) else it }
+        else while (true) {
+            val now = System.currentTimeMillis()
+            _uiState.update { it.copy(restSecondsRemaining = clock.left(now), restTotalSeconds = clock.total, isRestRunning = clock.running(now)) }
+            if (!clock.running(now)) break
+            delay(clock.untilTick(now))
         }
     }
+
+    private suspend fun followRestNext() = _uiState
+        .map { s -> RestClock.next(s.workoutExercises, s.activeExerciseIndex, s.activeSetIndex, s.trainingPrefs.effortScale).orEmpty() }
+        .distinctUntilChanged().collect(RestTimer::next)
 
     fun setRestPreset(seconds: Int) {
         startRestTimer(seconds)
     }
 
     fun adjustRestTimer(deltaSec: Int) {
-        _uiState.update { s ->
-            val next = (s.restSecondsRemaining + deltaSec).coerceIn(0, 600)
-            s.copy(restSecondsRemaining = next, restTotalSeconds = maxOf(s.restTotalSeconds, next))
-        }
+        val clock = RestTimer.clock.value ?: return
+        rest(clock.plus(deltaSec, System.currentTimeMillis()))
     }
 
+    fun pauseRestTimer() {
+        val clock = RestTimer.clock.value ?: return
+        val now = System.currentTimeMillis()
+        rest(if (clock.paused) clock.resume(now) else clock.pause(now))
+    }
+
+    private fun stopRest() = RestTimer.set(getApplication(), null, false)
+
+    /** Android asks once, at the first rest. After that it is a switch in Settings. */
+    fun restNotificationAsked() = _uiState.update { it.copy(restNotificationAsked = true) }
+
     fun skipRestTimer() {
-        restJob?.cancel()
+        stopRest()
         restPauseJob?.cancel()
         _uiState.update {
             it.copy(
@@ -3923,7 +3950,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun openFinishEarlySheet(show: Boolean) = _uiState.update { it.copy(showFinishEarlySheet = show) }
 
     fun completeWorkoutToRecap() {
-        restJob?.cancel()
+        stopRest()
         amplifierRestJob?.cancel()
         recordInEngine(_uiState.value)
         _uiState.update { s ->

@@ -169,6 +169,8 @@ data class TrainingPreferences(
     val accessoryRestSec: Int = 120,
     val isolationRestSec: Int = 75,
     val autoStartRestTimer: Boolean = true,
+    /** The countdown in the status bar, and the alert when a rest ends outside the app. */
+    val restNotification: Boolean = true,
     val restAlertHaptics: Boolean = true,
     val flexibleSchedule: Boolean = false,
     val trainingWeekdays: Set<Int> = setOf(1, 2, 4, 5, 6), // 1=Mon .. 7=Sun

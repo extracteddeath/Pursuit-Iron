@@ -165,6 +165,7 @@ import io.github.extracteddeath.pursuitiron.engine.engineSchedule
 import io.github.extracteddeath.pursuitiron.engine.engineWeeks
 import io.github.extracteddeath.pursuitiron.engine.forToday
 import io.github.extracteddeath.pursuitiron.engine.status
+import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
@@ -207,6 +208,7 @@ class MainActivity : ComponentActivity() {
     // The widget and the reminder count from today, and the app may have been open since yesterday.
     override fun onStart() {
         super.onStart()
+        RestTimer.appShown(this)
         pursuitViewModel.noteDay()
     }
 
@@ -214,6 +216,7 @@ class MainActivity : ComponentActivity() {
     // the background without another callback.
     override fun onStop() {
         super.onStop()
+        RestTimer.appHidden()
         pursuitViewModel.flush()
     }
 }
@@ -406,6 +409,8 @@ fun PursuitIronRoot(
                         onToggleRestPillExpanded = viewModel::toggleRestPillExpanded,
                         onAdjustRest = viewModel::adjustRestTimer,
                         onSkipRest = viewModel::skipRestTimer,
+                        onPauseRest = viewModel::pauseRestTimer,
+                        onNotificationsAsked = viewModel::restNotificationAsked,
                         onOpenFinishEarly = { viewModel.openFinishEarlySheet(true) },
                         onOpenSwapExercise = { ex ->
                             viewModel.openSwapper(

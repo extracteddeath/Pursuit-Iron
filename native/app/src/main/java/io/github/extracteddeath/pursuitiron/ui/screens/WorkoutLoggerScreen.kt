@@ -5,6 +5,11 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
 import androidx.compose.animation.AnimatedContentScope
@@ -150,6 +155,8 @@ fun WorkoutLoggerScreen(
     onToggleRestPillExpanded: () -> Unit,
     onAdjustRest: (Int) -> Unit,
     onSkipRest: () -> Unit,
+    onPauseRest: () -> Unit = {},
+    onNotificationsAsked: () -> Unit = {},
     onOpenFinishEarly: () -> Unit,
     onOpenSwapExercise: (WorkoutExercise) -> Unit = {},
     onOpenAddExercise: () -> Unit = {},
@@ -222,6 +229,14 @@ fun WorkoutLoggerScreen(
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+    }
+
+    // The first rest asks Android for the countdown in the status bar, once.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(uiState.isRestRunning) {
+        if (!uiState.isRestRunning || uiState.restNotificationAsked || !uiState.trainingPrefs.restNotification) return@LaunchedEffect
+        onNotificationsAsked()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && view.context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     // Fire crisp confirmation haptic when rest timer finishes (respecting restAlertHaptics)
@@ -432,6 +447,7 @@ fun WorkoutLoggerScreen(
                                 onToggleExpand = onToggleRestPillExpanded,
                                 onAdjustRest = onAdjustRest,
                                 onSkipRest = onSkipRest,
+                                onPauseRest = onPauseRest,
                                 totalRestSeconds = uiState.restTotalSeconds,
                                 onSetRestPreset = onSetRestPreset,
                                 supersetTransitionNote = uiState.supersetTransitionNote,
@@ -616,6 +632,7 @@ fun WorkoutLoggerScreen(
                             onToggleExpand = onToggleRestPillExpanded,
                             onAdjustRest = onAdjustRest,
                             onSkipRest = onSkipRest,
+                            onPauseRest = onPauseRest,
                             totalRestSeconds = uiState.restTotalSeconds,
                             onSetRestPreset = onSetRestPreset,
                             supersetTransitionNote = uiState.supersetTransitionNote,

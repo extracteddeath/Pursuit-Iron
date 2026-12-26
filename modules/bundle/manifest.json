@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-UPGKKVGW.js",
-    "ui-next/mount.mjs": "modules/bundle/chunk-JRMD2EBV.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-KRHFGQUD.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-ODCB67LF.js"
   },
   "inputs": {
-    "files": 516,
-    "aggregate": "30ed9f1539369dc4cf5625a5c220fedcc12b64aedb48caeac98fff1c786c699d"
+    "files": 521,
+    "aggregate": "d40493f8f4030d183e1ef39c3b96d75c01004a876efc3e653e13fcc988b9a769"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -121,6 +121,7 @@
     "rewrite-engine/automatic-intent.mjs",
     "rewrite-engine/automatic-techniques.mjs",
     "rewrite-engine/automatic-topologies.mjs",
+    "rewrite-engine/body-map-art.mjs",
     "rewrite-engine/boundary-load.mjs",
     "rewrite-engine/browser-531-wave-options.mjs",
     "rewrite-engine/browser-builder-choices.mjs",
@@ -201,6 +202,7 @@
     "rewrite-engine/legacy-technique-bridge.mjs",
     "rewrite-engine/lift-info-view.mjs",
     "rewrite-engine/lift-info.mjs",
+    "rewrite-engine/lift-notes-view.mjs",
     "rewrite-engine/live-adjustment.mjs",
     "rewrite-engine/load-inventory.mjs",
     "rewrite-engine/load-transition.mjs",
@@ -214,6 +216,7 @@
     "rewrite-engine/manual-workout-context.mjs",
     "rewrite-engine/migrated-construction-inputs.mjs",
     "rewrite-engine/mixed-equipment-receipts.mjs",
+    "rewrite-engine/muscle-map-view.mjs",
     "rewrite-engine/muscle-rows.mjs",
     "rewrite-engine/nsuns-progression.mjs",
     "rewrite-engine/observed-volume.mjs",
@@ -472,7 +475,9 @@
     "ui-next/layouts/Exercises.js",
     "ui-next/layouts/Gyms.js",
     "ui-next/layouts/LiftInfo.js",
+    "ui-next/layouts/LiftNotes.js",
     "ui-next/layouts/Lineup.js",
+    "ui-next/layouts/MuscleMap.js",
     "ui-next/layouts/ProgramSwitcher.js",
     "ui-next/layouts/Progress.js",
     "ui-next/layouts/You.js",

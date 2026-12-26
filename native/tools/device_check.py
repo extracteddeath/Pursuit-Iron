@@ -294,6 +294,21 @@ back()
 tap(TABS['you'], settle=4)
 shot('you')
 expect('you', 'workouts logged', 'working sets', 'current streak', 'all-time PRs')
+# The muscle map: a muscle opens its lifts. Then the photos card, which only this app has.
+tap(TABS['progress'])
+tap('Volume', settle=6)
+shot('muscle-map')
+expect('the muscle map', 'Muscle map', r'Planned · week 1', 'Done since Monday', 'Front of the body')
+if tap('#muscle_map_row_chest', scroll=4):
+    shot('muscle-map-chest')
+    expect('a muscle and its lifts', r'range [\d.]+–[\d.]+', r' · \d+ sets')
+    back()
+tap('Body', scroll=0)
+if find('#photo_choose', wait=2, scroll=5):
+    shot('photos')
+    expect('photos', 'Take photo', 'Photos stay in this app on this phone')
+else:
+    problems.append('no photos card on Body')
 tap(TABS['plan'])
 tap('#floating_start_fab', settle=12)
 shot('logger')
@@ -341,6 +356,17 @@ def log_set():
     tap('#active_set_log_button', settle=4)
 
 
+# A note on the open lift, for its next session only.
+if tap('#workout_setup_cue_expandable') and tap('#workout_setup_edit_button', settle=4):
+    shot('note-new')
+    expect('a new note', 'Always', 'Until next session', 'While you have an injury')
+    tap('Seat height, grip, a cue to remember', settle=1)
+    adb('shell', 'input', 'text', 'Seat%s4')
+    tap('Until next session', settle=1)
+    tap('Save note', scroll=3, settle=6)
+    shot('note-saved')
+    expect('the saved note', 'Seat 4', 'Until your next session is done')
+    back()
 log_set()
 back()
 tap(TABS['today'])

@@ -72,6 +72,11 @@ test('swap, drag and new targets each change the rest of the block, with one Und
     assert.equal(r.status,'program_changed',r.why);
     assert.equal(lift(await call('programEditor',{weekId:weeks.at(-1).id}),day.dayId,movable[0].slotId).exerciseId,o.options[0].exerciseId);
     await undo(r);
+    // Both at once, and rest later on its own, after RIR was already changed.
+    r=await call('setProgramTargets',{...at(row),rir:row.rir+1,restSeconds:row.restSeconds+15});
+    assert.equal(r.status,'program_changed',r.why);assert.deepEqual(r.kept,[]);
+    const again=await call('setProgramTargets',{...at(row),restSeconds:row.restSeconds+30});
+    assert.equal(again.status,'program_changed',again.why);assert.deepEqual(again.weeks,weeks.map(w=>w.week));
 });
 
 test('an Auto Coach program takes a change over its whole block as one save too',{timeout:120000},async()=>{

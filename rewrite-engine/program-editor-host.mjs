@@ -219,8 +219,8 @@ export async function setProgramTargets(session,{scope='block',sets,reps,rir,res
     for(const w of weeksFor(x,scope)){
         const q=rowIn(w,x);if(!q){kept.push({week:w.absoluteWeek,why:MISSING});continue;}
         const p=q.e.prescription,to={sets:sets==null?q.e.sets:q.e.sets+sets-x.row.sets,reps:reps?[...reps]:[...p.reps],rir:rir==null?p.rir:Math.max(0,p.rir+rir-p0.rir)},id={weekId:w.id,dayId:q.d.dayId,slotId:q.e.slotId},steps=[];
+        if(restSeconds!=null&&restSeconds!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{...id,restSeconds}}); // before the targets, which take the rest as it stands
         if(to.sets!==q.e.sets||!same(to.reps,p.reps)||to.rir!==p.rir)steps.push({operation:'edit_program_prescription',prescriptionEdit:{...id,...to}});
-        if(restSeconds!=null&&restSeconds!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{...id,restSeconds}});
         items.push({week:w.absoluteWeek,steps});
     }
     return saveWeeks(session,x.plan,items,x.name+' updated',kept);

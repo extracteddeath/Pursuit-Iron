@@ -1683,21 +1683,20 @@ async function reviewProgramRest(workspace,request,source){
     if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_REST_WORKSPACE');
     if(row.reviewedPrescription||source.customCatalogSnapshots&&source.continuous){
         if(saved.status!=='saved_construction_ready')return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
-        // Ordinary catalog composition can need constructive verification of
-        // an unissued suffix. Reserve every row in a temporary copy; the
-        // persisted edit remains week-local and no audit is bypassed.
-        const catalogComposition=!source.customCatalogSnapshots&&!row.exerciseId.startsWith('custom:')&&!!row.reviewedPrescription;
-        const exact=catalogComposition?structuredClone(next):next;
-        const suffix=exact.weeks.slice(exact.weeks.findIndex(w=>w.id===week.id));
-        if(catalogComposition){
-            if(suffix.some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
-            for(const w of suffix)w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
+        // An ordinary catalog lift with set targets proves its rest the way the
+        // targets were proved (exactPrescriptionReconstruction), so rest can
+        // change after them as well as before. A lifter's own lift proves its week.
+        if(!source.customCatalogSnapshots&&!row.exerciseId.startsWith('custom:')&&row.reviewedPrescription){
+            const index=next.weeks.findIndex(w=>w.id===week.id);
+            if(next.weeks.slice(index).some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
+            const proof=await exactPrescriptionReconstruction(candidate,workspace.revision,next,index,saved.construction);
+            if(proof)return fail('PERSONAL_REST_PRESCRIPTION_RECONSTRUCTION_REQUIRED',proof);
+        }else{
+            const preflight=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
+                sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
+                scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
+            if(preflight.status!=='operation_unchanged')return fail('PERSONAL_REST_PRESCRIPTION_RECONSTRUCTION_REQUIRED',preflight.reason);
         }
-        const preflight=await reviewPlanOperation(catalogComposition?{...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)}:candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
-            sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
-            scopeWeekIds:catalogComposition?suffix.map(w=>w.id):[week.id],construction:saved.construction,recordConstructionRecipe:true,
-            ...(catalogComposition?{retentionMode:'constructive'}:{})});
-        if(preflight.status!=='operation_unchanged')return fail('PERSONAL_REST_PRESCRIPTION_RECONSTRUCTION_REQUIRED',preflight.reason);
     }
     return envelopeReview(workspace,request,source,next,[{kind:'program_rest',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,from:row.prescription.restSeconds,to:q.restSeconds,

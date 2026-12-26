@@ -6,11 +6,15 @@
 // as planned are named. There is no typing: every value is a bounded stepper.
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Snackbar,Icon} from '../kit.js';
-import {programEditorOf,programSwapOptions,swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,editorWhy} from '../../rewrite-engine/program-editor-host.mjs';
+import {programEditorOf,programSwapOptions,swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets} from '../../rewrite-engine/program-editor-host.mjs';
 import {saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
 import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet} from './program-editor-sheets.js';
 
+// The session runs one command at a time and turns the next one away while it
+// is busy; the page and its sheets read side by side, so each call waits its turn.
+const patient=session=>new Proxy({},{get:(_,k)=>typeof session[k]==='function'?(...a)=>settle(()=>session[k](...a)):session[k]});
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const range=([a,b])=>a===b?String(a):a+'–'+b;
 const weeksText=ws=>ws?.length?(ws.length===1?'week '+ws[0]:ws.at(-1)-ws[0]===ws.length-1?'weeks '+ws[0]+'–'+ws.at(-1):'weeks '+ws.join(', ')):'';
@@ -122,14 +126,15 @@ function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
             h(OutlineButton,{onClick:onAnything},'Use any other lift')));
 }
 
-export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite,onLift}){
+export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite,onLift}){
+    const session=useMemo(()=>patient(host),[host]);
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
     useEffect(()=>{let live=true;programEditorOf(session,{weekId}).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[weekId,screen.workspaceRevision,screen.selectedPlanId]);
     const day=v?.days?.find(d=>d.dayId===dayId)??v?.days?.find(d=>d.next)??v?.days?.[0];
     if(!plan||v?.status==='program_editor_unavailable')return h('div',{className:'nx-screen'},h(DetailBar,{title:'Edit program',onBack}),h(Scroll,null,h(Note,null,'Pick or build a program first.')));
     if(!v)return h('div',{className:'nx-screen'},h(DetailBar,{title:plan.preferences?.name??'Edit program',onBack}),h(Scroll,null,h('div',{className:'nx-wait'},[72,48,160,320].map(n=>h('i',{key:n,style:{height:n}})))));
-    const at=r=>({weekId:v.weekId,dayId:day.dayId,slotId:r.slotId}),week=plan.weeks.find(w=>w.id===v.weekId),block=plan.weeks.filter(w=>w.blockId===week?.blockId&&w.status==='planned'),engineDay=week?.sessions.find(d=>d.dayId===day.dayId);
+    const at=r=>({weekId:v.weekId,dayId:day.dayId,slotId:r.slotId}),where={weekId:v.weekId,dayId:day.dayId};
     const free=!v.locked&&!busy;
     // One change: do it, say what happened, offer Undo, read the page again.
     const run=async fn=>{if(busy)return;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',why:'It wasn\'t saved. Try again.'};}
@@ -140,11 +145,6 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite,o
         await onRefresh?.();};
     const undo=async id=>{setSaid(null);setErr(null);setBusy(true);const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
         if(/undone|committed/.test(r?.status??''))setSaid({text:'Undone'});else setErr({why:'It can\'t be undone any more, because the program changed after it.'});await onRefresh?.();};
-    // Pairs and added or removed lifts, through the engine's own review.
-    const structural=(label,req,check)=>run(async()=>{const s=await session.read(),r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
-        if(r?.status!=='operation_review'||check&&!check(r.proposal?.diff??[]))return {status:'program_not_changed',why:label+' wasn\'t saved: '+editorWhy(r?.reason??'the program proposed something else')+'.'};
-        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});if(a?.status!=='transaction_committed')return {status:'program_not_changed',why:label+' wasn\'t saved: '+editorWhy(a?.reason)+'.'};
-        const n=await session.read(),u=await session.readPlanUndo({workspaceRevision:n.workspaceRevision});return {status:'program_changed',label,operationId:u?.status==='plan_undo_available'?u.operationId:null};});
     const r=sheet?.r,close=()=>setSheet(null),over=day.minutes!==null&&day.limitMinutes!==null&&day.minutes>day.limitMinutes;
     const item=(title,sub,go,data)=>h(Li,{key:title,role:'button',tabIndex:0,style:{cursor:'pointer'},title,sub,onClick:go,trail:h(Icon,{name:'chev'}),...data});
     return h('div',{className:'nx-screen','data-program-editor':''},
@@ -165,7 +165,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite,o
             h(Overline,null,'More changes'),
             h(Grp,{label:'More changes'},[
                 item('Pair two lifts','Alternate their sets to save time',()=>{if(free)setSheet({kind:'pair'});},{'data-pair':''}),
-                item('Move or remove lifts','Changes that keep this block\'s volume',()=>{if(free)setSheet({kind:'topo'});},{'data-topo':''}),
+                v.moves&&item('Move or remove lifts','Changes that keep this block\'s volume',()=>{if(free)setSheet({kind:'topo'});},{'data-topo':''}),
                 onRewrite&&item('Change anything','Any lift, day or order, saved as a new version',onRewrite,{'data-rewrite':''})].filter(Boolean))),
         sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>setProgramTargets(session,{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
             onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>resetProgramTargets(session,at(r)))}),
@@ -178,12 +178,10 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite,o
             !r.own&&!v.locked&&item('Pair with another lift',null,()=>setSheet({kind:'pair',first:r.slotId})),
             onLift&&item('History, charts and records',null,()=>onLift(r.exerciseId)),
             r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await saveOwnLiftOf(session,{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
-                !v.locked&&item('Move to another day or remove',null,()=>setSheet({kind:'topo'}))].filter(Boolean))),
+                v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
         sheet?.kind==='own'&&h(OwnLiftSheet,{session,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:async label=>{setSheet(null);setSaid({text:label});await onRefresh?.();}}),
-        sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:close,onApply:(label,edit)=>void structural(label,{kind:'edit_program_topology',topologyEdit:edit})}),
+        sheet?.kind==='topo'&&h(TopologySheet,{session,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
         sheet?.kind==='gyms'&&h(GymCompareSheet,{session,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
-        sheet?.kind==='pair'&&h(PairSheet,{session,screen,week,block,day:engineDay,groups:engineDay.executionGroups??[],first:sheet.first,onClose:close,
-            onPair:o=>void structural('Pair',{kind:'edit_exercise_pair',pairEdit:o.pairEdit},diff=>JSON.stringify(diff)===JSON.stringify(o.diff)),
-            onUnpair:(g,scope)=>void structural('Unpair',{kind:'edit_exercise_pair',pairEdit:{weekId:v.weekId,scope,action:'remove',dayId:day.dayId,groupId:g.id}})}),
+        sheet?.kind==='pair'&&h(PairSheet,{session,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),
         said&&h(Snackbar,{text:said.text,onClose:()=>setSaid(null),...(said.undo?{action:'Undo',onAction:()=>void undo(said.undo)}:{})}));
 }

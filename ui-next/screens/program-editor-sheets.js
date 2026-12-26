@@ -3,7 +3,7 @@
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Overline,Grp,Li,Note,Chips,Button,OutlineButton,Sheet} from '../kit.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
-import {editorWhy as why} from '../../rewrite-engine/program-editor-host.mjs';
+import {programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from '../../rewrite-engine/program-editor-host.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -11,23 +11,8 @@ import {exerciseName,sessionTitle} from '../models/today.mjs';
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const range=([a,b])=>a===b?String(a):a+'–'+b;
-// Day label that stays unique when several days share a generic title.
-const dayLabel=(week,dayId)=>{const i=week.sessions.findIndex(x=>x.dayId===dayId),t=sessionTitle(week.sessions[i]);
-    const dup=week.sessions.filter(x=>sessionTitle(x)===t).length>1;return dup||!t?'Day '+(i+1)+(t&&t!=='Training session'?' · '+t:''):t;};
-function exerciseSearch(query,update,choices,screen){
-    const rows=choices.filter(x=>exerciseName(screen,x.exerciseId).toLowerCase().includes(query.toLowerCase().trim()));
-    return {rows,field:h('label',{style:{display:'grid',gap:6}},'Search eligible exercises · '+rows.length,
-        h('input',{type:'search',placeholder:'Exercise name',value:query,onChange:e=>update(e.target.value),
-            style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}}),
-        !rows.length&&h('small',null,'No matches. Try another name.'))};
-}
 function dayGear(week,dayId,plan){
     return week.constructionLimits?.swapPolicy?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??plan?.preferences?.equipment;
-}
-function fitsSavedPlan(plan,choice,week,dayId){
-    const p=plan?.preferences,ex=EXERCISES.find(e=>e.id===choice.exerciseId);
-    const gear=dayGear(week,dayId,plan);if(!ex||!Array.isArray(gear))return true;
-    return catalogExerciseEligible(ex,new Set(gear),p?.allowBodyweight!==false,new Set(p?.excludedExerciseIds??[]));
 }
 // Which of your saved gyms can run this day as planned, and what each one lacks.
 export function GymCompareSheet({session,screen,plan,weekId,dayId,dayName,onClose}){
@@ -43,72 +28,46 @@ export function GymCompareSheet({session,screen,plan,weekId,dayId,dayName,onClos
                 ...open.map(x=>h(Li,{key:x.slotId,title:exerciseName(screen,x.exerciseId),trail:need[x.state]??x.state.replace(/_/g,' ')}))]);}));
 }
 
-export function PairSheet({session,screen,week,block,day,groups,first=null,onClose,onPair,onUnpair}){
-    const [a,setA]=useState(first),[b,setB]=useState(null),[kind,setKind]=useState(null),[scope,setScope]=useState('block'),[cmp,setCmp]=useState(null);
-    const free=day.exercises.filter(e=>!groups.some(g=>g.optionIds.includes(e.slotId)));
-    const nm=id=>exerciseName(screen,day.exercises.find(e=>e.slotId===id)?.exerciseId);
-    const weekIds=scope==='block'?block.filter(w=>block.indexOf(w)>=block.indexOf(week)).map(w=>w.id):[week.id];
-    // Partners come from the engine's compatibility read: only pairs it would accept are offered.
-    useEffect(()=>{setB(null);setKind(null);setCmp(null);if(!a)return;let live=true;(async()=>{const s=await session.read();
-        const r=await session.readProgramPairCompatibility({workspaceRevision:s.workspaceRevision,weekIds,dayId:day.dayId,slotId:a});if(live)setCmp(r);})();
-        return ()=>{live=false;};},[a,scope]);
-    const ok=cmp?.status==='planned_pair_compatibility_ready',cands=ok?cmp.candidates.filter(c=>c.eligible):[];
-    const opts=cands.find(c=>c.slotId===b)?.options.filter(o=>o.eligible)??[];
-    const KIND={superset:'Superset · alternate sets',ordered_sequence:'One after the other'};
-    const pick=opts.find(o=>o.kind===kind)??null;
-    return h(Sheet,{title:'Pair exercises',onClose},
-        groups.length>0&&h(Fragment,null,h(Overline,null,'Paired now'),h(Grp,{label:'Pairs'},groups.map((g,i)=>h(Li,{key:g.id,title:String.fromCharCode(65+i)+' · '+g.optionIds.map(nm).join(' + '),
-            sub:g.kind==='superset'?'Superset':'One after the other',trail:h(OutlineButton,{onClick:()=>onUnpair(g,scope)},'Unpair')})))),
-        h(Overline,null,'Applies to'),h(Chips,{label:'Applies to',value:scope,onChange:setScope,options:[{value:'week',label:'Week '+week.absoluteWeek+' only'},{value:'block',label:'Rest of block'}]}),
-        h(Overline,null,'First'),h(Chips,{label:'First',value:a,onChange:setA,options:free.map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))}),
-        a&&!cmp&&h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking which exercises fit with it…'),
-        a&&cmp&&!ok&&h(Note,{tone:'ec'},'Can\'t pair here: '+why(cmp.reason)),
-        a&&ok&&(cands.length?h(Fragment,null,h(Overline,null,'Second'),
-            h(Chips,{label:'Second',value:b,onChange:v=>{setB(v);const o=cands.find(c=>c.slotId===v)?.options.filter(x=>x.eligible)??[];setKind(o[0]?.kind??null);},
-                options:cands.map(c=>({value:c.slotId,label:exerciseName(screen,c.exerciseId)}))})):
-            h(Note,null,nm(a)+' can\'t be paired with anything on this day (equipment, muscles or rest).')),
-        b&&opts.length>0&&h(Fragment,null,h(Overline,null,'How'),h(Chips,{label:'How',value:kind,onChange:setKind,options:opts.map(o=>({value:o.kind,label:KIND[o.kind]??words(o.kind)}))})),
-        h(Button,{kind:'filled',full:true,disabled:!pick,onClick:()=>onPair(pick),'data-do-pair':''},'Pair'));
+// Pair two lifts of a day: only the pairs the engine would accept are offered.
+export function PairSheet({session,where,v,first=null,busy,onClose,onRun}){
+    const [a,setA]=useState(first),[b,setB]=useState(null),[kind,setKind]=useState(null),[scope,setScope]=useState('block'),[r,setR]=useState(null),[o,setO]=useState(null);
+    const block=v.blocks.find(x=>x.from<=v.week&&v.week<=x.to);
+    useEffect(()=>{let live=true;programPairOptions(session,where).then(x=>{if(live)setR(x);});return ()=>{live=false;};},[]);
+    useEffect(()=>{setB(null);setKind(null);setO(null);if(!a)return;let live=true;programPairOptions(session,{...where,slotId:a,scope}).then(x=>{if(live)setO(x);});return ()=>{live=false;};},[a,scope]);
+    const ways=o?.with?.find(x=>x.slotId===b)?.ways??[],chips=(label,list,value,onChange)=>h(Fragment,null,h(Overline,null,label),h(Chips,{label,value,onChange,options:list}));
+    return h(Sheet,{title:'Pair lifts',onClose},!r?h('p',{className:'nx-ed-small'},'Reading this day…'):r.status!=='pair_options_ready'?h(Note,null,r.why):h(Fragment,null,
+        r.pairs.length>0&&h(Overline,null,'Paired now'),r.pairs.length>0&&h(Grp,{label:'Paired now'},r.pairs.map(g=>h(Li,{key:g.groupId,title:g.label,sub:g.how,
+            trail:h(OutlineButton,{disabled:busy,'data-unpair':'',onClick:()=>onRun(()=>unpairProgramLifts(session,{...where,groupId:g.groupId,scope}))},'Unpair')}))),
+        v.week<block.to&&chips('Applies to',[{value:'block',label:'Weeks '+v.week+'–'+block.to},{value:'week',label:'Week '+v.week+' only'}],scope,setScope),
+        chips('First',r.free.map(x=>({value:x.slotId,label:x.name})),a,setA),
+        a&&!o&&h('p',{className:'nx-ed-small'},'Checking which lifts fit with it…'),
+        o?.why&&h(Note,null,o.why),
+        o?.with?.length>0&&chips('Second',o.with.map(x=>({value:x.slotId,label:x.name})),b,x=>{setB(x);setKind(o.with.find(c=>c.slotId===x).ways[0].kind);}),
+        ways.length>1&&chips('How',ways.map(x=>({value:x.kind,label:x.label})),kind,setKind),
+        ways.length===1&&h('p',{className:'nx-ed-small'},ways[0].label),
+        h(Button,{kind:'filled',full:true,disabled:!kind||busy,'data-do-pair':'',style:{flex:'none',minHeight:52},onClick:()=>onRun(()=>pairProgramLifts(session,{...where,slotId:a,withSlotId:b,kind,scope}))},'Pair')));
 }
 
-// Add / move / remove (finite plans): the engine's options read lists exactly the actions it
-// would accept for this block, with their reviewed edit; only those are offered. The read can take
-// several seconds, so it runs only when this sheet opens. Each action is reviewed again on tap.
-const TOPO_SCOPE={EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED:'Only before this block has been edited, paired or started.',
-    EXACT_EXPLICIT_TOPOLOGY_RECIPE_REQUIRED:'Not available for this kind of program yet.',EXACT_FINITE_TOPOLOGY_SCOPE_REQUIRED:'Not available for this kind of program yet.'};
-export function TopologySheet({session,screen,week,plan,onClose,onApply}){
-    const [o,setO]=useState(null),[add,setAdd]=useState(null),[sets,setSets]=useState(null);
-    useEffect(()=>{let live=true;(async()=>{const s=await session.read();
-        const r=await session.readProgramTopologyOptions({workspaceRevision:s.workspaceRevision,blockId:week.blockId});if(live)setO(r);})();return ()=>{live=false;};},[]);
-    const ok=o?.status==='program_topology_options_ready',dname=id=>dayLabel(week,id);
-    const [query,update]=useState('');
-    const days=ok?o.days.map(d=>{
-        const addCandidates=(d.addCandidates??[]).filter(x=>fitsSavedPlan(plan,x,week,d.dayId));
-        return {...d,addCandidates,canAdd:d.canAdd&&addCandidates.length>0};
-    }):[];
-    const search=exerciseSearch(query,v=>{update(v);setSets(null);},add?.addCandidates??[],screen);
-    const any=days.some(d=>d.canAdd||d.slots?.some(x=>x.canRemove||x.destinations?.some(y=>y.eligible)));
-    return h(Sheet,{title:'Add, move or remove',onClose},
-        !o?h('p',{style:{color:'var(--osv)'}},'Checking what fits this block… this can take a few seconds.'):
-        !ok||!any?h(Note,null,!ok?'Can\'t change exercises here: '+(TOPO_SCOPE[o.reason]??why(o.reason)):(TOPO_SCOPE[o.scopeReason]??'Nothing can be added, moved or removed in this block without breaking its volume or time limits.')):
-        h(Fragment,null,
-            h('div',{style:{fontSize:13,color:'var(--osv)'}},'Applies to every week of this block. Only changes that keep the block within its volume and time limits are shown.'),
-            days.map(d=>h(Grp,{key:d.dayId,label:dname(d.dayId)},[
-                ...(d.slots??[]).flatMap(x=>{const mv=(x.destinations??[]).filter(y=>y.eligible);if(!x.canRemove&&!mv.length)return [];
-                    return [h(Li,{key:x.slotId,title:exerciseName(screen,x.exerciseId),'data-topo-slot':x.slotId,
-                        trail:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}},
-                            ...mv.map(y=>h(OutlineButton,{key:y.dayId,onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' moved to '+dname(y.dayId),y.topologyEdit),'data-topo-move':y.dayId},'Move to '+dname(y.dayId))),
-                            x.canRemove&&h(OutlineButton,{key:'rm',onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' removed',x.remove.topologyEdit),'data-topo-rm':''},'Remove'))})];}),
-                d.canAdd&&h(Li,{key:'add',role:'button',tabIndex:0,title:'Add an exercise',sub:d.addCandidates.length+' fit this day',onClick:()=>{setAdd(d);setSets(null);update("");},'data-topo-add':d.dayId})])),
-            add&&h(Fragment,null,h(Overline,null,'Add to '+dname(add.dayId)),
-                search.field,h(Grp,{label:'Exercises that fit'},search.rows.map(c=>h(Li,{key:c.slotId,role:'button',tabIndex:0,'data-topo-cand':c.exerciseId,
-                    title:exerciseName(screen,c.exerciseId),sub:c.allowedSets.length===1?c.allowedSets[0]+' sets':c.allowedSets.join(' / ')+' sets',
-                    trail:sets?.slotId===c.slotId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null,
-                    onClick:()=>setSets({slotId:c.slotId,exerciseId:c.exerciseId,n:c.allowedSets[0],allowed:c.allowedSets})}))),
-                sets&&sets.allowed.length>1&&h(Chips,{label:'Sets',value:sets.n,onChange:n=>setSets({...sets,n}),options:sets.allowed.map(n=>({value:n,label:n+' sets'}))}),
-                h(Button,{kind:'filled',full:true,disabled:!sets,'data-topo-do-add':'',
-                    onClick:()=>onApply(exerciseName(screen,sets.exerciseId)+' added to '+dname(add.dayId),{action:'add',blockId:week.blockId,dayId:add.dayId,exerciseId:sets.exerciseId,sets:sets.n,slotId:sets.slotId})},
-                    sets?'Add '+exerciseName(screen,sets.exerciseId)+' · '+sets.n+' sets':'Pick an exercise'))));
+// Move a program lift to another day, take it out or put one in: exactly the
+// changes the engine would accept for this block.
+export function TopologySheet({session,weekId,busy,onRun,onAnything,onClose}){
+    const [o,setO]=useState(null),[to,setTo]=useState(null),[pick,setPick]=useState(null),[sets,setSets]=useState(null),[q,setQ]=useState('');
+    useEffect(()=>{let live=true;programLiftMoves(session,{weekId}).then(x=>{if(live)setO(x);});return ()=>{live=false;};},[]);
+    const go=(c,n)=>onRun(()=>changeProgramLifts(session,{weekId,edit:c.edit,label:c.label,sets:n}));
+    const day=o?.days.find(d=>d.dayId===to),rows=(day?.add??[]).filter(x=>x.name.toLowerCase().includes(q.toLowerCase().trim()));
+    return h(Sheet,{title:'Move or remove lifts',onClose},
+        !o?h('p',{className:'nx-ed-small'},'Checking what fits this block… this can take a few seconds.'):o.why?h(Fragment,null,h(Note,null,o.why),h(OutlineButton,{onClick:onAnything},'Change anything')):
+        day?h(Fragment,null,h(OutlineButton,{onClick:()=>{setTo(null);setPick(null);}},'Back'),
+            h('input',{className:'nx-fld',type:'search',placeholder:'Search',value:q,onChange:e=>setQ(e.target.value),'aria-label':'Search lifts'}),
+            h(Overline,null,'Add to '+day.label),h(Grp,{label:'Add to '+day.label},rows.map(c=>h(Li,{key:c.exerciseId,role:'button',tabIndex:0,style:{cursor:'pointer'},'data-topo-cand':c.exerciseId,title:c.name,sub:c.sets.join(', ')+(c.sets.length===1&&c.sets[0]===1?' set':' sets'),
+                trail:pick===c?h('b',{style:{color:'var(--p)'}},'✓'):null,onClick:()=>{setPick(c);setSets(c.sets[0]);}}))),
+            pick&&pick.sets.length>1&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:pick.sets.map(n=>({value:n,label:n+' sets'}))}),
+            h(Button,{kind:'filled',full:true,disabled:!pick||busy,'data-topo-do-add':'',style:{flex:'none',minHeight:52},onClick:()=>go(pick,sets)},pick?'Add '+pick.name+' · '+sets+' sets':'Pick a lift')):
+        h(Fragment,null,h('p',{className:'nx-ed-small'},'For every week of this block. Only changes that keep its volume and time are shown.'),
+            o.days.filter(d=>d.lifts.length||d.add.length).map(d=>h(Fragment,{key:d.dayId},h(Overline,null,d.label),h(Grp,{label:d.label},[
+                ...d.lifts.map(x=>h(Li,{key:x.slotId,title:x.name,'data-topo-slot':x.slotId,sub:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}},
+                    ...x.to.map(y=>h(OutlineButton,{key:y.label,disabled:busy,onClick:()=>go(y)},'To '+y.day)),x.remove&&h(OutlineButton,{key:'rm',disabled:busy,'data-topo-rm':'',onClick:()=>go(x.remove)},'Remove'))})),
+                d.add.length>0&&h(Li,{key:'add',role:'button',tabIndex:0,style:{cursor:'pointer'},title:'Add a program lift',sub:d.add.length+' fit this day','data-topo-add':d.dayId,onClick:()=>{setTo(d.dayId);setQ('');}})].filter(Boolean))))));
 }
 
 // Your own lifts (rewrite-engine/own-lifts.mjs): lifts added to a day by hand,

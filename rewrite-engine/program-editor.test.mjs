@@ -129,3 +129,25 @@ test('two lifts paired for the block, then apart again',{timeout:120000},async()
     r=await call('unpairProgramLifts',{...at,groupId:pair[0].groupId});
     assert.equal(r.status,'program_changed',r.why);assert.equal((await call('programPairOptions',at)).pairs.length,0);
 });
+
+// In a gym with little to choose from, a block's weeks don't all have the same lifts.
+test('a change names the weeks that don\'t have the lift',{timeout:120000},async()=>{
+    let clock=Date.parse('2026-12-14T15:00:00Z');
+    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock+=200});
+    const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));assert.equal(r.error,undefined,m+' '+r.message);return r.result;};
+    await call('registerHostGym',{...GYM,equipment:['barbell','bench','rack','dumbbell'],stations:[]});
+    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv:{equipment:'dumbbell',allowSupersets:true},
+        blocks:[{phase:'hypertrophy_accumulation',weeks:6,deload:true},{phase:'strength_accumulation',weeks:5,deload:true},{phase:'peak',weeks:3,deload:true}]})).status,'transaction_committed');
+    const first=await call('programEditor'),pages=[];
+    for(const w of first.weeks.filter(w=>w.blockId===first.blocks[0].id))pages.push(await call('programEditor',{weekId:w.id}));
+    const has=(p,d,x)=>p.days.find(y=>y.dayId===d).rows.some(y=>y.slotId===x.slotId&&y.exerciseId===x.exerciseId);
+    for(const p of pages)for(const d of p.days)for(const x of d.rows)if(x.can.rest&&x.restSeconds+15<=x.can.rest[1]){
+        const later=pages.filter(y=>y.week>=p.week),without=later.filter(y=>!has(y,d.dayId,x)).map(y=>y.week);
+        if(!without.length)continue;
+        const r=await call('setProgramTargets',{weekId:p.weekId,dayId:d.dayId,slotId:x.slotId,restSeconds:x.restSeconds+15});
+        assert.equal(r.status,'program_changed',r.why);
+        assert.deepEqual(r.kept.filter(k=>/isn't in/.test(k.why)).map(k=>k.week),without);
+        assert.equal(r.weeks.length+r.kept.length,later.length);return;
+    }
+    assert.fail('every week had every lift');
+});

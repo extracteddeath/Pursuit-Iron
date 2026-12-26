@@ -6,16 +6,27 @@ import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {exerciseName,sessionTitle} from './today-view.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
+// The catalog and the lifter's own lifts made from a catalog lift, each as the
+// lift it's based on with its own id and name (as the engine snapshots it).
+async function catalogOf(session,s){
+    const d=await session.readProfileDashboard?.({workspaceRevision:s?.workspaceRevision});
+    const own=(d?.status==='profile_dashboard_ready'?d.profile?.customExercises??[]:[]).filter(x=>!x.archived&&x.baseExerciseId).flatMap(x=>{
+        const base=EXERCISES.find(e=>e.id===x.baseExerciseId);
+        return base&&!base.flags?.barbell&&!base.flags?.bodyweight&&x.exerciseId.length<=80?[{...structuredClone(base),id:x.exerciseId,name:x.name,custom:true}]:[];
+    });
+    return [...EXERCISES,...own];
+}
+
 // Each day of the selected program with the lifts added to it, and what the
 // next week not yet done asks of each.
 export async function ownLiftsOf(session){
     const s=await session.read(),plan=s?.view?.plan;
     if(!plan)return {status:'own_lifts_unavailable',reason:'SELECTED_PLAN_REQUIRED'};
-    const next=plan.weeks.find(w=>w.status!=='completed');
+    const next=plan.weeks.find(w=>w.status!=='completed'),catalog=await catalogOf(session,s);
     const days=(next??plan.weeks.at(-1)).sessions.map((d,i)=>{
         const lifts=(plan.ownLifts??[]).filter(l=>l.dayId===d.dayId).map(l=>{
-            const row=next&&ownLiftRow(plan,next,l,EXERCISES);
-            return {slotId:l.slotId,exerciseId:l.exerciseId,name:exerciseName(s,l.exerciseId),sets:l.sets,fromWeek:l.fromWeek,
+            const row=next&&ownLiftRow(plan,next,l,catalog);
+            return {slotId:l.slotId,exerciseId:l.exerciseId,name:catalog.find(e=>e.id===l.exerciseId)?.name??exerciseName(s,l.exerciseId),sets:l.sets,fromWeek:l.fromWeek,
                 next:row?{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,restSeconds:row.prescription.restSeconds}:null};
         });
         return {dayId:d.dayId,day:i+1,label:sessionTitle(d),lifts};
@@ -29,11 +40,14 @@ export async function ownLiftOptionsOf(session,{dayId}={}){
     const day=next?.sessions.find(d=>d.dayId===dayId);
     if(!day)return {status:'own_lift_options_unavailable',reason:'UNKNOWN_PROGRAM_DAY',options:[]};
     const dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision}),reg=dash?.registry;
-    const gear=new Set(reg?.gyms?.find(g=>g.id===reg.defaultGymId)?.equipment??plan.constructionRecipe?.input?.equipment??[]);
+    // The default gym's equipment, else the program's; with neither known, the
+    // engine checks the lift when it's saved.
+    const known=reg?.gyms?.find(g=>g.id===reg.defaultGymId)?.equipment??plan.constructionRecipe?.input?.equipment;
+    const gear=Array.isArray(known)&&known.length?new Set(known):null;
     const have=new Set([...day.exercises.map(e=>e.exerciseId),...(plan.ownLifts??[]).filter(l=>l.dayId===dayId).map(l=>l.exerciseId)]);
-    const options=EXERCISES.filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&catalogExerciseEligible(e,gear,true,new Set()))
-        .map(e=>({exerciseId:e.id,name:e.name,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary')}))
-        .sort((a,b)=>a.name.localeCompare(b.name));
+    const options=(await catalogOf(session,s)).filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&(!gear||catalogExerciseEligible(e,gear,true,new Set())))
+        .map(e=>({exerciseId:e.id,name:e.name,mine:e.custom===true,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary')}))
+        .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.name.localeCompare(b.name));
     return {status:'own_lift_options_ready',dayId,options};
 }
 const review=async(session,edit)=>{
@@ -46,7 +60,8 @@ export async function reviewOwnLiftOf(session,edit){
     const r=await review(session,edit),s=await session.read();
     if(r?.status!=='operation_review')return {status:'own_lift_refused',reason:r?.reason??r?.status??'REFUSED'};
     const d=r.proposal.diff[0],min=x=>x===null?null:Math.round(x/60);
-    return {status:'own_lift_review',action:d.action,name:exerciseName(s,d.lift.exerciseId),lift:d.lift,
+    const name=(await catalogOf(session,s)).find(e=>e.id===d.lift.exerciseId)?.name??exerciseName(s,d.lift.exerciseId);
+    return {status:'own_lift_review',action:d.action,name,lift:d.lift,
         weeks:d.dayLength.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,beforeMinutes:min(w.beforeSeconds),afterMinutes:min(w.afterSeconds),limitMinutes:min(w.maximumSeconds)}))};
 }
 // The same edit, reviewed and saved.

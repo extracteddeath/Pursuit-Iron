@@ -122,6 +122,7 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit,
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
+    onImportHistory: () -> Unit = {},
     onSetReminder: (Boolean, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -574,7 +575,7 @@ fun SettingsScreen(
                             trailingText = "Save",
                             onClick = onBackup,
                             testTag = "settings_backup_row",
-                            shape = groupedCardShape(0, 2, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(0, 3, outer = 22.dp, inner = 6.dp),
                         )
                         ActionListRow(
                             badgeText = null,
@@ -584,7 +585,17 @@ fun SettingsScreen(
                             trailingText = "Open",
                             onClick = { confirmRestore = true },
                             testTag = "settings_restore_row",
-                            shape = groupedCardShape(1, 2, outer = 22.dp, inner = 6.dp),
+                            shape = groupedCardShape(1, 3, outer = 22.dp, inner = 6.dp),
+                        )
+                        ActionListRow(
+                            badgeText = null,
+                            icon = Icons.Filled.Download,
+                            title = "Import from another app",
+                            subtitle = "A CSV file from Hevy, Strong or Boostcamp",
+                            trailingText = "Open",
+                            onClick = onImportHistory,
+                            testTag = "settings_import_row",
+                            shape = groupedCardShape(2, 3, outer = 22.dp, inner = 6.dp),
                         )
                     }
                 }

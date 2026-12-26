@@ -744,6 +744,8 @@ fun FinishEarlySheet(
     totalSets: Int,
     volumeLbs: Int,
     prCount: Int,
+    note: String,
+    onNote: (String) -> Unit,
     onKeepGoing: () -> Unit,
     onSaveWorkout: () -> Unit,
 ) {
@@ -800,6 +802,12 @@ fun FinishEarlySheet(
                     )
                 }
             }
+
+            OutlinedTextField(
+                value = note, onValueChange = onNote, label = { Text("Note on this workout") },
+                placeholder = { Text("Sleep, energy, anything to remember") }, minLines = 2, maxLines = 5,
+                modifier = Modifier.fillMaxWidth().testTag("finish_note"),
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

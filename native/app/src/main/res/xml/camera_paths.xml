@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The one folder another app may write to: the camera app, for the picture being taken. -->
+<!-- What another app may be let into: the camera app writes the picture being taken, and the app picked in the share sheet reads the share card. -->
 <paths>
     <cache-path name="camera" path="camera/" />
+    <cache-path name="share" path="share/" />
 </paths>

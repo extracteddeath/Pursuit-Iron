@@ -59,6 +59,10 @@ data class CompletedWorkout(
     val durationSeconds: Int,
     val effort: WorkoutEffort = WorkoutEffort.Right,
     val exercises: List<CompletedExercise>,
+    /** What the lifter wrote about the workout as a whole. */
+    val note: String = "",
+    /** The engine's id of this workout once it recorded it, so a note changed later reaches it too. */
+    val engineWorkoutId: String? = null,
 ) {
     val workingSets: Int get() = exercises.sumOf { ex -> ex.sets.count { it.isWorking } }
     val volumeLbs: Int get() = exercises.sumOf { ex -> ex.sets.sumOf { it.load * it.reps } }.roundToInt()
@@ -94,7 +98,9 @@ object WorkoutHistory {
         effort: WorkoutEffort,
         exercises: List<WorkoutExercise>,
         epochDay: Long = todayEpochDay(),
+        note: String = "",
     ): CompletedWorkout = CompletedWorkout(
+        note = note.trim(),
         id = id,
         epochDay = epochDay,
         title = title,

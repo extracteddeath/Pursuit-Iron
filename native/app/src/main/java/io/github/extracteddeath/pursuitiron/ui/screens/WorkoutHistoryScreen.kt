@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,13 +57,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.CompletedSet
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
+import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import iron.shared.ImportedWorkout
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -76,12 +81,21 @@ fun WorkoutHistoryScreen(
     onBack: () -> Unit,
     onEditSet: (HistorySetRef, loadLbs: Double, reps: Int, rir: Int?) -> Unit,
     onDeleteWorkout: (String) -> Unit,
+    onSaveNote: (workoutId: String, text: String) -> Unit,
+    /** Workouts from another app's file, shown among the others by date. */
+    imported: List<ImportedWorkout>,
+    onLoadImported: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    LaunchedEffect(Unit) { onLoadImported() }
     val workouts = remember(uiState.workoutHistory) { uiState.workoutHistory.sortedByDescending { it.epochDay } }
-    val byMonth = remember(workouts) {
-        workouts.groupBy { LocalDate.ofEpochDay(it.epochDay).withDayOfMonth(1) }.toList()
+    // Both kinds, newest first. On one day the app's own come first.
+    val byMonth = remember(workouts, imported) {
+        (workouts.map { it.epochDay to (it as Any) } + imported.map { LocalDate.parse(it.date).toEpochDay() to (it as Any) })
+            .sortedByDescending { it.first }.groupBy({ LocalDate.ofEpochDay(it.first).withDayOfMonth(1) }, { it.second }).toList()
     }
+    var sharing by remember { mutableStateOf<ShareCard?>(null) }
+    sharing?.let { ShareCardSheet(it) { sharing = null } }
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Pair<HistorySetRef, CompletedSet>?>(null) }
 
@@ -102,7 +116,7 @@ fun WorkoutHistoryScreen(
                             0 -> "Saved on this device"
                             1 -> "1 workout · saved on this device"
                             else -> "${workouts.size} workouts · saved on this device"
-                        },
+                        } + if (imported.isEmpty()) "" else " · ${imported.size} imported",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -117,7 +131,7 @@ fun WorkoutHistoryScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (workouts.isEmpty()) {
+                if (workouts.isEmpty() && imported.isEmpty()) {
                     item {
                         Surface(
                             shape = MaterialTheme.shapes.extraLarge,
@@ -144,13 +158,16 @@ fun WorkoutHistoryScreen(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    items(inMonth, key = { it.id }) { workout ->
-                        WorkoutHistoryCard(
+                    items(inMonth, key = { if (it is CompletedWorkout) it.id else (it as ImportedWorkout).id }) { workout ->
+                        if (workout is ImportedWorkout) ImportedWorkoutCard(workout, expandedId == workout.id) { expandedId = if (expandedId == workout.id) null else workout.id }
+                        else if (workout is CompletedWorkout) WorkoutHistoryCard(
                             workout = workout,
                             expanded = expandedId == workout.id,
                             onToggle = { expandedId = if (expandedId == workout.id) null else workout.id },
                             onEditSet = { exerciseId, set -> editing = HistorySetRef(workout.id, exerciseId, set.number) to set },
                             onDelete = { onDeleteWorkout(workout.id) },
+                            onSaveNote = { onSaveNote(workout.id, it) },
+                            onShare = { sharing = workout.shareCard() },
                         )
                     }
                 }
@@ -178,6 +195,8 @@ private fun WorkoutHistoryCard(
     onToggle: () -> Unit,
     onEditSet: (exerciseId: String, set: CompletedSet) -> Unit,
     onDelete: () -> Unit,
+    onSaveNote: (String) -> Unit,
+    onShare: () -> Unit,
 ) {
     val day = LocalDate.ofEpochDay(workout.epochDay)
     Surface(
@@ -207,6 +226,9 @@ private fun WorkoutHistoryCard(
                 ExpressiveChipBadge(text = "${workout.workingSets} sets", containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
                 ExpressiveChipBadge(text = "%,d lb".format(workout.volumeLbs), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
                 ExpressiveChipBadge(text = workout.effort.title, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            if (workout.note.isNotBlank() && !expanded) {
+                Text(workout.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -258,6 +280,16 @@ private fun WorkoutHistoryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    var note by remember(workout.id, workout.note) { mutableStateOf(workout.note) }
+                    OutlinedTextField(
+                        value = note, onValueChange = { note = it }, label = { Text("Note on this workout") }, minLines = 1, maxLines = 5,
+                        modifier = Modifier.fillMaxWidth().testTag("history_note"),
+                    )
+                    if (note.trim() != workout.note) TextButton(onClick = { onSaveNote(note) }, modifier = Modifier.testTag("history_note_save")) { Text("Save note") }
+                    TextButton(onClick = onShare, shape = RoundedCornerShape(50), modifier = Modifier.testTag("history_share")) {
+                        Icon(Icons.Filled.Share, contentDescription = null)
+                        Text("Share picture", modifier = Modifier.padding(start = 6.dp))
+                    }
                     TextButton(
                         onClick = onDelete,
                         shape = RoundedCornerShape(50),
@@ -271,6 +303,13 @@ private fun WorkoutHistoryCard(
         }
     }
 }
+
+/** The workout as a picture, with the sets that were records. */
+private fun CompletedWorkout.shareCard() = ShareCard(
+    kicker = "Pursuit Iron · $dateLabel", title = title, line = "${durationSeconds / 60} min · $workingSets set" + if (workingSets == 1) "" else "s",
+    weighedLine = "%,d lb".format(volumeLbs),
+    rows = exercises.flatMap { ex -> ex.sets.filter { it.prTypes.isNotEmpty() }.map { ShareCard.Row(ex.name, "${it.loadText} lb × ${it.reps}") } },
+)
 
 /** Correct a logged set. Values outside a plausible range can't be saved. */
 @Composable

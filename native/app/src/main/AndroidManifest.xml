@@ -63,7 +63,7 @@
             android:exported="false"
             android:foregroundServiceType="health" />
 
-        <!-- The one file the camera app may write a check-in photo into. -->
+        <!-- The camera app writes a check-in photo here, and a share card is read from here. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.camera"

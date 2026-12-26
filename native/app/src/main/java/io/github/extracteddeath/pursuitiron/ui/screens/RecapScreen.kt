@@ -32,10 +32,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.content.Intent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
+import io.github.extracteddeath.pursuitiron.model.todayLabel
+import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
@@ -71,7 +75,6 @@ fun WorkoutRecapScreen(
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalPursuitColors.current
-    val context = LocalContext.current
     val recap = uiState.sessionRecapSummary
     val prCount = engineRecap?.records?.size ?: recap.prCount
     val volume = engineRecap?.takeIf { it.volumeLabel.isNotBlank() }?.let { it.volume to it.volumeLabel } ?: ("%.1fk".format(recap.totalVolumeLbs / 1000f) to "lb moved")
@@ -95,6 +98,19 @@ fun WorkoutRecapScreen(
         else -> "%.1f ${scale.label} harder than goal · $rated".format(-drift)
     }
 
+    // The pictures to share: the whole workout with its records, or one record.
+    var sharing by remember { mutableStateOf<ShareCard?>(null) }
+    val kicker = "Pursuit Iron · " + todayLabel()
+    val prSets = uiState.workoutExercises.flatMap { ex -> ex.sets.filter { it.isLogged && it.isPr }.map { ex to it } }
+    fun workoutCard() = ShareCard(
+        kicker = kicker, title = uiState.workoutTitle,
+        line = "$mins min · ${recap.loggedSets} set" + if (recap.loggedSets == 1) "" else "s", weighedLine = "${volume.first} ${volume.second}",
+        rows = engineRecap?.records?.map { ShareCard.Row(it.name, it.value) } ?: prSets.map { (ex, set) -> ShareCard.Row(ex.name, "${set.loadText} lb × ${set.reps}") },
+    )
+    fun recordCard(name: String, value: String, detail: String) =
+        ShareCard(kicker = kicker, title = name, line = "New personal record", weighedLine = detail, big = value)
+    sharing?.let { ShareCardSheet(it) { sharing = null } }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -109,20 +125,7 @@ fun WorkoutRecapScreen(
                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close))
                 }
                 IconButton(
-                    onClick = {
-                        val shareText = buildString {
-                            appendLine(uiState.workoutTitle + if (uiState.hasProgram) " · ${uiState.activeProgram.name}" else "")
-                            appendLine("%02d:%02d · ${recap.loggedSets}/${recap.totalSets} sets · ${volume.first} ${volume.second}".format(mins, secs))
-                            appendLine("PRs today: $prCount · All-time PRs: ${uiState.allTimePrCount}")
-                            appendLine(driftLabel)
-                        }
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "${uiState.workoutTitle} recap")
-                            putExtra(Intent.EXTRA_TEXT, shareText.trim())
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share workout recap"))
-                    },
+                    onClick = { sharing = workoutCard() },
                     modifier = Modifier.testTag("recap_share_button"),
                 ) {
                     Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.cd_share))
@@ -227,9 +230,6 @@ fun WorkoutRecapScreen(
                 }
 
                 item {
-                    val prSets = uiState.workoutExercises.flatMap { ex ->
-                        ex.sets.filter { it.isLogged && it.isPr }.map { ex to it }
-                    }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Personal records", style = MaterialTheme.typography.titleMedium)
@@ -238,7 +238,8 @@ fun WorkoutRecapScreen(
                         if (engineRecap != null && engineRecap.records.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 engineRecap.records.forEachIndexed { idx, r ->
-                                    RecapPrRow(name = r.name, sub = r.detail, value = r.value, delta = r.up, shape = groupedCardShape(idx, engineRecap.records.size, outer = 22.dp, inner = 6.dp))
+                                    RecapPrRow(name = r.name, sub = r.detail, value = r.value, delta = r.up, shape = groupedCardShape(idx, engineRecap.records.size, outer = 22.dp, inner = 6.dp),
+                                        onShare = { sharing = recordCard(r.name, r.value, r.detail) })
                                 }
                             }
                         } else if (engineRecap != null || prSets.isEmpty()) {
@@ -270,6 +271,7 @@ fun WorkoutRecapScreen(
                                         delta = prLabel,
                                         badgeShape = prBadgeShape,
                                         shape = groupedCardShape(idx, prSets.size, outer = 22.dp, inner = 6.dp),
+                                        onShare = { sharing = recordCard(ex.name, "${set.loadText} lb", "${set.loadText} lb × ${set.reps}") },
                                     )
                                 }
                             }
@@ -392,6 +394,8 @@ private fun RecapPrRow(
     delta: String,
     badgeShape: ExpressiveBadgeShape = ExpressiveBadgeShape.SoftBurst,
     shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.large,
+    /** Shares this record as a picture. */
+    onShare: (() -> Unit)? = null,
 ) {
     val extended = LocalPursuitColors.current
     Surface(
@@ -424,6 +428,9 @@ private fun RecapPrRow(
             Column(horizontalAlignment = Alignment.End) {
                 AnimatedStatText(value, style = MonoStatMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(delta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (onShare != null) IconButton(onClick = onShare, modifier = Modifier.testTag("recap_share_record")) {
+                Icon(Icons.Filled.Share, contentDescription = "Share $name record", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -102,6 +102,7 @@ fun ExercisesScreen(
     strength: StrengthView?,
     warmups: WarmupLookup,
     liftInfo: LiftInfoLookup,
+    extras: LiftExtrasHost? = null,
     onSearchChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSelectCategory: (ExerciseCategory) -> Unit,
@@ -204,6 +205,7 @@ fun ExercisesScreen(
                                     trainingPrefs = uiState.trainingPrefs,
                                     activeGym = uiState.activeGym,
                                     history = uiState.workoutHistory,
+                                    extras = extras,
                                     onSwapLift = { onSwapLift(detailExercise) },
                                 )
                             }
@@ -560,6 +562,8 @@ fun ExerciseDetailContent(
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
     history: List<CompletedWorkout> = emptyList(),
+    /** The lift's goal and machines, for a lift the engine knows. */
+    extras: LiftExtrasHost? = null,
     onSwapLift: (() -> Unit)? = null,
 ) {
     val extended = LocalPursuitColors.current
@@ -666,6 +670,11 @@ fun ExerciseDetailContent(
                 }
 
                 LiftLevelCard(strength = strength, exercise = exercise, prefs = trainingPrefs)
+
+                if (extras != null) {
+                    LiftGoalCard(exercise, extras, history.size)
+                    LiftMachinesCard(exercise, extras, history.size)
+                }
 
                 // Quick Overview metrics
                 Row(

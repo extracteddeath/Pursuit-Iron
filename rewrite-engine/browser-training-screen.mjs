@@ -300,7 +300,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,ownLiftEdit,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -334,6 +334,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'remove_planned_deload',catalog:EXERCISES,deload:structuredClone(deload)};
             }else if(kind==='configure_phase_strategy'){
                 request={...request,operation:'configure_phase_strategy',asOf:clock().wallMs,phaseStrategy:structuredClone(phaseStrategy)};
+            }else if(kind==='edit_own_lifts'){
+                request={...request,operation:'edit_own_lifts',ownLiftEdit:structuredClone(ownLiftEdit)};
             }else if(kind==='rename_program'){
                 request={...request,operation:'rename_program',programName};
             }else if(kind==='configure_workout_reviews'){

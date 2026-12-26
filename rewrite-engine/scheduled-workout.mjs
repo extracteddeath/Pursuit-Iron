@@ -37,6 +37,7 @@ import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {sessionWithOwnLifts} from './own-lifts.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,createStrictFinishedPerformanceReader,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -854,6 +855,8 @@ function startWorkout(workspace,request,shadow){
     const week=plan.weeks.find(w=>w.id===today.next.weekId);
     let session=week?.sessions.find(s=>s.dayId===today.next.dayId),sessionSubstitution=null;
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    // The lifter's own lifts for this day join it here (own-lifts.mjs).
+    session=sessionWithOwnLifts(plan,week,session,EXERCISES);
     if(request.sessionSubstitution!==undefined){
         if(shadow||request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined)
             return fail('SESSION_SUBSTITUTION_CONFLICT');

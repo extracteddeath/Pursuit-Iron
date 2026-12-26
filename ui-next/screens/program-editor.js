@@ -29,6 +29,8 @@ import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs
 import {EQUIP_LABEL} from './builder-equipment.js';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {ownLiftRow} from '../../rewrite-engine/own-lifts.mjs';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
 import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff,programScenarioSteps,exactProgramScenario} from '../models/program-editor-draft.mjs';
@@ -350,9 +352,14 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite})
                     title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:28,color:'var(--osv)'}},pl??String(i+1)),exerciseName(screen,e.exerciseId)),
                     sub:c.sets+' × '+range(c.reps)+' · RIR '+c.rir+' · '+fmt(c.rest)+(pl?' · paired':''),
                     trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
+            (plan.ownLifts??[]).some(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek)&&h(Grp,{label:'Added by you'},(plan.ownLifts??[]).filter(l=>l.dayId===day.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>
+                h(Li,{key:l.slotId,'data-own-lift':l.slotId,role:'button',tabIndex:0,onClick:()=>{if(!busy&&!draft.length)setSheet({kind:'own'});},title:exerciseName(screen,l.exerciseId),
+                    sub:(r=>r?r.sets+' × '+range(r.prescription.reps)+' · RIR '+r.prescription.rir+' · '+fmt(r.prescription.restSeconds):l.sets+' sets')(ownLiftRow(plan,week,l,EXERCISES))+' · added by you, last in the workout',
+                    trail:h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours')}))),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
             h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
-                h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'topo'}),'data-topo':''},'Add, move or remove')),
+                h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'topo'}),'data-topo':''},'Add, move or remove'),
+                h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'own'}),'data-own-lifts':''},'Add your own lift')),
             draft.length>0&&h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'Save or discard your edits before adding, moving or removing exercises.'),
             draft.length>0&&h(Note,{title:draft.length+' unsaved '+(draft.length===1?'change':'changes')},draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId},describe(d,block,screen,false,tight(d)))))),
         h(Footer,null,h('div',{style:{display:'flex',gap:8}},
@@ -367,6 +374,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh,onRewrite})
             onReplace:()=>{if(draft.length||busy){setErr('Save or discard your prescription draft before replacing exercises.');setOpen(null);return;}setOpen(null);setSheet({kind:'replace',e:openE});},
             onAuto:()=>{setOpen(null);const q={weekId:week.id,dayId:day.dayId,slotId:openE.slotId};void structural(exerciseName(screen,openE.exerciseId)+' back to automatic',
                 {kind:'reset_program_prescription',prescriptionReset:q},diff=>diff.length===1&&exactProgramResetDiff(diff[0],q,openE));}}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session,screen,dayId:day.dayId,dayName:dayLabel(week,day.dayId),onClose:()=>setSheet(null),
+            onSaved:async label=>{setSheet(null);setSnack(label);await onRefresh?.();}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:()=>setSheet(null),
             onApply:(label,edit)=>{setSheet(null);void structural(label,{kind:'edit_program_topology',topologyEdit:edit});}}),
         sheet?.kind==='replace'&&h(ReplaceSheet,{session,screen,week,day,e:sheet.e,onClose:()=>setSheet(null),
@@ -557,6 +566,54 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
                 h(Button,{kind:'filled',full:true,disabled:!sets,'data-topo-do-add':'',
                     onClick:()=>onApply(exerciseName(screen,sets.exerciseId)+' added to '+dname(add.dayId),{action:'add',blockId:week.blockId,dayId:add.dayId,exerciseId:sets.exerciseId,sets:sets.n,slotId:sets.slotId})},
                     sets?'Add '+exerciseName(screen,sets.exerciseId)+' · '+sets.n+' sets':'Pick an exercise'))));
+}
+
+// Your own lifts (rewrite-engine/own-lifts.mjs): lifts added to a day by hand,
+// such as neck work, kept beside the engine's weeks. They join that day's
+// workout from the next week not yet done, keep through Refresh, Optimize and
+// Restart, and are never refused for length: the sheet shows how long the day
+// becomes against the session length, and the lifter decides.
+const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
+    OWN_LIFT_EXERCISE_NOT_ALLOWED:'Lifts loaded by bodyweight can\'t be added this way yet.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
+    OWN_LIFT_LIMIT_REACHED:'A program can have up to 12 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
+function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
+    const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
+    const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+    useEffect(()=>{let live=true;(async()=>{const [a,b]=await Promise.all([ownLiftsOf(session),ownLiftOptionsOf(session,{dayId})]);if(live){setOwn(a);setOpts(b);}})();return ()=>{live=false;};},[]);
+    useEffect(()=>{if(!pick){setRv(null);return;}let live=true;setRv(null);
+        (async()=>{const r=await reviewOwnLiftOf(session,{action:'add',dayId,exerciseId:pick,sets});if(live)setRv(r);})();return ()=>{live=false;};},[pick,sets]);
+    const lifts=own?.days?.find(d=>d.dayId===dayId)?.lifts??[];
+    const rows=(opts?.options??[]).filter(o=>o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
+    const save=async(edit,label)=>{setBusy(true);setErr('');const r=await saveOwnLiftOf(session,edit);setBusy(false);
+        if(r.status==='own_lift_saved')onSaved(label);else setErr(ownWhy[r.reason]??'Not saved: '+String(r.reason??'').toLowerCase().replace(/_/g,' ')+'.');};
+    const weeks=rv?.status==='own_lift_review'?rv.weeks:[];
+    const over=weeks.filter(w=>w.limitMinutes!==null&&w.afterMinutes>w.limitMinutes);
+    const span=ws=>ws.length?(ws[0].absoluteWeek===ws.at(-1).absoluteWeek?'week '+ws[0].absoluteWeek:'weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek):'';
+    const first=weeks[0];
+    return h(Sheet,{title:'Your own lifts · '+dayName,onClose},
+        !own||!opts?h('p',{style:{color:'var(--osv)'}},'Reading this program…'):h(Fragment,null,
+            h('div',{style:{fontSize:13,color:'var(--osv)'}},'Lifts you add join this day\'s workout from the next week not yet done, after the program\'s lifts. They keep through Refresh, Optimize and Restart. A deload week takes half the sets.'),
+            err&&h(Note,{tone:'ec'},err),
+            lifts.length>0&&h(Grp,{label:'Added to this day'},lifts.map(l=>h(Li,{key:l.slotId,'data-own-row':l.slotId,title:l.name,
+                sub:l.next?l.next.sets+' × '+range(l.next.reps)+' · RIR '+l.next.rir+' · '+fmt(l.next.restSeconds)+' rest':l.sets+' sets',
+                trail:h(OutlineButton,{disabled:busy||!own.editable,onClick:()=>void save({action:'remove',slotId:l.slotId},l.name+' removed'),'data-own-remove':l.slotId},'Remove')}))),
+            !own.editable?h(Note,null,'Lifts can be added when no workout is in progress and the program has weeks left.'):h(Fragment,null,
+                h(Overline,null,'Add a lift'),
+                h('label',{style:{display:'grid',gap:6}},'Search · '+rows.length+(rows.length===40?'+':''),
+                    h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
+                        style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
+                h(Grp,{label:'Lifts your gym has'},rows.map(o=>h(Li,{key:o.exerciseId,role:'button',tabIndex:0,'data-own-cand':o.exerciseId,title:o.name,
+                    sub:o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')||null,onClick:()=>setPick(o.exerciseId),
+                    trail:pick===o.exerciseId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
+                pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
+                pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),
+                rv?.status==='own_lift_refused'&&h(Note,{tone:'ec'},ownWhy[rv.reason]??'Can\'t add it: '+String(rv.reason??'').toLowerCase().replace(/_/g,' ')+'.'),
+                first&&h('div',{'data-own-length':'',style:{fontSize:13,color:over.length?'var(--e)':'var(--osv)'}},
+                    dayName+' goes from about '+first.beforeMinutes+' to '+first.afterMinutes+' min'+(first.limitMinutes!==null?' (session length '+first.limitMinutes+' min)':'')+' in week '+first.absoluteWeek+'.'+
+                    (over.length?' It runs past your session length in '+span(over)+'. You can still add it.':'')),
+                h(Button,{kind:'filled',full:true,disabled:busy||rv?.status!=='own_lift_review','data-own-add':'',
+                    onClick:()=>void save({action:'add',dayId,exerciseId:pick,sets},rv.name+' added to '+dayName)},
+                    rv?.status==='own_lift_review'?'Add '+rv.name+' · '+sets+(sets===1?' set':' sets'):'Pick a lift'))));
 }
 
 const groupWeeks=list=>{const m=new Map();for(const x of list)m.set(x.why,[...(m.get(x.why)??[]),x.w]);return [...m].map(([y,ws])=>[ws.join(', '),y]);};

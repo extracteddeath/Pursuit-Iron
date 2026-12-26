@@ -73,3 +73,26 @@ test('swap, drag and new targets each change the rest of the block, with one Und
     assert.equal(lift(await call('programEditor',{weekId:weeks.at(-1).id}),day.dayId,movable[0].slotId).exerciseId,o.options[0].exerciseId);
     await undo(r);
 });
+
+test('an Auto Coach program takes a change over its whole block as one save too',{timeout:120000},async()=>{
+    const {construction,preferences,accept}=await import('./volume-experiment-pilot.mjs');
+    const {reviewPlanOperation,fingerprint}=await import('./plan-operations.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {programEditorOf,setProgramTargets}=await import('./program-editor-host.mjs');
+    const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    let w=(await accept(empty,await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'coach',
+        preferences,construction:construction('editor',2),calendar:{},recordConstructionRecipe:true,configuration:continuousPreset('auto_coach').configuration}))).workspace,n=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>q.revision===w.revision&&q.fingerprint===await fingerprint(w)&&(w=structuredClone(next),true)};
+    const s=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>'2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'coach',elapsedMs:0}),newId:()=>'e-'+(++n)});
+    const v=await programEditorOf(s),day=v.days[0],row=day.rows[0],before=structuredClone(w.plans[0]);
+    const r=await setProgramTargets(s,{weekId:v.weekId,dayId:day.dayId,slotId:row.slotId,rir:row.rir+1,restSeconds:row.restSeconds+15});
+    assert.equal(r.status,'program_changed',r.why);assert.deepEqual(r.weeks,[1,2]);assert.deepEqual(r.kept,[]);
+    assert.ok(w.plans[0].continuous&&w.plans[0].revision===before.revision+1);
+    // The program's own fall in RIR from week to week stays; each week moves by one.
+    for(const [i,x] of w.plans[0].weeks.entries()){const p=x.sessions[0].exercises[0].prescription,q=before.weeks[i].sessions[0].exercises[0].prescription;
+        assert.deepEqual([p.rir,p.restSeconds],[q.rir+1,row.restSeconds+15]);}
+    const c=await s.read();assert.equal((await s.undoPlanSettings({workspaceRevision:c.workspaceRevision,accepted:true,operationId:r.operationId})).status,'transaction_undone');
+    assert.deepEqual(w.plans[0].weeks,before.weeks);
+});

@@ -33,6 +33,7 @@ import iron.shared.previewWorkout
 import iron.shared.recordWorkout
 import iron.shared.registerHostGym
 import iron.shared.reconstructPlan
+import iron.shared.reviewPlanChange
 import iron.shared.selectPlan
 import iron.shared.undoPlanChange
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
@@ -143,7 +144,6 @@ import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ProgramCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgramDayDraft
-import io.github.extracteddeath.pursuitiron.model.ProgramExerciseDiff
 import io.github.extracteddeath.pursuitiron.model.ProgramMode
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
@@ -185,8 +185,6 @@ data class SnackbarNotice(
 )
 
 enum class SwapperMode {
-    ReplaceInEditor,
-    AddToEditorDay,
     SwapInLogger,
     AddToLogger,
     /** Before the workout starts, for that workout only. */
@@ -195,7 +193,8 @@ enum class SwapperMode {
 
 @Serializable
 data class SwapperSheetState(
-    val mode: SwapperMode,
+    // A sheet saved by an older build in a mode that is gone reads back as a logger swap, and restore closes it anyway.
+    val mode: SwapperMode = SwapperMode.SwapInLogger,
     val sourceExerciseId: String? = null,
     val sourceExerciseName: String? = null,
     val editorExerciseId: String? = null,
@@ -394,23 +393,6 @@ data class PursuitUiState(
     val rollingBodyweightAvg: Float
         get() = if (bodyweightHistory.isEmpty()) bodyweightLbs.toFloat()
         else bodyweightHistory.takeLast(7).map { it.weightLbs }.average().toFloat()
-
-    val programEditsDiff: List<ProgramExerciseDiff>
-        get() = buildList {
-            val baseDays = activeProgram.dayDrafts
-            programDayDrafts.forEach { day ->
-                val baseDay = baseDays.find { it.id == day.id }
-                day.exercises.forEach { ex ->
-                    val baseEx = baseDay?.exercises?.find { it.id == ex.id }
-                    if (ex.isEdited && baseEx != null) {
-                        val before = "${baseEx.sets}×${baseEx.repsLow}–${baseEx.repsHigh} · RIR ${baseEx.rir} · ${formatRestDuration(baseEx.restSeconds)}"
-                        val after = "${ex.sets}×${ex.repsLow}–${ex.repsHigh} · RIR ${ex.rir} · ${formatRestDuration(ex.restSeconds)}"
-                        val label = if (baseEx.progression != ex.progression) "$after · ${ex.progression.title}" else after
-                        add(ProgramExerciseDiff(ex.id, day.name, ex.name, before, label))
-                    }
-                }
-            }
-        }
 
     val liveSessionMetrics: LiveSessionMetrics
         get() = WorkoutFocusEngine.computeLiveSessionMetrics(
@@ -1230,8 +1212,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 if (owed == null) { engine.selectPlan(linked!!); return@runCatching }
                 var plan = _uiState.value.enginePlans[owed.sourceProgramId]
                 var undo: String? = null
+                // A refresh the lifter just reviewed applies exactly that review, as on the web.
+                val reviewed = reviewedRefresh?.takeIf { it.first == programId && owed.operations == listOf("refresh") }?.second
+                reviewedRefresh = null
                 if (plan != null) for (op in owed.operations) {
-                    val r = engine.reconstructPlan(plan!!, op)
+                    val r = engine.reconstructPlan(plan!!, op, reviewed)
+                    if (r.reason == "PLAN_CHANGED_SINCE_REVIEW") { postNotice("This program changed since you looked, so the engine didn't refresh it. Open Refresh again"); break }
                     if (r.reason != null) { postNotice("The engine couldn't $op this program (${r.reason})"); break }
                     if (r.changed && r.planId != null) { plan = r.planId; undo = r.operationId }
                 }
@@ -1250,10 +1236,53 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * What Refresh would change for programId, from the engine, before it is
+     * applied, as the web's Update the program screen shows it.
+     */
+    sealed interface RefreshReview {
+        data object Checking : RefreshReview
+        data class Ready(val rows: List<Pair<String, String>>, val fingerprint: String?) : RefreshReview
+        data object Unchanged : RefreshReview
+        data class Refused(val reason: String) : RefreshReview
+        /** The engine doesn't hold the program yet, so the change waits until it does. */
+        data object NotInEngine : RefreshReview
+    }
+    private val _refreshReview = MutableStateFlow<Pair<String, RefreshReview>?>(null)
+    val refreshReview: StateFlow<Pair<String, RefreshReview>?> = _refreshReview.asStateFlow()
+    // The engine review Apply may use: only one of the active program, which the engine keeps selected.
+    private var reviewedRefresh: Pair<String, String>? = null
+
+    fun reviewRefresh(programId: String?) {
+        reviewedRefresh = null
+        if (programId == null) { _refreshReview.value = null; return }
+        val s = _uiState.value
+        val plan = s.enginePlans[programId]
+        if (plan == null || programId in s.enginePending) { _refreshReview.value = programId to RefreshReview.NotInEngine; return }
+        _refreshReview.value = programId to RefreshReview.Checking
+        viewModelScope.launch(Dispatchers.Default) {
+            val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+            val r = runCatching { engine.reviewPlanChange(plan, "refresh") }.getOrNull()
+            val active = _uiState.value.let { it.enginePlans[it.activeProgramId] }
+            // Reviewing selects that plan in the engine; give the engine back the one being trained.
+            if (active != null && active != plan) runCatching { engine.selectPlan(active) }
+            val shown = when {
+                r == null -> RefreshReview.Refused("the engine couldn't review it right now")
+                r.unchanged -> RefreshReview.Unchanged
+                r.refused != null -> RefreshReview.Refused(r.refused.orEmpty().lowercase().replace('_', ' '))
+                else -> RefreshReview.Ready(r.rows, r.fingerprint)
+            }
+            val print = r?.fingerprint
+            if (shown is RefreshReview.Ready && active == plan && print != null) reviewedRefresh = programId to print
+            _refreshReview.update { if (it?.first == programId) programId to shown else it }
+        }
+    }
+
     fun applyProgramRefresh(programId: String) {
         if (programLocked()) return
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
+        _refreshReview.value = null
         _uiState.update { replaceProgram(it, ProgramOperations.refreshed(program)) }
         lastEngineChange = null
         queueEngineOp(programId, programId, "refresh")
@@ -2332,62 +2361,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prevDrafts = _uiState.value.programDayDrafts
         val prevWorkout = _uiState.value.workoutExercises
         when (st.mode) {
-            SwapperMode.ReplaceInEditor -> {
-                val targetId = st.editorExerciseId ?: return
-                _uiState.update { s ->
-                    s.copy(
-                        swapperState = null,
-                        programDirty = true,
-                        programDayDrafts = s.programDayDrafts.map { day ->
-                            if (day.id != s.selectedEditorDayId) day
-                            else day.copy(
-                                exercises = day.exercises.map { ex ->
-                                    if (ex.id != targetId) ex
-                                    else ex.copy(
-                                        name = catalog.name,
-                                        catalogId = catalog.id,
-                                        isEdited = true,
-                                    )
-                                },
-                            )
-                        },
-                    )
-                }
-                postNotice("Swapped to ${catalog.name}", "Undo") {
-                    _uiState.update { it.copy(programDayDrafts = prevDrafts) }
-                }
-            }
-            SwapperMode.AddToEditorDay -> {
-                val newId = "ex_${System.currentTimeMillis()}"
-                val newDraft = io.github.extracteddeath.pursuitiron.model.ProgramExerciseDraft(
-                    id = newId,
-                    name = catalog.name,
-                    sets = catalog.defaultSets,
-                    repsLow = catalog.defaultRepsLow,
-                    repsHigh = catalog.defaultRepsHigh,
-                    rir = catalog.defaultRirLow,
-                    rirLow = catalog.defaultRirLow,
-                    rirHigh = catalog.defaultRirHigh,
-                    restSeconds = catalog.defaultRestSec,
-                    progression = ProgressionMethod.DoubleProgression,
-                    isEdited = true,
-                    catalogId = catalog.id,
-                )
-                _uiState.update { s ->
-                    s.copy(
-                        swapperState = null,
-                        programDirty = true,
-                        expandedEditorExerciseId = newId,
-                        programDayDrafts = s.programDayDrafts.map { day ->
-                            if (day.id != s.selectedEditorDayId) day
-                            else day.copy(exercises = day.exercises + newDraft)
-                        },
-                    )
-                }
-                postNotice("Added ${catalog.name} (${newDraft.prescriptionLabel})", "Undo") {
-                    _uiState.update { it.copy(programDayDrafts = prevDrafts) }
-                }
-            }
             SwapperMode.SwapInLogger -> {
                 val oldName = _uiState.value.workoutExercises.find { it.id == st.workoutExerciseId }?.name ?: _uiState.value.activeExercise.name
                 val planned = _uiState.value.engineWorkoutPlanId != null && _swapChoices.value != null

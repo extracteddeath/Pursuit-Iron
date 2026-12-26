@@ -530,14 +530,6 @@ data class WeeklyVolumePoint(
     val actualSets: Int,
 )
 
-data class ProgramExerciseDiff(
-    val id: String,
-    val dayName: String,
-    val exerciseName: String,
-    val beforeSummary: String,
-    val afterSummary: String,
-)
-
 data class SessionRecapSummary(
     val loggedSets: Int,
     val totalSets: Int,

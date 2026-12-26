@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.RefreshReview
 import androidx.compose.foundation.verticalScroll
 
 import androidx.compose.foundation.rememberScrollState
@@ -396,6 +397,9 @@ fun ProgramSwitcherSheet(
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit,
     onRefresh: (String) -> Unit = {},
+    /** The engine's review of Refresh for a program, asked for with [onReviewRefresh] (null closes it). */
+    refreshReview: Pair<String, RefreshReview>? = null,
+    onReviewRefresh: (String?) -> Unit = {},
     onRestart: (String) -> Unit = {},
     onDuplicate: (String) -> Unit = {},
 ) {
@@ -415,7 +419,12 @@ fun ProgramSwitcherSheet(
     }
     previewId?.let { id ->
         uiState.savedPrograms.find { it.id == id }?.let { program ->
-            RefreshPreviewDialog(program = program, onApply = { previewId = null; onRefresh(id) }, onDismiss = { previewId = null })
+            RefreshPreviewDialog(
+                program = program,
+                review = refreshReview?.takeIf { it.first == id }?.second,
+                onApply = { previewId = null; onRefresh(id) },
+                onDismiss = { previewId = null; onReviewRefresh(null) },
+            )
         }
     }
     confirmRestartId?.let { id ->
@@ -542,7 +551,7 @@ fun ProgramSwitcherSheet(
                                             Text(" Change anything", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
-                                    FilledTonalButton(onClick = { previewId = prog.id }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
+                                    FilledTonalButton(onClick = { previewId = prog.id; onReviewRefresh(prog.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
                                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(" Refresh", style = MaterialTheme.typography.labelMedium)
                                     }
@@ -593,9 +602,14 @@ fun ProgramSwitcherSheet(
     }
 }
 
-/** Says what Refresh does before the engine does it; Undo follows. */
+/** The engine's review of Refresh, as the web's Update the program screen shows it; Undo follows Apply. */
 @Composable
-private fun RefreshPreviewDialog(program: TrainingProgram, onApply: () -> Unit, onDismiss: () -> Unit) {
+private fun RefreshPreviewDialog(
+    program: TrainingProgram,
+    review: RefreshReview?,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Refresh ${program.name}?") },
@@ -604,16 +618,33 @@ private fun RefreshPreviewDialog(program: TrainingProgram, onApply: () -> Unit, 
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    "The engine rebuilds the weeks still to come from this program's settings with its current logic. Your place in the cycle and your workout history stay, and you can undo it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                when (review) {
+                    null, RefreshReview.Checking -> Text("Asking the engine what Refresh would change…", style = MaterialTheme.typography.bodyMedium)
+                    RefreshReview.Unchanged -> Text("No changes needed. Refresh found nothing to change.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("refresh_no_changes"))
+                    is RefreshReview.Refused -> Text("Can't refresh this program · ${review.reason}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    RefreshReview.NotInEngine -> Text(
+                        "The engine is still setting this program up, so it can't show what Refresh changes yet. Refresh then runs once the engine has it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    is RefreshReview.Ready -> {
+                        Text("FUTURE WEEKS · CURRENT ENGINE RULES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        (review.rows + ("Kept" to "everything you logged")).forEach { (label, value) ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().testTag("refresh_row")) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(value, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        Text("Undo puts the program back as it was.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onApply, modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
+            val ready = review is RefreshReview.Ready || review == RefreshReview.NotInEngine
+            if (ready) TextButton(onClick = onApply, modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
+            else TextButton(onClick = onDismiss) { Text("Close") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (review is RefreshReview.Ready || review == RefreshReview.NotInEngine) TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

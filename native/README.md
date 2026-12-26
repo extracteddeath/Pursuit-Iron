@@ -61,6 +61,8 @@ unsigned. Nothing here publishes.
   (`model/TodaySnapshot.kt`), so they plan nothing themselves; and both are turned on in Settings.
 - Effort shows as RIR or RPE (`model/EffortScale.kt`); it is always saved and sent to the engine
   as reps in reserve.
+- A lift's notes (`ui/screens/LiftNotesSheet.kt`) and the muscle map on Progress › Volume
+  (`ui/screens/MuscleMapCard.kt`) are the engine's, with the same words and body as the web.
 - Plan and the weekly set cards on Progress, Coach, Coach review and the workout
   recap read the engine's weeks (`planWeeks`, `engine/EngineWeeks.kt`). A program
   the engine didn't build shows no volume there, not sample numbers.

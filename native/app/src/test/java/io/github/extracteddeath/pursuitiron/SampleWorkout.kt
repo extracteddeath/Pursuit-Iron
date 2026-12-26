@@ -18,7 +18,6 @@ object SampleWorkout {
             coachingCue = "Top set 245 × 6–8 at 2 RIR, then back-offs at -10%.",
             setSummary = "4 × 6–8",
             usesBarbell = true,
-            pinnedSetup = PinnedSetup(rack = "4", safeties = "9", note = "Belt from the top set."),
             amplifier = AmplifierState(
                 type = AmplifierType.DropSet,
                 status = AmplifierStatus.Unavailable,
@@ -52,7 +51,6 @@ object SampleWorkout {
             coachingCue = "Hit 12 reps on every set and load steps up 5 lb.",
             setSummary = "3 × 8–12",
             usesBarbell = false,
-            pinnedSetup = PinnedSetup(bench = "30°", note = "Feet on the cross-bar."),
             primaryMuscles = listOf("Upper back", "Lats"),
             secondaryMuscles = listOf("Biceps", "Rear delts"),
             techniqueCues = listOf(
@@ -93,7 +91,6 @@ object SampleWorkout {
             coachingCue = "Build reps at 70 lb with a 2s bottom pause.",
             setSummary = "3 × 8–12",
             usesBarbell = false,
-            pinnedSetup = PinnedSetup(bench = "30°", note = "Tuck elbows ~45 degrees."),
             primaryMuscles = listOf("Upper chest", "Front delts"),
             secondaryMuscles = listOf("Triceps"),
             techniqueCues = listOf(
@@ -118,7 +115,6 @@ object SampleWorkout {
             coachingCue = "Shave thighs; reverse just below the kneecap.",
             setSummary = "3 × 8",
             usesBarbell = true,
-            pinnedSetup = PinnedSetup(rack = "2", note = "Straps on set 2+."),
             primaryMuscles = listOf("Hamstrings", "Glutes"),
             secondaryMuscles = listOf("Lower back", "Forearms"),
             techniqueCues = listOf(
@@ -144,7 +140,6 @@ object SampleWorkout {
             coachingCue = "Set 3 activates; mini-sets follow at the same load.",
             setSummary = "3 × 12–20",
             usesBarbell = false,
-            pinnedSetup = PinnedSetup(pulley = "lowest", note = "Stand side-on; cable runs behind."),
             supersetBadge = "A1",
             supersetNote = "Superset A with Reverse Wrist Curl · 20s between",
             amplifier = null,

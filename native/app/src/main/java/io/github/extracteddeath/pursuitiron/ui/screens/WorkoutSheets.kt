@@ -70,7 +70,6 @@ import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.GymProfile
-import io.github.extracteddeath.pursuitiron.model.PinnedSetup
 import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.SetTypeGroup
@@ -219,95 +218,6 @@ fun LevelRemainingSetsSheet(
                     .testTag("level_sets_apply_button"),
             ) {
                 Text("Level sets", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PinnedSetupSheet(
-    exerciseName: String,
-    setup: PinnedSetup,
-    onSave: (String?, String?, String?, String?, String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var rack by remember { mutableStateOf(setup.rack ?: "4") }
-    var safeties by remember { mutableStateOf(setup.safeties ?: "9") }
-    var note by remember { mutableStateOf(setup.note) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text("Pinned for $exerciseName", style = MaterialTheme.typography.headlineMedium)
-                    Text("Setup and a note", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close))
-                }
-            }
-
-            OutlinedTextField(
-                value = rack,
-                onValueChange = { rack = it },
-                label = { Text("Rack / Seat") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = safeties,
-                onValueChange = { safeties = it },
-                label = { Text("Safeties / Pin") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Note") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Text(
-                text = "Pinned items show above the sets every time you start $exerciseName, at every gym.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Button(
-                onClick = {
-                    onSave(
-                        rack.ifBlank { null },
-                        safeties.ifBlank { null },
-                        setup.bench,
-                        setup.pulley,
-                        note,
-                    )
-                },
-                shape = RoundedCornerShape(50),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("pinned_setup_done_button"),
-            ) {
-                Text("Done", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

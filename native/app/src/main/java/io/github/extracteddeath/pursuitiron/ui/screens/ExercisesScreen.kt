@@ -555,6 +555,8 @@ fun ExerciseDetailContent(
     strength: StrengthView? = null,
     warmups: WarmupLookup,
     liftInfo: LiftInfoLookup,
+    /** The lift's own notes that show now. */
+    notes: List<String> = emptyList(),
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
     history: List<CompletedWorkout> = emptyList(),
@@ -925,7 +927,7 @@ fun ExerciseDetailContent(
                     }
                 }
 
-                if (exercise.pinnedSetup.chips.isNotEmpty() || exercise.pinnedSetup.note.isNotBlank()) {
+                if (notes.isNotEmpty()) {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = extended.amberContainer,
@@ -934,11 +936,9 @@ fun ExerciseDetailContent(
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Filled.PushPin, contentDescription = null, tint = extended.onAmberContainer, modifier = Modifier.size(16.dp))
-                                Text("Pinned setup", style = MaterialTheme.typography.titleSmall, color = extended.onAmberContainer)
+                                Text("Your notes", style = MaterialTheme.typography.titleSmall, color = extended.onAmberContainer)
                             }
-                            if (exercise.pinnedSetup.note.isNotBlank()) {
-                                Text(exercise.pinnedSetup.note, style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
-                            }
+                            notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer) }
                         }
                     }
                 }

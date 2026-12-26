@@ -138,7 +138,7 @@ import io.github.extracteddeath.pursuitiron.ui.screens.InjuryJournalScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.LevelRemainingSetsSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.LogBodyweightSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.OnboardingScreen
-import io.github.extracteddeath.pursuitiron.ui.screens.PinnedSetupSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.LiftNotesSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
@@ -397,7 +397,9 @@ fun PursuitIronRoot(
                         onToggleAmplifierStages = viewModel::toggleAmplifierStagesExpanded,
                         onAddSet = { viewModel.openAddSetSheet(true) },
                         onOpenLevelSheet = { viewModel.openLevelSheet(true) },
-                        onOpenPinnedSetup = { viewModel.openPinnedSetupSheet(true) },
+                        noteText = viewModel.liftNotes.collectAsStateWithLifecycle().value?.takeIf { it.first == uiState.activeExercise.id }
+                            ?.second?.notes?.filter { it.showing }?.joinToString(" · ") { it.text }.orEmpty(),
+                        onOpenNotes = { viewModel.openPinnedSetupSheet(true) },
                         onOpenSetTypeSheet = { viewModel.openSetTypeSheet(it) },
                         onOpenLineup = { viewModel.openLineupSheet(true) },
                         onOpenHurt = { viewModel.openHurtSheet(true) },
@@ -924,6 +926,7 @@ fun PursuitIronRoot(
                             strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                             warmups = viewModel::warmups,
                             liftInfo = viewModel::liftInfo,
+                            notes = viewModel.liftNotes.collectAsStateWithLifecycle().value?.takeIf { it.first == inspectedEx.id }?.second?.notes?.filter { it.showing }?.map { it.text }.orEmpty(),
                             trainingPrefs = uiState.trainingPrefs,
                             history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
@@ -956,12 +959,9 @@ fun PursuitIronRoot(
     }
 
     if (uiState.showPinnedSetupSheet) {
-        PinnedSetupSheet(
-            exerciseName = uiState.activeExercise.name,
-            setup = uiState.activeExercise.pinnedSetup,
-            onSave = viewModel::updatePinnedSetup,
-            onDismiss = { viewModel.openPinnedSetupSheet(false) },
-        )
+        viewModel.liftNotes.collectAsStateWithLifecycle().value?.takeIf { it.first == uiState.activeExercise.id }?.let { (_, notes) ->
+            LiftNotesSheet(uiState.activeExercise.name, notes, viewModel::saveNote, viewModel::deleteNote) { viewModel.openPinnedSetupSheet(false) }
+        }
     }
 
     if (uiState.showAddSetSheet) {
@@ -1187,6 +1187,9 @@ private fun MainTabHost(
                 onRemoveMeasurement = viewModel::removeMeasurement,
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onInspectExercise = { viewModel.openExerciseSheet(it, 1) },
+                muscleMap = viewModel.muscleMap.collectAsStateWithLifecycle().value,
+                onLoadMuscleMap = viewModel::loadMuscleMap,
+                onOpenLift = viewModel::openEngineLift,
                 photos = viewModel.photos.collectAsStateWithLifecycle().value,
                 photoActions = viewModel.photoActions,
             )

@@ -23,7 +23,11 @@ import iron.shared.checkIn
 import iron.shared.createCustomLift
 import iron.shared.customLifts
 import iron.shared.setBlockFocus
+import iron.shared.deleteLiftNote
 import iron.shared.liftInfo
+import iron.shared.liftNotes
+import iron.shared.muscleMap
+import iron.shared.saveLiftNote
 import iron.shared.recap
 import iron.shared.changeProgression
 import iron.shared.progressionOptions
@@ -145,7 +149,6 @@ import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.InjuryEntry
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
-import io.github.extracteddeath.pursuitiron.model.PinnedSetup
 import io.github.extracteddeath.pursuitiron.model.PlanDayItem
 import io.github.extracteddeath.pursuitiron.model.PrEvent
 import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
@@ -1121,6 +1124,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private var snackbarSeq = 0L
     private var undoAction: (() -> Unit)? = null
 
+    // The open lift's own notes, from the engine, by the lift's place in the workout.
+    private val _liftNotes = MutableStateFlow<Pair<String, iron.shared.LiftNotes>?>(null)
+    val liftNotes: StateFlow<Pair<String, iron.shared.LiftNotes>?> = _liftNotes.asStateFlow()
+
     // For followSnapshot, which init starts.
     private val widgetColors = MutableStateFlow<SnapshotColors?>(null)
     private val today = MutableStateFlow(java.time.LocalDate.now())
@@ -1144,6 +1151,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) { followLogger() }
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
         viewModelScope.launch(Dispatchers.Default) { followSnapshot() }
+        viewModelScope.launch(Dispatchers.Default) { followNotes() }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app
@@ -2059,16 +2067,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
         val display = ExerciseCatalog.findByIdOrName(banKey, banKey)?.name ?: banKey
         postNotice("$display can be in new programs again")
-    }
-
-    fun savePinnedSetupNote(key: String, note: String) {
-        val clean = note.trim()
-        _uiState.update { s ->
-            val next = s.pinnedSetupNotes.toMutableMap()
-            if (clean.isEmpty()) next.remove(key) else next[key] = clean
-            s.copy(pinnedSetupNotes = next)
-        }
-        postNotice(if (clean.isEmpty()) "Removed pinned note" else "Pinned note saved")
     }
 
     // Gyms & Plate Inventory
@@ -3405,18 +3403,45 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+
+    /** Reads them when the lift changes, a workout ends or an injury opens or closes: each can start or stop a note. */
+    private suspend fun followNotes() {
+        combine(_uiState.map { s -> (if (s.workoutExercises.isEmpty()) null else s.activeExercise.let { it.id to it.engineLiftId }) to s.injuries.map { it.id to it.isActive } }.distinctUntilChanged(), _engineToday) { key, _ -> key.first }
+            .conflate().collect { lift -> loadNotes(lift) }
+    }
+
+    private suspend fun loadNotes(lift: Pair<String, String>?) {
+        _liftNotes.value = if (lift == null) null else runCatching { engine().liftNotes(lift.second) }.getOrNull()?.let { lift.first to it }
+    }
+
     fun openPinnedSetupSheet(show: Boolean) = _uiState.update { it.copy(showPinnedSetupSheet = show) }
 
-    fun updatePinnedSetup(rack: String?, safeties: String?, bench: String?, pulley: String?, note: String) {
-        _uiState.update { s ->
-            val exId = s.activeExercise.id
-            s.copy(
-                showPinnedSetupSheet = false,
-                workoutExercises = s.workoutExercises.map { ex ->
-                    if (ex.id == exId) ex.copy(pinnedSetup = PinnedSetup(rack, safeties, bench, pulley, note)) else ex
-                },
-            )
+    private fun changeNotes(done: String, change: suspend iron.shared.SharedEngine.(String) -> iron.shared.LiftNotes) {
+        val (row, view) = _liftNotes.value ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { engine().change(view.exerciseId) }
+                .onSuccess { now -> _liftNotes.update { if (it?.first == row) row to now else it }; postNotice(done) }
+                .onFailure { android.util.Log.i("PursuitEngine", "note: ${it.message}"); postNotice("Note not saved") }
         }
+    }
+
+    fun saveNote(id: String?, text: String, lasts: String) = changeNotes(if (id == null) "Note added" else "Note updated") { saveLiftNote(it, id, text, lasts) }
+    fun deleteNote(id: String) = changeNotes("Note deleted") { deleteLiftNote(it, id) }
+
+    // The muscle map, read again each time Progress › Volume opens.
+    private val _muscleMap = MutableStateFlow<iron.shared.MuscleMap?>(null)
+    val muscleMap: StateFlow<iron.shared.MuscleMap?> = _muscleMap.asStateFlow()
+
+    fun loadMuscleMap() {
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { engine().muscleMap() }.onSuccess { _muscleMap.value = it }.onFailure { android.util.Log.i("PursuitEngine", "muscle map: ${it.message}") }
+        }
+    }
+
+    /** A lift's details by the engine's id; one in the workout under way goes by its place there. */
+    fun openEngineLift(id: String) {
+        val ex = _uiState.value.allExercises.let { all -> all.find { it.id == id } ?: all.find { it.engineLiftId == id || it.catalogId == id } }
+        if (ex == null) postNotice("This lift's details aren't on Android yet") else openExerciseSheet(ex.id, 0)
     }
 
     fun toggleTargetWhyExpanded() = _uiState.update { it.copy(targetWhyExpanded = !it.targetWhyExpanded) }

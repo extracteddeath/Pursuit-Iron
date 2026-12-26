@@ -161,23 +161,6 @@ data class SetSuggestion(
     val applied: Boolean = false,
 )
 
-@Serializable
-data class PinnedSetup(
-    val rack: String? = null,
-    val safeties: String? = null,
-    val bench: String? = null,
-    val pulley: String? = null,
-    val note: String = "",
-) {
-    val chips: List<Pair<String, String>>
-        get() = buildList {
-            rack?.let { add("Rack" to it) }
-            safeties?.let { add("Safeties" to it) }
-            bench?.let { add("Bench" to it) }
-            pulley?.let { add("Pulley" to it) }
-        }
-}
-
 enum class RirDrift {
     OnTarget,
     Easier,
@@ -316,7 +299,6 @@ data class WorkoutExercise(
     val barWeightLbs: Int = 45,
     /** Warm-ups the plan issues before this lift; empty when it has none. */
     val warmups: List<WarmupTarget> = emptyList(),
-    val pinnedSetup: PinnedSetup = PinnedSetup(),
     val supersetBadge: String? = null,
     val supersetNote: String? = null,
     val amplifier: AmplifierState? = null,

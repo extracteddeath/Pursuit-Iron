@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -71,6 +72,7 @@ import io.github.extracteddeath.pursuitiron.engine.HandState
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
+import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.HandDraft
 import iron.shared.HandLift
@@ -215,21 +217,19 @@ fun HandProgramScreen(
                     }
                 }
                 if (day.lifts.isNotEmpty()) item {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        day.lifts.forEachIndexed { j, l ->
-                            val paired = if (l.withNext) " · Superset with the next" else if (day.lifts.getOrNull(j - 1)?.withNext == true) " · Superset with the one above" else ""
-                            val bad = problems.any { it.lift == j }
-                            Surface(
-                                onClick = { sheet = HandSheet.Lift(j) }, shape = groupedCardShape(j, day.lifts.size, outer = 24.dp, inner = 6.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("hand_lift_${l.exerciseId}"),
-                            ) {
-                                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Text("${j + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(nameOf(l.exerciseId), style = MaterialTheme.typography.titleSmall)
-                                        Text(if (bad) "Needs a change" else "${l.sets} × ${repsText(l.reps)} · RIR ${l.rir} · ${restText(l.rest)}$paired",
-                                            style = MaterialTheme.typography.bodySmall, color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                    ReorderColumn(items = day.lifts, id = { "${i}_${it.exerciseId}" }, name = { nameOf(it.exerciseId) }, movable = { true }, onMove = { from, to -> onChange { it.moveLift(i, from, to) } }) { j, l, handle ->
+                        val paired = if (l.withNext) " · Superset with the next" else if (day.lifts.getOrNull(j - 1)?.withNext == true) " · Superset with the one above" else ""
+                        val bad = problems.any { it.lift == j }
+                        Surface(
+                            onClick = { sheet = HandSheet.Lift(j) }, shape = groupedCardShape(j, day.lifts.size, outer = 24.dp, inner = 6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("hand_lift_${l.exerciseId}"),
+                        ) {
+                            Row(modifier = Modifier.heightIn(min = 60.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.width(48.dp), contentAlignment = Alignment.Center) { if (handle != null) handle() else Text("${j + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                Column(modifier = Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                    Text(nameOf(l.exerciseId), style = MaterialTheme.typography.titleSmall)
+                                    Text(if (bad) "Needs a change" else "${l.sets} × ${repsText(l.reps)} · RIR ${l.rir} · ${restText(l.rest)}$paired",
+                                        style = MaterialTheme.typography.bodySmall, color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -249,13 +249,12 @@ fun HandProgramScreen(
             onPick = { onSwap(i, open.at, it); sheet = HandSheet.Lift(open.at) }, onClose = { sheet = null })
         is HandSheet.Lift -> day.lifts.getOrNull(open.at)?.let { lift ->
             LiftSheet(
-                lift = lift, info = state.lifts[lift.exerciseId], at = open.at, last = day.lifts.lastIndex,
+                lift = lift, info = state.lifts[lift.exerciseId],
                 next = day.lifts.getOrNull(open.at + 1)?.takeIf {
                     day.lifts.getOrNull(open.at - 1)?.withNext != true && (lift.withNext || state.review.supersets.getOrNull(i)?.getOrNull(open.at) == true)
                 },
                 problems = problems.filter { it.lift == open.at }.map { it.text },
                 onPut = { change -> onChange { it.setLift(i, open.at, change) } },
-                onMove = { to -> onChange { it.moveLift(i, open.at, to) }; sheet = HandSheet.Lift(to) },
                 onSwap = { sheet = HandSheet.Swap(open.at) },
                 onRemove = { sheet = null; onChange { it.removeLift(i, open.at) } },
                 onClose = { sheet = null },
@@ -288,8 +287,8 @@ private fun DayName(label: String, i: Int, days: Int, onChange: ((HandDraft) -> 
 
 @Composable
 private fun LiftSheet(
-    lift: HandLift, info: HandLiftInfo?, at: Int, last: Int, next: HandLift?, problems: List<String>,
-    onPut: ((HandLift) -> HandLift) -> Unit, onMove: (Int) -> Unit, onSwap: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit,
+    lift: HandLift, info: HandLiftInfo?, next: HandLift?, problems: List<String>,
+    onPut: ((HandLift) -> HandLift) -> Unit, onSwap: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit,
 ) {
     val lo = lift.reps.first()
     val hi = lift.reps.last()
@@ -312,8 +311,6 @@ private fun LiftSheet(
         how[lift.method]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (next != null) SwitchRow("Superset with ${nameOf(next.exerciseId)}", "Alternate their sets", lift.withNext, "hand_superset") { on -> onPut { it.copy(withNext = on) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (at > 0) OutlinedButton(onClick = { onMove(at - 1) }, modifier = Modifier.testTag("hand_move_up")) { Text("Move up") }
-            if (at < last) OutlinedButton(onClick = { onMove(at + 1) }, modifier = Modifier.testTag("hand_move_down")) { Text("Move down") }
             OutlinedButton(onClick = onSwap, modifier = Modifier.testTag("hand_swap")) { Text("Swap") }
             OutlinedButton(onClick = onRemove, modifier = Modifier.testTag("hand_remove")) { Text("Remove") }
         }
@@ -369,7 +366,7 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
 }
 
 @Composable
-private fun HandSheetFrame(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun HandSheetFrame(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
@@ -379,14 +376,14 @@ private fun HandSheetFrame(title: String, onClose: () -> Unit, content: @Composa
 }
 
 @Composable
-private fun Notice(color: Color = MaterialTheme.colorScheme.surfaceContainerLow, ink: Color = MaterialTheme.colorScheme.onSurface, content: @Composable ColumnScope.() -> Unit) {
+internal fun Notice(color: Color = MaterialTheme.colorScheme.surfaceContainerLow, ink: Color = MaterialTheme.colorScheme.onSurface, content: @Composable ColumnScope.() -> Unit) {
     Surface(color = color, contentColor = ink, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }
 
 @Composable
-private fun StepRow(label: String, value: String, less: Boolean, more: Boolean, tag: String, onStep: (Int) -> Unit) {
+internal fun StepRow(label: String, value: String, less: Boolean, more: Boolean, tag: String, onStep: (Int) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         IconButton(onClick = { onStep(-1) }, enabled = less, modifier = Modifier.testTag("${tag}_minus")) { Icon(Icons.Filled.Remove, contentDescription = "Less $label") }

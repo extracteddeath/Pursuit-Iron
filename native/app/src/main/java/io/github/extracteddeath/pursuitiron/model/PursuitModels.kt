@@ -30,6 +30,7 @@ enum class ActiveOverlay {
     ProgramBuilder,
     ProgramTemplates,
     HandProgram,
+    ProgramEditor,
     GymsAndEquipment,
     WorkoutHistory,
     Schedule,

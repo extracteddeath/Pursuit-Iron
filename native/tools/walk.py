@@ -1,4 +1,4 @@
-"""Finding, tapping and checking things on the emulator, for device_check.py, feature_check.py and extras_check.py."""
+"""Finding, tapping and checking things on the emulator, for the walks beside it."""
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
@@ -192,6 +192,21 @@ def wake():
     adb('shell', 'wm', 'dismiss-keyguard')
     time.sleep(3)
     state('woken')
+
+
+def program():
+    """Gets past the welcome and builds the program the builder offers."""
+    for _ in range(3):
+        tap('#onboarding_continue_button')
+    tap('#onboarding_open_builder_button')
+    for _ in range(14):
+        if find('#floating_start_fab', wait=1) or not tap('#program_builder_(next|save)_button', wait=60, settle=3):
+            break
+    time.sleep(60)  # the engine builds it
+    tap(TABS['plan'])
+    if tap('#plan_schedule_card', scroll=6):
+        tap('#schedule_any_day', scroll=2, settle=6)
+        back()
 
 
 def finish():

@@ -46,15 +46,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
-import io.github.extracteddeath.pursuitiron.engine.slotId
-import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.ProgressionChange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EngineProgressionSheet(
-    exercise: WorkoutExercise,
+    name: String,
+    slot: String,
     planId: String,
     /** Sets are logged already, so a change waits for the workout to end. */
     afterWorkout: Boolean,
@@ -63,8 +62,9 @@ internal fun EngineProgressionSheet(
     progression: PursuitViewModel.EngineProgression?,
     onChange: (ProgressionChange) -> Unit,
     onDismiss: () -> Unit,
+    /** Another lift stands in for the planned one today. */
+    standIn: Boolean = false,
 ) {
-    val slot = exercise.slotId
     val options = progression?.takeIf { it.slotId == slot }?.options
     val current = options?.ways?.find { it.active }?.id
     val currentScheme = options?.schemes?.find { it.active }
@@ -87,7 +87,7 @@ internal fun EngineProgressionSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Progression engine", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "${exercise.name} · ${if (afterWorkout) "applies after this workout" else "applies to your upcoming sessions"}",
+                        "${name} · ${if (afterWorkout) "applies after this workout" else "applies to your upcoming sessions"}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -96,7 +96,7 @@ internal fun EngineProgressionSheet(
                 }
             }
             when {
-                exercise.swappedTo != null -> Note("This lift stands in for one in your program today. Its progression is set on the planned lift.")
+                standIn -> Note("This lift stands in for one in your program today. Its progression is set on the planned lift.")
                 progression == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 options == null -> Note("Your program has no more sessions of this lift.")
                 else -> {
@@ -117,11 +117,11 @@ internal fun EngineProgressionSheet(
                         val to = options.ways.find { it.id == way }
                         // A main lift can have its method set by the program: nothing to apply then.
                         if (!unknown && options.ways.any { it.editable && !it.active }) Button(
-                            onClick = { to?.let { onChange(ProgressionChange(planId, slot, "${exercise.name} · ${it.title}", method = it.id)) } },
+                            onClick = { to?.let { onChange(ProgressionChange(planId, slot, "${name} · ${it.title}", method = it.id)) } },
                             enabled = to != null && to.editable && !to.active,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) { Text(if (wait) "Apply after this workout" else "Apply") }
+                        ) { Text(if (afterWorkout) "Apply after this workout" else if (wait) "Apply once it's logged" else "Apply") }
                     } else {
                         // The ones this lift can run come first.
                         options.schemes.sortedBy { it.why != null }.forEach { s ->
@@ -141,11 +141,11 @@ internal fun EngineProgressionSheet(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (currentScheme != null) OutlinedButton(
-                                onClick = { onChange(ProgressionChange(planId, slot, "${exercise.name} · scheme cleared")) },
+                                onClick = { onChange(ProgressionChange(planId, slot, "${name} · scheme cleared")) },
                                 shape = RoundedCornerShape(50), modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text("Clear scheme") }
                             Button(
-                                onClick = { if (to != null && load != null) onChange(ProgressionChange(planId, slot, "${exercise.name} · ${to.title}", scheme = to.key, startingWeight = load)) },
+                                onClick = { if (to != null && load != null) onChange(ProgressionChange(planId, slot, "${name} · ${to.title}", scheme = to.key, startingWeight = load)) },
                                 enabled = to != null && load != null,
                                 shape = RoundedCornerShape(50), modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             ) { Text(if (afterWorkout) "Apply after this workout" else "Apply") }

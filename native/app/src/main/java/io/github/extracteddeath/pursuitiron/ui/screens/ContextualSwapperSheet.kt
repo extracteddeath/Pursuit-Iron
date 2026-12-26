@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.CatalogLift
 import iron.shared.CustomLift
@@ -456,7 +457,7 @@ private fun SwapExerciseRow(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(exercise.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "${exercise.defaultPrescription} · ${exercise.pattern.label}",
+                    text = "${LocalEffortScale.current.text(exercise.defaultPrescription)} · ${exercise.pattern.label}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

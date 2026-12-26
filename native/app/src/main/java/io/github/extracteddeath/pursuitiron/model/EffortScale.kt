@@ -24,17 +24,19 @@ enum class EffortScale(val label: String) {
     fun named(rir: Int): String = named(rir, rir)
     fun named(low: Int, high: Int): String = if (this == Rpe) "RPE ${range(low, high)}" else "${range(low, high)} RIR"
 
-    /** A target written when the workout was made ("135 lb · 8 reps · 2 RIR", "RIR 1–3"), in this scale. */
+    /** A target written when the workout was made ("135 lb · 8 reps · 2 RIR", "RIR 1–3"), in this scale,
+     * or words that only name the scale ("the RIR shown"). */
     fun text(written: String): String = if (this == Rir) written else WRITTEN.replace(written) { m ->
         val (a, b, c, d) = m.destructured
         val low = (a + c).toInt()
         named(low, (b + d).toIntOrNull() ?: low)
-    }
+    }.replace(WORD, "RPE")
 
     /** What the lifter typed on this scale, as reps in reserve; null when it isn't on it. */
     fun rirOf(typed: Int): Int? = (if (this == Rpe) 10 - typed else typed).takeIf { it in 0..10 }
 
     private companion object {
         val WRITTEN = Regex("""(\d+)(?:–(\d+))? RIR\b|\bRIR (\d+)(?:–(\d+))?""")
+        val WORD = Regex("""\bRIR\b""")
     }
 }

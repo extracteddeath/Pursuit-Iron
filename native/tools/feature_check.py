@@ -13,11 +13,32 @@ def seen():
     return [(n, (n.get('text') or n.get('content-desc') or '').strip()) for n in nodes()]
 
 
-def press(pattern, wait=10, settle=3):
-    """Taps the first thing whose words or id match, in whatever app is in front."""
+class Stop(Exception):
+    """A step the rest of its part can't do without."""
+
+
+def need(done, what):
+    if not done:
+        raise Stop(what)
+    return done
+
+
+def part(walk):
+    """Runs one part. When a step it needs is missing, says so once and goes on with the next."""
+    try:
+        walk()
+    except Stop as e:
+        problems.append(f'{walk.__name__} stopped: {e}')
+        print(f'!! {problems[-1]}', flush=True)
+        shot(f'{walk.__name__}-stopped')
+        shell('am', 'force-stop', APP); launch()
+
+
+def press(pattern, wait=10, settle=3, last=False):
+    """Taps the first (or last) thing whose words or id match, in whatever app is in front."""
     end = time.time() + wait
     while time.time() < end:
-        for n, text in seen():
+        for n, text in reversed(seen()) if last else seen():
             if re.search(pattern, text) or re.search(pattern, n.get('resource-id', '')):
                 x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
                 print(f'-- press {text or n.get("resource-id")}', flush=True)
@@ -113,7 +134,9 @@ for n in range(2):
         back()
 time.sleep(3)
 shot('photos-two')
-expect('both photos', '2 check-ins', 'Oct 3, 2026', 'Dec 20, 2026', 'months apart|weeks apart')
+expect('both photos', '2 check-ins', 'Oct 3, 2026', 'Dec 20, 2026')
+adb('shell', 'input', 'swipe', '540', '1500', '540', '1200', '800'); time.sleep(1)
+expect('the time between them', '2 months apart')
 if press('Check-in photo Oct 3, 2026', settle=3):
     shot('photo-open')
     tap('Delete', settle=2)
@@ -160,7 +183,7 @@ if settle_on('#settings_reminder_switch'):
     press(r'^Allow$', wait=5)
     tap('#settings_reminder_18', settle=3)
     shot('reminders-on')
-    expect('the reminder', '6:00 PM|18:00', "Never after you've trained")
+    expect('the reminder', '6 PM|18:00', "Never after you've trained")
     if find('#settings_reminder_allow', wait=1):
         problems.append('notifications still off after Allow')
     alarms = [x.strip() for x in shell('dumpsys', 'alarm').splitlines() if f'{APP}.REMIND' in x]
@@ -186,107 +209,118 @@ for _ in range(2):
         break
     back()
 
-# A workout, in RPE, with a note for the next session only.
-tap(TABS['today'])
-shot('today-rpe')
-tap(TABS['plan'])
-tap('#floating_start_fab', settle=15)
-shot('logger-rpe')
-expect('the logger in RPE', r'RPE \d')
-if any(re.search(r'\bRIR\b', text) for _, text in seen()):
-    problems.append('RIR still on the logger: ' + ' / '.join(text for _, text in seen() if re.search(r'\bRIR\b', text))[:300])
-lift = next((t for _, t in seen() if re.fullmatch(r'.*(Bench Press|Squat|Deadlift)', t)), None)
-print('-- first lift:', lift, flush=True)
+lift = None
 
 
 def open_notes():
     if find('#workout_setup_edit_button', wait=1) is None:
-        tap('#workout_setup_cue_expandable')
-    return tap('#workout_setup_edit_button', settle=4)
+        need(tap('#workout_setup_cue_expandable', wait=5), 'no notes on the logger')
+    need(tap('#workout_setup_edit_button', wait=5, settle=4), 'no way to edit the notes')
 
 
-if open_notes():
+def log_and_look(name):
+    for _ in range(9):
+        need(tap('Increase Weight · lb', wait=5, settle=1), 'no set to log')
+    need(tap('#active_set_log_button', wait=5, settle=5), 'no Log button')
+    shot(name)
+
+
+def finish_workout(name):
+    need(tap('#workout_finish_early_button', wait=5), 'no way to finish')
+    need(tap('Save workout', wait=5, settle=20), 'no Save workout')
+    shot(name)
+    need(tap('#recap_done_button', wait=5, scroll=6, settle=6), 'the recap has no Done')
+
+
+def start_with_first_lift(name):
+    """The next workout, with the first one's lift added, on screen."""
+    tap(TABS['plan'])
+    need(tap('#floating_start_fab', wait=5, settle=15), 'no Start')
+    if any(text.startswith(lift) and '/' in text for _, text in seen()):
+        need(press(f'^{re.escape(lift)} 0/', settle=4), 'its chip')
+    else:
+        need(tap('Open workout lineup', wait=5, settle=3), 'no lineup')
+        need(tap('Add exercise to today', wait=5, scroll=3, settle=8), 'no Add exercise')
+        need(press(r'^Search name', wait=5), 'no search')
+        shell('input', 'text', lift.replace(' ', '%s')); time.sleep(4)
+        back()  # the keyboard
+        shot(f'{name}-search')
+        expect('the lifts to add, in RPE', r'@ RPE \d')
+        # The search box says the same words; the lift is under it.
+        need(press(f'^{re.escape(lift)}$', settle=8, last=True), 'the lift to add')
+    shot(name)
+
+
+# A workout, in RPE, with a note for the next session only.
+def workout():
+    global lift
+    tap(TABS['today'])
+    shot('today-rpe')
+    if any(re.search(r'\bRIR\b', text) for _, text in seen()):
+        problems.append('RIR still on Today')
+    tap(TABS['plan'])
+    need(tap('#floating_start_fab', settle=15), 'no Start')
+    shot('logger-rpe')
+    expect('the logger in RPE', r'RPE \d')
+    if any(re.search(r'\bRIR\b', text) for _, text in seen()):
+        problems.append('RIR still on the logger: ' + ' / '.join(text for _, text in seen() if re.search(r'\bRIR\b', text))[:300])
+    lift = need(next((t for _, t in seen() if re.fullmatch(r'.*(Bench Press|Squat|Deadlift)', t)), None), 'a main lift')
+    open_notes()
     shot('note-new')
-    expect('a new note', 'Always', 'Until next session', 'While you have an injury')
-    tap('Seat height, grip, a cue to remember', settle=2)
+    expect('a new note', f'New note for {lift}', 'Always', 'Until next session', 'While you have an injury')
+    need(press(r'^Seat height, grip', settle=2), 'the note to type in')
     shell('input', 'text', 'Seat%s4'); time.sleep(1)
     back()  # the keyboard
-    tap('Until next session', settle=1)
+    need(tap('Until next session', wait=5, settle=1), 'the choice')
     shot('note-lasts')
-    tap('Save note', scroll=2, settle=6)
+    need(tap('Save note', wait=5, scroll=2, settle=6), 'Save note')
     shot('note-saved')
-    expect('the saved note', 'Seat 4', '(?i)next session')
+    expect('the saved note', 'Seat 4', 'Until your next session is done')
     back()
-expect('the note in the logger', 'Seat 4')
-for _ in range(9):
-    tap('Increase Weight · lb', settle=1)
-tap('#active_set_log_button', settle=5)
-shot('set-logged-rpe')
-tap('Open workout lineup', settle=3)
-shot('lineup')
-back()
-shell('input', 'keyevent', 'HOME'); time.sleep(4)
-shot('widget-in-progress')
-expect('the widget during a workout', 'IN PROGRESS', r'1 of \d+ sets')
-launch()
-if find('#workout_finish_early_button', wait=5) is None:
-    tap(TABS['today']); tap('Resume', settle=6)
-tap('#workout_finish_early_button')
-tap('Save workout', settle=20)
-shot('recap')
-tap('#recap_done_button', scroll=6, settle=6)
-shell('input', 'keyevent', 'HOME'); time.sleep(5)
-shot('widget-after')
-expect('the widget after training', 'DONE FOR TODAY')
-shell('am', 'broadcast', '-a', f'{APP}.REMIND', '-n', f'{APP}/.platform.WorkoutReminder'); time.sleep(3)
-if 'is next' in ' '.join(x for x in shell('dumpsys', 'notification', '--noredact').splitlines() if 'android.title' in x):
-    problems.append('a reminder after training')
-launch()
-
-# The map counts what was just done.
-tap(TABS['progress'])
-tap('Volume', settle=8)
-tap('Done since Monday', settle=3)
-shot('muscle-map-done')
-expect('the set just logged', r'Chest, [1-9][\d.]* of [\d.]+ sets')
-
-# The same lift again: its note was for one session, and that session is over once this one is.
-tap(TABS['plan'])
-tap('#floating_start_fab', settle=15)
-tap('Open workout lineup', settle=3)
-tap('Add exercise to today', scroll=3, settle=8)
-shot('add-lift')
-if lift:
-    press(r'(?i)search', wait=5)
-    shell('input', 'text', lift.replace(' ', '%s')); time.sleep(4)
+    expect('the note in the logger', 'Seat 4')
+    log_and_look('set-logged-rpe')
+    tap('Open workout lineup', settle=3)
+    shot('lineup')
     back()
-    shot('add-lift-search')
-    if press(f'^{re.escape(lift)}$', settle=8):
-        shot('second-session')
-        if any('Seat 4' in text for _, text in seen()):
-            print('-- the note shows in its next session', flush=True)
-        else:
-            problems.append('the note is gone before its next session')
-        for _ in range(9):
-            tap('Increase Weight · lb', settle=1)
-        tap('#active_set_log_button', settle=5)
-        tap('#workout_finish_early_button')
-        tap('Save workout', settle=20)
-        tap('#recap_done_button', scroll=6, settle=6)
-        tap(TABS['plan'])
-        tap('#floating_start_fab', settle=15)
-        tap('Open workout lineup', settle=3)
-        tap('Add exercise to today', scroll=3, settle=8)
-        press(r'(?i)search', wait=5)
-        shell('input', 'text', lift.replace(' ', '%s')); time.sleep(4)
-        back()
-        if press(f'^{re.escape(lift)}$', settle=8):
-            shot('third-session')
-            if any('Seat 4' in text for _, text in seen()):
-                problems.append('the note still shows after its session')
-            else:
-                print('-- the note has expired', flush=True)
-            if open_notes():
-                shot('note-expired')
+    shell('input', 'keyevent', 'HOME'); time.sleep(4)
+    shot('widget-in-progress')
+    expect('the widget during a workout', 'IN PROGRESS', r'1 of \d+ sets')
+    launch()
+    if find('#workout_finish_early_button', wait=5) is None:
+        tap(TABS['today']); need(tap('Resume', wait=5, settle=6), 'Resume')
+    finish_workout('recap')
+    shell('input', 'keyevent', 'HOME'); time.sleep(5)
+    shot('widget-after')
+    expect('the widget after training', 'DONE FOR TODAY')
+    shell('am', 'broadcast', '-a', f'{APP}.REMIND', '-n', f'{APP}/.platform.WorkoutReminder'); time.sleep(3)
+    if 'is next' in ' '.join(x for x in shell('dumpsys', 'notification', '--noredact').splitlines() if 'android.title' in x):
+        problems.append('a reminder after training')
+    launch()
+    # The map counts what was just done.
+    tap(TABS['progress'])
+    tap('Volume', settle=8)
+    tap('Done since Monday', settle=3)
+    shot('muscle-map-done')
+    expect('the set just logged', r', 1 of [\d.]+ sets')
+
+
+# The note shows in the next session with that lift, and is gone from the one after.
+def note_expires():
+    need(lift, 'the first workout never got to a lift')
+    start_with_first_lift('second-session')
+    expect('the note in its next session', 'Seat 4')
+    log_and_look('second-session-logged')
+    finish_workout('second-recap')
+    start_with_first_lift('third-session')
+    if any('Seat 4' in text for _, text in seen()):
+        problems.append('the note still shows after its session')
+    open_notes()
+    shot('note-expired')
+    expect('the note that is done', 'Seat 4', 'Done: your next session has passed')
+    back()
+
+
+part(workout)
+part(note_expires)
 alive('the features')
 finish()

@@ -89,6 +89,20 @@ test('full body three days trains each arm on two days',{timeout:900000},async()
             assert.ok(w.sessions.filter(s=>s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=1)).length>=2,JSON.stringify(c)+' '+m);
     }
 });
+// Planner review of 1168: the focus ramp did not skip a dose the athlete
+// reviewed; a reviewed preferred dose stays as reviewed.
+test('a reviewed dose is not raised by the focus ramp',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const q=reviewBuilderRequest(draftOf({'mus.chest':1,exp:2}));
+    const input={...q.normalized.input,catalog:EXERCISES,athlete:{...q.normalized.input.athlete,reviewedDoseBounds:[{id:'direct.chest',min:4000,preferred:6000,max:16000}]}};
+    const r=planAutomaticCycle(input,{allowConstrainedReview:true});
+    assert.equal(r.status,'cycle_constructed_for_review',r.reason);
+    // The block's ordinary curve still scales the reviewed 6 sets (up to 7.7);
+    // the ramp would have aimed at 11 to 12.
+    for(const w of r.proposal.weeks)assert.ok(w.audit.ledgers.find(t=>t.id==='direct.chest').preferred<=8000,'week '+w.absoluteWeek);
+});
 // Dec 27 sweep: the audit flagged a muscle set to Maintain that the engine
 // gives no floor (traps, forearms, adductors, abductors, neck, lower back),
 // and a pull day's missing vertical pull in a gym that has none.

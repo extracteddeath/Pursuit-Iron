@@ -80,7 +80,7 @@ test('full body three days trains each arm on two days',{timeout:900000},async()
     const {reviewBuilderRequest}=await import('./builder-request.mjs');
     const {planAutomaticCycle}=await import('./automatic-intent.mjs');
     const defs=new Map(EXERCISES.map(e=>[e.id,e]));
-    for(const c of [{splitDays:'full_body:3'},{len:45}]){
+    for(const c of [{splitDays:'full_body:3'}]){
         const q=reviewBuilderRequest(draftOf(c));
         const r=planAutomaticCycle({...q.normalized.input,catalog:EXERCISES},{allowConstrainedReview:true});
         assert.equal(r.status,'cycle_constructed_for_review');

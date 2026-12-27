@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
-  "sourceRun": "local re-freeze, Dec 27 2026: arms count by their own sets for training days",
+  "sourceRun": "local re-freeze, Dec 27 2026: the day cover counts arms by their own sets",
   "scope": "standard executable phase, sessions and construction limits; no constrained outputs",
   "prescriptions": {
     "full_body:3:60": "47b64f5ae9c9eb24d4a0ed912da380b7060529214aea32a93210a95211d4c728",
@@ -54,7 +54,7 @@
     "upper_lower:3:90": "48e054eb632a9dfe24b5f65518973b84c82baffc5b88ce03a94495cabc5777ee",
     "upper_lower:3:120": "fb01617e4e3df06d697919317a9d6b998eb3861f6d00dd9c5d56a98934e556ce",
     "upper_lower:3:150": "1818ef649a1515561a8e10382efd24eb5b168cea5e55707912f3e1283d8b15ba",
-    "upper_lower:4:60": "faa4f4fb3224b88c59cad74aef793786ed0d6d97e82d93bd2508812e4a541a3a",
+    "upper_lower:4:60": "1185a6278dce7004a27dc231c03dcb098e715be772f11cb32d1bf663b6c92e71",
     "upper_lower:4:90": "3fdb03866a097ff88943d8a1c0454cec489c0d89d0eb7757d0458dfbe1590b98",
     "upper_lower:4:120": "0ea977a38de32b5badb2f03f3f9df891b687a710e4033436cc452729a69381ba",
     "upper_lower:4:150": "3d1692b7f28fe5a0ee6a34b65fe3b7960cb37e2cde1ec5adb84540ee4e40d216",

@@ -40,6 +40,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
     DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {barbellLimitText,barbellLimitOptionText} from './barbell-limit-note.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
 import {programDetailView,doneByWeek} from './program-detail-view.mjs';
@@ -476,7 +477,8 @@ const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exe
     loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
     ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{}),
     // A bodyweight lift outside the plan: zero added load, and the gear the gym doesn't list.
-    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{})}));
+    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{}),
+    ...(x.barbellLimit?{barbellLimit:{...x.barbellLimit},barbellLimitText:barbellLimitOptionText(x.barbellLimit)}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.
@@ -1511,6 +1513,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(x?.status==='live_addition_options_ready')extra=x.options.filter(y=>!inPlan.has(y.exerciseId)).map(y=>({...y,outside:true}));
             }
             return {status:'add_options_ready',outsidePlan,options:liveOptions(s,[...o.options,...extra].filter(x=>!have.has(x.exerciseId)))};
+        },
+        // Today's barbell lifts against the day's barbell limit, for the lifts
+        // on the phone's workout (exerciseIds), one of them just added. Over
+        // the limit, the add is still allowed and text says so.
+        barbellLimit:async({exerciseIds=[]}={})=>{
+            const s=await session.read(),v=s?.view,i=v?.activeWorkout?.issuance,week=v?.plan?.weeks?.find(w=>w.id===i?.weekId);
+            const limit=week?.constructionLimits?.days?.find(d=>d.dayId===i.dayId)?.maxBarbellVisits;
+            if(!Array.isArray(exerciseIds)||!Number.isSafeInteger(limit))return {status:'no_barbell_limit'};
+            const lifts=new Set(exerciseIds.filter(id=>EXERCISES.find(e=>e.id===id)?.flags?.barbell)).size,text=barbellLimitText({lifts,limit});
+            return {status:text?'over_barbell_limit':'within_barbell_limit',lifts,limit,...(text?{text}:{})};
         },
         // Adds a lift for today: sets × reps at load, rir reps left. Logged as
         // extra work outside the plan when the plan has no room for it.

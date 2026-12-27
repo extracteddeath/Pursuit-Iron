@@ -21,7 +21,7 @@ import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
 import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
-import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-lifts-host.mjs';
+import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
@@ -784,7 +784,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
-            return planWeeks(s,workouts);
+            return planWeeks(s,workouts,await ownLiftCatalogOf(session,s));
         },
         // The selected program's detail (Overview, Lifts, Muscles), as the web
         // Program detail screen shows it. lift: which main lift's weeks to show.
@@ -797,7 +797,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(page?.status!=='training_history_ready')return {status:'program_detail_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId};
                 workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
             }
-            return programDetailView(s,{done:doneByWeek(workouts),lift});
+            return programDetailView(s,{done:doneByWeek(workouts),lift,catalog:await ownLiftCatalogOf(session,s)});
         },
         // Strength levels, score and the three-lift total, from logged workouts.
         strength:async({unit='lb'}={})=>{

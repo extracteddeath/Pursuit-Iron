@@ -153,3 +153,26 @@ test('a lift the lifter made from a catalog lift can be one of their own lifts, 
     const r=await call('reviewReconstruction',{workspaceRevision:s.workspaceRevision,operation:'refresh'});
     assert.ok(['operation_unchanged','operation_review'].includes(r.status),r.status+' '+r.reason);
 });
+
+// Haiden, Dec 27: "In the plan weekly view I'm not seeing abs, even though
+// there's 4 sets of machine crunch". The weekly sets read only the engine's
+// audit, which leaves own lifts out by design, and the lists had no row for the
+// catalog's core muscle (only an "abs" key nothing credits).
+test('an own lift counts in the plan week and program detail: its day, its sets and its muscle (Abs)',{timeout:900000},async()=>{
+    const {call}=await engine();
+    const abs=w=>w.muscles.find(m=>m.id==='core');
+    const before=(await call('planWeeks')).weeks.find(w=>w.current);
+    const day=(await call('ownLifts')).days[0];
+    assert.equal((await call('saveOwnLift',{action:'add',dayId:day.dayId,exerciseId:'machine-crunch',sets:4})).status,'own_lift_saved');
+    const after=(await call('planWeeks')).weeks.find(w=>w.current);
+    assert.equal(abs(after)?.name,'Abs');
+    assert.equal(abs(after).direct,(abs(before)?.direct??0)+4,'4 direct sets of abs');
+    assert.equal(after.planned,before.planned+4);
+    const d=after.days.find(x=>x.dayId===day.dayId),was=before.days.find(x=>x.dayId===day.dayId);
+    assert.equal(d.lifts,was.lifts+1);assert.equal(d.sets,was.sets+4);assert.ok(d.minutes>was.minutes,'the day is longer');
+    assert.ok(d.preview.some(x=>x.name==='Machine Crunch'&&/^4 ×/.test(x.dose)),JSON.stringify(d.preview));
+    // Other muscles are unchanged: a crunch credits only the core.
+    for(const m of after.muscles)if(m.id!=='core')assert.deepEqual(m,before.muscles.find(x=>x.id===m.id),m.id);
+    const row=(await call('programDetail')).muscles.rows.find(r=>r.key==='core');
+    assert.equal(row?.muscle,'Abs');assert.equal(row.direct,abs(after).direct,'program detail counts it the same');
+});

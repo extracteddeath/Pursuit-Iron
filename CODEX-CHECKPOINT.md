@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Substitution review · 6fcfedcd
+
+[§1K](docs/ENGINE_PROGRAMMING_SPEC.md#1k-biomechanics-and-substitution-quality) covers planned and live swap ordering, parallel dip bars and the 384-source directory audit. Local isolated tests passed 25/25 with catalog and builder dependency slices. Both host adapter slices passed with a mock session. The 8,526 same-family comparisons are descriptive. On 6fcfedcd, focused 52088030292 and bundle 52088030301 passed. Garage Gym initially failed on the expanded opt-in list at 3f4c6de5, then passed after the exact-list update and default checks. Gallery 52088030363 and feedback 52088030298 still lack the Arnold peak stock and cumulative substitution cap refusal evidence. Keep these gates. Pending work includes remaining position tags, regional and setup-specific validation, rendered use and independent Kotlin parity.
+
 ## Exercise variation handoff · ad5746bb
 
 See [§1J](docs/ENGINE_PROGRAMMING_SPEC.md#1j-variation-selection-and-history-continuity) and the [directory](docs/ENGINE_EXERCISE_DIRECTORY.md). Local focused checks passed 20/20 using isolated catalog and builder dependencies, plus 64 inventory/station combinations in the host draft slice. All 240,590 distinct variant-ID pairs required review in a synthetic identity comparison. These checks do not establish end-to-end progression. Preserve source receipts. App owners still need to adopt the directory, persist execution/setup IDs and verify ranking, station selectors and independent Kotlin behavior. Gallery 52084284590 and feedback 52084284560 failed at the prior Arnold and substitution marker checks. Track bundle 52084284581 and focused 52084284573 separately.

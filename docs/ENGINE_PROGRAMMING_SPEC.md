@@ -990,6 +990,55 @@ The exported variationHistoryScope helper distinguishes comparable, review and u
 
 The directory, inventory checks and comparison helper are shared-engine components. Automatic ranking, persisted execution history, UI adoption and independent Kotlin parity require downstream acceptance.
 
+## 1K. Biomechanics and substitution quality
+
+### Runtime boundary
+
+[Movement profiles](../rewrite-engine/substitution-purpose.mjs) compare 384 exercise IDs across 72 actions. The [directory](ENGINE_EXERCISE_DIRECTORY.md) shows the comparison fields alongside all 491 choices. Eighty-three source IDs have a specific position or grip tag. Other positions remain unclassified. A missing tag never establishes identical biomechanics.
+
+The host applies this comparison to swapOptions after session review of the existing first 20 candidates and to workoutSwapOptions after live review. The live comparison uses the pending working rows for this slot, excluding performed rows. Both paths preserve offered choices, equipment data and allowed loads. The result provides a purpose field. Ordering is stable inside each tier so that upstream individual ranking survives ties. The comparison cannot authorize a swap or infer a starting load.
+
+| Tier | Meaning | Required decision |
+|---|---|---|
+| similar | No difference flagged by the available checks | Verify setup and current training tolerance. Compare progression separately under §1J. |
+| review | Changed known position, practical rep conflict, increased fatigue rating, lower stability, uncertain direction or non-rep dose | Show the specific tradeoff. Recheck execution, recovery, time and dose. |
+| changed | Different action or dose unit, lost direct target, or a planned strength scheme changing lifts | Keep manual options. Do not silently satisfy the original objective. Recalculate the remaining work or seek a different swap. |
+| unknown | Missing profile or custom source | Retain manual control. Require review before treating this as equivalent. |
+
+A strength scheme protects the planned slot. The live comparison cannot establish that protection from a pending row alone. Keep the existing live acceptance and strength checks authoritative. The broad source muscle ledger remains unchanged. A generic back credit cannot prove lat or upper-back preservation. A similar tier is only a first comparison, especially for custom setup variants.
+
+### What has to survive a replacement
+
+| Intended work | Compare first | Review or reject as an automatic equivalent |
+|---|---|---|
+| Direct triceps in an overhead position | Cable, dumbbell or EZ-bar overhead extension within a tolerated range | Pushdowns change arm position. Close-grip pressing also changes action and fatigue. |
+| Supinated biceps work | Curl with similar grip, arm position and support | Hammer and reverse curls can complement it. Do not collapse the planned exposures. |
+| Seated leg curl | Another hip-flexed knee curl | Prone curls change position. Jefferson curls and hinges cannot replace knee flexion. |
+| Straight-knee calf work | Another straight-knee plantar-flexion setup | Seated work changes knee angle. A tibialis raise reverses the action. |
+| Overhead press practice | Same lift with the prescribed setup | Anterior Deltoid Press changes recline. Front raises remove pressing. |
+| Supported row | Supported row preserving elbow path, support and pull direction | A hinged barbell row adds trunk demand. Check the next squat or hinge. |
+| Chest dip | Parallel bars plus bodyweight permission | Bench, assisted and machine dips require their own setup and loading basis. Triceps dips can lose the direct chest target. |
+| Trap elevation | Shrug with comparable line of pull | Kelso shrugs emphasize retraction. Carries can be limited by grip. |
+| Timed trunk hold | Same trunk action and duration | A crunch, cable rotation or leg raise cannot inherit seconds as repetitions. |
+
+### Resistance, region and fatigue review
+
+Use separate fields for position of the target muscle and external resistance. A longer muscle position alone cannot identify the hardest portion of a rep. For each execution record the relevant joint, start and end positions, support, working side, implement and resistance source. If the geometry is insufficient, record unknown.
+
+- For free weights inspect the line of gravity relative to the joint through the actual range. A dumbbell fly and cable fly can share chest work while differing near closure.
+- For cables verify pulley height, athlete distance, attachment point and path. A wrist cuff changes the point of application. Recalibrate the load. A rope alone establishes no regional advantage.
+- For machines obtain the actual lever or cam information before assigning a resistance profile. Do not infer it from a stack label. For bands verify anchor and pretension. For assistance distinguish increasing resistance from reducing assistance.
+- Preserve a deliberate lengthened, mid-range or shortened emphasis only when supported by the selected setup. If evidence is incomplete, offer a positional alternative with a review flag. Never add a regional set on top of its parent set.
+- Compare systemic, axial, lower-back, grip, shoulder, elbow and knee ratings independently. A lower systemic demand does not cancel a higher local demand. These are ordinal programming estimates. They do not diagnose injury. Current symptoms, prior failed execution, fatigue limits and recovery rules take precedence.
+- Keep the block's target range inside the candidate's practical envelope. A wider envelope does not justify raising reps. Recheck the actual implement increment, working-side convention, set duration, setup delay and rest. If a two-sided swap no longer fits, show the time difference and alternatives before accepting. Do not shorten protected rest.
+- Separate permission to perform a movement from permission to progress it. A replacement uses its own comparable records. Recheck muscle floors, exposure spacing, technique permissions, equipment conflicts and the next session before commitment.
+
+### Evidence and remaining acceptance
+
+Three comparisons motivate the position flags. [Overhead cable elbow extensions](https://pubmed.ncbi.nlm.nih.gov/35819335/) produced greater triceps growth than neutral-arm extensions in the tested protocol. [Seated leg curls](https://pubmed.ncbi.nlm.nih.gov/33009197/) showed a growth advantage over prone curls for the biarticular hamstrings. [Standing calf raises](https://pubmed.ncbi.nlm.nih.gov/38156065/) favored gastrocnemius growth over seated raises, with similar soleus growth. Keep both choices available. Do not convert group differences into set multipliers, guaranteed individual gains or exact subregion credits.
+
+A source-level sweep across 8,526 ordered, distinct pairs within the same original family returned 1,473 similar, 3,486 review and 3,567 changed. It did not apply a specific gym, athlete, time limit, rep request or protected lift. These are classifier outputs, not counts of accepted or rejected workouts. Check real UI and Kotlin parity, exercise-specific resistance curves, movement history, retained pairing, duration and regional outcomes separately. The current ranking does not evaluate all those conditions.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

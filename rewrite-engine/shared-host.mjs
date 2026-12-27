@@ -26,6 +26,7 @@ import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
+import {rankReviewedSwaps} from './substitution-purpose.mjs';
 import {exerciseDirectory} from './exercise-directory.mjs';
 import {GEAR_MARK,ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -1163,7 +1164,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
                     equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
             }
-            return {status:'swap_options_ready',slotId,options};
+            const source=n.session.exercises?.find(e=>e.slotId===slotId);
+            const p=source?.prescription,reps=p?.reps;
+            const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;
+            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(source?.exerciseId,options,
+                {repRange,protectedLift:!!p?.strengthScheme})};
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
@@ -1470,7 +1475,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
             const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
             if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
-            return {status:'swap_options_ready',slotId,options:liveOptions(s,o.options)};
+            const pending=w.rows.filter(r=>r.kind==='working'&&r.status==='pending'&&r.identity?.slotId===slotId);
+            const reps=pending.flatMap(r=>(r.target??r.issuedTarget)?.reps??[]).filter(Number.isSafeInteger);
+            const repRange=reps.length?[Math.min(...reps),Math.max(...reps)]:null;
+            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(
+                pending[0]?.identity?.exerciseId,liveOptions(s,o.options),{repRange})};
         },
         // The rest of a lift today done as another: load is its first weight.
         swapInWorkout:async({slotId,exerciseId,load}={})=>{

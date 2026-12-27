@@ -28,6 +28,10 @@ test('75-minute ULPPL credit review agrees across draft, choices, selected plan 
     const a=await read('creditReviewFromDraft',draft);
     assert.equal(a.status,'credit_review_ready');
     assert.equal(a.weeks.length,4);
+    const finalWeek=a.weeks.at(-1);
+    assert.ok(finalWeek.sessionFit.some(d=>d.exerciseCount===9&&d.withinTime&&d.limit===4500));
+    assert.ok(finalWeek.directTargets.some(t=>t.additionalWholeSets>0));
+    assert.ok(finalWeek.sessionFit.every(d=>d.seconds<=4500));
     const doses=r=>r.weeks.map(w=>w.muscles);
     assert.deepEqual(doses(await read('creditReviewFromChoices',reviewBuilderRequest(draft).choices)),doses(a));
     const noTrap=structuredClone(draft);

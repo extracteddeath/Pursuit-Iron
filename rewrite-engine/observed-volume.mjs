@@ -1,3 +1,5 @@
+import {acceptedBelowRange} from './rep-flex.mjs';
+import {regions} from './regional-allocation.mjs';
 import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
@@ -162,7 +164,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComp
     return {status:'volume_observation_ready',policyVersion:'observed-dose-v1',planId,planRevision:plan.revision,
         weeks,comparableWeeks:comparable.length,slots,observations,dosePeriod:'completed_training_week_not_calendar_week',
         individualRecoveryLimitMeasured:false,
-        automaticDoseChange:false,mayAutoApply:false,...(comparability?{comparability}:{}),...(internal?{comparableReceipts:comparable}: {})};
+        automaticDoseChange:false,mayAutoApply:false,...(comparability?{comparability}:{}),...(internal?{comparableReceipts:comparable,replayedWeeks:all}: {})};
 }
 
 
@@ -437,4 +439,120 @@ export function reviewVolumeExperimentDecision({workspace,planId,catalog,asOf,de
     return {status:'volume_decision_review',record:{policyVersion:'volume-decision-v1',
         experimentWeekId:first.id,disposition:decision.disposition,reviewedAt:asOf,
         outcome:structuredClone(outcome),feedback:structuredClone(decision)},mayAutoApply:false};
+}
+
+// A recommendation is never a prescription edit. Only the existing audited
+// experiment path can promote a plateau to a one-set construction trial.
+// Evaluate missed lower bounds against the target in force on that day.
+// A scheduled RIR change resets plateau comparisons but cannot erase misses.
+function missedSlots(group){
+    return group.filter(r=>eligible(r)&&r.sets.some(s=>s.reps<r.progressionContext.reps[0]&&
+        s.rir<=r.progressionContext.rir&&!acceptedBelowRange(s,r.progressionContext)))
+        .map(r=>identity({...r,progressionContext:{...r.progressionContext,rir:null}}));
+}
+export function muscleDecision({trend,repeatedMiss=false,weeks,stable,feedback,lowReadiness,pain,stale,floor,sets}){
+    const hold=reason=>({action:'hold',reason,delta:0});
+    if(pain||feedback?.discomfort==='pain')return {...hold('DISCOMFORT_REVIEW'),action:'review'};
+    if(stale)return hold('STALE_HISTORY');
+    if(repeatedMiss||trend==='repeated_regression'){
+        if(feedback?.recovery!=='poor'||feedback.discomfort!=='none')return hold('REVIEW_REPEATED_DECLINE');
+        if(floor==null||sets-1<Math.max(1,floor))return {...hold('PROTECTED_FLOOR'),action:'recovery_review'};
+        return {action:'reduce_review',delta:-1,reason:repeatedMiss?'REPEATED_MISSES_AND_POOR_RECOVERY':'REPEATED_DECLINE_AND_POOR_RECOVERY'};
+    }
+    if(weeks<2)return hold('COLLECT_MATCHED_EXPOSURES');
+    if(lowReadiness||feedback?.recovery==='poor')return hold('RECOVERY_LIMITED');
+    if(trend==='progress')return hold('KEEP_PRODUCTIVE_DOSE');
+    if(trend!=='plateau'||weeks<4||!stable)return hold('NO_STABLE_PLATEAU');
+    if(feedback?.recovery!=='adequate'||feedback.discomfort!=='none')return hold('CURRENT_RECOVERY_REQUIRED');
+    if(feedback.availableTime!==true)return hold('NO_CONFIRMED_CAPACITY');
+    return hold('REVIEW_STABLE_PLATEAU');
+}
+
+export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadiness=false}={}){
+    const plan=workspace?.plans?.find(p=>p.id===planId);
+    if(!plan||workspace.activeWorkout||!Array.isArray(feedback))return fail('INACTIVE_OR_MISSING_CONTEXT');
+    const exit=plan.weeks.findLast(w=>w.status==='completed');
+    if(!exit||!['hypertrophy_accumulation','mixed_accumulation'].includes(exit.phase)||
+       plan.weeks.slice(plan.weeks.indexOf(exit)+1).some(w=>w.sessions.some(s=>
+           ['completed','skipped'].includes(plan.calendar?.entries?.find(x=>x.weekId===w.id&&x.dayId===s.dayId)?.status))))
+        return fail('CLEAN_PRODUCTIVE_WEEK_BOUNDARY_REQUIRED');
+    const input={workspace,planId,catalog,asOf};
+    const evidence=observeVolume(input,true);
+    if(evidence.status!=='volume_observation_ready')return evidence;
+    const reports=new Map();
+    for(const f of feedback){
+        if(!f||f.weekId!==exit.id||f.planId!==planId||f.planRevision!==plan.revision||reports.has(f.target)||
+           !['poor','adequate','unknown'].includes(f.recovery)||!['none','pain','unknown'].includes(f.discomfort)||
+           !evidence.observations.some(x=>x.target===f.target))return fail('CURRENT_UNIQUE_MUSCLE_FEEDBACK_REQUIRED');
+        reports.set(f.target,f);
+    }
+    const stale=asOf-evidence.weeks.at(-1).lastCompletion>10*86400000;
+    const blockComplete=plan.weeks.every(w=>w.status==='completed');
+    const defs=new Map(catalog.map(e=>[e.id,e])),rows=[];
+    const targets=evidence.observations.map(x=>x.target);
+    const credits=new Map();
+    for(const r of evidence.replayedWeeks.flat()){
+        const id=r.identity.exerciseId;
+        if(credits.has(id))continue;
+        if(!defs.has(id))return fail('UNKNOWN_EXERCISE');
+        const d=executablePredecessor({sessions:[{dayId:r.dayId,exercises:[{slotId:r.identity.slotId,exerciseId:id,sets:1}]}]},catalog,targets);
+        if(d.status!=='predecessor_ready')return fail('SLOT_CREDIT_RECOMPUTATION_REQUIRED');
+        credits.set(id,new Set(d.predecessor.ledger.filter(x=>x.actual===1000).map(x=>x.id)));
+    }
+    for(const {target,observedDirectMilliSets} of evidence.observations){
+        const groups=evidence.replayedWeeks.map(g=>g.filter(r=>credits.get(r.identity.exerciseId).has(target)));
+        const latest=groups.at(-1),key=latest.map(identity).sort();
+        let start=groups.length;
+        while(start&&key.length&&groups[start-1].every(eligible)&&eq(groups[start-1].map(identity).sort(),key))start--;
+        const comparable=groups.slice(start),weeks=comparable.length;
+        const performance=reviewPerformanceReceipts(comparable.flat());
+        if(performance.status!=='performance_review')return fail('PERFORMANCE_OBSERVATION_UNRESOLVED');
+        const map=new Map(Object.values(performance.plateaus).map(p=>[p.receiptId,p]));
+        const slots=latest.map(r=>({exerciseId:r.identity.exerciseId,slotId:r.identity.slotId,
+            trend:map.get(r.receiptId)?.trend??'insufficient',status:map.get(r.receiptId)?.status}));
+        const trend=!weeks?'insufficient':slots.every(s=>s.trend==='repeated_regression')?'repeated_regression':
+            slots.some(s=>['mixed_performance','single_regression','repeated_regression'].includes(s.trend))?'mixed':
+            slots.some(s=>['progressing','recent_progress'].includes(s.status))?'progress':
+            slots.every(s=>s.trend==='stable_plateau'&&s.status==='plateau_candidate')?'plateau':'insufficient';
+        const history=observedDirectMilliSets.map(n=>n/1000),sets=history.at(-1);
+        const min=exit.audit?.ledgers?.find(x=>x.id===target)?.min;
+        const floor=Number.isSafeInteger(min)?Math.ceil(min/1000):null;
+        const f=reports.get(target),stable=weeks>=4&&new Set(history.slice(-4)).size===1;
+        const pain=latest.some(r=>[...r.sets,...(r.supplementalSets??[])].some(s=>s.pain));
+        const previousMisses=missedSlots(groups.at(-2)??[]);
+        const repeatedMiss=missedSlots(latest).some(k=>previousMisses.includes(k));
+        const decision=muscleDecision({trend,repeatedMiss,weeks,stable,feedback:f,lowReadiness,pain,stale,floor,sets});
+        rows.push({target,history,floor,repeatedMiss,weeks,trend,slots,stable,...decision});
+    }
+    const constrained=lowReadiness||stale||rows.some(x=>x.action!=='hold'||x.repeatedMiss||x.trend==='repeated_regression');
+    const requested=feedback.filter(f=>f.wantsDoseExperiment===true);
+    let experiment=null;
+    if(!constrained&&requested.length===1){
+        const f=requested[0],row=rows.find(x=>x.target===f.target);
+        if(row.reason==='REVIEW_STABLE_PLATEAU'){
+            experiment=reviewVolumeExperiment({...input,target:f.target,feedback:f});
+            if(experiment.status==='volume_experiment_review')
+                Object.assign(row,{action:'add_review',delta:1,reason:'AUDIT_ONE_SET_TRIAL'});
+        }
+    }
+    const focus=new Set(plan.preferences?.focus??[]);
+    const rotation=rotationDecision({rows,feedback,focus,blockComplete,constrained:constrained||requested.length>0});
+    return {status:'adaptive_week_ready',planId,planRevision:plan.revision,workspaceRevision:workspace.revision,
+        weekId:exit.id,weekIds:evidence.weeks.map(w=>w.weekId),blockComplete,lowReadiness,stale,rows,rotation,
+        experiment,mayAutoApply:false};
+}
+
+export function rotationDecision({rows,feedback,focus,blockComplete,constrained}){
+    const keep=reason=>({action:'keep',reason});
+    if(!blockComplete)return keep('FINISH_BLOCK_FIRST');
+    if(constrained)return keep('RESOLVE_RECOVERY_OR_VOLUME_FIRST');
+    const candidates=feedback.filter(f=>Object.hasOwn(regions,f.target.slice(7))&&f.recovery==='adequate'&&f.discomfort==='none'&&
+        rows.some(x=>x.target===f.target&&x.weeks>=4&&x.action==='hold'));
+    const out=candidates.filter(f=>f.goalMet===true&&f.allowRotation===true&&focus.has(f.target.slice(7))&&
+        rows.some(x=>x.target===f.target&&x.trend==='progress'));
+    const incoming=candidates.filter(f=>f.requestPriority===true&&!focus.has(f.target.slice(7))&&
+        rows.some(x=>x.target===f.target&&x.reason==='REVIEW_STABLE_PLATEAU'));
+    if(out.length!==1||incoming.length!==1)return keep('MATCHED_GOAL_AND_PRIORITY_REQUIRED');
+    return {action:'review_rotation',rotate:[out[0].target.slice(7)],add:[incoming[0].target.slice(7)],
+        requiresPriorityOptions:true,mayAutoApply:false};
 }

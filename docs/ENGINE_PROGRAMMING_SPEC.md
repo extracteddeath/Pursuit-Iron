@@ -1140,6 +1140,42 @@ await call('reviewPriorityOptions', {
 
 In the synthetic five-day example, the four-priority 75-minute draft was the fixed reference. Neither a forearm rotation nor a biceps rotation met the safeguards at 75 minutes. At 80 minutes the longest estimate was 78:50, with losses including two quad sets in week four. At 85 minutes the longest estimate was 84:25 and there were no direct losses. Both options added five trap sets each week. Search stopped before 90 minutes. Saving and reopening the 85-minute example preserved all four trap counts and all 20 sessions were within the limit. This measures predicted duration, not observed workout time.
 
+### Nine exercises and time fit
+
+A nine-exercise session is acceptable when the work serves the program and fits its timing, recovery and equipment constraints. Nine is neither a quota nor a universal maximum. Preserve explicit exercise limits, split rules, phase requirements, warm-ups, transitions, rest and pairing permissions. Do not shorten rest or insert techniques just to fit. Evaluate every week including peak accumulation.
+
+When the busiest day has nine exercises and a shorter alternative reduces that maximum, compare each muscle to the reference week's direct targets. Reject a compact alternative that turns any achieved target into a deficit. Extra sets elsewhere cannot compensate. Keep the shorter version eligible if the targets survive. An estimate exactly on the limit fits. An extra second fails. Missing timing evidence stays unknown.
+
+Read sessionFit and directTargets in the weekly credit review. Each day reports exercise count, working sets, seconds and time fit. Compare weekly direct counts to whole-set preferences rounded to the nearest set, bounded below by the rounded-up hard minimum. A scaled preference of 14.003 means 14. A hard minimum of 14.003 requires 15. Missing exercise credits withhold deficit estimates. Gaps are advisory and do not authorize automatic set additions.
+
+### Adaptive weekly review and rotation
+
+Call reviewAdaptiveWeek without feedback to obtain the current plan, revision, completed week and per-muscle evidence. Return those exact identifiers with each report. The host reads the selected plan, saved daily readiness and engine clock. The caller cannot provide performance history through this method.
+
+```js
+const report = await call('reviewAdaptiveWeek', {})
+const {planId, planRevision, weekId} = report
+const decision = await call('reviewAdaptiveWeek', {feedback: [
+  {planId, planRevision, weekId, target: 'direct.traps',
+   recovery: 'adequate', discomfort: 'none', availableTime: true,
+   wantsDoseExperiment: true}
+]})
+```
+
+Replay finished sessions chronologically and reconcile receipts against storage. Use up to six consecutive completed weeks from the same productive phase. Refuse an active session, a partially resolved next week, a roster mismatch or inconsistent evidence. Count performed work. Compare each muscle's direct movements independently by slot, gym, equipment, attachment, load unit, method, effort target, rest and technique. A scheduled effort change resets plateau comparison. Assess hard misses against each exposure's own prescription, including approved below-range adjustments.
+
+| Evidence | Decision |
+|---|---|
+| Improving performance | Maintain current volume and leave rep and load progression to the established exercise rules. |
+| Mixed trend, a single decline or missing recovery evidence | Hold volume. Show the per-exercise evidence. |
+| Pain | Request discomfort review and block increases. |
+| Repeated comparable declines or repeated hard misses plus poor local recovery without discomfort | Review a one-set reduction. If it crosses the direct minimum or the floor is unknown, request recovery review instead. |
+| Four stable comparable weeks, a plateau, confirmed time, good recovery, no discomfort, one requested experiment | Check continuous plan permissions, whole-roster stability, prior experiments and eligible unprotected isolation work at the completed block boundary. A one-set proposal still requires construction and time audits. |
+| Current low readiness or evidence older than ten days | Withhold increases and rotation. Ten days is a provisional freshness rule. |
+| Completed block, progressing priority with its goal met and explicit permission to rotate, one requested stalled muscle ready for more work | Require four comparable weeks for both. Propose one exchange for review against the original schedule. Hold priorities during recovery review or a competing trial request. |
+
+Pass a proposed rotation through reviewPriorityOptions and show the actual time and volume tradeoffs. A muscle-level reduction is a review of one set in total. Do not remove one set from every overlapping exercise. Recommendations cannot edit plans or transfer historical loads.
+
 ### Acceptance and limits
 
 - Test draft, choices, plan and cold replay with [credit-host.test.mjs](../rewrite-engine/credit-host.test.mjs). Test missing baselines, unmatched weeks, above-floor losses, technique accounting and action changes with [muscle-credit-review.test.mjs](../rewrite-engine/muscle-credit-review.test.mjs).

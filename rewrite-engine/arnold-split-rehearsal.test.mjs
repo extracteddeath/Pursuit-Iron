@@ -1,3 +1,4 @@
+import {adaptiveWeek,muscleDecision} from './observed-volume.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -447,6 +448,81 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             days.push({dayId:day.dayId,workingSets:working.length,receipts:derived.receipts.length,references,calibrations,exactProofs,anchorReferences});
         }
         assert.equal(w.plans[0].weeks[j].status,'completed');
+        if(j===3){
+            const input={workspace:w,planId:plan.id,catalog:EXERCISES,asOf:w.finishedWorkouts.at(-1).finishedAt};
+            const result=adaptiveWeek(input);
+            assert.equal(result.status,'adaptive_week_ready',JSON.stringify(result).slice(0,200));
+            assert.equal(result.weekIds.length,4);
+            assert.equal(result.rotation.reason,'FINISH_BLOCK_FIRST');
+            assert.ok(result.rows.length>5&&result.rows.every(x=>x.delta===0));
+            // Fork the simulated log and replay two weeks of actual misses.
+            const alternate=structuredClone(w);
+            for(const snapshot of alternate.finishedWorkouts.slice(-12)){
+                const ids=new Set(snapshot.rows.filter(x=>x.kind==='working'&&x.identity.exerciseId==='machine-shrug').map(x=>x.id));
+                if(!ids.size)continue;
+                for(const event of snapshot.events)if(event.type==='complete'&&ids.has(event.rowId))
+                    Object.assign(event.actual,{reps:7,rir:0});
+                const replay=restoreWorkout(snapshot);
+                assert.equal(replay.status,'session_ready');
+                Object.assign(snapshot,replay.state);
+                const receipts=workoutReceipts(replay.state).receipts;
+                alternate.coachingReceipts=alternate.coachingReceipts.map(r=>receipts.find(x=>x.receiptId===r.receiptId)??r);
+            }
+            const f={target:'direct.traps',weekId:result.weekId,planId:result.planId,planRevision:result.planRevision,
+                recovery:'poor',discomfort:'none'};
+            const testInput={...input,workspace:alternate,feedback:[f]};
+            const changed=adaptiveWeek(testInput);
+            assert.equal(changed.status,'adaptive_week_ready');
+            const traps=changed.rows.find(x=>x.target===f.target);
+            assert.equal(traps.delta,-1);
+            assert.equal(traps.reason,'REPEATED_MISSES_AND_POOR_RECOVERY');
+            assert.ok(changed.rows.filter(x=>x!==traps).every(x=>x.delta===0));
+            assert.equal(adaptiveWeek({...testInput,feedback:[]}).rows.find(x=>x.target===f.target).delta,0);
+            assert.equal(adaptiveWeek({...testInput,feedback:[{...f,weekId:'older'}]}).reason,'CURRENT_UNIQUE_MUSCLE_FEEDBACK_REQUIRED');
+            // Controlled repeat of the first session under a fixed prescription.
+            const repeat=structuredClone(w),p=repeat.plans[0],seed=repeat.finishedWorkouts[0];
+            p.weeks=p.weeks.slice(0,4);
+            p.continuous={permissions:{volume:true}};
+            p.preferences.focus=['chest'];
+            repeat.coachingReceipts=[];repeat.finishedWorkouts=[];p.calendar.entries=[];
+            for(const [index,week] of p.weeks.entries()){
+                week.sessions=[structuredClone(p.weeks[0].sessions[0])];
+                const snap=structuredClone(seed),offset=index*7*86400000;
+                snap.issuance.weekId=week.id;
+                snap.issuance.issuedAt+=offset;
+                snap.issuance.workoutId=snap.workoutId='stable-'+index;
+                for(const e of snap.events){
+                    e.at+=offset;e.workoutId=snap.workoutId;e.id=snap.workoutId+'-'+e.expectedRevision;
+                    if(e.actual&&e.rowId.includes('pec-deck'))e.actual.reps+=index;
+                }
+                const replay=restoreWorkout(snap);
+                assert.equal(replay.status,'session_ready',replay.reason);
+                repeat.finishedWorkouts.push(replay.state);
+                repeat.coachingReceipts.push(...workoutReceipts(replay.state).receipts);
+                p.calendar.entries.push({weekId:week.id,dayId:snap.issuance.dayId,status:'completed',workoutId:snap.workoutId});
+            }
+            const good={planId:p.id,planRevision:p.revision,weekId:p.weeks.at(-1).id,recovery:'adequate',discomfort:'none',availableTime:true};
+            const stalled={...good,target:'direct.traps',requestPriority:true};
+            const ready={...input,workspace:repeat,asOf:repeat.finishedWorkouts.at(-1).finishedAt};
+            const rotation=adaptiveWeek({...ready,feedback:[stalled,{...good,target:'direct.chest',goalMet:true,allowRotation:true}]});
+            assert.equal(rotation.rotation?.action,'review_rotation');
+            assert.equal(rotation.rotation.rotate[0],'chest');
+            assert.equal(rotation.rotation.add[0],'traps');
+            const trial={...ready,feedback:[{...stalled,wantsDoseExperiment:true}]};
+            const add=adaptiveWeek(trial);
+            assert.equal(add.rows.find(x=>x.target===stalled.target).delta,1,add.experiment?.reason);
+            assert.equal(add.rotation.action,'keep');
+            assert.ok(adaptiveWeek({...trial,lowReadiness:true}).rows.every(x=>x.delta===0));
+            assert.equal(rotation.rows.find(x=>x.target==='direct.chest').reason,'KEEP_PRODUCTIVE_DOSE');
+            assert.equal(add.experiment.requiresConstructionAudit,true);
+            assert.equal(add.mayAutoApply,false);
+            const noTime=adaptiveWeek({...trial,feedback:[{...stalled,wantsDoseExperiment:true,availableTime:false}]});
+            assert.equal(noTime.rows.find(x=>x.target===stalled.target).reason,'NO_CONFIRMED_CAPACITY');
+            const late=adaptiveWeek({...trial,asOf:trial.asOf+11*86400000});
+            assert.ok(late.stale&&late.rows.every(x=>x.delta===0));
+            assert.equal(adaptiveWeek({...trial,feedback:[{...stalled,discomfort:'pain'}]}).rows.find(x=>x.target===stalled.target).action,'review');
+            assert.equal(adaptiveWeek({...input,workspace:{...w,coachingReceipts:w.coachingReceipts.slice(1)}}).reason,'LOCAL_RECEIPT_RECONCILIATION_REQUIRED');
+        }
         executed.push({week:j+1,phase:week.phase,workingSets:days.reduce((n,d)=>n+d.workingSets,0),days});
         console.log('ARNOLD_POWERBUILDING_ACTUAL_WEEK',JSON.stringify(executed.at(-1)));
         if(j===4){
@@ -485,4 +561,13 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     assert.deepEqual(w.gymRegistry,registry);assert.deepEqual(w.history,snapshot.history);assert.equal(await fingerprint(EXERCISES),catalogHash);
     assert.equal(calendarToday(w.plans[0],'2027-02-02').next,null);
     console.log('M3E_ARNOLD_POWERBUILDING_FULL_CYCLE_EXECUTION',JSON.stringify({actual:true,exactSavedDose:true,reviewedStockRecovery:!!peakStockPredecessors,exactReceipts:true,immutablePredecessors:true,immutablePrescriptions:true,coldReplay:true,terminalCalendar:true,workouts:w.finishedWorkouts.length,workingSets:planned.reduce((a,b)=>a+b,0),totalReceipts:w.coachingReceipts.length,peakWeeks:executed.slice(7)}));
+});
+
+test('local regressions respect recovery and protected direct floors',()=>{
+    const input={trend:'repeated_regression',weeks:3,sets:8,floor:7,feedback:{recovery:'poor',discomfort:'none'}};
+    assert.equal(muscleDecision(input).delta,-1);
+    for(const floor of [8,7.5,null])assert.equal(muscleDecision({...input,floor}).action,'recovery_review');
+    assert.equal(muscleDecision({...input,feedback:undefined}).delta,0);
+    assert.equal(muscleDecision({...input,trend:'mixed'}).delta,0);
+    assert.equal(muscleDecision({...input,pain:true}).action,'review');
 });

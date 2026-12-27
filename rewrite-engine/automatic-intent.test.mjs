@@ -501,3 +501,13 @@ test('building the same cycle again gives an equal answer that callers can chang
     const other=input();other.phases[0].weeks=9;
     assert.notDeepEqual(planAutomaticCycle(other),again);
 });
+
+test('a shorter roster cannot trade a met direct target for surplus elsewhere',async()=>{
+    const {keepsCompactDose}=await import('./automatic-intent.mjs');
+    const week=(visits,biceps,triceps)=>({audit:{days:[{visits}],ledgers:[
+        {id:'direct.biceps',preferred:10000,actual:biceps*1000},
+        {id:'direct.triceps',preferred:10000,actual:triceps*1000}]}});
+    const full=week(9,10,10);
+    assert.equal(keepsCompactDose(full,week(8,9,11)),false);
+    assert.equal(keepsCompactDose(full,week(8,10,10)),true);
+});

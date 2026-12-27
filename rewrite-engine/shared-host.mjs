@@ -1,3 +1,4 @@
+import {adaptiveWeek} from './observed-volume.mjs';
 import {prioritize,priorityOptions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
@@ -57,7 +58,7 @@ import {methodTip} from './logger-tip.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
-import {feelCard,feelCheckIn} from './feel-view.mjs';
+import {feelCard,feelCheckIn,feelOf} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
 import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
@@ -1667,6 +1668,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        reviewAdaptiveWeek:async({feedback=[]}={})=>{
+            const screen=await session.read(),check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return {status:'adaptive_review_stale'};
+            return adaptiveWeek({workspace,planId:screen.view?.plan?.id,catalog:EXERCISES,asOf:now(),
+                lowReadiness:feelOf(check)==='beat_up',feedback});
         },
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};

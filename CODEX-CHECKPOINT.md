@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Adaptive weekly evidence and nine-exercise sessions
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#nine-exercises-and-time-fit). reviewAdaptiveWeek is read-only. The selection guard protects met direct targets when shortening a week whose busiest day has nine exercises. 96/96 local tests across nine suites, including programming matrix, shared host and Arnold replay. Synthetic ULPPL week four at 75 minutes had 9/7/7/9/9 exercises and a longest estimate of 4485 seconds. Biceps 12/14, lats 11/12. Earlier provisional guard covering shorter sessions broke the Arnold 99-set opener and was narrowed. No expected counts changed.
+
+Earlier direct volume drops were unintended. An isolated comparison of the 90-minute matrix case on 7a48fa6a found that excluding assisted chin-ups with bodyweight disabled changed the shortlist to close pulldowns with minor trap credit. This influenced the cycle-wide chest policy selection, not a hard eight-exercise cap. Keep the bodyweight permission. The current branch already has a separate matrix and baseline update. No baseline edits here. Full program quality audit, independent native acceptance and host UI integration remain open. Leave the separate next-build branch untouched.
+
 ## Duration alternatives and two-block review
 
 [§1L](docs/ENGINE_PROGRAMMING_SPEC.md#reviewing-a-second-block-and-alternative-session-lengths). reviewPriorityOptions holds the original reference fixed. 63/63 focused tests passed, including simulated rotation, stale revision, protected priority lift and retaining a shorter tradeoff while finding a lossless option. Synthetic 75-minute ULPPL refused both nominated rotations. 80 minutes gave a tradeoff, 85 preserved direct sets, saved and reopened. Several rebuilds are expensive. Run on demand. UI, independent Kotlin acceptance, live transition review and prior CI failures remain open. Check this commit's push runs separately.

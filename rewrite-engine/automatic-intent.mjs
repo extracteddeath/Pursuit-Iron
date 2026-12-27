@@ -1488,6 +1488,19 @@ const relaxedFloors=days=>days.map(d=>{const fewest=Math.min(d.maxVisits,d.inten
     return {...d,minVisits:Math.min(d.minVisits??fewest,fewest)};});
 // Shared by the strict and the constrained (reviewed shortfall) planners.
 // Returns the capped result with budgetedInput, or null to keep reference.
+// A compact roster is a preference. When a week already fits in
+// nine lifts per session, do not turn a met direct target into a deficit
+// just to reduce the busiest day. Compare against the original targets.
+export function keepsCompactDose(before,after){
+    const peak=Math.max(...before.audit.days.map(d=>d.visits));
+    if(peak!==9||Math.max(...after.audit.days.map(d=>d.visits))>=peak)return true;
+    const doses=new Map(after.audit.ledgers.map(t=>[t.id,t.actual]));
+    return before.audit.ledgers.every(t=>{
+        if(!t.id.startsWith('direct.'))return true;
+        const target=Math.max(Math.ceil((t.min??0)/1000),Math.round(t.preferred/1000))*1000;
+        return t.actual<target||(doses.get(t.id)??0)>=target;
+    });
+}
 function capVisits(input,reference,plan,{reviewed=false}={}){
     const weeks=reference.proposal.weeks;
     const busiest=Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.visits)));
@@ -1535,7 +1548,8 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     const hold=(base,ws)=>{const first=new Map(ws[0].audit.days.map(d=>[d.dayId,d.visits]));
         return ws.some(w=>w.audit.days.some(d=>d.visits>first.get(d.dayId)))?
             {...base,days:covered(base.days.map(d=>({...d,maxVisits:Math.min(d.maxVisits,Math.max(d.minVisits??0,first.get(d.id)??d.maxVisits))})))}:null;};
-    const accept=r=>r.status==='cycle_constructed_for_review'&&r.proposal.weeks.length===weeks.length&&shortfall(r)<=allowed&&keepsFrequency(r);
+    const accept=r=>r.status==='cycle_constructed_for_review'&&r.proposal.weeks.length===weeks.length&&shortfall(r)<=allowed&&keepsFrequency(r)&&
+        weeks.every((w,i)=>keepsCompactDose(w,r.proposal.weeks[i]));
     // Light days: a cap trims the busiest day, but a day the allocator left
     // with three exercises beside two of seven (torso/limbs) stays light.
     // Raise each light day toward two below the busiest, highest first,

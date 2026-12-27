@@ -26,6 +26,7 @@ import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
 import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
+import {exerciseDirectory} from './exercise-directory.mjs';
 import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
@@ -681,6 +682,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
         catalog:()=>EXERCISES,
+        // Alternate display directory. Preserve the raw catalog for existing callers.
+        exerciseDirectory:async(options={})=>{
+            const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
+            const reg=dash?.status==='gym_registry_ready'?dash.registry:null;
+            const gym=reg?.gyms.find(g=>g.id===(options.gymId??reg.defaultGymId));
+            return exerciseDirectory(options,gym);
+        },
         // A gym item by item: the list to pick from with its starting points, and
         // what a picked list means to the builder (its coarse equipment, and the
         // lifts that gym can't do). Read-only; both apps use these rules.

@@ -34,3 +34,33 @@ Start each row fresh. Use eight ordered weekly groups with day D, slot A curl an
 - No increment restores A to three sets. Shift increment makes A and B three each. Rebuild corresponding rest arrays. T35 retains the same total while putting the extra work on the wrong exercise.
 
 Run the same inputs independently in Kotlin and through full validated receipts on both platforms. Include the feedback gate, dose credits, matched performance, correction and cold replay in integration tests. Report the first divergent field against I19. Native, integrated and device checks remain open.
+
+## Two PPL prescriptions changed when assisted chin-ups became ineligible
+
+**First change.** The direct trap and lat losses were present at `ccba55f0b0a11b29c5519778a519280fccea2c7a` and absent in its immediate parent `664fe994eb14639f02ceddbf07024192b9304e5e`. The change correctly honors “no bodyweight” for `assisted-chinup`, whose legacy flags previously let it through. On the parent, adding only that ID to the fixture’s explicit exclusions reproduced the child’s entire ordered exercise-ID/set list and both direct ledgers byte-for-byte in the two sampled weeks. The solver selected different work. Changing a display credit cannot explain this result. The later own-barbell warning inherited both outcomes. [Eligibility change](https://github.com/extracteddeath/Pursuit-Iron/commit/ccba55f0b0a11b29c5519778a519280fccea2c7a)
+
+| Case | Matched source observations | Why zero violations is possible |
+|---|---|---|
+| Five days, 40 minutes | Direct traps went from 2 to 0 in each of weeks 1–7 (14 → 0 over the block). In hypertrophy week 1 the prior roster had two `kelso-shrug` sets, three `assisted-chinup` and three `neutral_pulldown`. The child had no Kelso shrug, three `close-pulldown` and three `neutral_pulldown`. Total working sets fell 61 → 60. Longest day rose from 39:50 to 40:00. | In week 1, high-priority traps had the same direct minimum 0 and preference 2.298 on both revisions. Actual fell 2 → 0, direct days 1 → 0. Passing a zero floor cannot certify that a priority was trained. [Before](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/52084607871/job/161049085114) · [After](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/52151871129/job/161264440511) |
+| Three days, 60 minutes | Direct lats fell 8 → 3 in strength weeks 5–7 (block 52 → 37). In week 5, three `neutral_pulldown` plus five `bent-db-pullover` sets became three `close-pulldown` sets. Total working sets fell 57 → 52. Day times went from 48:10 / 55:35 / 54:15 to 44:00 / 48:35 / 53:30. | Direct lat minimum 2.520 and preference 2.940 were unchanged. Both outcomes meet the preference. Credited lats also fell, 9.2 → 4.2. The post-change days have spare time; that observation alone cannot prove that the old dose fits all placement and recovery constraints. [Before](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/52084607871/job/161049084980) · [After](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/52151871129/job/161264440581) |
+
+**Reproduce only these cells.** In disposable checkouts of the parent and child, run the following from the repository root with Node 24. The probe takes the existing fixture through its first catalog-order construction. It prints actual rows and source ledgers without invoking the rest of the release matrix. For the counterfactual, repeat on the parent with `EXCLUDE_CHIN=1`. Preserve the original two exclusions. No tracked file is written.
+
+```sh
+cd rewrite-engine
+for cell in '5 40 0' '3 60 4'; do
+  set -- $cell
+  python3 - "$2" "$3" <<'PY' | node --input-type=module - ppl "$1" --reviewed-release
+import os, pathlib, sys
+s = pathlib.Path('focused-release-quality.mjs').read_text().split('    const ordered=')[0]
+s = s.replace('[40,60,90,120,150]', '[' + sys.argv[1] + ']')
+if os.getenv('EXCLUDE_CHIN') == '1':
+    s = s.replace("excludedExerciseIds:['conventional_deadlift'", "excludedExerciseIds:['assisted-chinup','conventional_deadlift'")
+print(s)
+print('const w=r.proposal.weeks[' + sys.argv[2] + '];')
+print("console.log(JSON.stringify([w.sessions.map(d=>d.exercises.map(e=>[e.exerciseId,e.sets])),w.audit.ledgers.filter(t=>['direct.traps','direct.lats'].includes(t.id))]));}")
+PY
+done
+```
+
+**Owner acceptance.** Retain the correct no-bodyweight filter, original time limits, anchors and remaining eligibility rules. Compare an eligible shrug and an eligible lat alternative against the same week and all protected muscle doses; record the first binding constraint or show an audited feasible roster. If a focused muscle drops to zero, surface the goal shortfall explicitly. If a matched-week dose falls while still meeting its declared preference, explain which competing objective improves and show the tradeoff before treating it as accepted. The evidence isolates the eligibility trigger. It does not establish that zero traps was intended, that eight lat sets were a mandatory floor, or which internal search decision prevented a better allocation. Other fixtures, device behavior and release acceptance remain outside this diagnosis.

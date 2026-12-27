@@ -27,7 +27,7 @@ import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from 
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {exerciseDirectory} from './exercise-directory.mjs';
-import {ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
+import {GEAR_MARK,ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -162,9 +162,19 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
 // host's crypto-quality random source through newId().
 // The host gym in the engine's registry form (rewrite-engine/gym-registry.mjs).
 // Attachment ids the engine names (gym-registry.mjs ATTACHMENT_LABELS).
-const HOST_ATTACHMENTS=['rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','ankle_strap','lat_bar','neutral_grip'];
+const HOST_ATTACHMENTS=['rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','dual_rope','wrist_cuff','ankle_strap','lat_bar','neutral_grip'];
 const hostAttachments=a=>{const k=[...new Set((Array.isArray(a)?a:[]).filter(x=>HOST_ATTACHMENTS.includes(x)))];return k.length?k:['none'];};
 // The attachment a cable lift is usually done with, from its catalog id.
+const exactCableAttachment={
+    'dual-rope-pushdown':'dual_rope','cuff-cable-lat-raise':'wrist_cuff',
+    'cable-reverse-crunch':'ankle_strap','cable-kickback':'ankle_strap',
+    'cable-abduction':'ankle_strap','standing-cable-abduction':'ankle_strap','cable-adduction':'ankle_strap'
+};
+const optionalCableAttachment={
+    overhead_cable_triceps:'dual_rope','face-pull':'dual_rope','straight-pulldown':'dual_rope','cable-pullover':'dual_rope',
+    'single-cable-rear-fly':'wrist_cuff','cable-cross-body-extension':'wrist_cuff',
+    'single-pushdown':'wrist_cuff','cable-tri-kickback':'wrist_cuff'
+};
 const USUAL=[[/tri-kickback|single|one-arm|cross-body/,'single_handle'],[/ez/,'ez_bar'],
     [/rope|face-pull|oh-cable-ext|overhead_cable|ohext|crunch|pull-through|cable_triceps|cable-rdl|rear-delt-row/,'rope'],
     [/v-bar|seated-row|close-cable-row|close-pulldown/,'v_bar'],[/neutral/,'neutral_grip'],
@@ -210,8 +220,14 @@ export function hostGymDraft(g){
         // A cable lift on each cable station, with that station's attachments;
         // the lift's usual attachment is the default.
         if(mode==='cable_stack'){
-            const want=usualAttachment(e.id);
-            const variants=cables.map(t=>{const attachments=hostAttachments(t.attachments),fit=stationAttachment(attachments,want);
+            const exact=exactCableAttachment[e.id],want=exact??usualAttachment(e.id);
+            if(exact&&equipment.includes(GEAR_MARK)&&!have.has('attachment:'+exact))continue;
+            const variants=cables.map(t=>{const available=hostAttachments(t.attachments);
+                const attachments=exact?available.filter(k=>k===exact):
+                    available.filter(k=>!['dual_rope','wrist_cuff','ankle_strap'].includes(k));
+                const fit=stationAttachment(attachments,want);
+                const optional=optionalCableAttachment[e.id];
+                if(fit&&optional&&available.includes(optional)&&(!equipment.includes(GEAR_MARK)||have.has('attachment:'+optional)))attachments.push(optional);
                 return fit===null?null:{id:t.id,label:String(t.label??t.id).slice(0,80),stockId:'stack:'+t.id,active:true,attachments,defaultAttachmentId:fit};
             }).filter(Boolean);
             if(variants.length)movements.push({exerciseId:e.id,defaultId:variants[0].id,variants});
@@ -687,7 +703,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
             const reg=dash?.status==='gym_registry_ready'?dash.registry:null;
             const gym=reg?.gyms.find(g=>g.id===(options.gymId??reg.defaultGymId));
-            return exerciseDirectory(options,gym);
+            return exerciseDirectory({gear:gym?.equipment?.includes(GEAR_MARK)?gym.equipment:null,...options},gym);
         },
         // A gym item by item: the list to pick from with its starting points, and
         // what a picked list means to the builder (its coarse equipment, and the

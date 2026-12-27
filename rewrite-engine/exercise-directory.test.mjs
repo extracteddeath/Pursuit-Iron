@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exerciseDirectory} from './exercise-directory.mjs';
+import {exerciseDirectory,variationHistoryScope} from './exercise-directory.mjs';
 import {EXERCISES,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {compileTechnique,reviewTechniqueLoads} from './technique-policy.mjs';
 import {compilePairSchedule,compileLiveAlternatingSchedule,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -25,7 +25,7 @@ test('history aliases merge in discovery only and exclusions survive',()=>{
     assert.ok(rows.find(r=>r.variantId==='straight-bar-pushdown:straight_bar').sourceIds.includes('pushdown'));
 });
 test('attachment variants require stated station and attachment, unknown is distinct from absent',()=>{
-    const extra=exerciseDirectory().filter(r=>r.explicitOnly);
+    const extra=exerciseDirectory().filter(r=>r.explicitOnly&&r.attachment);
     assert.ok(extra.length>=12);
     for(const r of extra){
         const lookup=gear=>exerciseDirectory({gear}).find(x=>x.variantId===r.variantId);
@@ -97,4 +97,60 @@ test('configured options preserve the exact attachment and active station identi
         {gymId:'g',exerciseId:'seated-row',equipmentInstanceId:'s1',attachmentId:'ez_bar'}]);
     assert.deepEqual(options('straight_bar',['cablerow','attachment:straight_bar']),[]);
     assert.deepEqual(options('ez_bar',[]),[]);
+});
+
+test('confirmed aliases, grip differences and reclined presses retain separate history',()=>{
+    const rows=exerciseDirectory({selectedVariantIds:['barbell_ohp','rope-pushdown:rope']});
+    const by=id=>rows.find(r=>r.variantId===id);
+    assert.equal(by('deadlift'),undefined);
+    assert.ok(by('conventional_deadlift').sourceIds.includes('deadlift'));
+    assert.equal(by('conventional_deadlift@hook-grip').manualExecution,true);
+    assert.equal(by('conventional_deadlift@hook-grip').explicitOnly,true);
+    assert.ok(by('cross-hammer').sourceIds.includes('pinwheel-curl'));
+    for(const id of ['ad-press-barbell','ad-press-smith']){
+        assert.match(by(id).name,/Anterior Deltoid Press.*Reclined/);
+        assert.ok(by(id).searchNames.some(s=>s.includes('AD Press')));
+        assert.ok(by(id).repeatsSelection);
+    }
+    assert.ok(by('dual-rope-pushdown:dual_rope').repeatsSelection);
+    assert.ok(!by('overhead_cable_triceps:rope').repeatsSelection);
+    assert.ok(!exerciseDirectory({excludedExerciseIds:['deadlift']}).some(r=>r.exerciseId==='conventional_deadlift'));
+});
+test('history comparison requires the same execution and exact equipment identity',()=>{
+    const rows=exerciseDirectory();
+    const row=rows.find(r=>r.variantId==='cable_curl:straight_bar@reverse-grip');
+    const now={exerciseId:row.exerciseId,variantId:row.variantId,attachmentId:'straight_bar',gymId:'g',
+        equipmentInstanceId:'c1',unit:'kg',loadingMode:'cable_stack',side:'both',setupId:'low'};
+    assert.equal(variationHistoryScope(row,{...now},now),'comparable');
+    for(const k of Object.keys(now)){
+        const prior={...now};
+        delete prior[k];
+        assert.notEqual(variationHistoryScope(row,prior,now),'comparable',k);
+        assert.notEqual(variationHistoryScope(row,{...now,[k]:'changed'},now),'comparable',k);
+    }
+    const dl=rows.find(r=>r.variantId==='conventional_deadlift');
+    const current={...now,exerciseId:dl.exerciseId,variantId:dl.variantId,attachmentId:'none',loadingMode:'barbell_total'};
+    assert.equal(variationHistoryScope(dl,{...current,exerciseId:'deadlift'},current),'review');
+});
+test('Double Rope, wrist and ankle cuffs require independent station and inventory choices',()=>{
+    for(const [exerciseId,key] of [['dual-rope-pushdown','dual_rope'],['cuff-cable-lat-raise','wrist_cuff'],['cable-kickback','ankle_strap']]){
+        const gym={id:'g',movements:[{exerciseId,variants:[
+            {id:'a',active:true,attachments:[key]},{id:'b',active:true,attachments:['rope','single_handle']}
+        ]}]};
+        const lookup=gear=>exerciseDirectory({gear},gym).find(r=>r.exerciseId===exerciseId);
+        const gear=['cable','attachment:'+key];
+        assert.equal(lookup(gear).gearMatch,true);
+        assert.deepEqual(lookup(gear).stationOptions.map(s=>s.equipmentInstanceId),['a']);
+        assert.equal(lookup(['cable','attachment:rope']).stationOptions.length,0);
+    }
+});
+test('manual variations require setup review and retain base gear constraints',()=>{
+    const rows=exerciseDirectory({gear:[]});
+    const variants=rows.filter(r=>r.manualExecution);
+    assert.ok(variants.length>=73);
+    for(const r of variants){
+        assert.ok(r.explicitOnly&&r.requiresSetupReview);
+        assert.equal(r.gearMatch,false,r.variantId);
+        assert.equal(r.selectionGroup,rows.find(x=>x.variantId===r.variantId.split('@')[0]).selectionGroup);
+    }
 });

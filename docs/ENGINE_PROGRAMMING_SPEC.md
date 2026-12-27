@@ -33,6 +33,154 @@ Terminology: **base** is the generated phase template; **executable week** is th
 
 No module may write a downstream owner’s field merely because it can calculate an alternative. No hidden fallbacks, fake history, random exercise swaps, automatic manual-ownership changes, stale base/week overlay, or silent volume deletion. Reconcile deliberate user edits with warnings; do not reject the existence of logged historic work just because a current engine would prescribe differently.
 
+## 1A. Programming quality standard for every generated plan
+
+**Revision 2026-12-26 · required design and acceptance criteria · implementation open.** Applies to new programs, individual blocks, cycles, Coach renewals, edits, substitutions, Optimize, Refresh and Restart. Use the prescriptions the athlete will actually see. A valid schedule can still be poor coaching.
+
+At shared revision [283f72f](https://github.com/extracteddeath/Pursuit-Iron/commit/283f72f005bc8f9e2da609d74e7454c8b95bcecb), preserve the gains in [focus progression](../rewrite-engine/focus-volume.test.mjs), [split balance](../rewrite-engine/generation-balance.test.mjs) and [stable block lineups](../rewrite-engine/dumbbell-block-lineup.test.mjs). The [audit](../rewrite-engine/program-audit.mjs) already computes direct counts. Its W1b comparison uses fractional targets and spare time, and W2 checks presence for selected muscles. Neither establishes sufficient direct work. Keep those diagnostics and add the independent test below. This incorporates the Dec 23 [coordination addendum](https://github.com/extracteddeath/Pursuit-Iron/issues/1336#issuecomment-8019825019).
+
+### What earns a recommendation
+
+| Unit | Required outcome | Reason to return for review |
+|---|---|---|
+| Exercise | Named purpose, eligible equipment, practical reps, load or calibration, effort, rest, progression and fallback | Duplicate work displaces a needed function, or the load cannot be issued |
+| Session | Important skill or priority gets quality work early, useful sequence, recoverable overlap, feasible elapsed time | One crowded Upper and unused compatible Push or Pull capacity |
+| Week | Exact lift exposures, distinct movement functions, protected direct work, manageable adjacent days | A high aggregate hides a missing muscle, practice day or overloaded joint |
+| Block | Comparable lifts, achievable progression, explicit end condition and fatigue response | Unexplained churn, arbitrary set inflation or unchanged work despite repeated misses |
+| Cycle | Each block prepares the next, transitions carry real performance, end serves the declared goal | Peak without a purpose, identical loading rules copied through phases, or renewal resets progress |
+
+Before selection, resolve goal, calendar, phase dates, experience by movement, ranked muscles and lifts, recent comparable completions, recovery, available stations and increments, exclusions, pairing rules, hard minutes and locks. Ask only for consequential missing choices. When history is absent, use a conservative first exposure and record uncertainty. Never infer experience, recovery or capacity from demographics alone.
+
+### Direct work and the minimum for each muscle
+
+These are **editable product starting values for healthy adults**, in direct working sets per seven-day building week. They are hypotheses for testing. Research does not establish a separate biological threshold for every muscle and experience level. Each growth cell gives **review floor / initial target**. Maintenance is a provisional retention floor when that region is being maintained. The last column replaces the ordinary growth cell for an advanced high-priority region, with the lower endpoint as floor and upper as a planning option. Do not add columns together or prescribe every row at its maximum.
+
+| Region | Maintain | Novice | Intermediate | Advanced | Advanced focus | Exercise function to check |
+|---|---:|---:|---:|---:|---:|---|
+| Chest | 3 | 4/6 | 6/8 | 8/10 | 11–16 | Horizontal press, incline or adduction as needed |
+| Lats | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Shoulder adduction or extension with a lat emphasis |
+| Upper back | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Row with deliberate scapular retraction |
+| Lower back | 0 | 0/0 | 0/2 | 0/2 | 2–4 | Trunk extension if requested, track hinge fatigue separately |
+| Front delts | 0 | 0/0 | 0/2 | 0/2 | 4–8 | Shoulder flexion or targeted press |
+| Side delts | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Abduction |
+| Rear delts | 2 | 2/3 | 3/5 | 4/6 | 6–12 | Horizontal abduction |
+| Biceps | 2 | 2/4 | 4/6 | 6/8 | 10–14 | Direct elbow flexion, include supinated work when appropriate |
+| Triceps | 2 | 2/4 | 4/6 | 6/8 | 10–14 | Elbow extension, vary shoulder position when tolerated |
+| Forearms | 0 | 0/0 | 0/2 | 0/3 | 4–8 | Choose grip, wrist or reverse curl work by intent |
+| Traps | 0 | 0/0 | 0/2 | 0/3 | 4–10 | Target the requested region, e.g. elevation for upper traps |
+| Quads | 3 | 4/6 | 6/8 | 8/10 | 10–16 | Knee-dominant compound, optional extension |
+| Hamstrings | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Knee flexion and hip hinge across the week if feasible |
+| Glutes | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Loaded hip extension |
+| Calves | 2 | 2/4 | 4/6 | 6/8 | 8–14 | Plantar flexion, vary knee bend as useful |
+| Core | 0 | 0/2 | 2/4 | 2/4 | 4–8 | Trunk flexion, bracing or rotation control per goal |
+| Adductors | 0 | 0/0 | 0/2 | 0/2 | 4–8 | Hip adduction |
+| Abductors | 0 | 0/0 | 0/2 | 0/2 | 4–8 | Hip abduction |
+| Neck | 0 | 0/0 | 0/0 | 0/0 | Opt-in only | Require explicit exercise and dose approval, no automatic ramp |
+
+1. Assign each region one role per block. Balanced growth covers chest, both pulling regions, quads, hamstrings, glutes, side and rear delts, arms and calves. Other rows are optional unless selected. Zero means no compulsory dedicated sets. For an explicit growth request on a zero-floor row, start with 2 direct sets and review tolerance, except neck. Excluded rows get no prescription. If an exclusion conflicts with a required lift, resolve before generation.
+2. For novice and intermediate focus, protect at least the ordinary target and propose 1 or 2 additional sets respectively if recoverable. For advanced focus start at the lower endpoint, or the higher proven sustainable dose within the chosen bounds. High volume moves the target toward the upper end after checking history. Minimalist settings prioritize fewer functions and disclose reductions. Never multiply these direct values again by the fractional audit factors.
+3. Prefer a recent sustainable dose from comparable weeks with completed work, stable technique and tolerable recovery. Use the median of up to three such weeks as a reference. If below the proposed floor, show a staged approach with a review date. If above the band, preserve the reviewed prescription and flag it for reassessment. Never silently cut successful work. A manual target, explicit flat progression or reviewed recovery plan takes precedence. Retain the default comparison and reason.
+4. For each prescribed working set count once per catalog-confirmed primary muscle. Separate raw secondary exposures, estimated fractional totals, lift practice and fatigue. A standard bench set gives chest direct work and triceps secondary exposure. A pulldown gives no direct curl sets. A compound can have multiple real primary movers. Deduplicate by set ID for session totals and parent regions. Treat legacy back as a rollup, never a third quota alongside lats and upper back. Show the two regions individually.
+5. Exclude warmups, speed primers, skipped work and incidental stabilizers from growth credit. Record difficult partial completions separately. Count a drop or myo-rep sequence by its qualifying base set, record extensions and their time separately. Keep planned, issued and completed counts distinct. Missing catalog mapping means unknown, never an invented credit.
+6. Compute **shortfall = max(0, resolved direct floor − actual direct sets)** for every muscle and week, including full days. A target miss above the floor is a separate advisory. Secondary estimates cannot erase a shortfall. Compare focus on/off with identical inputs and seed. Any fall in that muscle's direct work needs explicit explanation and review. A higher secondary total cannot win this comparison.
+
+### Build the week before filling individual days
+
+Rank every supported split using feasible weeks under the actual constraints. Prefer coverage and recovery, then athlete preference among equally viable candidates, then fewer transitions. Show the best fit and the next viable choice with the actual tradeoff. Preserve a selected split, stable A–E order, rest days and non-alternating weeks where requested. Check the last session against next week's first.
+
+| Availability or template | Construction rule | Alternative if coverage fails |
+|---|---|---|
+| 1–2 days | Full body, cover knee, hip, press and pull across available visits. Rotate emphasis within a fixed week. | Declare limited scope for one day. Offer another day or fewer priorities. |
+| 3 days | Full body with different leading lifts or upper/lower/full for repeat exposure | PPL if chosen, disclose once-weekly coverage and concentration |
+| 4 days | Upper/lower twice, or PHUL with distinct heavier and higher-rep visits | Full body patterns for shorter days or frequent practice |
+| 5 days | ULPPL or PPLUL distributes pressing, rowing and legs over two visits each. PHAT preserves its power and hypertrophy roles. | Move compatible accessories off crowded days, retain selected ordering |
+| 6 days | PPL twice or Arnold-style split, distinguish effort or exercise emphasis across repeats | Reduce overlap of arm and pressing days or offer fewer visits |
+| Named strength methods | Preserve the method's training max, waves, tiers, resets, assistance and deload rules for the selected variant | Change assistance first. Offer a different method if mandatory work cannot fit. |
+| Custom, home, dumbbell, bands or bodyweight | Resolve actual resistance, progression steps, station availability and allowed movement families before ranking | Offer a supported variant or explain the missing function |
+
+Require a versioned record for **every registered family × split × allowed phase**, including custom variants. Record eligibility, day roles, mandatory and optional slots, frequency, movement alternatives, set/rep/load/rest rules, progression, miss/reset behavior, exit condition and incompatible options. Enumerate from the live registry in tests. Unmapped combinations require review, never silent generic fallback. For example, retain the selected 5/3/1 wave and optional FSL work, GZCLP tier-specific failure transitions, and Texas Method volume/recovery/intensity order. Do not overlay generic double progression on these main lifts.
+
+- Reserve locked lifts and exact exposures first. Distribute direct floors, then targets, then optional variety. Prefer two useful exposures for concentrated priorities when feasible. For more than six direct sets of one muscle in one visit, first try moving some to another compatible day. This is a search trigger, not a hard limit. Check grip, elbow, shoulder and spinal fatigue across adjacent days.
+- Start with one effective exercise per required function, usually 2–4 sets each. Add a second angle or resistance profile only when it serves a distinct purpose or spreads fatigue. Use roughly 3–5 exercises for a short session, 4–7 for a standard one and 5–9 for a long one as diagnostics. Actual timing decides. Never fill spare minutes automatically.
+- Count setup, ramp sets, reps at realistic tempo, both sides of unilateral work, prescribed rests, station changes and finishers. Simulate paired work on one clock. Keep minimum rest and no-pairing choices. Apply each day's actual maximum. A custom 75 minutes means 4,500 seconds and is one option on a 20-minute minimum, five-minute step control. Never infer it from a range.
+- If over budget, move a compatible slot, exchange for a lower-setup equivalent, or remove redundant optional work. Recalculate the entire week after each change. Offer extra time, a different split or a smaller explicitly reviewed scope if necessary. Distinguish search exhaustion from proven impossibility.
+
+**Worked five-day allocation.** For a 75-minute ULPPL with one barbell movement per session, no bodyweight and no supersets, reserve flat bench on Upper, squat on Lower, incline barbell bench on Push and deadlift on Legs if those variants were accepted. Pull can use supported rows to spare the lower back. If two flat bench practices were requested, incline cannot replace one. Arrange rest before Legs if needed. Start 11 chest sets as 5 Upper + 6 Push, 10 biceps as 4 Upper + 6 Pull, 10 triceps as 4 Upper + 6 Push. If Upper is crowded, test moving two curls to Lower only when allowed. Otherwise try a faster setup or a different approved distribution. These are allocation examples. They still need lower-body and pulling coverage, actual timing and recovery checks before acceptance.
+
+### Prescribe the work for the lifter and goal
+
+RIR means estimated repetitions left with good technique. Treat estimates as uncertain, especially on unfamiliar lifts. All ranges below are adjustable product defaults for ordinary templates. Apply the most specific selected method first.
+
+| Experience | Entry and exercise choice | Advancement |
+|---|---|---|
+| Novice or new lift | Stable repeatable movements, 1–3 work sets per exercise, typically 6–12 reps at 2–4 RIR. Teach consistent range before adding complexity. | Add a rep or smallest feasible load after clean completion. Keep the roster stable. Avoid required max tests and intensity techniques. |
+| Intermediate | 2–4 sets, separate heavier practice and moderate-rep volume where helpful, usually 1–3 RIR | Use rep-range progression and compare across weeks. Add work selectively when performance and recovery support it. |
+| Advanced | Use lift-specific history, weak regions, precise variants, top sets or straight sets per block, fatigue-managed assistance | Compare repeated exposures and block outcomes. Allow selected final-set techniques on suitable accessories. No automatic failure or volume escalation. |
+| Returning after a break | Keep prior skill classification. Recalibrate loads, start below prior work with extra reserve and no catch-up quota. | Restore one variable at a time after successful exposures. Resume the former path only when comparable performance returns. |
+
+| Purpose | Typical working prescription | Success criterion |
+|---|---|---|
+| General fitness or foundation | 1–3 × 6–15, 2–4 RIR, 1–3 min rest | Repeatable technique, adherence and broad coverage |
+| Hypertrophy | Compounds 2–4 × 6–12, accessories 2–4 × 10–20, usually 1–3 RIR. Rest 2–3 min on demanding lifts and 1–2 on isolation, longer if needed. | More clean reps or load at comparable effort while recovering |
+| Strength | Selected main lift 2–5 × 2–6, 1–3 RIR, 3–5 min rest. Include heavier practice around or above 80% of a reliable current max when appropriate. | Specific performance improves under comparable conditions |
+| Powerbuilding | Strength prescription for declared anchors, growth prescription for target muscles. Count eligible anchor sets once. | Both lift practice and direct targets survive within the phase budget |
+| Power or speed | 2–4 × 2–5 crisp reps, moderate load, full recovery. Stop when speed or technique deteriorates. | Repeatable quality, no invented velocity readings |
+| Endurance | 2–3 × 12–25, 2–3 RIR with enough rest to preserve execution | More repetitions at the same load, technique and rest |
+| Maintenance or reduced availability | Keep familiar meaningful loading and selected skills, reduce redundant sets and frequency first | Check retention using comparable exposures and revise the floor if performance declines |
+
+**Substitution order.** Filter exclusions and gym stock first, then preserve mandatory identity, function, direct region, practical reps, tolerability and progression potential. Compare time, fatigue and setup among survivors. A cable lateral raise can become a dumbbell lateral raise. A press cannot silently replace it. A seated curl can replace another knee curl, while a hinge alone loses that function. A chest-supported row can spare spinal fatigue but cannot satisfy a locked deadlift. When equipment tops out, try reps within range, an approved harder variation or unilateral work after retiming. Never transfer kilograms across unrelated machines. Keep history by variant and station. A one-session swap expires after that visit. A permanent swap requires review of affected future weeks.
+
+### Progress an exposure, block and cycle
+
+1. **First exposure.** Use the latest comparable clean work at the same station and rep range, rounded to available stock. Otherwise warm up gradually and find a load that leaves the prescribed reserve. Store measured performance separately from estimates. Without a reliable max, use reps and effort instead of fabricated percentages.
+2. **Next exposure.** For 3 × 8–12 at 2 RIR, 12/11/10 with good form suggests trying 12/11/11 at the same load. At 12/12/12 with at least 2 RIR, increase by the smallest practical step and restart near 8–10. If the next step breaks the lower bound, hold and offer microloading or a reviewed range change. A heavy top set and its back-offs progress separately. Never increase load solely because a week elapsed.
+3. **Miss or fatigue.** One isolated miss prompts a repeat or adjustment to restore the intended reserve. Two comparable misses trigger a check of rest, fatigue, setup and load increments. Reduce one step or remove one optional set if appropriate. When several lifts decline together and recovery is poor, propose an easier week with roughly 40–60% fewer work sets and extra reserve. Keep method-specific deloads separate. Pain or loss of control stops that movement for review. Missing logs supply no evidence of failure.
+4. **Block progression.** Keep each day's core roster consistent. Advance reps or load first. At each two-week review, allow one extra weekly set for a priority if planned, the previous dose was completed, recovery is acceptable and all future weeks fit. Hold when progress is already sufficient or data are uncertain. Lower volume when justified and reviewed. Recheck time, direct floors, total fatigue and downstream blocks after every change. Flat blocks stay flat.
+5. **Calendar interruption.** Keep completed work immutable. Shift a missed visit only if the new ordering respects recovery and the calendar. Otherwise show lost practice and dose and resume the next feasible exposure. Do not double the next day. A shortened session affects completed dose only unless future changes are approved.
+
+**Example of a 14-week powerbuilding cycle with an explicit peak.** These are illustrative direct chest sets for an advanced focus and one main bench prescription per week. The second bench visit is lighter technique or volume work. Include both visits in the chest total when they qualify. Reduce assistance before losing specific practice. No automatic max test.
+
+| Weeks | Chest by week | Main bench progression | Transition decision |
+|---|---|---|---|
+| 1–6 growth | 11, 11, 12, 12, 13, 13 | 3 × 6–10 at 3 toward 1–2 RIR, earn load increases | Hold at 11 or 12 if recovery or time limits further sets |
+| 7–9 strength | 9, 9, 8 | 4 × 5, 4 × 4, 4 × 3 at about 2 RIR | Use recent good reps to set load, review lower assistance targets in advance |
+| 10–11 intensification | 7, 6 | 3 × 3 then 3 × 2 at 1–2 RIR, longer rests | If readiness falls, hold or recover instead of forcing a peak |
+| 12–14 peak and taper | 5, 3, 2 | 2 × 2, then 2 × 1, then one controlled single plus optional light practice | Use a submaximal benchmark or approved test. Record performance and recovery before renewal. |
+
+Resolve each muscle's **phase target and floor before building any week**. Use the building table in hypertrophy, retain growth roles in mixed blocks where intended, and explicitly assign retained, reduced or suspended accessory roles in strength, peak and recovery. For retained work use the maintenance floor as a starting check. For deliberately reduced or suspended work record exact values, reason, approval and restoration week. Keep the existing fractional phase factors separate. The example's final two sets assume one qualifying single and one qualifying practice set. If the latter is omitted, report one completed set. A speed primer never fills the gap.
+
+**Choose the ending by goal.** A novice can repeat a four-week foundation with progressively better reps. A hypertrophy specialist can follow six growth weeks with a recovery week if needed, then another growth block retaining productive movements. A strength athlete can enter directly at strength if prepared. Powerbuilding offers growth → strength → peak when selected. A dumbbell-only plan without a suitable test lift should offer a repeatable rep benchmark or an exit without a peak. Preserve earlier blocks and explain any change. Never silently revert the whole cycle to another constructor.
+
+At each boundary compare initial and final comparable exposures, achieved versus planned direct work, interruptions and tolerance. Retain productive movements and feasible preferences. Carry forward the last sustainable building dose and current lift evidence, excluding taper lows and unusually high outliers from automatic baselines. Restore reduced regions explicitly. Offer repeat, extend, rotate focus, recover or finish with a reason. Recompute affected future weeks only. Refresh and Restart must show reductions by region and week, honor locks and require approval of the exact proposal. Reject stale approval and keep Undo available.
+
+### Independent acceptance before calling a plan good
+
+Trainer Review must reconstruct actual exercise rows, primary mappings, loading, elapsed time and calendar from the executable plan and catalog. Derive expected targets from the original request, reviewed overrides and versioned policy independently of the generator's ledger. Report by week and muscle the role, floor, target, direct count, indirect estimate, gap, responsible lifts and smallest feasible correction. Return **recommended**, **review required**, **infeasible** or **unverified**. A user-authored exception stays visible and editable. Never badge an unresolved deficit as recommended.
+
+| Test input or mutation | Required observation |
+|---|---|
+| Advanced arm focus, 6 direct and 12 secondary sets, floor 10 | Gap 4 even if fractional total equals 12. Inflating credits changes no direct decision. |
+| Same secondary work with 10 direct sets | Gap 0. Time, fatigue and other muscles still need review. |
+| Six sets in novice growth, maintenance or reviewed taper | Resolve the phase and role first. No advanced focus penalty. |
+| Twice-weekly bench with chest focus on/off | Compare direct counts every building week, verify initial 11 when applicable. Remove one required direct set on a full day and still expose the shortfall. |
+| Five-day example at 20, 75 and 120 minutes, pairing off | Recompute each day. Show conflicts and viable alternatives. No hidden pairing, extra barbell, fabricated stock or day over cap. |
+| Balanced back total with zero lat work, or knee curl replaced by hinge | Detect the specific missing region or function. |
+| Flat, rising, interrupted and fatigued blocks | No automatic set increase on flat, no forced catch-up, explain each reduction and verify next block entry. |
+| Dumbbell-only 6 + 5 + 3 cycle, restart after permanent swap | Stable roster within each block, no phantom barbell primer, retained swap, exact before/after reductions and stale refusal. |
+| Registry sweep and repeated renewal | Exercise every supported template and boundary. Check at least two cycles for runaway volume, lost locks, stale maxima and taper-based resets. |
+
+Run the same serialized scenarios through web and Android's shared engine, then independent portable Kotlin where available. Compare decisions, prescriptions, evidence and refusal reasons. Shared execution alone cannot certify an independent port. Include manual trainer review of complete emitted weeks and mutation tests that delete a floor, count primers or suppress time failures. Report unsupported paths separately. This specification change supplies expected outcomes, not runtime certification.
+
+### Evidence and uncertainty
+
+- [ACSM overview of 137 reviews, 2026](https://pubmed.ncbi.nlm.nih.gov/41843416/) supports heavier strength practice and higher weekly volume for hypertrophy. The roughly ten-set finding does not establish ten direct sets as a universal minimum.
+- [Pelland et al., 2026](https://pubmed.ncbi.nlm.nih.gov/41343037/) supports diminishing returns and fractional accounting at population level. Exact secondary coefficients for particular lifts and people remain uncertain.
+- [Remmert et al., 2026](https://pubmed.ncbi.nlm.nih.gov/43155272/) informs distribution across visits. Avoid turning a modeled session estimate into a hard ceiling.
+- [Robinson et al., 2024](https://pubmed.ncbi.nlm.nih.gov/38970765/) informs effort selection. Estimated proximity to failure is imprecise. Failure is never compulsory.
+- [Moesgaard et al., 2022](https://pubmed.ncbi.nlm.nih.gov/35044672/) supports periodization for maximal strength more clearly than for volume-equated hypertrophy.
+
+Version the defaults separately from the evidence. Reassess them against comparable completed blocks and new reviews. Preserve original policy versions on saved plans until an explicit review. The exact muscle table, effort ranges, session distribution trigger, progression increments and example cycle are coaching policies subject to validation.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

@@ -11,6 +11,10 @@
   --tc:var(--pi-m3-tertiary-container,#FBDFA6);--otc:var(--pi-m3-on-tertiary-container,#564419);
   --ec:var(--pi-m3-error-container,#FFDAD6);--oec:var(--pi-m3-on-error-container,#410002);--err:var(--pi-m3-error,#8C1D18);--ip:#FFB5A0;
   --veil:rgba(255,255,255,.55);
+  /* A tint of the on-primary colour, for pills and tracks on a primary surface
+     (the rest timer's -15/+15 and progress track, Undo on Review). It was used
+     by the boards but never defined, so those showed no background. */
+  --veil2:color-mix(in srgb,var(--op) 18%,transparent);
   font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   background:var(--s);color:var(--os);font-size:14px;line-height:20px;
   height:100%;display:flex;flex-direction:column;

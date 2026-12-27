@@ -427,7 +427,7 @@ export class WorkoutAdapter extends Adapter{
         const calR=this.calRow(ex);
         const labels=ex.rows.map(r=>r===calR?'C':r.kind==='warmup'?'W':r.kind==='extension'?({rest_pause:'RP',drop_set:'D',myo_reps:'M',lengthened_partials:'LP'}[r.techniqueType]??'E'):String(++workNo));
         const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
-            return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
+            return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+(t.load==null?'':' @ '+num(t.load));};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
         const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=loggerActualEstimate(r);if(v>bv){bv=v;bi=j;}}});return bi;})();
         const clockVals=loggerClockValues(a,this.screen.workspaceRevision,this.clockProjection);
@@ -565,7 +565,9 @@ export class WorkoutAdapter extends Adapter{
         const frac=workAll?doneAll/workAll:0;
         const nextRow=ex.rows.find(r=>r.status==='pending'&&working(r));
         const restLabel=(()=>{if(!timer)return '';const src=a.rows.find(r=>r.id===timer.sourceRowId);const e=src&&list.find(x=>x.slotId===src.identity.slotId);
-            const nx=e?.rows.find(r=>r.status==='pending');return nx?'next · '+rangeTxt(nx):'lift done'+(pos<list.length-1?' · '+list[pos+1].n+' next':' · finish when ready');})();
+            const nx=e?.rows.find(r=>r.status==='pending');
+            // A set with no weight yet shows its reps only, not '@ —' (Haiden, Dec 27).
+            return nx?'next set · '+rangeTxt(nx)+(/@/.test(rangeTxt(nx))?'':' reps'):'lift done'+(pos<list.length-1?' · '+list[pos+1].n+' next':' · finish when ready');})();
         const adjust=async(delta,dismiss=false,again=false)=>{
             if(this.busy||this.eventBusy||this.historyClosed)return;
             const s=this.screen,a=this.active;

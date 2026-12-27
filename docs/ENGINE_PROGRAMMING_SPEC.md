@@ -954,6 +954,42 @@ The [directory audit](ENGINE_EXERCISE_DIRECTORY.md) lists every original ID and 
 - [Focused tests](../rewrite-engine/exercise-directory.test.mjs) cover directory identity, exact attachment matching, pair consent, unequal tails, time accounting, phase and experience gates and final-set loading. Live, browser and Android acceptance remain separate.
 - [Superset review](https://pubmed.ncbi.nlm.nih.gov/39903375/) and [drop-set review](https://pubmed.ncbi.nlm.nih.gov/37523092/) inform efficiency tradeoffs. A study comparing training formats cannot justify assuming that an extension added to an unchanged workout saves time. Keep protocol defaults and experience gates versioned as product policy.
 
+## 1J. Variation selection and history continuity
+
+The [source-by-source map](ENGINE_EXERCISE_DIRECTORY.md) covers 384 IDs. Treat its 491 display choices as alternatives. The default generator must not sample every label as an independent ticket. Otherwise expanding the handle list would make cable work more likely without any change to the athlete's needs.
+
+### Select a movement before a variation
+
+1. Protect the block's lift practice, primary muscle floors, regional needs and remaining recovery budget. Respect manual choices. Filter exclusions across all aliases and require verified equipment, including support, grip capability, attachment count, range and station. Unknown setup is a review state. Detailed gym inventory and actual station must agree.
+2. Group eligible candidates by function and selectionGroup. Prefer one per group per session. The directory accepts selectedVariantIds and returns repeatsSelection for comparison. Adding an alias, angle or attachment must not increase the group's probability, credit or time savings. Consider another within-group slot only for explicit athlete intent, required practice, or a documented function still missing. Repeating a stable lift across days for practice is valid.
+3. Within the group prefer the existing tolerated setup, consistent comparable performance, athlete preference and lower setup cost. Reject worsening symptoms or poor execution. Respect the current effort and fatigue rules. Missing evidence is neutral. Never infer a superior muscle stimulus from a grip label. Preserve the chosen execution through a block unless a justified substitution is needed.
+4. Recompute direct and secondary credit, fatigue, time, attachment conflicts and progression after a swap. A single-arm variation needs both sides timed and logged. A set per side counts once toward a bilateral target. Recheck pair eligibility if a universal cuff must move between wrist and ankle.
+5. If no suitable choice fits, show the missing setup or time, then offer a function-preserving alternative, redistribution or explicit target review. Never unlock an excluded source through an alias.
+
+### History and transitions
+
+Keep original source ID, execution variant, gym, equipment instance, attachment, unit, loading mode, side and setup ID per performed set. The setup ID must distinguish relevant bench angle, cable height, pulley ratio, handle spacing, assistance, support, range, stance and grip where applicable. Use stable IDs independent of translated labels. Retain the original label in historical receipts.
+
+| Change | Next prescription |
+|---|---|
+| Rename only, all identity fields unchanged | Compare qualifying work and apply §1F. No reset for a spelling correction. |
+| Deadlift stored under the old ID | Show within Conventional Deadlift history. Continue the original ID for an unchanged slot. Require review across IDs and count each receipt once. |
+| Different pulley, station, grip, angle, side, attachment or loading convention | Show related history as context. Calibrate a separate working load and progression series. Never copy a PR, plateau or missed-target penalty. |
+| Return to a previously trained execution | Retrieve its own comparable series, then check recency, recovery and achievable stock. |
+| Missing identity, old ambiguous cuff, or an alias with contradictory setup | Preserve the log, request confirmation and keep automatic carryover off. |
+| Temporary substitution, correction or Undo | Keep performed sets on the actual setup. Restore future prescriptions without reassigning past work. |
+
+The exported variationHistoryScope helper distinguishes comparable, review and unrelated records. Comparable is necessary for direct carryover and insufficient on its own. Verify completed work, actual effort, recency and valid load increments. The app must persist the execution and setup fields before using this rule. Do not infer them from exercise names.
+
+### Acceptance examples
+
+- A rope pushdown already selected makes the V-bar and Double Rope options repeated work. An overhead extension remains a separate candidate. Neither attachment change fills a missing long-length exercise by itself.
+- A more reclined Anterior Deltoid Press remains a separate execution from an overhead press. Keep both within the pressing redundancy check. Preserve prescribed overhead press practice.
+- Confirm that a single rope excludes Double Rope, wrist-only gear excludes ankle exercises, and a universal cuff supports both selections independently. A station missing the matching attachment cannot supply a load.
+- Test editing, copy, restart, swap, restore, correction, import, offline replay and renewal in both apps. Require unchanged original records and independently verify that one missing identity field prevents direct progression transfer.
+
+The directory, inventory checks and comparison helper are shared-engine components. Automatic ranking, persisted execution history, UI adoption and independent Kotlin parity require downstream acceptance.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

@@ -2086,6 +2086,10 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
     const allowed=policy?.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment??(outsidePlan?gym.equipment:[]);
     const supports=(ex,eq)=>[ex.equipment,...(ex.equipmentAlternatives??[])].some(group=>group.every(k=>eq.includes(k)));
     const options=[];
+    // A barbell lift the lifter adds beyond the day's barbell limit is allowed
+    // (it's their own work) and carries the count, so the add can warn.
+    const barbellLimit=week.constructionLimits?.days?.find(d=>d.dayId===day.dayId)?.maxBarbellVisits??Infinity,
+        barbellLifts=existing.filter(e=>byId.get(e.identity.exerciseId)?.flags?.barbell).length;
     for(const m of gym.movements){
         const ex=byId.get(m.exerciseId),customCatalog=custom.find(x=>x.entry.id===m.exerciseId);
         if(m.exerciseId.startsWith('custom:')&&!customCatalog)continue;
@@ -2104,7 +2108,8 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
             if(stock.status!=='inventory_ready'||!loads.length)continue;
             for(const attachmentId of v.attachments)options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
                 equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:loads.map(n=>n/100),role,
-                reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,...(customCatalog?{customCatalog}: {})});
+                reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,...(customCatalog?{customCatalog}: {}),
+                ...(outsidePlan&&ex.flags.barbell&&barbellLifts+1>barbellLimit?{barbellLimit:{lifts:barbellLifts+1,limit:barbellLimit}}:{})});
         }
     }
     // Outside the plan, a bodyweight lift is offered even when the gym lists
@@ -2378,6 +2383,7 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
         const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
             choice:structuredClone(q),identity,inventory:structuredClone(b.binding.inventory),role:option.role,activeSeconds,setupSeconds,outsidePlan:true,
             ...(option.customCatalog?{customCatalog:structuredClone(option.customCatalog)}:{}),
+            ...(option.barbellLimit?{barbellLimit:{...option.barbellLimit}}:{}),
             audit:{beforeSets,afterSets:beforeSets+q.sets,beforeSeconds,afterSeconds,maximumSeconds:afterSeconds}};
         const validated=reviewLiveExerciseAddition(c.state,review);
         return validated.status==='live_exercise_addition_ready'?review:fail(validated.reason);

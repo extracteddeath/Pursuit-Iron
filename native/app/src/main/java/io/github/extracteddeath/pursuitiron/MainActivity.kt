@@ -10,6 +10,7 @@ package io.github.extracteddeath.pursuitiron
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -82,7 +83,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -374,7 +374,7 @@ fun PursuitIronRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    snackbarHost = { NoticeHost(snackbarHostState) },
                 ) { innerPadding ->
                     Box(
                         modifier = Modifier
@@ -652,7 +652,7 @@ fun PursuitIronRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    snackbarHost = { NoticeHost(snackbarHostState) },
                 ) { innerPadding ->
                     Row(
                         modifier = Modifier
@@ -773,8 +773,8 @@ fun PursuitIronRoot(
                         containerColor = MaterialTheme.colorScheme.background,
                         contentWindowInsets = WindowInsets.safeDrawing,
                         snackbarHost = {
-                            SnackbarHost(
-                                hostState = snackbarHostState,
+                            NoticeHost(
+                                snackbarHostState,
                                 modifier = Modifier.padding(bottom = 84.dp),
                             )
                         },

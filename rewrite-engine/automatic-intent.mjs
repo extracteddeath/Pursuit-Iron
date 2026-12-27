@@ -1,4 +1,5 @@
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
+import {directFloor} from './direct-floors.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
@@ -159,7 +160,14 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
         // same muscle at Normal aims for (Dec 27 sweep: hamstrings at Maintain
         // built 7 direct sets against 5 at Normal).
         const directMax=builder&&p==='maintenance'&&!optional&&directRequired?Math.max(directPreferred,Math.round(mid*volume*preferredScale*.65/1000)):max;
-        bounds.push(band('direct.'+muscle,directMin,directPreferred,directMax,weight));
+        // Builder plans hold each muscle's direct floor from the programming
+        // spec (Dec 27 document review), raised by the muscle's priority;
+        // never past the muscle's own maximum.
+        const spec=builder&&!optional&&directRequired?directFloor(muscle,{...athlete,priority:p}):null;
+        const lift=x=>p==='maintenance'?x:x*mult/1000;
+        const dMin=spec?Math.min(directMax,Math.max(directMin,Math.round(lift(spec[0])*1000))):directMin;
+        const dPreferred=spec?Math.min(directMax,Math.max(directPreferred,dMin)):directPreferred;
+        bounds.push(band('direct.'+muscle,dMin,dPreferred,directMax,weight));
         if(muscle==='back'){
             for(const region of ['lats','upper_back']){
                 bounds.push(band('region.'+region,Math.round(min*.4),
@@ -172,7 +180,11 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
                 const directRegionMin=Math.min(max,higherLatDose?Math.round(12000*mult/1000):Math.round(min*.3));
                 const directRegionPreferred=Math.min(max,Math.max(directRegionMin,
                     higherLatDose?Math.round(14000*mult/1000):Math.round(preferred*.45)));
-                bounds.push(band('direct.'+region,directRegionMin,directRegionPreferred,max,weight));
+                const regionSpec=builder?directFloor(region,{...athlete,priority:p}):null;
+                const lift=x=>p==='maintenance'?x:x*mult/1000;
+                const rMin=regionSpec?Math.min(max,Math.max(directRegionMin,Math.round(lift(regionSpec[0])*1000))):directRegionMin;
+                const rPreferred=regionSpec?Math.min(max,Math.max(directRegionPreferred,rMin)):directRegionPreferred;
+                bounds.push(band('direct.'+region,rMin,rPreferred,max,weight));
             }
         }
     }

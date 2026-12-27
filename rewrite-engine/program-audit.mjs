@@ -49,6 +49,7 @@ const BUILDING=new Set(['foundation','hypertrophy_accumulation','mixed_accumulat
 const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession:10,sameFamilyPerDay:3,
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
+import {directFloor} from './direct-floors.mjs';
 import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
 import {regionalCredit} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
@@ -202,6 +203,16 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
                 spare=(w.audit?.days??[]).some(d=>room.has(d.dayId)&&dayLimits.get(d.dayId)&&dayLimits.get(d.dayId).maximumSeconds-d.seconds>=300);
             if(want!==null&&spare&&got<want-1+.01)v('WEEK_FOCUS_BELOW_TARGET',{week,phase,muscle:m,sets:got,target:want});
         }
+        // W1c each muscle's direct sets reach its floor in a hypertrophy
+        // week (programming spec: shortfall = floor - direct sets; a higher
+        // secondary total cannot cover it). A limited week, a test week and
+        // a strength or lighter block are not held to it.
+        if(['hypertrophy_accumulation','mixed_accumulation'].includes(phase)&&!limited&&!primer)for(const [m] of ranged){
+            const pri=prefs.musclePriorities?.[m]??(['lats','upper_back'].includes(m)?prefs.musclePriorities?.back??'normal':'normal');
+            const f=directFloor(m,{experience:prefs.experience??'intermediate',volumeApproach:prefs.volumeApproach,priority:pri});
+            const got=dose[m]?.direct??0;
+            if(f&&got<f[0]-.01)v('WEEK_DIRECT_SHORTFALL',{week,phase,muscle:m,direct:got,floor:f[0]});
+        }
         // W2 small muscles get their own sets
         if(phase!=='peak'&&phase!=='recovery')for(const m of DIRECT_REQUIRED)if(muscleRange(prefs,phase,m)&&!(dose[m]?.direct>0))
             v('WEEK_NO_DIRECT_WORK',{week,phase,muscle:m});
@@ -268,7 +279,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
 // minimums with direct arm and delt work, each block steady. Tests check
 // these in place of pinned set counts.
 export const CORE_RULES=Object.freeze(['DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
-    'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
+    'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','WEEK_DIRECT_SHORTFALL','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
 export function coreViolations(plan,catalog,options){
     return auditProgram(plan,catalog,options).violations.filter(v=>CORE_RULES.includes(v.rule));
 }

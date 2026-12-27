@@ -26,6 +26,7 @@ const NOTE={
     WEEK_MUSCLE_UNFAIR_SHARE:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets, short of its share of the time`,
     WEEK_MUSCLE_HIGH:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.sets} sets, above its ${v.max}-set ceiling`,
     WEEK_NO_DIRECT_WORK:v=>`Week ${v.week}: no direct ${(LABEL[v.muscle]??v.muscle).toLowerCase()} work`,
+    WEEK_DIRECT_SHORTFALL:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} ${v.direct} direct sets, under its floor of ${v.floor}`,
     WEEK_ONCE_A_WEEK:v=>`Week ${v.week}: ${LABEL[v.muscle]??v.muscle} trained ${v.days} day${v.days===1?'':'s'}`,
     WEEK_DAY_BALANCE:v=>`Week ${v.week}: days run from ${v.fewest} to ${v.most} sets`,
     WEEK_PUSH_PULL_BALANCE:v=>`Week ${v.week}: pushing ${v.push} sets against pulling ${v.pull}`,

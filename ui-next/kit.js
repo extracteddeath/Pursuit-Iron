@@ -2,7 +2,7 @@
 // prototype boards (markup, sizes and icons match Main / WorkoutPrep). No
 // engine imports, storage or training decisions here — screens pass plain
 // view-model values in and callbacks out.
-import {createElement as h,Fragment,useEffect} from 'react';
+import {createElement as h,Fragment,useEffect,useRef} from 'react';
 
 const svg=(size,kids,{fill='none',sw=2.2,...rest}={})=>h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill,stroke:fill==='none'?'currentColor':undefined,
     strokeWidth:sw,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,...rest},kids);
@@ -68,10 +68,23 @@ export function Sheet({title,label,onClose,children}){
         h('section',{className:'nx-sheet',role:'dialog','aria-modal':'true','aria-label':label??title},
             h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
 }
-export function Snackbar({text,action,onAction,onClose}){
-    useEffect(()=>{const t=setTimeout(()=>onClose?.(),action?10000:6000);return ()=>clearTimeout(t);},[text]);
-    return h('div',{className:'nx-snack',role:'status'},h('span',{style:{flex:1}},text),
-        action&&h('button',{type:'button',onClick:onAction,style:{height:40,padding:'0 12px',borderRadius:999,color:'var(--ip)',fontWeight:800}},action));
+// A short message in the theme's own colors. It leaves by itself unless `stay`,
+// and a swipe to either side puts it away sooner. A press that never travels
+// sideways stays a press, so its button keeps working.
+export function Snackbar({text,action,onAction,onClose,stay}){
+    const bar=useRef(null),drag=useRef(null),close=useRef(onClose);close.current=onClose;
+    useEffect(()=>{if(stay)return;const t=setTimeout(()=>close.current?.(),action?10000:6000);return ()=>clearTimeout(t);},[text,stay]);
+    const at=(x,ms)=>{const s=bar.current?.style;if(!s)return;s.transition=ms?`transform ${ms}ms ease-out,opacity ${ms}ms ease-out`:'none';s.transform=x?`translateX(${x}px)`:'';s.opacity=x?String(Math.max(.15,1-Math.abs(x)/bar.current.offsetWidth)):'';};
+    const down=e=>{if(onClose&&e.isPrimary&&e.button===0)drag.current={id:e.pointerId,x:e.clientX,t:e.timeStamp,dx:0,on:false};};
+    const move=e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;d.dx=e.clientX-d.x;
+        if(!d.on&&Math.abs(d.dx)>8){d.on=true;bar.current.setPointerCapture?.(e.pointerId);}
+        if(d.on)at(d.dx,0);};
+    const end=e=>{const d=drag.current;drag.current=null;if(!d?.on)return;
+        const far=Math.abs(d.dx),fast=far/Math.max(1,e.timeStamp-d.t)>.5;
+        if(e.type==='pointerup'&&(far>96||far>32&&fast)){at(Math.sign(d.dx)*(bar.current.offsetWidth+24),160);setTimeout(()=>close.current?.(),160);}
+        else at(0,160);};
+    return h('div',{ref:bar,className:'nx-snack',role:'status',onPointerDown:down,onPointerMove:move,onPointerUp:end,onPointerCancel:end},h('span',{style:{flex:1}},text),
+        action&&h('button',{type:'button',className:'act',onClick:onAction},action));
 }
 // Android navigation: a floating pill toolbar with a detached start/resume
 // button on phones; a rail with that button on top at ≥840px.

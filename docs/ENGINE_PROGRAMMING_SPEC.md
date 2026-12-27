@@ -378,6 +378,198 @@ This passes the arithmetic only. It needs permission for triceps on Legs, room f
 
 **Implementation boundary.** Inspect [Builder normalization](../rewrite-engine/browser-builder-choices.mjs) and [automatic intent](../rewrite-engine/automatic-intent.mjs). The current special peak conversion checks eligible splits, session budgeting, at least four days, a primary anchor and no percentage anchors. It caps visits at three on anchored days and two on other days. Its speed-primer logic may offer the same movement on multiple free days. Verify actual emitted exposures. These mechanisms alone do not prove the requested calendar, approval flow or independent Kotlin behavior.
 
+## 1D. Reference weeks for all registered families
+
+**Design and test inputs · 2026-12-26.** The 51 examples below cover the 47 automatic family/frequency combinations and four Custom frequencies at revision 897cf5c0. Use them to test selection, rejection and repair. They intentionally include underdosed, asymmetric and time-limited cases. Never seed a user's plan from this table without the checks in §§1A–1C. No personal histories are required.
+
+### Read a week
+
+Choose the family and frequency below. Look up each session in order in the exercise table. Each exercise takes the corresponding set count, rest and rep rule. Place rest days around the most demanding overlaps before accepting a calendar. Repeated codes mean separate visits. Preserve exercise identity for comparison, with a lighter second exposure where indicated. Codes identify sessions here only.
+
+| Row | Ordinary starting reps | Starting reserve | Rest between sets | Progression |
+|---|---|---|---|---|
+| P primary | 3–6 | 2–3 | 240 s | Increase by a stock step when all sets reach the top cleanly |
+| S secondary | 5–8 | 3 | 180 s | Progress technique and reps independently of the heavy slot |
+| C compound | 6–12 | 2–3 | 150 s | Add a rep before load, retain a practical range for the exercise |
+| I isolation | 10–20 | 1–3 | 90 s | Keep execution consistent, increase load when the range is earned |
+
+For named waves the selected protocol owns loading, reps, reserve and failure handling. Use the corresponding P/S clock unless the reviewed recipe explicitly changes it. “Extension” alone means elbow extension. Leg and trunk extensions are named separately. Assume familiar bilateral equipment, no supersets, and §1B setup. Recalculate for real variants and any additional warm-up, time or recovery needs.
+
+**Time interpretation.** The cap is the first five-minute setting accommodating this exact opening roster under the default serial clock. Every smaller cap fails that roster. The cap can increase after supplying missing direct work, applying constraints or advancing the block. It is neither a recommended duration nor a universal minimum for a family. Do not promote a time-only pass to an eligible plan. For instance, TX1 reaches 64m 45s with a pulldown even though the lifts alone clear 60 minutes. Leave out the pulldown only if coverage permits.
+
+### Opening-week schedules
+
+| Family | Days | Sessions in order | Sets | Longest session codes | Cap in minutes |
+|---|---:|---|---:|---|---:|
+| full_body | 2 | F1 → F2 | 20 | F1, F2 | 35 |
+| full_body | 3 | F1 → F2 → F3 | 30 | F1, F2, F3 | 35 |
+| full_body | 4 | F1 → F2 → F3 → F4 | 38 | F1, F2, F3 | 35 |
+| full_body | 5 | F1 → F2 → F3 → F4 → F5 | 46 | F1, F2, F3 | 35 |
+| full_body | 6 | F1 → F2 → F3 → F4 → F5 → F6 | 54 | F1, F2, F3 | 35 |
+| full_body_patterns | 2 | F1 → F2 | 20 | F1, F2 | 35 |
+| full_body_patterns | 3 | F1 → F2 → F3 | 30 | F1, F2, F3 | 35 |
+| full_body_patterns | 4 | F1 → F2 → F3 → F4 | 38 | F1, F2, F3 | 35 |
+| full_body_patterns | 5 | F1 → F2 → F3 → F4 → F5 | 46 | F1, F2, F3 | 35 |
+| full_body_patterns | 6 | F1 → F2 → F3 → F4 → F5 → F6 | 54 | F1, F2, F3 | 35 |
+| upper_lower | 2 | U → L | 27 | U | 50 |
+| upper_lower | 3 | U → L → V | 42 | U, V | 50 |
+| upper_lower | 4 | U → L → V → M | 54 | U, V | 50 |
+| upper_lower | 5 | U → L → V → M → U | 69 | U, V | 50 |
+| upper_lower | 6 | U → L → V → M → U → L | 81 | U, V | 50 |
+| upper_lower_alt | 3 | U → L → V | 42 | U, V | 50 |
+| phul | 4 | PU → PL → V → M | 49 | PU | 55 |
+| phat | 5 | PU → PL → K → C → H | 59 | PU | 55 |
+| five_three_one | 4 | W1 → W2 → W3 → W4 | 36 | W1, W2, W3, W4 | 40 |
+| texas | 3 | TX1 → TX2 → TX3 | 22 | TX1 | 65 |
+| five31_beginner | 3 | B1 → B2 → B3 | 30 | B1, B2 | 55 |
+| rippler | 4 | R1 → R2 → R3 → R4 | 40 | R1, R2, R3, R4 | 55 |
+| jt | 4 | J1 → J2 → J3 → J4 | 44 | J1, J2, J3, J4 | 60 |
+| gzclp | 4 | G1 → G2 → G3 → G4 | 40 | G1, G2, G3, G4 | 55 |
+| strength_fb | 3 | S1 → S2 → S3 | 24 | S1, S2, S3 | 45 |
+| academy_prep | 3 | S1 → S2 → S3 | 24 | S1, S2, S3 | 45 |
+| academy_prep | 4 | S1 → S2 → S3 → F3 | 34 | S1, S2, S3 | 45 |
+| sbd_power | 3 | SB1 → SB2 → SB3 | 28 | SB2 | 45 |
+| sbd_power | 4 | SB1 → SB2 → SB3 → SB4 | 37 | SB2 | 45 |
+| ppl | 3 | A → B → C | 42 | A, B, C | 45 |
+| ppl | 4 | A → B → C → D | 54 | A, B, C | 45 |
+| ppl | 5 | A → B → C → D → E | 66 | A, B, C | 45 |
+| ppl | 6 | A → B → C → D → E → G | 78 | A, B, C | 45 |
+| ulppl | 5 | U → L → A → B → C | 69 | U | 50 |
+| pplul | 5 | A → B → C → U → L | 69 | U | 50 |
+| arnold | 6 | X → Y → C → Z → Y → G | 78 | X | 45 |
+| hybrid | 5 | PU → PL → D → E → G | 58 | PU | 55 |
+| bro | 5 | H → K → O → C → R | 60 | C | 45 |
+| bro | 6 | H → K → O → C → R → G | 72 | C | 45 |
+| glute_focus | 3 | J → U → N | 37 | U | 50 |
+| glute_focus | 4 | J → U → N → V | 52 | U, V | 50 |
+| glute_focus | 5 | J → U → N → V → Q | 60 | U, V | 50 |
+| torso_limbs | 4 | T → W → T → W | 60 | T | 45 |
+| torso_limbs | 5 | T → W → T → W → T | 74 | T | 45 |
+| ppla | 4 | A → B → C → Y | 56 | A, B, C | 45 |
+| ppla | 5 | A → B → C → U → Y | 71 | U | 50 |
+| ula | 5 | U → L → V → M → R | 66 | U, V | 50 |
+| custom | 3 | U → L → F3 | 37 | U | 50 |
+| custom | 4 | U → L → F3 → A | 51 | U | 50 |
+| custom | 5 | U → L → F3 → A → B | 65 | U | 50 |
+| custom | 6 | U → L → F3 → A → B → G | 77 | U | 50 |
+
+### Exercise table
+
+| Code | Exercise sequence | Rows in order | Sets | Time |
+|---|---|---|---:|---:|
+| F1 | Squat, bench, pulldown, leg curl, lateral raise | C2+C2+C2+I2+I2 | 10 | 33m 5s |
+| F2 | Romanian deadlift, pulldown, incline press, calf raise, curl | C2+C2+C2+I2+I2 | 10 | 33m 5s |
+| F3 | Leg press, supported row, machine press, reverse fly, extension | C2+C2+C2+I2+I2 | 10 | 33m 5s |
+| F4 | Romanian deadlift, overhead press, supported row, leg extension | C2+C2+C2+I2 | 8 | 29m 40s |
+| F5 | Squat, pulldown, incline press, calf raise | C2+C2+C2+I2 | 8 | 29m 40s |
+| F6 | Leg press, bench, cable row, leg curl | C2+C2+C2+I2 | 8 | 29m 40s |
+| U | Bench, supported row, pulldown, lateral raise, curl, extension | C3+C3+C3+I2+I2+I2 | 15 | 45m 45s |
+| V | Incline press, pulldown, cable row, reverse fly, curl, pressdown | C3+C3+C3+I2+I2+I2 | 15 | 45m 45s |
+| L | Squat, hip thrust, leg curl, calf raise | C3+C3+I3+I3 | 12 | 37m 0s |
+| M | Romanian deadlift, leg press, leg extension, calf raise | C3+C3+I3+I3 | 12 | 37m 0s |
+| PU | Bench, barbell row, pulldown, curl, pressdown | P3+S3+C2+I2+I2 | 12 | 51m 15s |
+| PL | Squat, Romanian deadlift, leg curl, calf raise | P3+S3+I2+I2 | 10 | 44m 50s |
+| A | Bench, machine shoulder press, lateral raise, extension, fly | C3+C3+I3+I3+I2 | 14 | 40m 25s |
+| B | Pulldown, supported row, reverse fly, curl, shrug | C3+C3+I3+I3+I2 | 14 | 40m 25s |
+| C | Leg press, Romanian deadlift, leg curl, calf raise, leg extension | C3+C3+I3+I3+I2 | 14 | 40m 25s |
+| D | Incline press, machine press, lateral raise, pressdown | C3+C3+I3+I3 | 12 | 37m 0s |
+| E | Cable row, neutral pulldown, reverse fly, preacher curl | C3+C3+I3+I3 | 12 | 37m 0s |
+| G | Squat, hip thrust, leg curl, calf raise | C3+C3+I3+I3 | 12 | 37m 0s |
+| X | Bench, supported row, incline press, pulldown | C3+C3+C3+C3 | 12 | 45m 0s |
+| Y | Machine shoulder press, lateral raise, reverse fly, curl, extension | C2+I3+I3+I3+I3 | 14 | 35m 25s |
+| Z | Pulldown, incline press, cable row, fly | C3+C3+C3+I3 | 12 | 41m 0s |
+| H | Bench, incline press, fly, pressdown | C3+C3+I2+I3 | 11 | 34m 55s |
+| K | Pulldown, supported row, reverse fly, curl | C3+C3+I3+I3 | 12 | 37m 0s |
+| O | Overhead press, lateral raise, reverse fly, shrug | C3+I3+I3+I2 | 11 | 30m 55s |
+| R | Curl, extension, hammer curl, pressdown | I3+I3+I3+I3 | 12 | 29m 0s |
+| J | Hip thrust, squat, leg curl, hip abduction | C3+C3+I3+I2 | 11 | 34m 55s |
+| N | Romanian deadlift, leg press, hip abduction, calf raise | C3+C3+I3+I2 | 11 | 34m 55s |
+| Q | Machine crunch, trunk extension, calf raise | I3+I2+I3 | 8 | 21m 25s |
+| T | Bench, supported row, pulldown, lateral raise, reverse fly | C3+C3+C3+I3+I2 | 14 | 44m 25s |
+| W | Leg press, Romanian deadlift, leg curl, curl, extension, calf raise | C3+C3+I2+I3+I3+I2 | 16 | 43m 50s |
+| S1 | Squat, bench, supported row | P3+S3+C2 | 8 | 44m 25s |
+| S2 | Deadlift, overhead press, pulldown | P3+S3+C2 | 8 | 44m 25s |
+| S3 | Bench, squat, cable row | P3+S3+C2 | 8 | 44m 25s |
+| SB1 | Squat, leg curl, supported row | P4+I3+C2 | 9 | 40m 0s |
+| SB2 | Bench, pulldown, extension | P4+C3+I3 | 10 | 43m 5s |
+| SB3 | Deadlift, leg press, curl | P4+C2+I3 | 9 | 40m 0s |
+| SB4 | Bench, cable row, lateral raise | S3+C3+I3 | 9 | 36m 30s |
+| TX1 | Squat, bench, pulldown | P5+P5+C2 | 12 | 64m 45s |
+| TX2 | Squat, bench, supported row | P2+P2+C2 | 6 | 37m 15s |
+| TX3 | Squat, bench, leg curl | P1+P1+I2 | 4 | 25m 5s |
+| W1 | Overhead press, pulldown, lateral raise | P3+C3+I3 | 9 | 38m 30s |
+| W2 | Deadlift, leg press, leg curl | P3+C3+I3 | 9 | 38m 30s |
+| W3 | Bench, supported row, extension | P3+C3+I3 | 9 | 38m 30s |
+| W4 | Squat, hip thrust, calf raise | P3+C3+I3 | 9 | 38m 30s |
+| B1 | Squat, bench, pulldown | P3+S5+C2 | 10 | 51m 35s |
+| B2 | Bench, deadlift, supported row | P3+S5+C2 | 10 | 51m 35s |
+| B3 | Deadlift, squat, leg curl | P3+S5+I2 | 10 | 48m 35s |
+| R1 | Squat, Romanian deadlift, pulldown | P5+S3+C2 | 10 | 53m 35s |
+| R2 | Bench, overhead press, cable row | P5+S3+C2 | 10 | 53m 35s |
+| R3 | Deadlift, squat, pulldown | P5+S3+C2 | 10 | 53m 35s |
+| R4 | Overhead press, bench, supported row | P5+S3+C2 | 10 | 53m 35s |
+| J1 | Squat, Romanian deadlift, pulldown | P6+S3+C2 | 11 | 58m 10s |
+| J2 | Bench, overhead press, cable row | P6+S3+C2 | 11 | 58m 10s |
+| J3 | Deadlift, squat, pulldown | P6+S3+C2 | 11 | 58m 10s |
+| J4 | Overhead press, bench, supported row | P6+S3+C2 | 11 | 58m 10s |
+| G1 | Squat, Romanian deadlift, pulldown | P5+S3+C2 | 10 | 53m 35s |
+| G2 | Bench, overhead press, cable row | P5+S3+C2 | 10 | 53m 35s |
+| G3 | Deadlift, squat, pulldown | P5+S3+C2 | 10 | 53m 35s |
+| G4 | Overhead press, bench, supported row | P5+S3+C2 | 10 | 53m 35s |
+
+### Programming decisions by family
+
+Use the following with the hard calendar rules in §1B. The durations below are starting options for review. Experience determines the appropriate version and first dose. No automatic escalation follows from a label.
+
+**Foundation and repeatable practice**
+
+- **Full Body.** For a novice trial of four weeks, repeat F1–F3 with simple movements and 3 RIR. Two days require a separate check for horizontal pulling, knee work and arms. F1/F2 both use pulldowns, so exchange the second for a supported row if permitted. For four to six days rotate the lead pattern, spread the weekly budget and review consecutive hinges. Do not simply multiply the three-day dose.
+- **Full Body Patterns.** Preserve each leading pair in the registered rotation. F2 requires a hinge and vertical pull. The ordinary full-body row exchange above would break it. Add or relocate a row elsewhere, or offer ordinary full body. Progress repeat exposures to the same movement, not the previous day's unrelated lift.
+- **Upper/Lower.** Use four to six weeks with U/L before V/M. A stronger athlete may use §1C anchors instead. Two days give one visit per region. On five or six days review repeated U and L for fatigue and cap the extra visit at the remaining weekly allocation.
+- **Alternating Upper/Lower.** Follow U/L/V with L/U/M (39 sets, longest U at 45m 45s). Repeat complete pairs of weeks. Show each week separately. Week two has one upper visit and cannot hide a weekly direct deficit in a two-week average. Offer fixed Upper/Lower or Full Body if alternation is unwelcome.
+- **Custom.** The example is one authored sequence per count. Preserve exact day intents, manual sets and protected movements. Check every edit for overlap with the previous and next day. If several intents compete, explain which lock would have to change. Keep the last approved version intact.
+
+**Growth and specialization**
+
+- **PPL.** Start with four to six weeks. A/B/C concentrates each region into one session. The four-day version adds only Push, the five-day version also adds Pull. If legs are a priority, compare ULPPL or a second legs visit. On six days use D/E/G as complementary exposures with effort held further from failure when recovery is limiting.
+- **ULPPL.** Use U and L for repeatable practice and A/B/C for extra targeted work. Price the crowded U first. Add direct work on compatible specialist days before adding a third press to Upper. Use the §1C advanced allocation when its higher floors apply.
+- **PPLUL.** Use A/B/C for fresh priority work. Keep the later U/L exposures technically comparable. Inspect lower-body carryover from C into L and pressing from U into the next A. Move a rest day or reduce optional overlap before adding load.
+- **Arnold.** For experienced six-day trainees, X and Z alternate the first movement. Y follows chest/back twice. Check elbow and shoulder recovery, especially when presses limit the next day's triceps work. Price X serially when pairing is disabled. Choose fewer days if six reliable visits are unavailable.
+- **Bro split.** Use H/K/O/C/R for concentrated regional work. Six days adds G, not a second arm day. Audit single-day crowding and coverage after a missed session. If the chest floor cannot fit H without degrading later sets, offer a distributed split.
+- **Glute focus.** Preserve J and N as complementary extension and hinge sessions. Count only catalog-confirmed primary work. A fifth day Q adds trunk work and cannot repair missing glute sets. If the first three days cannot retain upper priorities, compare the four-day version.
+- **Torso/Limbs.** Protect upper pulling in T and knee, hip and arm work in W. Alternate the first priority within compatible slots when repeating T or W. A fifth T increases torso opportunities only. If arm work is crowded out by lower work, compare ULA.
+- **PPLA.** Keep Y distinct from A. In the five-day variant check U immediately before Y. Reduce overlapping shoulder assistance or separate the visits. Preserve direct triceps and biceps targets independently.
+- **ULA.** Budget R after counting direct sets on U and V. In this example each arm receives four direct sets before R. Six more curl sets count toward biceps only to the extent the catalog confirms primary credit. Swap a nonqualifying variation if necessary. Protect the previous lower session from added grip fatigue.
+
+**Mixed goals**
+
+- **PHUL.** For an intermediate four-to-six-week mixed block, use PU and PL for power practice, V and M for moderate-rep growth. Put recovery between pairs. Advance the strength pair by load or reps, the growth pair by double progression. A one-barbell cap conflicts with the default power pair. Test an allowed secondary alternative before changing methods.
+- **PHAT.** Retain PU/PL and separate K/C/H growth visits. Protect the later back and chest emphasis. Review total rowing and pressing fatigue across the boundary. A fifth short day cannot compensate for an overlong power day.
+- **Hybrid.** Use the power pair followed by D/E/G when stronger anchors and separate push, pull and leg visits are desired. Advance only the declared main lifts on the strength path. A plain ULPPL schedule without those lifts cannot stand in for this request.
+
+**Strength practice and fixed loading**
+
+- **Strength Full Body.** Begin with a four-week trial of S1/S2/S3 for a lifter ready for repeated barbell practice. Separate heavy hinge and squat work. Use S slots to practice without chasing another heavy result. After repeated misses check fatigue and the lift-specific load step before increasing volume.
+- **Academy Prep.** Start with the same three practice days. F3 is optional only at selection of the four-day version. Keep its effort conservative and check subsequent squat quality. If the trainee cannot recover, propose the three-day variant before trimming required anchors.
+- **SBD Power.** Reserve SB1/SB2/SB3 for the requested competition movements. SB4 is a secondary bench exposure. Use a strength block of at least two weeks, calibrate each main lift independently and use a separate approved test plan when required. A press substitution cannot satisfy an exact bench request.
+- **5/3/1.** Each W session recurs across all four weeks. Run the selected training-max wave of fives, threes, then 5/3/1 and the registered lighter fourth week. Optional rep-outs retain prescribed reserve. Do not raise a training max after each good set. Review completed exposures at the wave boundary.
+- **5/3/1 Beginner.** B1–B3 rotate the two lifts. The registered primary work uses fives and the second lift takes five sets of five at its own first-set percentage. Keep the lighter fourth week. Verify two barbell slots, stock and a separate reviewed basis for each lift. If three long sessions are unsuitable, compare simpler foundation training.
+- **Texas Method.** For a lifter able to recover between sessions, TX1 uses five sets of five per main lift, TX2 two lighter sets of five and TX3 one intensity set of five each. Evaluate the intensity result alongside volume-day completion. A failed intensity set after poor recovery does not justify another automatic load increase.
+- **Rippler.** R1–R4 recur for three weeks. Primary work uses five sets with central heavier fives, doubles and singles respectively. Secondary work keeps its separate three-set wave. Review the complete wave before renewal. Never substitute the primary max as the secondary basis.
+- **J&T.** J1–J4 use the registered six-set primary ladder and three secondary sets over three or four weeks. Respect the separately authored secondary basis and optional rep-out rules. Keep the same basis until a reviewed decision changes it. Do not invent a weekly percentage increase.
+- **GZCLP.** G1–G4 show primary stage one. Track each lift and tier independently. Primary stages are 5 × 3, 6 × 2 and 10 × 1. Secondary stages are 3 × 10, 3 × 8 and 3 × 6. Apply the registered failure and reset decision only to the affected slot. With the C2 assistance retained, the three example clocks are 53m 35s, 58m 10s and 76m 30s. A 75-minute cap fails the last by 90 seconds. Recheck before advancing. A missing log is not a failed attempt.
+
+For all percentage prescriptions use the [registered loading tables](../rewrite-engine/percentage-prescription.mjs) and reviewed basis for the selected variant. Block names alone never authorize a change in loading.
+
+### Acceptance cases for the reference weeks
+
+- **Reject false balance.** A/B/C gives three direct curl sets and three elbow-extension sets. For intermediate growth with a floor of four each, the deficits are one per muscle. Adding one set to each respective exercise adds 125 seconds to A and B separately. Both become 42m 30s and still fit 45 minutes. Do not declare the week complete until all other checks pass.
+- **Reject false specialization.** U/L/A/B/C provides five direct sets per arm before any extra work. At an advanced arm priority floor of ten, the gap is five per muscle. Adding all ten sets to U alone would add 1,250 seconds even before checking per-exercise limits. Price a distributed plan and show deficits if no placement works. Compare with §1C.
+- **Check progression, not just entry.** TX1 cannot fit 60 minutes as written. GZCLP stage three cannot fit 75 as written. Increasing available minutes cannot cure the wrong frequency, an excluded anchor or missing equipment.
+- **Preserve user control.** A user may deliberately retain a small custom week. Save the exception and the original comparison. Do not silently convert the plan into an automatically endorsed growth program.
+
+Coverage at this revision means day-intent matching and arithmetic on these rows. Actual catalog identity, phase validation, constraints, direct-dose outcomes, recovery, construction, persistence and web/Kotlin parity require separate execution.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

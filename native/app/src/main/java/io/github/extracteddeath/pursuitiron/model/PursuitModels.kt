@@ -402,7 +402,8 @@ object GymStations {
     val ATTACHMENTS = listOf(
         "rope" to "Rope", "straight_bar" to "Straight bar", "ez_bar" to "EZ bar", "v_bar" to "V-bar",
         "lat_bar" to "Lat bar", "d_handle" to "D-handle", "single_handle" to "Single handle",
-        "neutral_grip" to "Neutral grip", "ankle_strap" to "Ankle strap",
+        "neutral_grip" to "Neutral grip", "dual_rope" to "Double rope", "wrist_cuff" to "Wrist cuff",
+        "ankle_strap" to "Ankle cuff / strap",
     )
     /** What the old single "attachments" switch stood for ("V-bar, rope, straight bar"). */
     val LEGACY_ATTACHMENTS = listOf("rope", "v_bar", "straight_bar")

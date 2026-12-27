@@ -78,13 +78,14 @@ object GymGear {
     "Cable attachments" to listOf(
       "attachment:handle" to "Single / D-handles",
       "attachment:rope" to "Rope",
-      "attachment:dual_rope" to "Second rope",
+      "attachment:dual_rope" to "Double Rope (two ropes)",
       "attachment:straight_bar" to "Straight bar",
       "attachment:ez_bar" to "EZ bar attachment",
       "attachment:v_bar" to "V-bar / close grip",
       "attachment:lat_bar" to "Lat bar",
       "attachment:neutral_grip" to "Neutral-grip bar",
-      "attachment:ankle_strap" to "Ankle strap / cuff",
+      "attachment:ankle_strap" to "Ankle cuff / strap",
+      "attachment:wrist_cuff" to "Wrist cuff",
     ),
   )
 

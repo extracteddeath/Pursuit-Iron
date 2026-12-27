@@ -73,6 +73,7 @@ export function builderRequest(draft){
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
         equipment:builderDraftEquipment(draft),
         musclePriorities:builderMusclePriorities(S.mus,effectiveBuilderLifts(draft)),
+        ...(A.trapEmphasis!==undefined?{trapEmphasis:A.trapEmphasis}:{}),
         spreadSessions:A.spreadSessions,forearmsOnLower:A.forearmsOnLower,allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,
         allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
         automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,

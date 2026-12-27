@@ -39,6 +39,7 @@ function copyChoices(choices){
     // scheduling fields are intent only, never a persisted calendar/proposal.
     if(choices.maximumAccessorySets!==undefined&&(!Number.isSafeInteger(choices.maximumAccessorySets)||choices.maximumAccessorySets<2||choices.maximumAccessorySets>8))return null;
     if(choices.directSessionCaps!==undefined&&!validDirectSessionCaps(choices.directSessionCaps))return null;
+    if(choices.trapEmphasis!==undefined&&!['elevation','retraction'].includes(choices.trapEmphasis))return null;
     if(choices.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(choices.weeklyVolumeRamp))return null;
     if(choices.scheduleMode!==undefined&&!['flexible','strict'].includes(choices.scheduleMode)||
         choices.scheduleAnchor!==undefined&&(typeof choices.scheduleAnchor!=='string'||choices.scheduleAnchor.length>10)||
@@ -50,6 +51,7 @@ function copyChoices(choices){
     return {name:choices.name,count:choices.count,minutes:choices.minutes,barbellCap:choices.barbellCap,
         ...(choices.maximumAccessorySets!==undefined?{maximumAccessorySets:choices.maximumAccessorySets}:{}),
         ...(choices.directSessionCaps!==undefined?{directSessionCaps:{...choices.directSessionCaps}}:{}),
+        ...(choices.trapEmphasis?{trapEmphasis:choices.trapEmphasis}:{}),
         ...(choices.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:choices.weeklyVolumeRamp}:{}),
         ...(choices.personalExerciseIds!==undefined?{personalExerciseIds:[...choices.personalExerciseIds]}:{}),
         ...(choices.customDayIntents!==undefined?{customDayIntents:[...choices.customDayIntents]}:{}),

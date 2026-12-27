@@ -62,3 +62,42 @@ test('75-minute ULPPL credit review agrees across draft, choices, selected plan 
         }
     }
 });
+
+import {reviewTrapAllocation} from './automatic-intent.mjs';
+test('a trap preference cannot buy a better block total with a worse week or another exercise',()=>{
+    const cycle=(a,b,c=3)=>({status:'cycle_constructed_for_review',proposal:{weeks:[a,b].map(n=>({
+        phase:'hypertrophy_accumulation',blockId:'a',audit:{status:'pass'},sessions:[{dayId:'d1',
+            exercises:['machine-shrug','kelso-shrug','db_curl'].map((exerciseId,i)=>({exerciseId,slotId:String(i),sets:[n,7-n,c][i]}))}]
+    }))}});
+    const review=(x,y,c)=>reviewTrapAllocation(cycle(3,3),cycle(x,y,c),'elevation');
+    assert.equal(review(2,5).reason,'WEEKLY_DOSE_CHANGED');
+    assert.equal(review(4,5,2).reason,'OTHER_WORK_CHANGED');
+    assert.equal(review(3,3).reason,'NO_GAIN');
+    assert.equal(review(4,5).gain,3);
+    assert.equal(reviewTrapAllocation(cycle(4,5),cycle(3,3),'retraction').gain,3);
+});
+test('opt-in elevation preserves direct work, fits the cap and survives a cold reopen',async()=>{
+    let i=0;
+    const config={today:'2026-12-27',newId:()=>'traps-'+(++i)};
+    let host=await createSharedEngine(config);
+    const call=async(name,arg)=>JSON.parse(await host.call(name,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ulppl',days:5,len:75,
+        mus:{chest:1,biceps:1,triceps:1,forearms:1,traps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',barbellCap:1,allowBodyweight:false,allowSupersets:false}};
+    const original=(await call('creditReviewFromDraft',draft)).result;
+    draft.adv.trapEmphasis='invalid';
+    assert.equal(reviewBuilderRequest(draft).reason,'FOCUSED_TRAP_HYPERTROPHY_REQUIRED');
+    draft.adv.trapEmphasis='elevation';
+    assert.equal(reviewBuilderRequest(draft).normalized.preferences.trapEmphasis,'elevation');
+    const saved=await call('createPlanFromDraft',draft);
+    assert.equal(saved.result.status,'transaction_committed',JSON.stringify(saved.result).slice(0,180));
+    host=await createSharedEngine({...config,raw:saved.saved});
+    const actual=(await call('planCreditReview')).result;
+    assert.deepEqual(actual.weeks.map(w=>w.directByAction.traps.shrug),[3,4,4,5]);
+    for(const [j,w] of actual.weeks.entries()){
+        assert.deepEqual(w.muscles,original.weeks[j].muscles);
+        assert.equal(w.directByAction.traps.scapular_retraction,2);
+    }
+    for(const w of (await call('planWeeks')).result.weeks)
+        assert.ok(w.days.length===5&&w.days.every(d=>d.minutes>0&&d.minutes<=75));
+});

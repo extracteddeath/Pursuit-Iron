@@ -97,6 +97,29 @@ const phaseCurves={
     intensification:curve(450,400),peak:curve(250,150),
     maintenance:curve(500),recovery:curve(400)
 };
+// The audit's building-week target for one muscle (program audit
+// AUDIT_BANDS x volume approach), in milli-sets.
+const FOCUS_TARGET={novice:8000,intermediate:10000,advanced:12000};
+const FOCUS_APPROACH={minimalist:750,balanced:1000,high_volume:1200};
+// Per-target curves for each focus muscle's direct and total work in one
+// building block: week one at nine tenths of the audit target (raised by
+// the focus's own weight), then a set every two weeks, never above the
+// muscle's ceiling nor below the ordinary curve. Small muscles (front delts,
+// abs, traps, forearms, neck) keep the ordinary focus dose.
+function focusRampCurves(bounds,athlete,p,skipChest){
+    const out={},base=phaseCurves[p.phase];
+    for(const t of bounds){
+        const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
+        if(!m||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
+        const lift=[0,0,1000,1180,1340,1450][t.weight]??1180;
+        const first=Math.round(FOCUS_TARGET[athlete.experience]*FOCUS_APPROACH[athlete.volumeApproach]/1000*.9*lift/1180/500)*500;
+        const last=Math.min(t.max,first+Math.floor((p.weeks-1)/2)*1000);
+        const entry=Math.max(base.entryPermille,Math.round(Math.min(first,t.max)*1000/t.preferred));
+        const exit=Math.max(base.exitPermille,entry,Math.round(last*1000/t.preferred));
+        if(entry>base.entryPermille||exit>base.exitPermille)out[t.id]=curve(Math.min(2000,entry),Math.min(2000,exit));
+    }
+    return out;
+}
 function band(id,min,preferred,max,weight){
     return {id,min,preferred,max,weight};
 }
@@ -770,7 +793,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
     const reviewedChestProfile=input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
         input.athlete.musclePriorities?.chest==='high'&&['ulppl','pplul'].includes(input.split)&&input.days?.length===5&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e));
-    if(Array.isArray(input.days)&&input.days.length&&input.days.every(d=>d?.maximumSeconds>3600)){
+    if(Array.isArray(input.days)&&input.days.length){
         const reviewed=new Set((input.athlete.reviewedDoseBounds??[]).map(t=>t.id));
         athlete.bounds=athlete.bounds.map(b=>{
             if(b.weight<3||b.preferred<=0||reviewed.has(b.id)||reviewedChestProfile&&b.id.endsWith('.chest'))return b;
@@ -935,6 +958,15 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             .map(t=>({id:t.id,permille:builderPlan?(p.phase==='peak'?200:recovery?400:
                 ['strength_accumulation','intensification'].includes(p.phase)?500:700):recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
+        // Builder building blocks: a focus muscle starts well above the other
+        // muscles and gains a set every two weeks (Haiden's SekuFit plan: the
+        // priority muscle at 11 direct sets in week one against 6 to 9 for the
+        // rest, adding one set every 2-3 weeks). Week one is nine tenths of
+        // the program audit's target for that level and volume approach, so a
+        // focus never rests on what is left of a short day after the main
+        // lifts (Haiden, Dec 27: chest at Priority gave lower chest volume).
+        const focusRamp=builderPlan&&['hypertrophy_accumulation','mixed_accumulation','foundation'].includes(p.phase)&&p.weeklyVolumeRamp!=='flat'&&
+            !continuation?focusRampCurves(athlete.bounds,input.athlete,p,reviewedChestProfile):{};
         let chestTargetCurve;
         const phaseTarget=p.weeklyVolumeRamp!=='flat'&&experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
             p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;
@@ -976,7 +1008,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
-            ...(chestTargetCurve||fullPeak||(focusRaised.size&&!PRODUCTIVE.includes(p.phase))?{targetCurves:{
+            ...(chestTargetCurve||fullPeak||Object.keys(focusRamp).length||(focusRaised.size&&!PRODUCTIVE.includes(p.phase))?{targetCurves:{
+                ...focusRamp,
                 ...(PRODUCTIVE.includes(p.phase)?{}:Object.fromEntries([...focusRaised].map(([id,before])=>{
                     const raised=athlete.bounds.find(t=>t.id===id).preferred;
                     return [id,curve(Math.round(phaseCurve.entryPermille*before/raised),Math.round(phaseCurve.exitPermille*before/raised))];
@@ -986,7 +1019,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 ...(fullPeak?Object.fromEntries(athlete.bounds.filter(t=>!MAJOR_MUSCLES.some(m=>t.id.endsWith('.'+m))&&
                     ['direct.','fractional.','region.'].some(k=>t.id.startsWith(k))).map(t=>[t.id,curve(0)])):{}),
                 ...(chestTargetCurve?{'direct.chest':chestTargetCurve}:{})}}:{}),
-            ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
+            // The focus ramp raises the preferred dose only: each floor keeps the
+            // block's own minimum curve.
+            ...(chestMinimumCurve||Object.keys(focusRamp).length?{targetMinimumCurves:{
+                ...Object.fromEntries(Object.keys(focusRamp).map(id=>[id,input.visitBalance==='session_budget_v1'&&Object.hasOwn(BUILDER_MINIMUM_LEVEL,p.phase)&&
+                    phaseCurve.entryPermille<BUILDER_MINIMUM_LEVEL[p.phase]?curve(Math.min(p.weeklyVolumeRamp==='flat'?base.exitPermille:phaseCurve.exitPermille,BUILDER_MINIMUM_LEVEL[p.phase])):phaseCurve])),
+                ...(chestMinimumCurve?{'direct.chest':chestMinimumCurve}:{})}}:{}),
             // A full-body peak holds each major muscle's credited work and no
             // separate direct, regional or pattern floor: two light accessories
             // a day cannot also carry every small muscle (Haiden's SekuFit plan

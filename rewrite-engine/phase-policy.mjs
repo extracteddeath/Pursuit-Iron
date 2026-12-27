@@ -116,7 +116,12 @@ export function compileCyclePolicy(input){
                         return invalid('PROVISIONAL_NEAR_MISS_CONFLICT',{phaseId:phase.id,targetId:t.id});
                     min=observed.actual;consumed.add(nearKey);
                 }
-                const preferred=Math.max(observed?rawMin:min,Math.round(t.preferred*scale/1000));
+                if(phase.protectedDirect&&t.id.startsWith('direct.')){
+                    const n=phase.protectedDirect[index]?.[t.id.slice(7)]??0;
+                    if(!integer(n,0,100))return invalid('INVALID_PROTECTED_DIRECT');
+                    min=Math.max(min,n*1000);
+                }
+                const preferred=Math.max(min,observed?rawMin:min,Math.round(t.preferred*scale/1000));
                 if(preferred>t.max)return invalid('PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM',
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});
                 // A focus-raised target also carries its ordinary dose, scaled

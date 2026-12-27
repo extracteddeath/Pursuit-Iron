@@ -5,6 +5,7 @@ import {ownLiftExerciseAllowed,ownLiftRow} from './own-lifts.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {exerciseName,sessionTitle} from './today-view.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {barbellLimitDayText,barbellLimitOptionText} from './barbell-limit-note.mjs';
 
 // The catalog and the lifter's own lifts made from a catalog lift, each as the
 // lift it's based on with its own id and name (as the engine snapshots it).
@@ -33,6 +34,17 @@ export async function ownLiftsOf(session){
     });
     return {status:'own_lifts_ready',planId:plan.id,editable:!!next&&!s.view.activeWorkout&&!plan.continuous,days};
 }
+// A day's barbell lifts (the program's and the lifter's own) against its
+// barbell limit, with one more lift (with) counted. A lift the lifter adds
+// may pass the limit; the add says so.
+function dayBarbell(plan,week,dayId,catalog,withId){
+    const limit=week?.constructionLimits?.days?.find(d=>d.dayId===dayId)?.maxBarbellVisits;
+    if(!Number.isSafeInteger(limit))return null;
+    const ids=new Set([...(week.sessions.find(d=>d.dayId===dayId)?.exercises??[]).map(e=>e.exerciseId),
+        ...(plan.ownLifts??[]).filter(l=>l.dayId===dayId&&week.absoluteWeek>=l.fromWeek).map(l=>l.exerciseId),...(withId?[withId]:[])]);
+    const lifts=[...ids].filter(id=>catalog.find(e=>e.id===id)?.flags?.barbell).length;
+    return lifts>limit?{lifts,limit}:null;
+}
 // What can be added to a day: lifts with their own load that the default gym
 // has the equipment for and that aren't on that day already.
 export async function ownLiftOptionsOf(session,{dayId}={}){
@@ -45,8 +57,11 @@ export async function ownLiftOptionsOf(session,{dayId}={}){
     const known=reg?.gyms?.find(g=>g.id===reg.defaultGymId)?.equipment??plan.constructionRecipe?.input?.equipment;
     const gear=Array.isArray(known)&&known.length?new Set(known):null;
     const have=new Set([...day.exercises.map(e=>e.exerciseId),...(plan.ownLifts??[]).filter(l=>l.dayId===dayId).map(l=>l.exerciseId)]);
-    const options=(await catalogOf(session,s)).filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&(!gear||catalogExerciseEligible(e,gear,true,new Set())))
-        .map(e=>({exerciseId:e.id,name:e.name,mine:e.custom===true,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary')}))
+    const catalog=await catalogOf(session,s);
+    const options=catalog.filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&(!gear||catalogExerciseEligible(e,gear,true,new Set())))
+        .map(e=>{const over=e.flags?.barbell?dayBarbell(plan,next,dayId,catalog,e.id):null;
+            return {exerciseId:e.id,name:e.name,mine:e.custom===true,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary'),
+                ...(over?{barbellLimit:over,barbellLimitText:barbellLimitOptionText(over).replace(' today',' on this day')}:{})};})
         .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.name.localeCompare(b.name));
     return {status:'own_lift_options_ready',dayId,options};
 }
@@ -60,8 +75,10 @@ export async function reviewOwnLiftOf(session,edit){
     const r=await review(session,edit),s=await session.read();
     if(r?.status!=='operation_review')return {status:'own_lift_refused',reason:r?.reason??r?.status??'REFUSED'};
     const d=r.proposal.diff[0],min=x=>x===null?null:Math.round(x/60);
-    const name=(await catalogOf(session,s)).find(e=>e.id===d.lift.exerciseId)?.name??exerciseName(s,d.lift.exerciseId);
-    return {status:'own_lift_review',action:d.action,name,lift:d.lift,
+    const catalog=await catalogOf(session,s),name=catalog.find(e=>e.id===d.lift.exerciseId)?.name??exerciseName(s,d.lift.exerciseId);
+    const plan=s?.view?.plan,next=plan?.weeks.find(w=>w.status!=='completed');
+    const over=d.action==='add'&&catalog.find(e=>e.id===d.lift.exerciseId)?.flags?.barbell?dayBarbell(plan,next,d.lift.dayId,catalog,d.lift.exerciseId):null;
+    return {status:'own_lift_review',action:d.action,name,lift:d.lift,...(over?{barbellLimit:over,barbellLimitText:barbellLimitDayText(over)}:{}),
         weeks:d.dayLength.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,beforeMinutes:min(w.beforeSeconds),afterMinutes:min(w.afterSeconds),limitMinutes:min(w.maximumSeconds)}))};
 }
 // The same edit, reviewed and saved.

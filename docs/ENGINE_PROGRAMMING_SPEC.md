@@ -856,6 +856,297 @@ Run paired-history scenarios with the same goal and gym. In one, the athlete is 
 
 The decision order, review windows, proposed comparisons and placement rules are testable product policy. Catalog checks alone do not establish individual response, clinical suitability or end-to-end runtime acceptance.
 
+## 1H. Individual exercise catalog and muscle-credit audit
+
+See the [384-exercise audit and alternative matrix](ENGINE_EXERCISE_CATALOG_AUDIT.md). This is a proposed correction plan for the shared engine, dated 2026-12-26. Preserve existing exercise IDs and saved prescriptions. Do not treat the matrix as an approved replacement catalog.
+
+### Findings and scope
+
+At fc37a5e all 384 IDs were reviewed across 90 movement groups. The matrix identifies 86 holds on particular automatic decisions, 226 entries needing context or metadata checks and 72 with no extra row-specific flags. These are review priorities, not error rates. The screen returned 464 candidate links for 242 exercises. The other 142 require manual assessment or a better-supported alternative. Do not force a swap for a unique movement.
+
+The planner and weekly audit agree on direct credits for 384 × 20 muscle keys, including the parent back key. Both consult shared definitions, so the 7,680 comparisons cannot establish their anatomical validity. Each catalog ID passed the eligibility helper with its listed equipment and special guards supplied, and was rejected when explicitly excluded. At the same time six permissive setup cases below passed the isolated helper. Recheck the entire user path before classifying any as a shipped recommendation defect.
+
+### Correction order and acceptance
+
+| Priority | Finding | Required acceptance |
+|---|---|---|
+| P0 | Equipment fallback can change the lift | Reject trap-bar deadlift and trap-bar shrug with only a straight bar, landmine press with only a bar, pin bench with bar and rack but no bench, incline barbell bench with only bar and unspecified bench, and single-leg press calf raise with only generic machine access. A confirmed equivalent station may qualify separately. |
+| P0 | Twelve names explicitly include Single-Arm or Single-Leg without the unilateral flag | Determine sides, simultaneous versus sequential execution and rep convention for each. For sequential work time both sides without doubling direct weekly sets. Re-evaluate day caps, rest, paired order, elapsed time and shortened sessions. |
+| P0 | A movement can satisfy the wrong target | Dorsiflexion cannot fill a plantar-flexor floor. Jefferson curl cannot replace a leg curl. A front raise is not overhead press practice. Scapular protraction alone cannot satisfy direct abdominal flexion. Keep manual history accessible during taxonomy changes. |
+| P0 | Similar IDs yield different direct totals | Compare conventional_deadlift, deadlift and paused-deadlift with matched setup. Review engine-specific prime mover policy and bracing separately. Reconcile bench, overhead press, squat, curl and hinge variations without silently merging identities. |
+| P1 | Secondary and regional precision | Preserve historical values separately. Require a reason for role differences across execution-equivalent IDs. Check lat and upper-back credits, pronated grip, knee position, stance and angle. Do not turn fractional exposure into a guaranteed direct set. |
+| P1 | 100 records have only systemic fatigue populated | Review actual joint and support demands, especially loaded shrugs, hangs, carries, neck exercises and hinges. Distinguish an explicitly reviewed zero from missing information. Do not invent ratings for unmeasured dimensions. |
+| P1 | Swap equivalence and user history | Rebuild both sides of each candidate independently. Test direct floors, movement function, equipment, exact lift, time, fatigue, exclusions, consent, progression and station-specific calibration. A useful A → B suggestion does not authorize B → A. |
+
+For each correction retain the source version, ID, old and proposed values, evidence, confidence, affected consumers and a negative fixture. Audit generated, manually composed and imported plans. Preserve past performed facts and issued prescriptions, explain revised projected credits and require review of affected future work. Re-run construction, independent Trainer Review, swap search, workout issuance, history and web/Kotlin parity before declaring the change complete. A new or removed ID invalidates the coverage report until reconciled.
+
+### Evidence and uncertainty
+
+- [Tibialis anterior anatomy](https://pubmed.ncbi.nlm.nih.gov/30020676/) and [standing versus seated calf training](https://pubmed.ncbi.nlm.nih.gov/38156065/) inform the distinction between ankle action and knee position.
+- [Deadlift variation review](https://pubmed.ncbi.nlm.nih.gov/32107499/) and [squat muscle function](https://pubmed.ncbi.nlm.nih.gov/19075302/) support examining execution and joint contributions before assigning credit.
+- [Bench angle and upper-extremity activation](https://pubmed.ncbi.nlm.nih.gov/25799093/) supports distinguishing press variants. Activation measurements cannot establish universal set-equivalence coefficients.
+
+These sources support selected functional distinctions. The audit does not establish individualized regional growth, exact fractional weights or measured fatigue for each variant. Runtime corrections and independent coaching validation remain open.
+
+## 1I. Optional pairing, final-set techniques and exercise identity
+
+**Design and acceptance requirements · 2026-12-27.** The complete ordinary prescription is the starting point. Every optional method needs an athlete choice, a reason for this exercise and a feasible alternative if skipped. Never make opting out a reason to reduce a protected muscle target without review.
+
+### Independent controls and ownership
+
+- Provide independent Off, Manual only and Allow suggestions settings for alternating supersets, ordered sequences, myo-reps, drop sets and lengthened partials. Initial automatic selection is off. An experienced athlete choosing high volume, short workouts or No time limit has not consented to any technique. A general “No pairing” disables both pair types. “No supersets” forbids alternating work without invalidating a separately authorized ordered sequence.
+- Permit block, day and exercise restrictions. Most restrictive applicable prohibition wins. A manual-only choice cannot be converted into recurring automatic programming. A one-workout override expires. Preserve explicit existing prescriptions when reading older plans. Review conflicts before changing future work. Allow skip, remove, replace, unpair and Undo with exact consequences.
+- Keep ordinary working sets, technique stages, pairing order and rest timing separate. A permission to suggest is not approval to save. Recheck changed equipment, exercise, loads, technique permission and history before applying. If an athlete disables an active method, keep performed records and stop or remove only unperformed stages after confirmation.
+
+### Selection by goal and readiness
+
+| Situation | Pairing | Final-set work |
+|---|---|---|
+| New lifter, new movement, return after a layoff | Prefer independent sets. An ordered sequence can establish an easy-to-follow order. No automatic alternating until both movements are familiar. | No automatic extensions. Establish technique and calibration first. |
+| Intermediate growth block | Suggest a simple compatible pair after checking prior performance and the gym layout. | Start with one eligible isolation slot for one priority in the week. Review two subsequent comparable exposures before expanding. |
+| Advanced growth or mixed block | Consider pairs for efficiency or explicit preference. Preserve strength anchors, practice quality and full recovery. | Use the smallest justified trial. Multiple permissions do not imply multiple simultaneous techniques. |
+| Strength or intensification | Preserve heavy-lift order and rest. Consider independent accessory pairing only if explicitly permitted and interference is low. | No automatic extensions on strength work or in these blocks. |
+| Peak, recovery, deload, poor readiness or acute symptoms | Remove optional density. A plain ordered list may remain when useful. | Suspend suggestions and active escalation. An early stop is not a failed ordinary set. |
+
+Keep experience local to the movement. Review recent execution, effort, actual rest, missed targets, reported discomfort, grip, joint and next-day demands under §1F. Missing fatigue budgets disable automatic additions. Uncertain readiness favors the straight prescription. A hard miss, technique breakdown or worsening discomfort ends the extension. Repeated deterioration after adding a technique warrants withdrawing it before reducing previously tolerated base work.
+
+### Pairing decisions
+
+**Ordered sequence** means finish every set of A, then perform B. Retain each independent load, rep range, rest and progression. Unequal counts and same-muscle finishers are valid when both movements are otherwise allowed. For example, three hammer curl sets then two reverse EZ-bar curl sets can be an optional ordered finisher. Verify the EZ bar, elbow tolerance and barbell count. Provide a separate remove-finisher action. Never assume this covers direct wrist work or saves time.
+
+**Alternating superset** means A1, B1, A2, B2 and so forth. Use the [pair policy](../rewrite-engine/pair-policy.mjs). The present planned path requires equal, fixed counts of at least two, eligible stable isolation exercises, no overlapping material credits, no conflicting extensions and positive time savings. Do not generalize unequal live execution to planned savings. An authorized live 3 + 2 pairing leaves A3 with its required recovery. Reversing counts leaves B3. Never invent a matching set.
+
+| Consider | Avoid or re-evaluate |
+|---|---|
+| Curl and pressdown using genuinely available setups | Two curls, two elbow extensions, or grip work before a key pull |
+| Leg curl and extension with separate accessible equipment | A single selectorized station requiring lengthy reconfiguration |
+| Rear-delt isolation and calves if transitions are practical | A nominally unrelated pair competing for the same station, grip, joint or next lift |
+| Straight sets when preferred | Pairing just to increase volume or because a schedule otherwise fails |
+
+Check station identity, exclusive use, attachment changes, walking, setup, per-side work and unilateral transitions. Preserve minimum recovery for **both** exercises. Compute the savings from the actual timeline, with no setup discount. At three sets each, 35 seconds of work per set, 90 seconds of rest and 15 seconds each way, wait another 25 seconds between B and the return transition. The pair uses 125 seconds of rest and transitions versus 360 seconds of serial rest. It saves 235 seconds while preserving 90 seconds between same-exercise efforts. A 63-minute serial workout becomes 59m 05s only if these assumptions hold. When unpaired under a 60-minute cap, disclose the original three-minute overrun and reprice legal alternatives.
+
+### Final working set only
+
+The [technique compiler](../rewrite-engine/technique-policy.mjs) defines the following candidate protocols. Treat the numbers as engine presets subject to review, not universal optimal doses. Never force a trainee to finish every stage.
+
+| Option | Current prescription after the last ordinary set | Added clock | Conditions |
+|---|---|---:|---|
+| Myo-reps | Up to three mini-sets of 3–5 at the same load, 20 seconds before each | 120 s | Stable familiar isolation, repeatable movement and control |
+| Drop set | Up to two reductions, 6–10 reps each, 10 seconds before each | 90 s | Resolve at or below 80% and 60% of the performed base load. Require distinct decreasing available loads. |
+| Lengthened partials | One extension of 4–6 controlled partial reps at the same load | 25 s | Reviewed exercise and a clearly defined lengthened segment. Stop on lost position. |
+| Rest-pause | Two clusters of 2–4 reps at the same load, 15 seconds before each | 60 s | Separate explicit method supported by the compiler. Do not activate through the myo-rep setting. |
+
+1. Build and audit a valid ordinary roster first. Automatic selection uses the [weekly selector](../rewrite-engine/automatic-techniques.mjs). Restrict suggestions to allowed intermediate or advanced growth or mixed phases, priority isolation work with at least two sets, prescribed reserve at most two, eligible stability, applicable recovery budgets and available daily and weekly allowances. Respect user-owned, paired, suspended, protected and reviewed-rest slots. A compiler accepting a method alone does not establish automatic suitability.
+2. Require one verified final working-set receipt at the correct slot and position. Use its actual load, units and reported effort. The current load review requires 0–2 RIR. Never use the first top set, an unperformed suggestion or another extension. At 25 kg with 15/20/25 kg available, a drop sequence uses 20 then 15 kg. With only 20/25 kg, refuse the unavailable sequence. Do not improvise a second 20 kg drop.
+3. Count the qualifying base set once. Extensions add no ordinary sets or direct-dose credit. Charge actual stage time and fatigue. Never replace missing direct sets with mini-sets. Do not stack myo-reps, partials and drops on the same base. Do not raise the base load because extension repetitions were completed.
+4. The current partials allowlist resolves seven catalog IDs, including two related overhead cable extension IDs. The listed calf_raise ID is absent in the reviewed catalog. Do not grant eligibility to every calf lift by name. Review each variant and execution range separately. A separately authored partial-range exercise is distinct from an extension.
+5. For each optional method show added time, affected muscle, actual rest and the reason it was proposed. A 59m 20s workout under 60 minutes can accommodate the 25-second example but neither the 90- nor 120-second example. At 60–90 minutes each clears time independently. In work-first mode a fatigue or eligibility refusal still stands. Never shorten prescribed rest or silently enable a superset to make room.
+6. Store each completed stage with its own identity linked to the base receipt. On interruption restore the next unperformed stage, actual load, side and remaining rest once. Skip closes remaining stages without phantom reps. Correcting or undoing the base invalidates dependent pending work, requires reconciliation of logged stages and preserves the audit trail. Avoid duplicate timers, notifications and history on reopen.
+
+### Exercise names, variants and coverage
+
+The [directory audit](ENGINE_EXERCISE_DIRECTORY.md) lists every original ID and its searchable display choices. The new shared-host exerciseDirectory method returns stable variant IDs, source IDs, labels, exact setup tokens and configured station options. Keep catalog() as the historical source. Use the directory for discovery only. A display alias never changes the selected exercise's progression, attachments or technique eligibility. A new grip or handle is not another primary muscle. Show unavailable setups distinctly from unconfirmed ones. Check the selected setup again on issuance and swap.
+
+### Acceptance and evidence
+
+- Compare identical plans with all methods off, manual only, each suggestion independently enabled and all permitted. With all off, enforce no paired time credit, extensions, extra timers or technique-dependent volume. Reopen after opt-out and verify the decision persists.
+- Test equal and unequal schedules in both directions, a gym change, attachment conflict, manual removal, one side completed, changed rest, daily limits, non-priority deficits, late-block fatigue, missing RIR, missing drop loads, corrected and stale receipts and renewal. Confirm no automatic method appears on a protected or prohibited slot.
+- [Focused tests](../rewrite-engine/exercise-directory.test.mjs) cover directory identity, exact attachment matching, pair consent, unequal tails, time accounting, phase and experience gates and final-set loading. Live, browser and Android acceptance remain separate.
+- [Superset review](https://pubmed.ncbi.nlm.nih.gov/39903375/) and [drop-set review](https://pubmed.ncbi.nlm.nih.gov/37523092/) inform efficiency tradeoffs. A study comparing training formats cannot justify assuming that an extension added to an unchanged workout saves time. Keep protocol defaults and experience gates versioned as product policy.
+
+## 1J. Variation selection and history continuity
+
+The [source-by-source map](ENGINE_EXERCISE_DIRECTORY.md) covers 384 IDs. Treat its 491 display choices as alternatives. The default generator must not sample every label as an independent ticket. Otherwise expanding the handle list would make cable work more likely without any change to the athlete's needs.
+
+### Select a movement before a variation
+
+1. Protect the block's lift practice, primary muscle floors, regional needs and remaining recovery budget. Respect manual choices. Filter exclusions across all aliases and require verified equipment, including support, grip capability, attachment count, range and station. Unknown setup is a review state. Detailed gym inventory and actual station must agree.
+2. Group eligible candidates by function and selectionGroup. Prefer one per group per session. The directory accepts selectedVariantIds and returns repeatsSelection for comparison. Adding an alias, angle or attachment must not increase the group's probability, credit or time savings. Consider another within-group slot only for explicit athlete intent, required practice, or a documented function still missing. Repeating a stable lift across days for practice is valid.
+3. Within the group prefer the existing tolerated setup, consistent comparable performance, athlete preference and lower setup cost. Reject worsening symptoms or poor execution. Respect the current effort and fatigue rules. Missing evidence is neutral. Never infer a superior muscle stimulus from a grip label. Preserve the chosen execution through a block unless a justified substitution is needed.
+4. Recompute direct and secondary credit, fatigue, time, attachment conflicts and progression after a swap. A single-arm variation needs both sides timed and logged. A set per side counts once toward a bilateral target. Recheck pair eligibility if a universal cuff must move between wrist and ankle.
+5. If no suitable choice fits, show the missing setup or time, then offer a function-preserving alternative, redistribution or explicit target review. Never unlock an excluded source through an alias.
+
+### History and transitions
+
+Keep original source ID, execution variant, gym, equipment instance, attachment, unit, loading mode, side and setup ID per performed set. The setup ID must distinguish relevant bench angle, cable height, pulley ratio, handle spacing, assistance, support, range, stance and grip where applicable. Use stable IDs independent of translated labels. Retain the original label in historical receipts.
+
+| Change | Next prescription |
+|---|---|
+| Rename only, all identity fields unchanged | Compare qualifying work and apply §1F. No reset for a spelling correction. |
+| Deadlift stored under the old ID | Show within Conventional Deadlift history. Continue the original ID for an unchanged slot. Require review across IDs and count each receipt once. |
+| Different pulley, station, grip, angle, side, attachment or loading convention | Show related history as context. Calibrate a separate working load and progression series. Never copy a PR, plateau or missed-target penalty. |
+| Return to a previously trained execution | Retrieve its own comparable series, then check recency, recovery and achievable stock. |
+| Missing identity, old ambiguous cuff, or an alias with contradictory setup | Preserve the log, request confirmation and keep automatic carryover off. |
+| Temporary substitution, correction or Undo | Keep performed sets on the actual setup. Restore future prescriptions without reassigning past work. |
+
+The exported variationHistoryScope helper distinguishes comparable, review and unrelated records. Comparable is necessary for direct carryover and insufficient on its own. Verify completed work, actual effort, recency and valid load increments. The app must persist the execution and setup fields before using this rule. Do not infer them from exercise names.
+
+### Acceptance examples
+
+- A rope pushdown already selected makes the V-bar and Double Rope options repeated work. An overhead extension remains a separate candidate. Neither attachment change fills a missing long-length exercise by itself.
+- A more reclined Anterior Deltoid Press remains a separate execution from an overhead press. Keep both within the pressing redundancy check. Preserve prescribed overhead press practice.
+- Confirm that a single rope excludes Double Rope, wrist-only gear excludes ankle exercises, and a universal cuff supports both selections independently. A station missing the matching attachment cannot supply a load.
+- Test editing, copy, restart, swap, restore, correction, import, offline replay and renewal in both apps. Require unchanged original records and independently verify that one missing identity field prevents direct progression transfer.
+
+The directory, inventory checks and comparison helper are shared-engine components. Automatic ranking, persisted execution history, UI adoption and independent Kotlin parity require downstream acceptance.
+
+## 1K. Biomechanics and substitution quality
+
+### Runtime boundary
+
+[Movement profiles](../rewrite-engine/substitution-purpose.mjs) compare 384 exercise IDs across 72 actions. The [directory](ENGINE_EXERCISE_DIRECTORY.md) shows the comparison fields alongside all 491 choices. Eighty-three source IDs have a specific position or grip tag. Other positions remain unclassified. A missing tag never establishes identical biomechanics.
+
+The host applies this comparison to swapOptions after session review of the existing first 20 candidates and to workoutSwapOptions after live review. The live comparison uses the pending working rows for this slot, excluding performed rows. Both paths preserve offered choices, equipment data and allowed loads. The result provides a purpose field. Ordering is stable inside each tier so that upstream individual ranking survives ties. The comparison cannot authorize a swap or infer a starting load.
+
+| Tier | Meaning | Required decision |
+|---|---|---|
+| similar | No difference flagged by the available checks | Verify setup and current training tolerance. Compare progression separately under §1J. |
+| review | Changed known position, practical rep conflict, increased fatigue rating, lower stability, uncertain direction or non-rep dose | Show the specific tradeoff. Recheck execution, recovery, time and dose. |
+| changed | Different action or dose unit, lost direct target, or a planned strength scheme changing lifts | Keep manual options. Do not silently satisfy the original objective. Recalculate the remaining work or seek a different swap. |
+| unknown | Missing profile or custom source | Retain manual control. Require review before treating this as equivalent. |
+
+A strength scheme protects the planned slot. The live comparison cannot establish that protection from a pending row alone. Keep the existing live acceptance and strength checks authoritative. The broad source muscle ledger remains unchanged. A generic back credit cannot prove lat or upper-back preservation. A similar tier is only a first comparison, especially for custom setup variants.
+
+### What has to survive a replacement
+
+| Intended work | Compare first | Review or reject as an automatic equivalent |
+|---|---|---|
+| Direct triceps in an overhead position | Cable, dumbbell or EZ-bar overhead extension within a tolerated range | Pushdowns change arm position. Close-grip pressing also changes action and fatigue. |
+| Supinated biceps work | Curl with similar grip, arm position and support | Hammer and reverse curls can complement it. Do not collapse the planned exposures. |
+| Seated leg curl | Another hip-flexed knee curl | Prone curls change position. Jefferson curls and hinges cannot replace knee flexion. |
+| Straight-knee calf work | Another straight-knee plantar-flexion setup | Seated work changes knee angle. A tibialis raise reverses the action. |
+| Overhead press practice | Same lift with the prescribed setup | Anterior Deltoid Press changes recline. Front raises remove pressing. |
+| Supported row | Supported row preserving elbow path, support and pull direction | A hinged barbell row adds trunk demand. Check the next squat or hinge. |
+| Chest dip | Parallel bars plus bodyweight permission | Bench, assisted and machine dips require their own setup and loading basis. Triceps dips can lose the direct chest target. |
+| Trap elevation | Shrug with comparable line of pull | Kelso shrugs emphasize retraction. Carries can be limited by grip. |
+| Timed trunk hold | Same trunk action and duration | A crunch, cable rotation or leg raise cannot inherit seconds as repetitions. |
+
+### Resistance, region and fatigue review
+
+Use separate fields for position of the target muscle and external resistance. A longer muscle position alone cannot identify the hardest portion of a rep. For each execution record the relevant joint, start and end positions, support, working side, implement and resistance source. If the geometry is insufficient, record unknown.
+
+- For free weights inspect the line of gravity relative to the joint through the actual range. A dumbbell fly and cable fly can share chest work while differing near closure.
+- For cables verify pulley height, athlete distance, attachment point and path. A wrist cuff changes the point of application. Recalibrate the load. A rope alone establishes no regional advantage.
+- For machines obtain the actual lever or cam information before assigning a resistance profile. Do not infer it from a stack label. For bands verify anchor and pretension. For assistance distinguish increasing resistance from reducing assistance.
+- Preserve a deliberate lengthened, mid-range or shortened emphasis only when supported by the selected setup. If evidence is incomplete, offer a positional alternative with a review flag. Never add a regional set on top of its parent set.
+- Compare systemic, axial, lower-back, grip, shoulder, elbow and knee ratings independently. A lower systemic demand does not cancel a higher local demand. These are ordinal programming estimates. They do not diagnose injury. Current symptoms, prior failed execution, fatigue limits and recovery rules take precedence.
+- Keep the block's target range inside the candidate's practical envelope. A wider envelope does not justify raising reps. Recheck the actual implement increment, working-side convention, set duration, setup delay and rest. If a two-sided swap no longer fits, show the time difference and alternatives before accepting. Do not shorten protected rest.
+- Separate permission to perform a movement from permission to progress it. A replacement uses its own comparable records. Recheck muscle floors, exposure spacing, technique permissions, equipment conflicts and the next session before commitment.
+
+### Evidence and remaining acceptance
+
+Three comparisons motivate the position flags. [Overhead cable elbow extensions](https://pubmed.ncbi.nlm.nih.gov/35819335/) produced greater triceps growth than neutral-arm extensions in the tested protocol. [Seated leg curls](https://pubmed.ncbi.nlm.nih.gov/33009197/) showed a growth advantage over prone curls for the biarticular hamstrings. [Standing calf raises](https://pubmed.ncbi.nlm.nih.gov/38156065/) favored gastrocnemius growth over seated raises, with similar soleus growth. Keep both choices available. Do not convert group differences into set multipliers, guaranteed individual gains or exact subregion credits.
+
+A source-level sweep across 8,526 ordered, distinct pairs within the same original family returned 1,473 similar, 3,486 review and 3,567 changed. It did not apply a specific gym, athlete, time limit, rep request or protected lift. These are classifier outputs, not counts of accepted or rejected workouts. Check real UI and Kotlin parity, exercise-specific resistance curves, movement history, retained pairing, duration and regional outcomes separately. The current ranking does not evaluate all those conditions.
+
+## 1L. Direct-set floors and individual exercise quality
+
+Use the [384-entry credit review](ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review) with the [shared projection](../rewrite-engine/muscle-credit-review.mjs). Historical records, raw catalog values and issued prescriptions stay intact. The proposed accounting is versioned separately as prospective-direct-v1. These checks describe planned work. They cannot establish what the athlete actually performed or recovered from.
+
+### What the engine now does
+
+- The coached Builder filters out Jefferson curls as a default knee-curl solution and protraction exercises as a default core solution. Explicit exercise choices remain subject to the ordinary checks. A Jefferson curl alone cannot make a knee-flexion requirement available. Assisted chin-ups require bodyweight permission, consistent with assisted dips and pull-ups.
+- Read the active plan through planCreditReview, Builder choices through creditReviewFromChoices, or a draft through creditReviewFromDraft. The two Builder calls use their existing plan review paths and propagate refusals. No review writes a workout or edits the plan.
+- Return the original and proposed direct and secondary totals separately, each exercise's basis, the original slot identity and the known movement action. Compare direct totals with the specific week's recorded direct minimum. A missing minimum is unknown. Zero is a real minimum. An incomplete credit mapping withholds shortfalls for that week. Never replace a missing floor with a generic hypertrophy target, especially during recovery and taper weeks.
+- Report the additional whole sets required as max(0, ceil(minimum in thousandths / 1000) − direct). This is a deficit, not permission to add sets. A direct floor of 4.5 needs five qualifying sets. Eight bench sets plus three rope pushdowns yield three direct triceps sets and a two-set shortfall. The conservative helper estimate adds two secondary equivalents only. Drop stages, partials, mini-sets and paired scheduling add no direct sets.
+- A revised credit is an estimate. Keep the 0.25 triceps allowance on ordinary chest presses as a conservative product assumption. Retain direct credit for dedicated triceps work, including close-grip bench in the current ledger. [Dose-response research](https://pubmed.ncbi.nlm.nih.gov/41343037/) supports distinguishing direct and indirect work but does not determine an exact exercise-specific fraction. [Combined pressing and extension research](https://pubmed.ncbi.nlm.nih.gov/32149887/) informs the need to preserve exercise selection as well as total sets.
+- Show regional and parent counts in parallel. Never sum lats, upper back and their parent back ledger. Dorsiflexion goes to tibialis anterior and protraction to serratus in the projection. Jefferson curls retain their logs and require manual review. Shared credit bases do not merge load records, transfer progression or assert identical technique between implements.
+
+### Compare focus choices and protect other muscles
+
+Call compareDraftCredits with before and after drafts. Rebuild each independently against the same workspace revision. Reject unmatched counts, phases or positions within a block, and withhold comparisons with unknown credits. Inspect the direct difference for every muscle, changes in recorded floors, and each movement's contribution. A muscle losing work deserves review even above its minimum. A change of movement can matter when total volume stays identical.
+
+1. Match the exact intended progression week. Check other muscles first for new deficits and lost movement functions. Show previous and proposed direct work and whether the floor itself was lowered.
+2. Identify a priority whose added volume came only from an overlapping movement. For a requested upper-trap bias, preserve elevation practice separately from scapular retraction. A five-set Kelso shrug allocation does not establish five sets of upper-trap elevation. Avoid automatic subregion credits from action names alone.
+3. Where time is tight, try moving a compatible exercise to another day, exchanging a redundant accessory, or reducing unprotected surplus work. Re-evaluate actual seconds, recovery, preferred equipment, direct targets and protected lifts. Never increase training density without permission.
+4. If a meaningful deficit remains, show the affected muscles and the closest feasible alternatives. A hard cap remains binding. With a time range, compare the actual longest day against its upper end. In an unlimited session still enforce recovery, progression and movement quality. A longer allowance cannot by itself guarantee a larger focus dose.
+
+### Reproducible Builder example
+
+Synthetic advanced, four-week, five-day ULPPL hypertrophy plan, high weekly volume, no bodyweight movements, no supersets, up to one barbell exercise a day. High priorities were chest, biceps, triceps, forearms and traps. The clock figures are engine estimates rounded up to minutes. This is a regression example, not a personal volume recommendation.
+
+| Week | Upper / Lower / Push / Pull / Legs (minutes) | Working sets | Chest | Biceps | Triceps | Forearms | Traps | Lats | Upper back |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 69 / 66 / 63 / 67 / 67 | 130 | 13 | 12 | 13 | 7 | 5 | 11 | 6 |
+| 2 | 71 / 68 / 68 / 69 / 69 | 136 | 13 | 12 | 14 | 8 | 6 | 11 | 6 |
+| 3 | 73 / 70 / 70 / 69 / 71 | 140 | 13 | 12 | 14 | 9 | 6 | 11 | 6 |
+| 4 | 75 / 72 / 74 / 73 / 75 | 148 | 14 | 12 | 14 | 10 | 7 | 11 | 6 |
+
+| Week-four comparison | Direct traps | Kelso / machine shrugs | Direct biceps | Direct triceps | Direct quads | Longest day |
+|---|---:|---:|---:|---:|---:|---:|
+| 75 minutes, no trap priority | 0 | 0 / 0 | 13 | 15 | 13 | 75 min |
+| 75 minutes, all five priorities | 7 | 5 / 2 | 12 | 14 | 11 | 75 min |
+| 90 minutes, all five priorities | 7 | 5 / 2 | 13 | 15 | 11 | 84 min |
+| 120 minutes, all five priorities | 7 | 2 / 5 | 13 | 15 | 11 | 86 min |
+
+The fixture met the saved direct floors. The 75-minute comparison still lost one direct set each for biceps, triceps, lats, hamstrings and calves and two for quads in week four. The Builder scales trap targets to 40% before applying its other factors. Treat that as a provisional policy to evaluate against history and the intended region. Neither a floor pass nor reaching the time limit constitutes proof of a good plan.
+
+### Trap emphasis with weekly safeguards
+
+The shared Builder now accepts optional `adv.trapEmphasis` (choice field `trapEmphasis`). Omit for ordinary selection. Use `elevation` for conventional shrug work or `retraction` for Kelso shrugs. Require an existing high, specialization or primary trap priority, an ordinary single hypertrophy program, no automatic pairing and no personal exercises. Unsupported combinations refuse explicitly. An emphasis is a preference, never a required lift or an anatomical percentage.
+
+Build the ordinary reference first. If that fails, preserve its refusal. Repeat with a 50-point preference bonus for the selected action at the existing exercise tie-break. The elevation list includes standard dumbbell, barbell, behind-the-back, Smith, cable, machine and trap-bar shrugs. Leave explosive, incline and face shrugs unscored for this preference. Each exercise retains its own load history.
+
+- Both plans must pass every weekly audit with the same blocks, phases, days, slots and exercise identities. Keep each other exercise's sets unchanged. Maintain the same combined weekly sets across the two targeted actions. Require no loss of the requested action in any week and a gain in at least one. If any condition fails, return the reference. Read the decision in construction assumptions under `trapAllocation`.
+- In the five-priority example, conventional sets changed from 2/2/2/2 to 3/4/4/5 at both 75 and 90 minutes. Kelso sets became 2/2/2/2. At 120 minutes the original allocation already provided 3/4/4/5 conventional sets. Reversing that distribution failed the weekly guard. These are fixed-cap construction tests, not time bucket boundaries.
+- This protects the five-priority baseline when changing emphasis. It does not restore sets lost when going from four priorities to five. Preserve the separate draft comparison. The app still needs to expose this control and show when the original allocation was retained.
+
+### Regional preferences and adding priorities
+
+In the four-week advanced ULPPL rehearsal, begin with chest, biceps, triceps and forearms. Adding traps at 75 minutes failed all three attempts. The final candidate delivered nine of ten protected week-four forearm sets. At 90 minutes, relative to the four-priority 90-minute reference, week four gained five trap sets and one set each for biceps and triceps without any weekly direct losses. These are separate fixed caps. Neither establishes a universal time threshold.
+
+Use the shared host method `reviewPriorityChange` with the original Builder draft **before** editing priorities. Supply the names to add, optional focus choices and optional literal weekly direct minima. A caller that submits an already edited draft to ordinary creation alone has no prior comparison. The supported scope is an ordinary finite hypertrophy block with catalog exercises. Do not reuse these floors on recovery, peak or different length blocks.
+
+```js
+await call('reviewPriorityChange', {
+    draft, add: ['traps'], focus: {traps: 'elevation'}, minimum: {biceps: 12}
+})
+```
+
+Read [the movement list](../rewrite-engine/regional-allocation.mjs) for all 60 options across 18 Builder groups. Count a set only when the prospective ledger assigns the muscle direct credit and the action, position or listed variation matches. A movement preference is a programming proxy. Do not estimate regional hypertrophy percentages, transfer loads between variants or multiply a set across parent and child totals.
+
+| Group | Examples of choices |
+|---|---|
+| Chest and back | Incline or flat pressing, adduction, lat or upper-back work, vertical or horizontal pulling |
+| Three deltoid groups | Raises, overhead presses, face pulls and rear rows |
+| Biceps and triceps | Supinated, neutral or pronated curls, arm position, overhead or arm-at-side extension |
+| Quads, hamstrings and glutes | Knee extension, squat, split squat, hinge, curl position, hip extension or kickback |
+| Calves and forearms | Bent or extended knee, grip, wrist flexion, extension or deviation |
+| Core and lower back | Rotation, anti-rotation, flexion, bracing, back extension or floor pull |
+| Traps and neck | Elevation, retraction, neck flexion, extension or lateral work |
+| Adductors and abductors | Dynamic or isometric adduction, hip abduction |
+
+1. Construct the reference under the original constraints. Keep the same schedule, equipment, time, effort and pairing permissions. Refuse missing evidence, unmatched weeks or a changed workspace. A preference alone must preserve all original weekly direct counts. Report matched sets before and after, including ties. A tie is not an improvement.
+2. For a new priority first try protecting all direct work, then rebuild with priority constraints and finally with explicit surplus limits. Require every old priority to retain each week's direct sets, including both back regions when back is prioritized. Require a direct gain for each newly added priority in at least one week. Respect the larger of the previous floor and requested minimum and recheck the actual candidate against its own floors.
+3. As a provisional product rule, other muscles retain at least 80 percent of each week's direct work rounded up. This is a limit on proposed tradeoffs, not a biological minimum. Present every loss and the complete comparison for approval. A regional request also requires at least one matching set and no weekly decline in that action. The method does not guarantee preservation of every unrequested movement pattern or exercise identity.
+4. Only a `priority_proposal` returns a candidate draft. Show the differences before sending that exact draft through ordinary reviewed creation. On `NO_VERIFIED_FIT`, retain the original, show each failed attempt and any measured deficits. Offer to retry with a longer permitted session, additional training day or fewer concurrent priorities. Ask before changing constraints. A bounded search failure does not prove impossibility. Never silently change the cap, enable supersets or use secondary credit to fill a direct deficit.
+
+### Reviewing a second block and alternative session lengths
+
+Call `reviewPriorityOptions` with the **original** Builder draft, a nonempty list of new priorities in `add`, optional `focus` and `minimum`, and two optional lists. For example, to explore adding traps after a four-week block with four priorities:
+
+```js
+await call('reviewPriorityOptions', {
+    draft, add: ['traps'], rotate: ['forearms'], minutes: [80, 85, 90]
+})
+```
+
+- Start from the unchanged plan at its chosen limit. Freeze the default main lifts at this duration. Compare every trial to this one reference, including the original weekly direct sets. Do not regenerate a more demanding reference at each longer duration.
+- First test the full request at the current cap. If it passes, return it for review. If it fails with measured shortfalls or no verified fit, assess any nominated rotation at that same cap. A rotation preview shows the original block followed by a separately constructed block. Only the named priorities can return to ordinary status. Keep the earlier direct floors and the 80 percent retention safeguard. Preserve explicit minimums, regional choices and main-lift priorities. Decline a rotation that conflicts with those selections.
+- A rotation is a two-block preview, never automatic activation. Surface every change, including reductions outside the nominated muscles. Before transition, recheck completed volume, effort, recovery, movement tolerance, current equipment and available time. Review loads against the exact exercise history. Do not carry a planned performance forward as a logged result. These lifetime and recovery checks are still the responsibility of the transition flow.
+- Consider at most four supplied longer limits on the five-minute grid, through 240 minutes. Sort and deduplicate. Retain shorter options with disclosed losses. Stop after the first verified option preserving every weekly direct count. A shorter option with losses may still be preferable to the athlete. Show failed limits and individual shortfalls. No selection is applied automatically.
+- Check every scheduled day against its own cap using whole estimated seconds. Require a passing audit and one measurement per day. Report the busiest session and all day estimates. A duration bucket can supply candidate limits inside the bucket. This method does not choose the midpoint, change a hard cap or implement unlimited time.
+- A changed workspace invalidates the comparison. Separate the saved program from preview data. Run this bounded search on demand because it may involve several full rebuilds. Unverified alternatives never supply a replacement draft.
+
+In the synthetic five-day example, the four-priority 75-minute draft was the fixed reference. Neither a forearm rotation nor a biceps rotation met the safeguards at 75 minutes. At 80 minutes the longest estimate was 78:50, with losses including two quad sets in week four. At 85 minutes the longest estimate was 84:25 and there were no direct losses. Both options added five trap sets each week. Search stopped before 90 minutes. Saving and reopening the 85-minute example preserved all four trap counts and all 20 sessions were within the limit. This measures predicted duration, not observed workout time.
+
+### Acceptance and limits
+
+- Test draft, choices, plan and cold replay with [credit-host.test.mjs](../rewrite-engine/credit-host.test.mjs). Test missing baselines, unmatched weeks, above-floor losses, technique accounting and action changes with [muscle-credit-review.test.mjs](../rewrite-engine/muscle-credit-review.test.mjs).
+- Keep exercise choices stable through a productive block when the previous roster passes the new week's complete audit. A retained exercise's secondary movement grouping belongs to its original family. Removing only the family during a compact retry can create a false conflict. Maintain the normal audit for time, equipment, dose, groups and rest.
+- For Optimize and Refresh, a coverage share derived during construction is an output. Repeat the original request at approval, compare the complete fingerprint and keep the calculated share in the saved recipe. Never bypass changed-review refusal.
+- The proposed accounting and comparison do not automatically revise solver targets or apply adjustments. They do not infer an athlete's individual limits. The app still needs to present these differences, confirm edits, test independent Kotlin behavior and verify actual training outcomes. Keep the 100 incomplete local-fatigue profiles open.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

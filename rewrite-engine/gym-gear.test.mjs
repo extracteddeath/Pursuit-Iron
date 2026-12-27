@@ -49,3 +49,16 @@ test('a saved gym reads back exactly; older gyms exclude nothing until edited',(
     assert.equal(G.gymGear(old),null);assert.deepEqual(G.gearExclusions(G.gymGear(old)),[]);
     assert.ok(G.editableGear(old).includes('pecdeck')&&G.editableGear(old).includes('attachment:rope')&&!G.editableGear(old).includes('trapbar'));
 });
+
+
+test('one rope and universal cuffs are independent inventory selections',()=>{
+    const legacy=G.gearFromCoarse(['cable']);
+    for(const k of ['wrist_cuff','ankle_strap','dual_rope'])assert.ok(!legacy.includes('attachment:'+k));
+    for(let mask=0;mask<8;mask++){
+        const keys=['wrist_cuff','ankle_strap','dual_rope'];
+        const gear=['cable','attachment:rope',...keys.flatMap((k,i)=>mask&(1<<i)?['attachment:'+k]:[])];
+        const saved=G.gymGear({equipment:G.storedEquipment(gear)});
+        for(const [i,id] of ['cuff-cable-lat-raise','cable-kickback','dual-rope-pushdown'].entries())
+            assert.equal(G.gearAllows(byId(id),saved),!!(mask&(1<<i)),id);
+    }
+});

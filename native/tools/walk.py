@@ -171,6 +171,14 @@ def shell(*args):
     return adb('shell', *args)
 
 
+def pixels(points):
+    """The screen's red, green and blue at each point."""
+    raw = adb('exec-out', 'screencap', raw=True)
+    w, h = int.from_bytes(raw[:4], 'little'), int.from_bytes(raw[4:8], 'little')
+    head = len(raw) - w * h * 4
+    return [tuple(raw[head + (y * w + x) * 4:head + (y * w + x) * 4 + 3]) for x, y in points]
+
+
 def state(when):
     keep = r'mWakefulness=|mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen|mStayOn=|screen_off_timeout|mTopResumedActivity|ResumedActivity:'
     text = adb('shell', 'dumpsys', 'power') + adb('shell', 'dumpsys', 'window') + adb('shell', 'dumpsys', 'activity', 'activities')

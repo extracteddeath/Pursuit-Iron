@@ -1,5 +1,6 @@
 """Pursuit Iron: walks Edit program on an emulator: what a day trains, the equipment, new
-targets, a swap, a drag, the progression sheet and Undo, with a screenshot per step.
+targets, a swap, a drag, the progression sheet and Undo, the message bar in dark and
+light, and the icon, with a screenshot per step.
 
 Usage: editor_check.py OUT_DIR
 """
@@ -99,6 +100,53 @@ def swap_and_progression():
     back()
 
 
+def notice(name, dark):
+    """The message a change ends in has the theme's own color, and a swipe puts it away."""
+    here()
+    x, y = need(settle_on('#drag_.*'), 'no handle')
+    shell('input', 'draganddrop', str(x), str(y), str(x), str(y + 420), '1500')
+    box, end = None, time.time() + 60
+    while not box and time.time() < end:
+        began = time.time()  # the last look without the message: it came up after this
+        box = next((n['bounds'] for n in nodes() if n.get('resource-id', '').endswith('notice_bar')), None)
+    need(box, 'no message')
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', box))
+    middle = (y1 + y2) // 2
+    # Along its lower edge, under the words.
+    points = [(x1 + 60 + (x2 - x1 - 120) * i // 9, y2 - 12) for i in range(10)]
+    bar = pixels(points)
+    shell('input', 'swipe', str(x1 + 120), str(middle), str(x2 - 60), str(middle), '180'); time.sleep(0.6)
+    after = pixels(points)
+    took = time.time() - began
+    light = sorted((p[0] * 3 + p[1] * 6 + p[2]) / 2550 for p in bar)[5]
+    left = sum(a == b for a, b in zip(bar, after)) > 5
+    print(f'-- message bar lightness {light:.2f}, {"still there" if left else "gone"} after the swipe, {took:.1f} s in', flush=True)
+    if (light < 0.5) != dark:
+        problems.append(f'{name}: the message bar is not in the theme')
+    if left:
+        problems.append(f'{name}: the swipe left the message bar')
+    elif took > 9.5:  # it leaves by itself after ten
+        problems.append(f'{name}: too slow to tell the swipe from the wait')
+
+
+def message_bar():
+    notice('dark', True)
+    back()
+    tap(TABS['you'])
+    need(tap('#you_settings_icon_button', settle=3), 'no Settings')
+    need(press(r'^Light$'), 'no light mode')
+    shot('settings-light')
+    back()
+    editor()
+    notice('light', False)
+
+
+def icon():
+    shell('input', 'keyevent', 'HOME'); time.sleep(2)
+    shell('input', 'swipe', '540', '1900', '540', '600', '250'); time.sleep(3)
+    shot('icon-in-the-app-list')
+
+
 def drag():
     here()
     # The first accessory, past the one under it.
@@ -110,6 +158,6 @@ def drag():
 
 if __name__ == '__main__':
     wake(); launch()
-    for walk in (program, editor, muscles_and_equipment, targets, swap_and_progression, drag):
+    for walk in (program, editor, muscles_and_equipment, targets, swap_and_progression, drag, message_bar, icon):
         part(walk)
     finish()

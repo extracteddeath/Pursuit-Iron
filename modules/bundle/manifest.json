@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-NESABJXL.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-UYELR6H5.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-QHVGMBLY.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-C5RWSURF.js"
   },
   "inputs": {
-    "files": 535,
-    "aggregate": "a27c28d8a8ff1aa6e5ede954e893fe069c9888b77372697f7292c6c61d8d9a08"
+    "files": 537,
+    "aggregate": "a5ab97f62e80078767d1534e84f1b05b37491940df4b3a338a7afbc97380be91"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -111,6 +111,7 @@
     "modules/ui-motion.js",
     "modules/ui-primitives.js",
     "modules/wizard-stability.js",
+    "modules/workout-nav-labels.js",
     "rewrite-engine/531-wave-append.mjs",
     "rewrite-engine/accessory-recovery.mjs",
     "rewrite-engine/achievements.mjs",
@@ -517,6 +518,7 @@
     "ui-next/models/progression-sheet.mjs",
     "ui-next/models/recap-history.mjs",
     "ui-next/models/recap-volume.mjs",
+    "ui-next/models/rest-chime.mjs",
     "ui-next/models/routes.mjs",
     "ui-next/models/session-queue.mjs",
     "ui-next/models/strength-lifts.mjs",

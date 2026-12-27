@@ -8,6 +8,8 @@
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
 import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
 import {barbellLimitText,barbellLimitOptionText} from '../../rewrite-engine/barbell-limit-note.mjs';
+import {workoutNavLabel} from '../../modules/workout-nav-labels.js';
+import {unlockChime,restChime,releaseChime} from '../models/rest-chime.mjs';
 import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
@@ -90,6 +92,8 @@ export class WorkoutAdapter extends Adapter{
         this.historyClosed=false;
         this.mountGeneration=(this.mountGeneration??0)+1;
         this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
+        // The lifter's own touch lets the rest chime play later (a page can't start sound by itself).
+        this.unlock=()=>unlockChime();try{document.addEventListener('pointerdown',this.unlock,{passive:true});}catch{}
         void this.restAlert();
         this.loggerHistoryMode=typeof this.session.readLoggerHistory==='function';
         if(this.loggerHistoryMode)void this.loadLoggerHistory();else void this.loadHistory();
@@ -120,6 +124,7 @@ export class WorkoutAdapter extends Adapter{
         }finally{this.alertBusy=false;}
     }
     deliverRestAlert(){
+        restChime();
         try{navigator.vibrate?.([180,90,180]);}catch{}
         try{if(document.hidden&&typeof Notification!=='undefined'&&Notification.permission==='granted')
             new Notification('Rest is up',{body:'Next set is ready',tag:'pi-rest',silent:false});}catch{}
@@ -239,7 +244,7 @@ export class WorkoutAdapter extends Adapter{
     // The active injury whose area this exercise loads (the engine's area match, not a diagnosis).
     injFor(ex){const parts=new Set(PARTS[ex.exerciseId]??[]);
         return (this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&(x.lastReport.region?INJURY_REGIONS[x.lastReport.region]:[x.lastReport.part]).some(p=>parts.has(p)))??null;}
-    unmount(){this.historyClosed=true;clearInterval(this.tick);}
+    unmount(){this.historyClosed=true;clearInterval(this.tick);try{document.removeEventListener('pointerdown',this.unlock);}catch{}releaseChime();}
     async loadHistory(){
         const gen=this.mountGeneration,id=this.active?.workoutId;
         const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
@@ -601,7 +606,8 @@ export class WorkoutAdapter extends Adapter{
             toggleTimer:()=>void this.ev(paused?'resume_workout_duration':'pause_workout_duration').then(r=>this.fail(r,'Timer unchanged')),
             pos:pos+1,total:list.length,doneAll,workAll,sessWave:wv(358,frac),sideWave:wv(272,frac),
             rail:list.map((e,p)=>{const sel=p===pos,fin=exWork(e)>0&&exDone(e)===exWork(e),skipped=exWork(e)===0&&e.rows.some(r=>r.status==='skipped');
-                return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
+                // The rail shows short names, as the old app did (Barbell → BB, Dumbbell → DB), so more lifts fit (Haiden, Dec 27).
+                return {n:workoutNavLabel(e.n),ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
             headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,

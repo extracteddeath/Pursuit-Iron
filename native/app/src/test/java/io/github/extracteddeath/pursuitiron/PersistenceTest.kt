@@ -86,6 +86,16 @@ class PersistenceTest {
     }
 
     @Test
+    fun aBackupCarriesTheEnginesWorkspaceAndOlderFilesDoWithout() {
+        val state = PursuitUiState(hasCompletedOnboarding = true)
+        val engine = """{"plans":[{"id":"a"}]}"""
+        assertEquals(engine, StateStore.readBackup(StateStore.encode(state, 0L, engine), nowMillis = 0L).engineWorkspace)
+        val older = StateStore.encode(state, 0L)
+        assertFalse(String(older).contains("engineWorkspace"))
+        assertNull(StateStore.readBackup(older, nowMillis = 0L).engineWorkspace)
+    }
+
+    @Test
     fun backupRefusesForeignAndNewerFiles() {
         val notBackup = runCatching { StateStore.decodeBackup("{\"hello\":1}".encodeToByteArray(), 0L) }.exceptionOrNull()
         assertTrue(notBackup is io.github.extracteddeath.pursuitiron.data.BackupException)

@@ -48,6 +48,16 @@ Release signing reads `PI_UPLOAD_KEYSTORE`, `PI_UPLOAD_STORE_PASSWORD`,
 `PI_UPLOAD_KEY_ALIAS` and `PI_UPLOAD_KEY_PASSWORD`. Without them a release build is
 unsigned. Nothing here publishes.
 
+### The app file for the phone
+
+`iron-native-app.yml` with `app_file` on builds the debug APK Haiden installs by hand.
+Its key is made from the repository secret `PURSUIT_APP_KEY` (a random text of 40 or more
+characters, `tools/app_key.py`), and its number is the CI run's, so each file installs over
+the last and the data stays. Losing or changing that text ends this: the next file would
+need an uninstall. `earlier_run` checks a backup from an older file; `rehearse` runs it all
+with a throwaway key and keeps nothing. A copy from Google Play is signed by Play instead,
+so it won't install over this one.
+
 ## Where it stands
 
 - State is saved on the device (`data/StateStore.kt`): programs, gyms, settings,

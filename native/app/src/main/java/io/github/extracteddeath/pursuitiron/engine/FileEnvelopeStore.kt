@@ -15,6 +15,8 @@ class FileEnvelopeStore(context: Context) : EnvelopeStore {
 
   override fun read(): String? = if (file.baseFile.exists()) file.readFully().toString(Charsets.UTF_8) else null
 
+  fun clear() = file.delete()
+
   override fun write(envelope: String) {
     val out = file.startWrite()
     try {

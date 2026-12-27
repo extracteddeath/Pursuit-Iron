@@ -856,6 +856,38 @@ Run paired-history scenarios with the same goal and gym. In one, the athlete is 
 
 The decision order, review windows, proposed comparisons and placement rules are testable product policy. Catalog checks alone do not establish individual response, clinical suitability or end-to-end runtime acceptance.
 
+## 1H. Individual exercise catalog and muscle-credit audit
+
+See the [384-exercise audit and alternative matrix](ENGINE_EXERCISE_CATALOG_AUDIT.md). This is a proposed correction plan for the shared engine, dated 2026-12-26. Preserve existing exercise IDs and saved prescriptions. Do not treat the matrix as an approved replacement catalog.
+
+### Findings and scope
+
+At fc37a5e all 384 IDs were reviewed across 90 movement groups. The matrix identifies 86 holds on particular automatic decisions, 226 entries needing context or metadata checks and 72 with no extra row-specific flags. These are review priorities, not error rates. The screen returned 464 candidate links for 242 exercises. The other 142 require manual assessment or a better-supported alternative. Do not force a swap for a unique movement.
+
+The planner and weekly audit agree on direct credits for 384 × 20 muscle keys, including the parent back key. Both consult shared definitions, so the 7,680 comparisons cannot establish their anatomical validity. Each catalog ID passed the eligibility helper with its listed equipment and special guards supplied, and was rejected when explicitly excluded. At the same time six permissive setup cases below passed the isolated helper. Recheck the entire user path before classifying any as a shipped recommendation defect.
+
+### Correction order and acceptance
+
+| Priority | Finding | Required acceptance |
+|---|---|---|
+| P0 | Equipment fallback can change the lift | Reject trap-bar deadlift and trap-bar shrug with only a straight bar, landmine press with only a bar, pin bench with bar and rack but no bench, incline barbell bench with only bar and unspecified bench, and single-leg press calf raise with only generic machine access. A confirmed equivalent station may qualify separately. |
+| P0 | Twelve names explicitly include Single-Arm or Single-Leg without the unilateral flag | Determine sides, simultaneous versus sequential execution and rep convention for each. For sequential work time both sides without doubling direct weekly sets. Re-evaluate day caps, rest, paired order, elapsed time and shortened sessions. |
+| P0 | A movement can satisfy the wrong target | Dorsiflexion cannot fill a plantar-flexor floor. Jefferson curl cannot replace a leg curl. A front raise is not overhead press practice. Scapular protraction alone cannot satisfy direct abdominal flexion. Keep manual history accessible during taxonomy changes. |
+| P0 | Similar IDs yield different direct totals | Compare conventional_deadlift, deadlift and paused-deadlift with matched setup. Review engine-specific prime mover policy and bracing separately. Reconcile bench, overhead press, squat, curl and hinge variations without silently merging identities. |
+| P1 | Secondary and regional precision | Preserve historical values separately. Require a reason for role differences across execution-equivalent IDs. Check lat and upper-back credits, pronated grip, knee position, stance and angle. Do not turn fractional exposure into a guaranteed direct set. |
+| P1 | 100 records have only systemic fatigue populated | Review actual joint and support demands, especially loaded shrugs, hangs, carries, neck exercises and hinges. Distinguish an explicitly reviewed zero from missing information. Do not invent ratings for unmeasured dimensions. |
+| P1 | Swap equivalence and user history | Rebuild both sides of each candidate independently. Test direct floors, movement function, equipment, exact lift, time, fatigue, exclusions, consent, progression and station-specific calibration. A useful A → B suggestion does not authorize B → A. |
+
+For each correction retain the source version, ID, old and proposed values, evidence, confidence, affected consumers and a negative fixture. Audit generated, manually composed and imported plans. Preserve past performed facts and issued prescriptions, explain revised projected credits and require review of affected future work. Re-run construction, independent Trainer Review, swap search, workout issuance, history and web/Kotlin parity before declaring the change complete. A new or removed ID invalidates the coverage report until reconciled.
+
+### Evidence and uncertainty
+
+- [Tibialis anterior anatomy](https://pubmed.ncbi.nlm.nih.gov/30020676/) and [standing versus seated calf training](https://pubmed.ncbi.nlm.nih.gov/38156065/) inform the distinction between ankle action and knee position.
+- [Deadlift variation review](https://pubmed.ncbi.nlm.nih.gov/32107499/) and [squat muscle function](https://pubmed.ncbi.nlm.nih.gov/19075302/) support examining execution and joint contributions before assigning credit.
+- [Bench angle and upper-extremity activation](https://pubmed.ncbi.nlm.nih.gov/25799093/) supports distinguishing press variants. Activation measurements cannot establish universal set-equivalence coefficients.
+
+These sources support selected functional distinctions. The audit does not establish individualized regional growth, exact fractional weights or measured fatigue for each variant. Runtime corrections and independent coaching validation remain open.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

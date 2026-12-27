@@ -1,0 +1,32 @@
+// Haiden, Dec 27: "ULPPL advanced, focus on chest, 2x week bench, set to
+// priority gave me lower volume on chest", and "Make sure this issue is fixed
+// across the board". A focus muscle starts each building block at its SekuFit
+// level and gains sets; it never ends up below the same plan without the focus,
+// and the audit flags a week that misses its own target.
+import test from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';
+import {createSharedEngine} from './shared-host.mjs';
+import {auditProgram} from './program-audit.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+const bench=n=>({bench:{on:n>0,imp:'priority',n:Math.max(1,n),variant:0},squat:{on:false,imp:'normal',n:1,variant:0},
+    deadlift:{on:false,imp:'normal',n:1,variant:0},ohp:{on:false,imp:'normal',n:1,variant:0}});
+async function plan(state,lifts=null){
+    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
+    const call=async(m,a)=>JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a))).result;
+    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:0,len:60,...state},adv:{equipment:'full'},lifts})).status,'transaction_committed');
+    return auditProgram((await call('read')).view.plan,EXERCISES);
+}
+const building=a=>a.weeks.filter(w=>['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase));
+test('chest focus with bench twice a week at Priority: chest starts at 11 sets and meets each week\'s target',{timeout:600000},async()=>{
+    const a=await plan({exp:2,split:'ulppl',days:5,mus:{chest:1}},bench(2));
+    assert.deepEqual(a.violations.filter(v=>v.rule==='WEEK_FOCUS_BELOW_TARGET'),[]);
+    const chest=building(a).map(w=>w.muscles.chest.sets);
+    assert.ok(chest[0]>=11,JSON.stringify(chest));
+    for(const w of building(a))assert.ok(w.muscles.chest.sets>=w.muscles.chest.range.target-1,JSON.stringify([w.week,w.muscles.chest]).slice(0,200));
+    const none=await plan({exp:2,split:'ulppl',days:5,mus:{}},bench(2));
+    building(a).forEach((w,i)=>assert.ok(w.muscles.chest.sets>=building(none)[i].muscles.chest.sets,'week '+w.week+': focus '+w.muscles.chest.sets+' vs none '+building(none)[i].muscles.chest.sets));
+});
+test('a back focus at 60 minutes builds under the Builder rules and gives more back work than none',{timeout:600000},async()=>{
+    const f=await plan({exp:0,split:'ulppl',days:5,mus:{back:1}}),none=await plan({exp:0,split:'ulppl',days:5,mus:{}});
+    assert.ok(f.weeks[0].total>=none.weeks[0].total-4,'a whole plan, not the older generator: '+f.weeks[0].total+' vs '+none.weeks[0].total);
+    assert.ok(f.weeks[0].muscles.back.sets>=none.weeks[0].muscles.back.sets,f.weeks[0].muscles.back.sets+' vs '+none.weeks[0].muscles.back.sets);
+});

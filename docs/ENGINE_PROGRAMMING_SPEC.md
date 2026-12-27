@@ -1091,6 +1091,36 @@ Build the ordinary reference first. If that fails, preserve its refusal. Repeat 
 - In the five-priority example, conventional sets changed from 2/2/2/2 to 3/4/4/5 at both 75 and 90 minutes. Kelso sets became 2/2/2/2. At 120 minutes the original allocation already provided 3/4/4/5 conventional sets. Reversing that distribution failed the weekly guard. These are fixed-cap construction tests, not time bucket boundaries.
 - This protects the five-priority baseline when changing emphasis. It does not restore sets lost when going from four priorities to five. Preserve the separate draft comparison. The app still needs to expose this control and show when the original allocation was retained.
 
+### Regional preferences and adding priorities
+
+In the four-week advanced ULPPL rehearsal, begin with chest, biceps, triceps and forearms. Adding traps at 75 minutes failed all three attempts. The final candidate delivered nine of ten protected week-four forearm sets. At 90 minutes, relative to the four-priority 90-minute reference, week four gained five trap sets and one set each for biceps and triceps without any weekly direct losses. These are separate fixed caps. Neither establishes a universal time threshold.
+
+Use the shared host method `reviewPriorityChange` with the original Builder draft **before** editing priorities. Supply the names to add, optional focus choices and optional literal weekly direct minima. A caller that submits an already edited draft to ordinary creation alone has no prior comparison. The supported scope is an ordinary finite hypertrophy block with catalog exercises. Do not reuse these floors on recovery, peak or different length blocks.
+
+```js
+await call('reviewPriorityChange', {
+    draft, add: ['traps'], focus: {traps: 'elevation'}, minimum: {biceps: 12}
+})
+```
+
+Read [the movement list](../rewrite-engine/regional-allocation.mjs) for all 60 options across 18 Builder groups. Count a set only when the prospective ledger assigns the muscle direct credit and the action, position or listed variation matches. A movement preference is a programming proxy. Do not estimate regional hypertrophy percentages, transfer loads between variants or multiply a set across parent and child totals.
+
+| Group | Examples of choices |
+|---|---|
+| Chest and back | Incline or flat pressing, adduction, lat or upper-back work, vertical or horizontal pulling |
+| Three deltoid groups | Raises, overhead presses, face pulls and rear rows |
+| Biceps and triceps | Supinated, neutral or pronated curls, arm position, overhead or arm-at-side extension |
+| Quads, hamstrings and glutes | Knee extension, squat, split squat, hinge, curl position, hip extension or kickback |
+| Calves and forearms | Bent or extended knee, grip, wrist flexion, extension or deviation |
+| Core and lower back | Rotation, anti-rotation, flexion, bracing, back extension or floor pull |
+| Traps and neck | Elevation, retraction, neck flexion, extension or lateral work |
+| Adductors and abductors | Dynamic or isometric adduction, hip abduction |
+
+1. Construct the reference under the original constraints. Keep the same schedule, equipment, time, effort and pairing permissions. Refuse missing evidence, unmatched weeks or a changed workspace. A preference alone must preserve all original weekly direct counts. Report matched sets before and after, including ties. A tie is not an improvement.
+2. For a new priority first try protecting all direct work, then rebuild with priority constraints and finally with explicit surplus limits. Require every old priority to retain each week's direct sets, including both back regions when back is prioritized. Require a direct gain for each newly added priority in at least one week. Respect the larger of the previous floor and requested minimum and recheck the actual candidate against its own floors.
+3. As a provisional product rule, other muscles retain at least 80 percent of each week's direct work rounded up. This is a limit on proposed tradeoffs, not a biological minimum. Present every loss and the complete comparison for approval. A regional request also requires at least one matching set and no weekly decline in that action. The method does not guarantee preservation of every unrequested movement pattern or exercise identity.
+4. Only a `priority_proposal` returns a candidate draft. Show the differences before sending that exact draft through ordinary reviewed creation. On `NO_VERIFIED_FIT`, retain the original, show each failed attempt and any measured deficits. Offer to retry with a longer permitted session, additional training day or fewer concurrent priorities. Ask before changing constraints. A bounded search failure does not prove impossibility. Never silently change the cap, enable supersets or use secondary credit to fill a direct deficit.
+
 ### Acceptance and limits
 
 - Test draft, choices, plan and cold replay with [credit-host.test.mjs](../rewrite-engine/credit-host.test.mjs). Test missing baselines, unmatched weeks, above-floor losses, technique accounting and action changes with [muscle-credit-review.test.mjs](../rewrite-engine/muscle-credit-review.test.mjs).

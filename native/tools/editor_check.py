@@ -105,9 +105,9 @@ def notice(name, dark):
     here()
     x, y = need(settle_on('#drag_.*'), 'no handle')
     shell('input', 'draganddrop', str(x), str(y), str(x), str(y + 420), '1500')
-    began = time.time()
-    box = None
-    while not box and time.time() < began + 60:
+    box, end = None, time.time() + 60
+    while not box and time.time() < end:
+        began = time.time()  # the last look without the message: it came up after this
         box = next((n['bounds'] for n in nodes() if n.get('resource-id', '').endswith('notice_bar')), None)
     need(box, 'no message')
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', box))

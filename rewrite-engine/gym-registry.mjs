@@ -42,7 +42,7 @@ export function registeredSetupMetadata(v){
 }
 // Exact IDs remain the authority. Only explicitly recognized conventional
 // keys receive friendly copy; arbitrary user IDs are not normalized or merged.
-const ATTACHMENT_LABELS=Object.freeze({none:'No attachment',default:'Default attachment (unspecified)',rope:'Rope',straight:'Straight bar',straight_bar:'Straight bar',ez_bar:'EZ bar',v_bar:'V-bar',d_handle:'D-handle',single_handle:'Single handle',ankle_strap:'Ankle strap',lat_bar:'Lat pulldown bar',neutral_grip:'Neutral-grip handle'});
+const ATTACHMENT_LABELS=Object.freeze({none:'No attachment',default:'Default attachment (unspecified)',rope:'Rope',straight:'Straight bar',straight_bar:'Straight bar',ez_bar:'EZ bar',v_bar:'V-bar',d_handle:'D-handle',single_handle:'Single handle',ankle_strap:'Ankle cuff / strap',wrist_cuff:'Wrist cuff',dual_rope:'Double Rope',lat_bar:'Lat pulldown bar',neutral_grip:'Neutral-grip handle'});
 export function attachmentDisplayLabel(id){
     if(typeof id!=='string'||!id)return 'Attachment not recorded';
     return Object.hasOwn(ATTACHMENT_LABELS,id)?ATTACHMENT_LABELS[id]:id;

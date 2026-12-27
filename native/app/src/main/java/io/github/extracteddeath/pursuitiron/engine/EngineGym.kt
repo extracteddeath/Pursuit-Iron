@@ -81,7 +81,7 @@ object EngineGym {
   private fun stations(g: GymProfile): List<HostStation> {
     // The gym's attachments in the registry's names, for a station without its own list.
     val shared = GymGear.of(g).filter { it.startsWith("attachment:") }.flatMap {
-      when (val name = it.substringAfter(':')) { "handle" -> listOf("single_handle", "d_handle"); "dual_rope" -> listOf("rope"); else -> listOf(name) }
+      when (val name = it.substringAfter(':')) { "handle" -> listOf("single_handle", "d_handle"); else -> listOf(name) }
     }.distinct()
     return g.machines.filter { it.enabled && GymStations.takesStack(it) }.mapNotNull { m ->
       val st = m.stack?.takeIf { it.stepLbs > 0 && it.minLbs >= 0 && it.minLbs <= it.maxLbs } ?: return@mapNotNull null

@@ -27,8 +27,8 @@ export const GEAR_GROUPS=Object.freeze([
         ['machineshoulder','Shoulder press'],['machinelatraise','Lateral raise'],['machinerow','Row / chest-supported row'],['machinepullover','Pullover'],
         ['assisted','Assisted pull-up / dip'],['machineshrug','Shrug machine'],['machinecurl','Curl machine'],['machineext','Triceps machine'],['machinecrunch','Ab crunch machine']]],
     ['Cable stations',[['cable','Adjustable cable / functional trainer'],['dualcable','Two cables / crossover'],['latpulldown','Lat pulldown'],['cablerow','Seated cable row']]],
-    ['Cable attachments',[['attachment:handle','Single / D-handles'],['attachment:rope','Rope'],['attachment:dual_rope','Second rope'],['attachment:straight_bar','Straight bar'],
-        ['attachment:ez_bar','EZ bar attachment'],['attachment:v_bar','V-bar / close grip'],['attachment:lat_bar','Lat bar'],['attachment:neutral_grip','Neutral-grip bar'],['attachment:ankle_strap','Ankle strap / cuff']]]
+    ['Cable attachments',[['attachment:handle','Single / D-handles'],['attachment:rope','Rope'],['attachment:dual_rope','Double Rope (two ropes)'],['attachment:straight_bar','Straight bar'],
+        ['attachment:ez_bar','EZ bar attachment'],['attachment:v_bar','V-bar / close grip'],['attachment:lat_bar','Lat bar'],['attachment:neutral_grip','Neutral-grip bar'],['attachment:ankle_strap','Ankle cuff / strap'],['attachment:wrist_cuff','Wrist cuff']]]
 ]);
 export const GEAR_LABEL=Object.freeze(Object.fromEntries(GEAR_GROUPS.flatMap(([,items])=>items)));
 export const ALL_GEAR=Object.freeze(Object.keys(GEAR_LABEL));
@@ -63,7 +63,7 @@ const CABLE_LIFTS={
     'cable-press':c('handle','dualcable'),'incline-cable-press':c('handle','dualcable','inclinebench'),'cable-rear-fly':c('handle','dualcable'),'cable-y-raise':c('handle','dualcable'),
     'seated-incline-curl':c('handle','dualcable','inclinebench'),
     cable_lateral_raise:c('handle'),'leaning-lat-raise':c('handle'),'single-cable-raise':c('handle'),'cable-behind-back-lateral':c('handle'),'seated-cable-lat-raise':c('handle'),
-    'cuff-cable-lat-raise':c('ankle_strap'),'cable-front-raise':c('handle straight_bar rope'),'single-cable-rear-fly':c('handle'),'cable-rear-delt-row':c('handle rope straight_bar'),
+    'cuff-cable-lat-raise':c('wrist_cuff'),'cable-front-raise':c('handle straight_bar rope'),'single-cable-rear-fly':c('handle'),'cable-rear-delt-row':c('handle rope straight_bar'),
     'face-pull':c('rope'),'low-to-high-face-pull':c('rope'),'cable-face-shrug':c('rope'),'cable-shrug':c('straight_bar handle'),'cable-upright-row':c('straight_bar ez_bar rope'),
     cable_curl:c('straight_bar ez_bar'),'ez-cable-curl':c('ez_bar'),'bayesian-curl':c('handle'),'single-cable-curl':c('handle'),'cable-behind-back-curl':c('handle'),'rope-hammer-curl':c('rope'),
     cable_triceps:c('rope straight_bar ez_bar v_bar'),pushdown:c('straight_bar'),'straight-bar-pushdown':c('straight_bar'),'underhand-pushdown':c('straight_bar ez_bar'),
@@ -116,7 +116,7 @@ export function gearExclusions(gear,catalog=EXERCISES){
 export function gearFromCoarse(list){
     const have=new Set(list),on=new Set(ALL_GEAR.filter(k=>have.has(k)));
     if(have.has('machine'))for(const k of MACHINES)on.add(k);
-    if(have.has('cable'))for(const k of [...CABLE_STATIONS,...CABLE_ATTACHMENTS])on.add(k);
+    if(have.has('cable'))for(const k of [...CABLE_STATIONS,...CABLE_ATTACHMENTS])if(!['attachment:dual_rope','attachment:wrist_cuff','attachment:ankle_strap'].includes(k))on.add(k);
     return ALL_GEAR.filter(k=>on.has(k));
 }
 const COMMERCIAL=['barbell','ezbar','rack','bench','inclinebench','preacher','pullup_bar','dumbbell','leg_press','legext','legcurl','lyinglegcurl','abduction','adduction','seatedcalf',

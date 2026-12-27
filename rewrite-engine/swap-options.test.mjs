@@ -19,14 +19,27 @@ const GYM={id:'home',label:'Home',unit:'lb',equipment:['barbell','bench','rack',
         {id:'machine1',kind:'machine',label:'Machine',minimum:10,maximum:300,increment:10}]};
 
 test('the swaps Haiden expected are offered, and still pass the week\'s audit',{timeout:900000},async()=>{
-    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
-    const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));assert.equal(r.error,undefined,m+' '+r.message);return r.result;};
-    await call('registerHostGym',GYM);
-    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:75,mus:{}},adv:{equipment:'full'}})).status,'transaction_committed');
-    const s=await call('read'),n=s.view.nextSession,week=s.view.plan.weeks.find(w=>w.id===n.weekId);
-    const slotOf=id=>{for(const d of week.sessions)for(const x of d.exercises)if(x.exerciseId===id)return {dayId:d.dayId,slotId:x.slotId};return null;};
+    // Each lift is looked up in the first of these plans that has it: which
+    // accessories a plan picks moves with the generator, the swaps do not.
+    const drafts=[{state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:75,mus:{}},adv:{equipment:'full'}},
+        {state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:75,mus:{hamstrings:1}},adv:{equipment:'full'}},
+        {state:{kind:1,goal:0,exp:1,split:'ulppl',days:5,len:75,mus:{}},adv:{equipment:'full'}}];
+    const plans=[];
+    const start=async draft=>{
+        const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
+        const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));assert.equal(r.error,undefined,m+' '+r.message);return r.result;};
+        await call('registerHostGym',GYM);
+        assert.equal((await call('createPlanFromDraft',draft)).status,'transaction_committed');
+        const s=await call('read'),n=s.view.nextSession,week=s.view.plan.weeks.find(w=>w.id===n.weekId);
+        const slotOf=id=>{for(const d of week.sessions)for(const x of d.exercises)if(x.exerciseId===id)return {dayId:d.dayId,slotId:x.slotId};return null;};
+        return {call,s,week,slotOf};
+    };
+    const planWith=async id=>{
+        for(let i=0;i<drafts.length;i++){plans[i]??=await start(drafts[i]);if(plans[i].slotOf(id))return plans[i];}
+        assert.fail(id+' is in none of the plans');
+    };
     const offered=async(source,want)=>{
-        const at=slotOf(source);assert.ok(at,source+' is in the plan');
+        const {call,s,week,slotOf}=await planWith(source),at=slotOf(source);
         const r=await call('readExerciseAlternatives',{workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:at.dayId,slotId:at.slotId});
         assert.equal(r.status,'swap_review_ready',source+' '+r.reason);
         const ids=r.candidates.map(c=>c.exerciseId);
@@ -41,6 +54,7 @@ test('the swaps Haiden expected are offered, and still pass the week\'s audit',{
     assert.ok(!raises.some(id=>['upright-row'].includes(id)));
     // Today's swap (the logger's and Android's list): each option passes the
     // session's own review, and a one-arm lift gets twice the working time.
+    let {call,s,week,slotOf}=await planWith('chest-supported-lat-raise');
     const raise=slotOf('chest-supported-lat-raise'),today=await call('swapOptions',{slotId:raise.slotId});
     assert.ok(today.options.some(o=>o.exerciseId==='cable_lateral_raise'),today.options.map(o=>o.exerciseId).join(' '));
     const rv=await call('reviewSessionOnlySubstitution',{workspaceRevision:s.workspaceRevision,choice:{slotId:raise.slotId,exerciseId:'cable_lateral_raise'}});
@@ -48,6 +62,7 @@ test('the swaps Haiden expected are offered, and still pass the week\'s audit',{
     assert.equal(rv.replacement.activeSeconds,Math.min(600,rv.source.activeSeconds*2));
     assert.ok(rv.audit.afterSeconds>rv.audit.beforeSeconds&&rv.audit.afterSeconds<=rv.audit.maximumSeconds);
     // The program-wide swap (web Program editor) takes it too.
+    ({call,s,week,slotOf}=await planWith('cable-rdl'));
     const save=await call('reviewSavedExerciseSwap',{workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:slotOf('cable-rdl').dayId,slotId:slotOf('cable-rdl').slotId,exerciseId:'rdl'});
     assert.equal(save.status,'operation_review',JSON.stringify(save).slice(0,300));
     assert.equal((await call('acceptPlanSettings',{accepted:true,fingerprint:save.approvalFingerprint})).status,'transaction_committed');

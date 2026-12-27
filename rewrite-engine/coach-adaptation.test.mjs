@@ -2864,12 +2864,12 @@ test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate dra
     const {gunzipSync}=await import('node:zlib');
     const fixture=JSON.parse(gunzipSync(await readFile(new URL('../ui-next/shared-fixtures/cp5-block2_draft.json.gz',import.meta.url))).toString('utf8'));
     assert.equal(fixture.synthetic,true);
-    assert.equal(fixture.workspaceFingerprint,'fe775e452b2cee93776b917967a2fe17d0e0c267034c7daf77afb108e6fd419f');
+    assert.equal(fixture.workspaceFingerprint,'d7c566dc7535899a45639e78839464274cf8ec95f87bf41a1ec4569b0e42f127');
     let w=structuredClone(fixture.workspace),serial=0;
     assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
     const before=structuredClone(w),source=w.plans.find(p=>p.id===fixture.selectedPlanId);
     assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,104);
-    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[72,75,80,82,78,81,85,88]);
+    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[72,75,80,82,71,73,78,81]);
     assert.equal(source.weeks[4].coachPhaseDecision.fromPhase,'hypertrophy_accumulation');
     assert.equal(source.weeks[4].coachPhaseDecision.nextPhase,'hypertrophy_accumulation');
     assert.deepEqual(source.futureBlockIntent.before,{minutes:75,excludedExerciseIds:[]});

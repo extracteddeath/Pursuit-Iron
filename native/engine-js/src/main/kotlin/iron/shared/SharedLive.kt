@@ -135,3 +135,14 @@ suspend fun SharedEngine.liveSwapOptions(slotId: String): List<SwapOption> {
     SwapOption(id, o.str("name").orEmpty(), lifts[id]?.setups?.firstOrNull()?.toList().orEmpty())
   }
 }
+
+/**
+ * A barbell lift the lifter adds may pass the day's barbell limit: it's their
+ * own work. For the lifts on the phone's workout (exerciseIds, the added one
+ * among them), the engine's text when they pass the limit, else null
+ * (shared-host barbellLimit; rewrite-engine/barbell-limit-note.mjs).
+ */
+suspend fun SharedEngine.barbellLimitNote(exerciseIds: List<String>): String? {
+  val r = live("barbellLimit", buildJsonObject { put("exerciseIds", JsonArray(exerciseIds.map { JsonPrimitive(it) })) })
+  return if (r.str("status") == "over_barbell_limit") r.str("text") else null
+}

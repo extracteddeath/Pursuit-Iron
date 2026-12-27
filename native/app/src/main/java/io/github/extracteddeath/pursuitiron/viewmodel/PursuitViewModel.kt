@@ -84,6 +84,7 @@ import iron.shared.planWeeks
 import iron.shared.youStats
 import iron.shared.programDetail
 import iron.shared.ownLifts
+import iron.shared.barbellLimitNote
 import iron.shared.ownLiftOptions
 import iron.shared.reviewOwnLift
 import iron.shared.addOwnLift
@@ -2670,8 +2671,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         activeSetIndex = 0,
                     )
                 }
-                postNotice("Added ${catalog.name} to today's workout", "Undo") {
-                    _uiState.update { it.copy(workoutExercises = prevWorkout) }
+                // A barbell lift past the day's barbell limit is still added; the notice says so.
+                viewModelScope.launch {
+                    val ids = _uiState.value.workoutExercises.map { it.engineLiftId }
+                    val note = if (counted == null) null else withContext(Dispatchers.Default) { runCatching { engine().barbellLimitNote(ids) }.getOrNull() }
+                    postNotice("Added ${catalog.name} to today's workout" + (note?.let { ". $it" } ?: ""), "Undo") {
+                        _uiState.update { it.copy(workoutExercises = prevWorkout) }
+                    }
                 }
             }
         }

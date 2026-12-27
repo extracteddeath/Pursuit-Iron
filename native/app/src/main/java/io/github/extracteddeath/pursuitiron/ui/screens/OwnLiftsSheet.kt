@@ -158,7 +158,7 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -
                         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(x.name, style = MaterialTheme.typography.bodyLarge)
-                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ') }.ifEmpty { null }).joinToString(" · ")
+                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ') }.ifEmpty { null }, x.barbellNote).joinToString(" · ")
                                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (pick?.exerciseId == x.exerciseId) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -187,6 +187,9 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -
                             modifier = Modifier.testTag("own_length"),
                         )
                     }
+                }
+                r?.barbellNote?.let { note ->
+                    Text("$note You can still add it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("own_barbell"))
                 }
                 Button(
                     enabled = !busy && r != null && r.refused == null,

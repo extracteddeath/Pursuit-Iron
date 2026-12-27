@@ -23,12 +23,12 @@ data class OwnLiftDose(val sets: Int, val repsLow: Int, val repsHigh: Int, val r
 data class OwnLiftDay(val dayId: String, val day: Int, val label: String, val lifts: List<OwnLift>)
 /** editable: lifts can be added or removed now (no workout running, weeks left). */
 data class OwnLifts(val editable: Boolean, val days: List<OwnLiftDay>)
-/** mine: a lift the lifter made (listed first). */
-data class OwnLiftOption(val exerciseId: String, val name: String, val muscles: List<String>, val mine: Boolean = false)
+/** mine: a lift the lifter made (listed first). barbellNote: the engine's words when adding it passes the day's barbell limit (still allowed). */
+data class OwnLiftOption(val exerciseId: String, val name: String, val muscles: List<String>, val mine: Boolean = false, val barbellNote: String? = null)
 /** One week still to come: the day's minutes before and after, and the session length (null when the engine has none). */
 data class OwnLiftWeek(val week: Int, val phase: String, val beforeMinutes: Int?, val afterMinutes: Int?, val limitMinutes: Int?)
-/** refused is the engine's reason when it won't; otherwise the lift's name and each week's length. */
-data class OwnLiftReview(val name: String, val weeks: List<OwnLiftWeek>, val refused: String?)
+/** refused is the engine's reason when it won't; otherwise the lift's name and each week's length. barbellNote: the day passes its barbell limit (still allowed). */
+data class OwnLiftReview(val name: String, val weeks: List<OwnLiftWeek>, val refused: String?, val barbellNote: String? = null)
 
 private suspend fun SharedEngine.own(method: String, arg: JsonObject? = null): JsonObject {
   val answer = if (arg == null) call(method) else call(method, arg)
@@ -58,7 +58,7 @@ suspend fun SharedEngine.ownLifts(): OwnLifts? {
 suspend fun SharedEngine.ownLiftOptions(dayId: String): List<OwnLiftOption> =
   own("ownLiftOptions", buildJsonObject { put("dayId", dayId) }).list("options").map { o ->
     OwnLiftOption(o.str("exerciseId").orEmpty(), o.str("name").orEmpty(), (o["muscles"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-      (o["mine"] as? JsonPrimitive)?.booleanOrNull == true)
+      (o["mine"] as? JsonPrimitive)?.booleanOrNull == true, o.str("barbellLimitText"))
   }
 
 private fun addEdit(dayId: String, exerciseId: String, sets: Int) = buildJsonObject { put("action", "add"); put("dayId", dayId); put("exerciseId", exerciseId); put("sets", sets) }
@@ -70,7 +70,7 @@ suspend fun SharedEngine.reviewOwnLift(dayId: String, exerciseId: String, sets: 
   if (r.str("status") != "own_lift_review") return OwnLiftReview("", emptyList(), r.str("reason") ?: "REFUSED")
   return OwnLiftReview(r.str("name").orEmpty(), r.list("weeks").map { w ->
     OwnLiftWeek(w.int("absoluteWeek") ?: 0, w.str("phase").orEmpty(), w.int("beforeMinutes"), w.int("afterMinutes"), w.int("limitMinutes"))
-  }, null)
+  }, null, r.str("barbellLimitText"))
 }
 
 /** Adds the lift; null when saved, otherwise the engine's reason. */

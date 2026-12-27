@@ -84,7 +84,9 @@ export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
         typeof ex.flags.bodyweight!=='boolean'||!array(ex.equipment))return false;
-    if((ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;
+    // The legacy assisted chin-up lacks the bodyweight flag carried by
+    // assisted dips and pull-ups. Keep the stored catalog fingerprint intact.
+    if((ex.id==='assisted-chinup'||ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;
     const alternatives=ex.equipmentAlternatives??[];
     if(!array(alternatives))return false;
     return [ex.equipment,...alternatives].some(setup=>array(setup)&&setup.every(item=>

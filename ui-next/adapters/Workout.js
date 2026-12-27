@@ -7,6 +7,7 @@
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
 import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
+import {barbellLimitText,barbellLimitOptionText} from '../../rewrite-engine/barbell-limit-note.mjs';
 import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
@@ -911,7 +912,7 @@ export class WorkoutAdapter extends Adapter{
                 rv=again;r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             }
             if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:'Not added · '+words(r?.reason)}});return;}
-            this.setState({sheet:null,swap:null});this.snack(rv.outsidePlan?'Logged as extra work today. Your program isn’t changed.':'Added for today. Your program isn’t changed.');return;
+            this.setState({sheet:null,swap:null});this.snack((rv.outsidePlan?'Logged as extra work today. Your program isn’t changed.':'Added for today. Your program isn’t changed.')+(rv.barbellLimit?' '+barbellLimitText(rv.barbellLimit):''));return;
         }
         let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
         // The clock reference changed: recover, then re-review the same choice.
@@ -953,7 +954,7 @@ export class WorkoutAdapter extends Adapter{
         return {
             scopes:[],
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.barbellLimit?barbellLimitOptionText(x.barbellLimit):null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
             swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt==='none'?'Your bodyweight, no added weight':loadsTxt?'This equipment can load '+loadsTxt:'',

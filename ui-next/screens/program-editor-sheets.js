@@ -105,7 +105,7 @@ export function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
                     h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
                         style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
                 h(Grp,{label:'Lifts your gym has'},rows.map(o=>h(Li,{key:o.exerciseId,role:'button',tabIndex:0,'data-own-cand':o.exerciseId,title:o.name,
-                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>m.replace(/_/g,' ')).join(', ')].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
+                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>m.replace(/_/g,' ')).join(', '),o.barbellLimitText??null].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
                     trail:pick===o.exerciseId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
                 pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
                 pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),
@@ -113,6 +113,7 @@ export function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
                 first&&h('div',{'data-own-length':'',style:{fontSize:13,color:over.length?'var(--e)':'var(--osv)'}},
                     dayName+' goes from about '+first.beforeMinutes+' to '+first.afterMinutes+' min'+(first.limitMinutes!==null?' (session length '+first.limitMinutes+' min)':'')+' in week '+first.absoluteWeek+'.'+
                     (over.length?' It runs past your session length in '+span(over)+'. You can still add it.':'')),
+                rv?.barbellLimitText&&h('div',{'data-own-barbell':'',style:{fontSize:13,color:'var(--e)'}},rv.barbellLimitText+' You can still add it.'),
                 h(Button,{kind:'filled',full:true,disabled:busy||rv?.status!=='own_lift_review','data-own-add':'',
                     onClick:()=>void save({action:'add',dayId,exerciseId:pick,sets},rv.name+' added to '+dayName)},
                     rv?.status==='own_lift_review'?'Add '+rv.name+' · '+sets+(sets===1?' set':' sets'):'Pick a lift'))));

@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-XKK3S5YF.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-KCGAXGXR.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-DQ4FAHBM.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-BP35YUIM.js"
   },
   "inputs": {
-    "files": 531,
-    "aggregate": "de8e146253b13c1f15041b5426b209961751c32d8c5b358493356973235fce26"
+    "files": 535,
+    "aggregate": "15e260b2084528fed5dece6b3d1c3fd5b7f4fb97a1892f6172a1e365176139ef"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -121,6 +121,7 @@
     "rewrite-engine/automatic-intent.mjs",
     "rewrite-engine/automatic-techniques.mjs",
     "rewrite-engine/automatic-topologies.mjs",
+    "rewrite-engine/barbell-limit-note.mjs",
     "rewrite-engine/body-map-art.mjs",
     "rewrite-engine/boundary-load.mjs",
     "rewrite-engine/browser-531-wave-options.mjs",
@@ -221,6 +222,7 @@
     "rewrite-engine/manual-workout-context.mjs",
     "rewrite-engine/migrated-construction-inputs.mjs",
     "rewrite-engine/mixed-equipment-receipts.mjs",
+    "rewrite-engine/muscle-credit-review.mjs",
     "rewrite-engine/muscle-map-view.mjs",
     "rewrite-engine/muscle-rows.mjs",
     "rewrite-engine/nsuns-progression.mjs",
@@ -259,6 +261,7 @@
     "rewrite-engine/reconstruction-rows.mjs",
     "rewrite-engine/recovery-construction.mjs",
     "rewrite-engine/recovery-policy.mjs",
+    "rewrite-engine/regional-allocation.mjs",
     "rewrite-engine/rep-flex.mjs",
     "rewrite-engine/same-workout-percentage.mjs",
     "rewrite-engine/schedule-view.mjs",
@@ -280,6 +283,7 @@
     "rewrite-engine/strength-scheme.mjs",
     "rewrite-engine/strength-standards.mjs",
     "rewrite-engine/strength-view.mjs",
+    "rewrite-engine/substitution-purpose.mjs",
     "rewrite-engine/supplemental-basis.mjs",
     "rewrite-engine/technique-policy.mjs",
     "rewrite-engine/technique-runtime.mjs",

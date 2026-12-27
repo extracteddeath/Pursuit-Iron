@@ -523,7 +523,17 @@ for(const minutes of [90,120])test('higher focus continuity experiment: '+minute
     assert.equal(base.status,'cycle_constructed_for_review');
     assert.equal(candidate.status,'cycle_constructed_for_review',JSON.stringify(candidate.detail));
     const a=base.proposal.weeks,b=candidate.proposal.weeks;
-    assert.deepEqual(a.slice(0,10),b.slice(0,10));
+    // The chest policy is chosen for the whole cycle (productiveChestSelection),
+    // so the first block matches only when both pick the same policy. Since
+    // assisted chin-ups need bodyweight permission (Dec 27), the full chest
+    // policy fails its other-focus check at 90 minutes with continuity on and
+    // the candidate keeps the reference hypertrophy curves instead.
+    const policy=r=>r.assumptions.productiveChestSelection?.policy;
+    if(policy(base)===policy(candidate))assert.deepEqual(a.slice(0,10),b.slice(0,10));
+    else{
+        const chosen=candidate.assumptions.productiveChestSelection.attempts.find(x=>x.policy===policy(candidate));
+        assert.ok(chosen?.accepted&&chosen.candidateChest>=chosen.referenceChest,JSON.stringify(chosen));
+    }
     const muscles=['chest','triceps','biceps','traps','forearms'];
     const describe=weeks=>({sets:weeks.map(w=>w.audit.workingSets),
         entryFocus:Object.fromEntries(muscles.map(m=>[m,count(weeks[10],m)])),

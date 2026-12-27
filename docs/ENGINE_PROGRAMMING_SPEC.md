@@ -570,6 +570,86 @@ For all percentage prescriptions use the [registered loading tables](../rewrite-
 
 Coverage at this revision means day-intent matching and arithmetic on these rows. Actual catalog identity, phase validation, constraints, direct-dose outcomes, recovery, construction, persistence and web/Kotlin parity require separate execution.
 
+## 1E. Advanced specialization without neglecting the rest of the body
+
+**Planning requirement · 2026-12-26.** Evaluate what the athlete can train productively together. Do not cap the number of selected priorities by an arbitrary count. Equally, five selected muscles do not imply five simultaneous maximum-volume prescriptions. Make the tradeoffs visible before approval. This section supplements the direct floors in §1A and the schedule rules in §1B.
+
+### Reserve the rest of the program first
+
+1. **Build a matched comparison week.** Keep the goal, experience, equipment, schedule, anchors, locks, seed, recovery state and block phase fixed. Remove the proposed priority increases only. Record direct work by muscle, practice exposures, functions, effort and time. Compare separately with the last sustainable comparable week. If no such week exists, use the §1A starting policy and mark history unknown.
+2. **Assign a role to every region.** Keep all ordinary growth regions on growth unless the athlete has selected a different role. Preserve existing maintenance commitments, regional preferences, exact exposures, reviewed personal minimums and exclusions. Grouped back never replaces either pulling region. Optional regions with no dedicated target still receive a visible status. Do not introduce a neck prescription or turn every stabilizer into an isolation quota.
+3. **Protect coverage before allocating extras.** For each selected muscle keep its ordinary floor and apply the higher agreed priority floor. An exact set request is binding. A preferred target is advisory above the floor. Keep the distinction in the draft and output. A user-selected lower dose remains available with its own comparison. If a maximum is below a required minimum, report both numbers before constructing a week.
+4. **Test the entire set of commitments together.** Preserve distinct exercise functions, direct days, exercise quality, recoverable spacing and minimum rest as well as counts. A week can meet six hamstring sets and still lose required knee flexion. One overloaded session cannot replace required distributed practice. Count compound primary movers once per eligible region and charge their physical set and elapsed time once. Recalculate secondary effort and fatigue separately.
+5. **Detect deterioration above the floor.** For every non-priority region, report the change from the matched week and the sustainable reference. A decline from ten to eight direct quad sets meets an eight-set floor but is still a reduction. Prefer an equally feasible plan that keeps ten. Require review before reducing previously accepted work. Never reduce a protected region to maintenance just to improve a focus score. Carry reductions forward against the original approved reference to catch repeated one-set cuts.
+6. **Protect the next block.** Each temporary concession needs an affected region, amount, reason, end date and restoration target. Re-evaluate the restoration before accepting the change. An interruption, deload or peak cannot silently establish a lower growth baseline.
+
+### Allocate the remaining time
+
+Use this ordering for whole-week candidates. A better result lower in the list cannot compensate for an earlier failure.
+
+| Order | Decision | Failure handling |
+|---|---|---|
+| 1 | Respect exercise eligibility, manual prescriptions, locked day roles, session caps and recovery limits. | Explain the conflict without changing the draft. |
+| 2 | Meet every required direct minimum, practice exposure, distinct function and exact request simultaneously. | Preserve the vector of deficits by muscle and day. Do not average the gaps away. |
+| 3 | Preserve previously productive work and minimize new shortfalls against ordinary targets. | Expose lost sets, exposure days and meaningful substitutions. |
+| 4 | Advance priority targets in declared rank order. Within a tied group first improve the least satisfied share of the requested increase. | Avoid spending all available time on the first listed muscle. Explicitly identify blocked targets. |
+| 5 | Prefer sustainable spacing, less overlap, stable exercises and more usable time margin. | Keep spare minutes when extra work has no purpose. |
+
+For a tied priority with a preferred target above its floor, use the fraction of the gap already filled, bounded to [0,1]. Recompute after every change. For example, 12 of a requested 14 chest sets from a floor of 11 fills one third of its gap. Eleven of 12 biceps sets from a floor of 10 fills one half. With equal rank and capacity, test chest next. Skip zero-width gaps. Do not compare absolute set counts across different muscles. Resolve exact ties consistently by recovery, added seconds, then stable ID. Display the actual sets to the athlete.
+
+Search for a complete solution before reporting a compromise. Try redistributing existing work, different compatible exercises, approved day placements and useful multi-joint work. Preserve a movement's function and direct credit. Recompute rest, setup, unilateral work, barbell count and fatigue after each move. A new station can cost more than an extra set. A smaller optional increase is preferable to taking protected work away. Search exhaustion is unverified. A proven conflict applies only to the choices actually ruled out.
+
+### Five concurrent priorities under a hard cap
+
+Synthetic advanced growth week with chest, biceps, triceps, traps and forearms selected. Fixed ULPPL, five visits, no pairing or bodyweight, at most one barbell exercise per visit, bilateral variants and the §1B clock. Core is explicitly included. The following allocation retains ordinary growth floors and includes 84 physical working sets. Each number corresponds to the exercise in the same position. Use §1C growth reps and effort. The four barbell movements use the anchor clock, all other rows use the catalog compound or isolation clock.
+
+| Day | Catalog exercise IDs in order | Sets | Estimated duration | Margin at 60 min |
+|---|---|---|---:|---:|
+| Upper | inc-bb-bench, neutral_pulldown, chest_supported_row, db_lateral_raise, db_curl, overhead_cable_triceps | 4, 3, 3, 2, 3, 2 | 59m 25s | 35s |
+| Lower | back_squat, db-hip-thrust, seated_leg_curl, standing_calf, cable_crunch, wrist-curl | 4, 3, 3, 3, 2, 4 | 59m 35s | 25s |
+| Push | barbell_bench, machine_press, db_lateral_raise, overhead_cable_triceps, cable_triceps | 4, 3, 2, 4, 4 | 56m 10s | 230s |
+| Pull | neutral_pulldown, chest_supported_row, preacher_curl, cable_curl, rear_delt_fly, db-shrug | 3, 3, 4, 3, 4, 4 | 54m 15s | 345s |
+| Legs | conventional_deadlift, leg_press, standing_calf | 3, 4, 3 | 41m 35s | 1,105s |
+
+| Role | Direct working sets reconstructed from the catalog |
+|---|---|
+| Priorities | Chest 11, biceps 10, triceps 10, traps 4, forearms 4 |
+| Other upper body growth | Lats 6, upper back 6, side delts 4, rear delts 4 |
+| Lower body growth | Quads 8, hamstrings 6, glutes 6, calves 6 |
+| Selected trunk work | Core 2 |
+
+The deadlift contributes three primary sets to both hamstrings and glutes. The regional back counts derive from the vertical and horizontal pulls. Check for grip fatigue between Pull and Legs, direct elbow work after pressing and pulling, and whether the two curl slots serve distinct purposes. The last 25 seconds on Lower do not guarantee a practical fit. If the athlete routinely needs longer transitions, use the measured allowance and recheck. These are floor-level examples. A higher sustainable baseline still requires comparison.
+
+### What actually fits when requests rise
+
+Freeze the listed exercise identities and day placements. Vary the three curl slots and three extension slots independently over two to four integer sets per exercise. Each muscle must total its requested count exactly. For 12 chest sets raise machine press from three to four. For five trap or forearm sets raise the corresponding isolation row to five, only where allowed. Keep all other sets fixed. These are alternative requests, not an automatic progression.
+
+| Chest / biceps / triceps / traps / forearms | Allocations tried | ≤55 min | 60 min | 65 min | 70 min | 75 min | Shortest achievable longest day |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 11 / 10 / 10 / 4 / 4 | 36 | 0 | 5 | 27 | 36 | 36 | 59m 35s |
+| 12 / 11 / 11 / 4 / 4 | 9 | 0 | 0 | 5 | 9 | 9 | 61m 30s |
+| 12 / 12 / 12 / 5 / 5 | 1 | 0 | 0 | 0 | 1 | 1 | 65m 40s |
+
+**Total-time failure.** The first roster costs 16,260 seconds, or 271 minutes per week. Five 50-minute visits are short by 21 minutes even with perfect distribution of these fixed costs. Five 55-minute visits have enough aggregate minutes, but the locked Lower day alone exceeds 55 minutes by 4m 35s. These are different reasons for rejection.
+
+**Placement failure with a viable change.** At the middle request, use 3/4/4 for curls and 3/4/4 for extensions. Upper needs 61m 30s. If the athlete allows side delts on Legs, moving the two-set lateral raise there saves 205 seconds on Upper and adds 205 to Legs. The new times are 58m 05s, 59m 35s, 59m 15s, 56m 20s and 45m 00s. All direct counts survive. Recheck day eligibility, shoulder spacing and recovery across the week boundary. If the move is disallowed, do not apply it. The next uniform cap to test with the original placements is 65 minutes.
+
+**Competing mandatory requests.** For the highest row, even 65 minutes misses Upper by 40 seconds. If all requests and placements are locked, report that this version cannot fit. If extra sets were preferences, show the smaller feasible allocations and every remaining deficit. Never quietly replace the request with the first row.
+
+### When specialization must rotate
+
+If the original request remains infeasible, present the smallest verified change for each realistic option. State which constraint changes and what stays protected. Offer a different placement, a longer binding visit, a different supported split or a reduced optional target. A different training day count requires availability. Extra time on Legs alone cannot fix a locked Upper.
+
+For equally important goals, offer an explicit two-block rotation only after pricing both blocks. For example, emphasize chest and arms first and traps and forearms second. In the second block retain chest and arms at their approved ordinary growth doses, with maintenance only by explicit choice. Keep prior lift practice and all unrelated floors. Show the exact decrease from block one and the restoration plan. If concurrent minimums are mandatory, rotation does not satisfy them. Decline the original combination rather than labeling the rotation equivalent.
+
+### Independent acceptance
+
+- Recompute from executable rows with [catalog primary roles](../modules/next-engine/exercise-db.js), [regional credit](../rewrite-engine/catalog-contract.mjs), [weekDose](../rewrite-engine/program-audit.mjs) and actual elapsed times. The current limited-week fractional fair-share comparison and spare-time focus warning are supplemental. Never scale down a protected direct floor because time is short.
+- Remove one set from each non-priority region in separate trials. Flag every resulting shortfall even on full days. Replace a vertical pull with a row, delete knee flexion, inflate secondary arm credit and reclassify an unapproved growth region as maintenance. Each must be detected independently.
+- Permute equal ranks and exercise input order. Verify deterministic results. Add a sixth priority. Require either a feasible redistribution with existing protections intact or an explicit conflict. Check exact, preferred and explicitly lowered requests separately.
+- Test 50, 55, 60, 65, 70 and 75 minutes, extra setup on Lower, one-sided substitutions, no pairing, a four-set accessory maximum and the approved versus prohibited lateral-raise move. Recheck every planned week, including late additions and return from taper.
+- Record the same decision, direct gaps, timing, authorization and restoration behavior across creation, edits, Optimize, Refresh, Restart and renewal. Compare shared web and independent Kotlin results. This section supplies reproducible expected outcomes. It does not certify runtime enforcement.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

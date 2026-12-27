@@ -71,3 +71,49 @@ test('a back focus beats no focus, Maintain stays under Normal, and a method bui
         assert.ok(led(w,'direct.hamstrings')<=led(none[i],'direct.hamstrings'),'week '+(i+1)+' maintain');
     plan({splitDays:'rippler:4',kind:0,exp:0,'adv.volumeApproach':'minimalist',len:90});
 });
+
+// Dec 27 sweep: full body three days trained biceps on one day a week, as a
+// row counted as a biceps day (Haiden, Dec 24: low direct arm work should
+// not be able to happen).
+test('full body three days trains each arm on two days',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const defs=new Map(EXERCISES.map(e=>[e.id,e]));
+    for(const c of [{splitDays:'full_body:3'}]){
+        const q=reviewBuilderRequest(draftOf(c));
+        const r=planAutomaticCycle({...q.normalized.input,catalog:EXERCISES},{allowConstrainedReview:true});
+        assert.equal(r.status,'cycle_constructed_for_review');
+        const w=r.proposal.weeks[0];
+        for(const m of ['biceps','triceps'])
+            assert.ok(w.sessions.filter(s=>s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=1)).length>=2,JSON.stringify(c)+' '+m);
+    }
+});
+// Planner review of 1168: the focus ramp did not skip a dose the athlete
+// reviewed; a reviewed preferred dose stays as reviewed.
+test('a reviewed dose is not raised by the focus ramp',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const q=reviewBuilderRequest(draftOf({'mus.chest':1,exp:2}));
+    const input={...q.normalized.input,catalog:EXERCISES,athlete:{...q.normalized.input.athlete,reviewedDoseBounds:[{id:'direct.chest',min:4000,preferred:6000,max:16000}]}};
+    const r=planAutomaticCycle(input,{allowConstrainedReview:true});
+    assert.equal(r.status,'cycle_constructed_for_review',r.reason);
+    // The block's ordinary curve still scales the reviewed 6 sets (up to 7.7);
+    // the ramp would have aimed at 11 to 12.
+    for(const w of r.proposal.weeks)assert.ok(w.audit.ledgers.find(t=>t.id==='direct.chest').preferred<=8000,'week '+w.absoluteWeek);
+});
+// Dec 27 sweep: the audit flagged a muscle set to Maintain that the engine
+// gives no floor (traps, forearms, adductors, abductors, neck, lower back),
+// and a pull day's missing vertical pull in a gym that has none.
+test('the audit holds a plan only to what its settings and gym allow',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const e=await createSharedEngine({raw:null,today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
+    for(const c of [{'mus.traps':2},{'mus.lower_back':2},{'adv.equipment':'dumbbell'}]){
+        const q=reviewBuilderRequest(draftOf(c));
+        const r=JSON.parse(await e.call('auditPlanFromChoices',JSON.stringify(q.choices))).result;
+        assert.ok(r.weeks?.length,JSON.stringify(c));
+        assert.deepEqual(r.violations.filter(v=>['WEEK_MUSCLE_LOW','DAY_MISSING_PATTERN'].includes(v.rule)).map(v=>v.rule+':'+(v.muscle??v.pattern)),[],JSON.stringify(c));
+    }
+});

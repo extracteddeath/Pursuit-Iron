@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Exercise variation handoff · ad5746bb
+
+See [§1J](docs/ENGINE_PROGRAMMING_SPEC.md#1j-variation-selection-and-history-continuity) and the [directory](docs/ENGINE_EXERCISE_DIRECTORY.md). Local focused checks passed 20/20 using isolated catalog and builder dependencies, plus 64 inventory/station combinations in the host draft slice. All 240,590 distinct variant-ID pairs required review in a synthetic identity comparison. These checks do not establish end-to-end progression. Preserve source receipts. App owners still need to adopt the directory, persist execution/setup IDs and verify ranking, station selectors and independent Kotlin behavior. Gallery 52084284590 and feedback 52084284560 failed at the prior Arnold and substitution marker checks. Track bundle 52084284581 and focused 52084284573 separately.
+
 ## Acceptance objectives
 - Advanced Builder: open Sessions and Direct reference minimums using the native disclosures. Verify off → advisory → review, cold draft, lats/upper back 2/3, block caps 4/5, zero workspace writes before approval, one create write, four audited weeks and empty history.
 - Portable Builder: compare real catalog setup alternatives through Gym.confirmSession using the web workload fixture. Chest-supported row accepts dumbbell plus bench or machine alone and refuses dumbbell alone. Preserve six-week allocation parity.

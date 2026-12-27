@@ -1081,6 +1081,16 @@ Synthetic advanced, four-week, five-day ULPPL hypertrophy plan, high weekly volu
 
 The fixture met the saved direct floors. The 75-minute comparison still lost one direct set each for biceps, triceps, lats, hamstrings and calves and two for quads in week four. The Builder scales trap targets to 40% before applying its other factors. Treat that as a provisional policy to evaluate against history and the intended region. Neither a floor pass nor reaching the time limit constitutes proof of a good plan.
 
+### Trap emphasis with weekly safeguards
+
+The shared Builder now accepts optional `adv.trapEmphasis` (choice field `trapEmphasis`). Omit for ordinary selection. Use `elevation` for conventional shrug work or `retraction` for Kelso shrugs. Require an existing high, specialization or primary trap priority, an ordinary single hypertrophy program, no automatic pairing and no personal exercises. Unsupported combinations refuse explicitly. An emphasis is a preference, never a required lift or an anatomical percentage.
+
+Build the ordinary reference first. If that fails, preserve its refusal. Repeat with a 50-point preference bonus for the selected action at the existing exercise tie-break. The elevation list includes standard dumbbell, barbell, behind-the-back, Smith, cable, machine and trap-bar shrugs. Leave explosive, incline and face shrugs unscored for this preference. Each exercise retains its own load history.
+
+- Both plans must pass every weekly audit with the same blocks, phases, days, slots and exercise identities. Keep each other exercise's sets unchanged. Maintain the same combined weekly sets across the two targeted actions. Require no loss of the requested action in any week and a gain in at least one. If any condition fails, return the reference. Read the decision in construction assumptions under `trapAllocation`.
+- In the five-priority example, conventional sets changed from 2/2/2/2 to 3/4/4/5 at both 75 and 90 minutes. Kelso sets became 2/2/2/2. At 120 minutes the original allocation already provided 3/4/4/5 conventional sets. Reversing that distribution failed the weekly guard. These are fixed-cap construction tests, not time bucket boundaries.
+- This protects the five-priority baseline when changing emphasis. It does not restore sets lost when going from four priorities to five. Preserve the separate draft comparison. The app still needs to expose this control and show when the original allocation was retained.
+
 ### Acceptance and limits
 
 - Test draft, choices, plan and cold replay with [credit-host.test.mjs](../rewrite-engine/credit-host.test.mjs). Test missing baselines, unmatched weeks, above-floor losses, technique accounting and action changes with [muscle-credit-review.test.mjs](../rewrite-engine/muscle-credit-review.test.mjs).

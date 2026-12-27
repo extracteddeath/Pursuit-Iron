@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Optional trap emphasis · 6d1a655e
+
+[§1L safeguards](docs/ENGINE_PROGRAMMING_SPEC.md#trap-emphasis-with-weekly-safeguards). 58/58 focused and 64/64 combined local tests, including cold reopen at 75 minutes and mixed restart. At 75 and 90 minutes the elevation preference moved three week-four sets from Kelso to machine shrugs. The 120-minute reference survived a worse proposal. UI, independent Kotlin, general multi-priority redistribution and incomplete fatigue metadata remain open.
+
+[CI snapshot](https://github.com/extracteddeath/Pursuit-Iron/commit/6d1a655e39e3e7103ed8d8f305dd56ec2353f46b/checks). Mounted general builders and general comparison passed. Gallery 52118726675 missing the Arnold peak stock event, feedback 52118726756 failed live substitutions, high-volume topology 52118726678 failed strength renewal (RENEWAL_CONSTRUCTION_UNRESOLVED). Bundle 52118726717, focused 52118726729 and renewal 52118726722 pending at sampling. Recheck before integration. Earlier 56df8eba bundle and focused passed, d66def73 bundle passed and renewed topology failed.
+
 ## Direct volume and continuity · 56df8eba
 
 [§1L](docs/ENGINE_PROGRAMMING_SPEC.md#1l-direct-set-floors-and-individual-exercise-quality) and [384-entry screen](docs/ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review). 56/56 local tests. Arnold completed 51 workouts and 898 working sets. Separate custom Optimize and Refresh regression passed with five subsequent workouts each. compareDraftCredits shows above-floor losses and directByAction changes. Projected credits stay separate from historical facts and automatic targets. App rendering, independent Kotlin parity, incomplete local fatigue and priority reallocation remain open.

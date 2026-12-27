@@ -1,0 +1,93 @@
+import {reviewExerciseCredit,reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
+
+// Movement preferences, never regional hypertrophy percentages.
+export const regions={
+ chest:['incline','flat','chest_adduction'],back:['lats','upper_back','vertical_pull','horizontal_pull','shoulder_extension'],
+ side_delts:['lateral_raise','upright_row'],rear_delts:['rear_delt','face_pull','rear_row'],
+ front_delts:['vertical_press','shoulder_flexion'],biceps:['supinated','neutral','pronated','arm_forward','arm_behind'],
+ triceps:['overhead','arm_at_side','lying_extension','triceps_press'],quads:['knee_extension','squat','leg_press','split_squat','lunge'],
+ hamstrings:['hip_hinge','knee_flexion','hip_flexed','prone'],glutes:['hip_extension','hip_kickback','lunge','squat'],
+ calves:['knee_bent','knee_extended'],core:['trunk_flexion','anti_extension','rotation','anti_rotation','lateral_hold','leg_raise'],
+ forearms:['wrist_extension','wrist_flexion','grip','radial_deviation','ulnar_deviation'],
+ lower_back:['back_extension','floor_pull'],neck:['neck_extension','neck_flexion','neck_lateral'],
+ adductors:['hip_adduction','isometric_adduction'],abductors:['hip_abduction'],traps:['elevation','retraction']
+};
+const record=x=>x&&typeof x==='object'&&!Array.isArray(x);
+const known=m=>Object.hasOwn(regions,m);
+const validMin=x=>record(x)&&Object.entries(x).every(([m,n])=>(known(m)||['lats','upper_back'].includes(m))&&Number.isSafeInteger(n)&&n>=0&&n<=100);
+export const validAllocation=x=>record(x)&&record(x.focus)&&Object.entries(x.focus).every(([m,k])=>known(m)&&regions[m].includes(k))&&
+ Array.isArray(x.floors)&&x.floors.length>0&&x.floors.length<=52&&x.floors.every(validMin);
+const cache=new Map();
+export function matches(id,m,k){
+ if(!cache.has(id))cache.set(id,reviewExerciseCredit(id));
+ const c=cache.get(id);
+ if(c?.proposed[m]!==1)return false;
+ if(k==='lats'||k==='upper_back')return c.proposed[k]===1;
+ if(k==='neutral')return ['neutral_curl','incline_neutral'].includes(c.position);
+ if(k==='pronated')return c.position==='pronated_curl';
+ if(k==='supinated')return ['db_curl','bb_curl','inc-curl','preacher_curl','bayesian-curl','concentration-curl'].includes(id);
+ if(k==='grip')return ['carry','pinch','hang','crush'].includes(c.action);
+ if(k==='elevation')return ['bb-shrug','db-shrug','cable-shrug','smith-shrug','machine-shrug','behind-shrug','trap-bar-shrug'].includes(id);
+ if(k==='retraction')return c.action==='scapular_retraction';
+ return c.position===k||c.action===k;
+}
+export const bonus=(x,id)=>x&&Object.entries(x.focus).some(([m,k])=>matches(id,m,k))?50:0;
+const count=(w,m,k)=>w.lifts.reduce((n,e)=>n+(matches(e.exerciseId,m,k)?e.sets:0),0);
+export async function prioritize({draft,add=[],focus={},minimum={}}={},review){
+ const refuse=(reason,detail={})=>({status:'priority_review_required',reason,...detail});
+ if(!draft?.state||!Array.isArray(add)||add.some(m=>!known(m))||!validMin(minimum)||!validAllocation({focus,floors:[{}]}))
+    return refuse('INVALID_PRIORITY_REQUEST');
+ const base=await review(draft);
+ if(base?.status!=='operation_review')return base;
+ const original=base.proposal.plan,a=reviewPlanCredits(original);
+ if(a.status!=='credit_review_ready'||a.weeks.some(w=>w.unknown.length||!w.hasDirectFloors))return refuse('INCOMPLETE_BASELINE');
+ const mus={...draft.state.mus,...Object.fromEntries(add.map(m=>[m,1]))};
+ const priorities=new Set([...Object.keys(mus).filter(m=>mus[m]===1),...(original.preferences?.focus??[])]);
+ if(Object.keys(focus).some(m=>!priorities.has(m)))return refuse('SELECT_PRIORITY_FIRST');
+ const attempts=[];
+ const added=add.some(m=>draft.state.mus?.[m]!==1);
+ for(const mode of (added?['all','priority','surplus']:['preference','all'])){
+    const protectAll=mode==='all'||!added;
+    const floors=a.weeks.map(w=>{
+        const f={...minimum};
+        for(const [m,v] of Object.entries(w.muscles)){
+            if(!known(m)&&!['lats','upper_back'].includes(m))continue;
+            const protectedMuscle=protectAll||priorities.has(m)||(['lats','upper_back'].includes(m)&&priorities.has('back'));
+            const keep=Math.max(Math.ceil(v.minimum??0),protectedMuscle?v.direct:Math.ceil(.8*v.direct));
+            f[m]=Math.max(f[m]??0,keep,draft.adv?.allocation?.floors?.[w.weekNumber-1]?.[m]??0);
+        }
+        return f;
+    });
+    const enforce=floors.map((row,i)=>mode==='preference'||mode==='priority'?
+        {...draft.adv?.allocation?.floors?.[i],...Object.fromEntries(Object.entries(row).filter(([m])=>
+            Object.hasOwn(minimum,m)||mode==='priority'&&priorities.has(m)))}:row);
+    const proposal={...draft,state:{...draft.state,mus},adv:{...draft.adv,allocation:{focus:{...draft.adv?.allocation?.focus,...focus},floors:enforce}}};
+    const r=await review(proposal);
+    if(r?.status!=='operation_review'){attempts.push({mode,protectAll,reason:r?.reason,message:r?.message});continue;}
+    if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return refuse('WORKSPACE_CHANGED');
+    const plan=r.proposal.plan,b=reviewPlanCredits(plan),comparison=comparePlanCredits(original,plan);
+    if(comparison.status!=='credit_comparison_ready')return refuse(comparison.reason);
+    const deficits=[],actions=[];
+    for(const [i,w] of b.weeks.entries()){
+        const prior=a.weeks[i];
+        for(const [m,n] of Object.entries(floors[i])){
+            const actual=w.muscles[m]?.direct??0;
+            const required=Math.max(n,Math.ceil(w.muscles[m]?.minimum??0));
+            if(actual<required)deficits.push({week:i+1,m,actual,required});
+        }
+        for(const [m,k] of Object.entries(proposal.adv.allocation.focus)){
+            const from=count(prior,m,k),to=count(w,m,k);
+            actions.push({week:i+1,m,k,from,to});
+            if(to<from||!to)deficits.push({week:i+1,m,k,actual:to,required:Math.max(1,from)});
+        }
+    }
+    for(const m of add)if(draft.state.mus?.[m]!==1&&!b.weeks.some((w,i)=>(w.muscles[m]?.direct??0)>(a.weeks[i].muscles[m]?.direct??0)))
+        deficits.push({m,reason:'NO_DIRECT_GAIN'});
+    if(!deficits.length){
+        const losses=comparison.weeks.flatMap(w=>w.changes.filter(c=>c.delta<0).map(c=>({week:w.weekNumber,...c})));
+        return {status:'priority_proposal',draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
+    }
+    attempts.push({mode,protectAll,deficits});
+ }
+ return refuse('NO_VERIFIED_FIT',{attempts,minutes:draft.state.len,add,minimum,focus});
+}

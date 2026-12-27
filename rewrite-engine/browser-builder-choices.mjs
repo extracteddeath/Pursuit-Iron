@@ -1,3 +1,4 @@
+import {validAllocation} from './regional-allocation.mjs';
 import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
@@ -229,6 +230,10 @@ export function normalizeBuilderChoices(q){
         q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length))
         return fail('DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const ordinary=['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split);
+    if(q.allocation!==undefined&&(!validAllocation(q.allocation)||!ordinary||q.operation!=='create_program'||
+        q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||q.personalExerciseIds?.length||
+        q.phases[0].weeks!==q.allocation.floors.length||Object.keys(q.allocation.focus).some(m=>!['high','primary','specialization'].includes(q.musclePriorities[m]))))
+        return fail('ALLOCATION_REQUIRES_MATCHED_HYPERTROPHY_BLOCK');
     if(q.trapEmphasis!==undefined&&(!['elevation','retraction'].includes(q.trapEmphasis)||!ordinary||
         !['high','specialization','primary'].includes(q.musclePriorities.traps)||q.operation!=='create_program'||
         q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||q.personalExerciseIds?.length||
@@ -327,7 +332,7 @@ export function normalizeBuilderChoices(q){
     // split (about five direct sets a week). The saved preferences carry the
     // same map as the construction, or the plan review refuses the mismatch.
     const musclePriorities={...(q.split==='glute_focus'&&q.musclePriorities.glutes===undefined?{glutes:'high'}:{}),...structuredClone(q.musclePriorities)};
-    const preferences={...workload,...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+    const preferences={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
         ...(q.maximumAccessorySets!==undefined?{maximumAccessorySets:q.maximumAccessorySets}:{}),
@@ -344,7 +349,7 @@ export function normalizeBuilderChoices(q){
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

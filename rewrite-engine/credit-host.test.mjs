@@ -101,3 +101,54 @@ test('opt-in elevation preserves direct work, fits the cap and survives a cold r
     for(const w of (await call('planWeeks')).result.weeks)
         assert.ok(w.days.length===5&&w.days.every(d=>d.minutes>0&&d.minutes<=75));
 });
+
+import {regions,matches,prioritize} from './regional-allocation.mjs';
+test('each regional preference has a qualifying catalog entry and distinct actions stay separate',()=>{
+    for(const [m,keys] of Object.entries(regions))for(const k of keys)
+        assert.ok([...EXERCISE_MAP.keys()].some(id=>matches(id,m,k)),m+'/'+k);
+    for(const [m,k,yes,no] of [
+        ['biceps','neutral','hammer','reverse-curl'],['chest','incline','incline_db_press','db-bench'],
+        ['calves','knee_bent','seated-calf','standing_calf'],['triceps','overhead','oh-cable-ext','rope-pushdown'],
+        ['hamstrings','hip_flexed','seated_leg_curl','lying-curl'],['back','lats','lat-pulldown','machine-shrug']
+    ]){
+        assert.ok(matches(yes,m,k),yes);
+        assert.ok(!matches(no,m,k),no);
+    }
+});
+test('adding a priority protects prior direct work and exposes constrained tradeoffs',async()=>{
+    const draft={state:{mus:{biceps:1},len:60}};
+    const make=(curl,bench,shrug)=>({status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{weeks:[{
+        phase:'hypertrophy_accumulation',weekInBlock:1,audit:{ledgers:[{id:'direct.chest',min:7000}]},
+        sessions:[{dayId:'d1',exercises:[['db_curl',curl],['db-bench',bench],['machine-shrug',shrug]].filter(x=>x[1])
+            .map(([exerciseId,sets])=>({slotId:exerciseId,exerciseId,sets}))}]
+    }]}}});
+    const run=(candidate,minimum={})=>prioritize({draft,add:['traps'],minimum},async d=>d===draft?make(6,10,0):candidate);
+    assert.equal((await run(make(5,10,3))).reason,'NO_VERIFIED_FIT');
+    assert.equal((await run(make(6,7,3))).reason,'NO_VERIFIED_FIT');
+    assert.equal((await run(make(6,10,3),{traps:4})).reason,'NO_VERIFIED_FIT');
+    const result=await run(make(6,9,3));
+    assert.equal(result.status,'priority_proposal');
+    assert.equal(result.losses[0].delta,-1);
+    assert.equal(draft.state.mus.traps,undefined);
+});
+test('regional review is read-only and its returned draft replays after save',async()=>{
+    let i=0;
+    const config={today:'2026-12-27',newId:()=>'region-'+(++i)};
+    let host=await createSharedEngine(config);
+    const call=async(name,arg)=>JSON.parse(await host.call(name,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ulppl',days:5,len:75,
+        mus:{chest:1,biceps:1,triceps:1,forearms:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',barbellCap:1,allowBodyweight:false,allowSupersets:false}};
+    const proposal=await call('reviewPriorityChange',{draft,focus:{biceps:'neutral'}});
+    assert.equal(proposal.saved,undefined);
+    assert.equal(proposal.result.status,'priority_proposal');
+    assert.equal(proposal.result.losses.length,0);
+    assert.ok(proposal.result.actions.every(a=>a.to>a.from));
+    const saved=await call('createPlanFromDraft',proposal.result.draft);
+    assert.equal(saved.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:saved.saved});
+    const actual=(await call('planCreditReview')).result;
+    for(const [i,w] of actual.weeks.entries())
+        assert.equal(w.lifts.reduce((n,e)=>n+(matches(e.exerciseId,'biceps','neutral')?e.sets:0),0),proposal.result.actions[i].to);
+    for(const w of (await call('planWeeks')).result.weeks)assert.ok(w.days.every(d=>d.minutes<=75));
+});

@@ -1,3 +1,4 @@
+import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
@@ -539,7 +540,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -1021,6 +1022,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // (Schoenfeld et al. 2016): a priority in the allocator, not a bound.
             ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
                 {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
+            ...(input.allocation?{protectedDirect:input.allocation.floors}:{}),
             visits:options.visits,doseCurve:phaseCurve,
             // Builder training blocks hold each muscle at the block's full
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the

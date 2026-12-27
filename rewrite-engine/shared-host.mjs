@@ -1,3 +1,4 @@
+import {prioritize} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
 // scripts/build-shared-engine.mjs) in an on-device JavaScript engine, so
@@ -1655,6 +1656,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
+        reviewPriorityChange:request=>prioritize(request,reviewDraft),
         compareDraftCredits:async({before,after}={})=>{
             const a=await reviewDraft(before);
             if(a?.status!=='operation_review')return a;

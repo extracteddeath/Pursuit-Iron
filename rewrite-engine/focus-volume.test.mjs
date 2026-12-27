@@ -71,3 +71,18 @@ test('a back focus beats no focus, Maintain stays under Normal, and a method bui
         assert.ok(led(w,'direct.hamstrings')<=led(none[i],'direct.hamstrings'),'week '+(i+1)+' maintain');
     plan({splitDays:'rippler:4',kind:0,exp:0,'adv.volumeApproach':'minimalist',len:90});
 });
+
+// Dec 27 sweep: the audit flagged a muscle set to Maintain that the engine
+// gives no floor (traps, forearms, adductors, abductors, neck, lower back),
+// and a pull day's missing vertical pull in a gym that has none.
+test('the audit holds a plan only to what its settings and gym allow',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const e=await createSharedEngine({raw:null,today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
+    for(const c of [{'mus.traps':2},{'mus.lower_back':2},{'adv.equipment':'dumbbell'}]){
+        const q=reviewBuilderRequest(draftOf(c));
+        const r=JSON.parse(await e.call('auditPlanFromChoices',JSON.stringify(q.choices))).result;
+        assert.ok(r.weeks?.length,JSON.stringify(c));
+        assert.deepEqual(r.violations.filter(v=>['WEEK_MUSCLE_LOW','DAY_MISSING_PATTERN'].includes(v.rule)).map(v=>v.rule+':'+(v.muscle??v.pattern)),[],JSON.stringify(c));
+    }
+});

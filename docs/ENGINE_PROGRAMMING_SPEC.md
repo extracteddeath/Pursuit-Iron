@@ -751,6 +751,111 @@ For time modes test 60–90 at 48, 60, 75, 90 and 90 minutes plus one second. On
 
 **Evidence boundary.** [Plotkin et al.](https://pubmed.ncbi.nlm.nih.gov/36199287/) compared progression by reps and load. [Hickmott et al.](https://pubmed.ncbi.nlm.nih.gov/35038063/) reviewed load and volume autoregulation. These inform the choice of levers. The history windows, one-set trials, conflict ordering and time semantics here are product policies requiring prospective testing. This section does not certify a live adaptive controller or an uncapped application mode.
 
+## 1G. Exercise selection, complementary movements and individual fit
+
+**Shared design and acceptance requirements · 2026-12-26.** A good selection explains why this movement belongs here, what it adds to the week, why the athlete can perform it and what would be lost in a swap. Apply on generation, live substitutions, editing, Optimize, Refresh and renewal. Preserve manual authoring and all previous protections.
+
+### Start with the job of each exercise
+
+Before ranking names, create a short description of the slot. Include the required lift or permitted movement functions, primary regions and direct sets, phase, practice role, allowed rep and load ranges, effort, day and order constraints, equipment, fatigue limits and whether the slot is mandatory. Mark each property as required, preferred or unknown. Store the reason for an extra slot.
+
+| Purpose | First choice criterion | Candidate that can look good but fails |
+|---|---|---|
+| Competition or skill practice | Exact lift, rules, variant and progression basis | Machine press credited to chest in place of a locked bench exposure |
+| Growth | Direct target, useful function and repeatable work at intended effort | A second row where vertical pulling is still missing |
+| Specialization | The remaining regional or functional gap after the rest of the week | More pressing to close a direct triceps deficit |
+| Maintenance | Familiar low-cost exposure that preserves selected functions | Removing all knee flexion because hinge sets already cover the numerical goal |
+| Recovery or taper | Preserve the required skill with manageable overlap and familiar execution | Introducing an unfamiliar demanding variation immediately before a test |
+
+Use the existing [candidate generator](../rewrite-engine/automatic-intent.mjs), [catalog contract](../rewrite-engine/catalog-contract.mjs), [recovery budgets](../rewrite-engine/recovery-policy.mjs) and [swap regressions](../rewrite-engine/swap-options.test.mjs). The current general ranking includes hypertrophy suitability, stability, loadability, systemic fatigue and setup cost. Existing family exceptions already distinguish some complementary variations. Retain those capabilities. A static equipment or exercise score cannot establish individual fit or the value of the next slot.
+
+### Candidate selection in order
+
+1. **Resolve constraints.** Check active gym and location, exclusions, tolerated movements, day locks, bodyweight policy, equipment, barbell count, technique eligibility, session mode, progression scheme and mandatory identity. Conflicting requirements produce a reason before ranking. Preserve an excluded locked lift in the saved plan until reviewed, without automatically issuing it.
+2. **Reserve scarce choices.** Place exact anchors and functions with few eligible alternatives before flexible accessories. Keep at least one candidate per feasible required function, approved personal variant and materially different setup through pruning. An early shortlist of similar presses must not eliminate the only feasible alternative.
+3. **Evaluate what changes.** Tentatively insert each eligible candidate at a specific day, position and dose. Rebuild the week's primary sets, regional functions, practice days, local and systemic fatigue, setup and elapsed time. Check the preceding and following visit, including the next week's first day. Retain a removal or redistribution candidate when no new exercise is needed.
+4. **Compare complete schedules.** First satisfy §§1A–1F. Among valid schedules favor the requested lift or emphasis, productive history, expressed preferences and a distinct useful function. Resolve ties using tolerability, less interference with priority work, practical progression, fewer station changes and stable identity. If two candidates compete, compare both against the same baseline. Do not award a bonus for novelty alone.
+5. **Explain and verify.** Return the accepted movement, its purpose, alternatives that really fit, the binding reason for each rejected alternative and any uncertainty. Report a missing option or exhausted search honestly. Recompute after edits. Never quietly apply the second-ranked candidate if approval covered the first.
+
+### Complementary exercise guide
+
+Use these as candidate examples conditional on the goal. The right column describes a failure to detect. Do not force every pairing or create unsupported anatomical quotas.
+
+| Target | Complementary choices across the week | Review trigger |
+|---|---|---|
+| Chest | Flat practice for specificity, an incline press for an approved angle emphasis, a fly when adduction work fits better than more pressing | Flat barbell, flat dumbbell and flat machine presses in the same session with no distinct job |
+| Lats and upper back | Vertical pull or suitable shoulder extension for lats plus a row emphasizing upper-back work | A combined back total hides zero direct lat work. A pullover alone cannot satisfy a required vertical pull. |
+| Traps and rear delts | Elevation for upper traps, retraction for a selected upper-back goal, horizontal abduction for rear delts | Shrugs, rows and reverse flies treated as interchangeable |
+| Side and front delts | Direct abduction for side delts, optional overhead work when pressing skill or front-delt emphasis warrants it | Three lateral-raise implements chosen only because all are available, or extra front raises despite adequate pressing and no requested need |
+| Biceps and elbow flexors | Supinated curl on one exposure, neutral-grip hammer curl on another when desired | Two near-identical cable curls displace a requested grip or fatigue elbow flexors before the main pull |
+| Triceps | Tolerated overhead extension and arm-at-side pressdown distributed according to priorities and recovery | Several pressdown handles treated as distinct functions or bench sets substituted for direct extensions |
+| Forearms and grip | Wrist flexion, wrist extension or loaded grip work chosen for the specific goal. An optional reverse curl may serve an elbow-flexor preference. | Counting reverse curls as direct wrist work solely from their name or exhausting grip before deadlifts |
+| Quads | Squat or leg press with knee extension where helpful, unilateral work for an explicit need | Multiple high-fatigue squat variants displace hamstrings or consume a second prohibited barbell slot |
+| Hamstrings | Combine hip hinging and knee flexion where required and tolerated | Extra deadlifts erase the only curl or an additional hinge duplicates spinal loading |
+| Glutes and hips | Hip extension, a knee-dominant movement and abduction or adduction when separately requested | Hip thrusts and abduction credited to the same functional requirement |
+| Calves | Straight- and bent-knee plantar flexion when both are useful and available | Losing a selected knee position in a silent swap |
+| Trunk and lower back | Select trunk flexion, bracing, rotation control or extension by intent | Counting incidental bracing as direct trunk work or adding unsupported extension work near heavy hinges |
+| Neck | Explicitly opted-in exercise and dose only | Automatic neck work based on trap priority or unused time |
+
+**Regional evidence boundary.** Maintain separate levels for catalog-confirmed direct roles, reviewed regional or technique emphasis, and unknown attributes. A confirmed primary role can earn direct sets. A reviewed angle or grip can guide selection without creating an extra set. An unknown head, length profile, resistance curve or range cannot earn a quantified regional bonus. Do not invent percentages for upper chest, individual triceps heads or similar subdivisions. One physical set cannot become multiple sets for its parent muscle.
+
+### Redundancy, order and fatigue
+
+Compare movement function, primary region, direction, grip, joint position, support, relevant range, execution, loading and purpose. Unknown attributes remain unknown. Different IDs, brands, attachments or stations alone do not establish distinct work.
+
+- **Repeat intentionally** for skill, reliable overload, distributing a large dose or a requested favorite. The same bench twice per week can serve a heavy day and a volume day. Keep separate targets and compare each exposure with its own history.
+- **Require a reason for overlap.** For a second movement in the same session, test removing it and placing the necessary sets on another existing compatible exercise. If all goals remain satisfied with less fatigue or setup and no lock is lost, prefer the simpler plan. Do not consolidate beyond a per-exercise limit or turn a useful second exposure into one crowded day.
+- **Retain real differences.** For example, a preacher curl and cable curl may differ in support or loading. Keep both only when the distinction is known and useful. If grip variety is explicitly preferred, test a hammer curl. Grip alone never guarantees a different direct muscle credit.
+- **Sequence by what needs freshness.** Put the selected strength skill early. When arm performance is the priority, an earlier curl on a day without heavy pulls can be appropriate. Place grip work after grip-dependent lifts, avoid exhausting triceps before heavy bench and consider a supported row before a demanding hinge day. Respect explicit order locks and no-pairing settings.
+- **Evaluate fatigue in context.** Charge the candidate's dose against all available fatigue dimensions, including grip, elbow, shoulder, knee, axial, lower-back and systemic costs. Check both local and adjacent-day limits. A supported row may reduce trunk demands but still uses grip. Use actual effort and §1F recovery evidence before changing tolerated training. Catalog ratings are planning inputs, not measured fatigue. Missing ratings never default to zero when a recovery budget requires them.
+
+### Preferences, equipment and real training history
+
+| Input | Required treatment |
+|---|---|
+| Locked lift or exact practice frequency | Preserve identity and count. Show the conflict if impossible. A preferred variant cannot consume a required exact exposure. |
+| Hard exclusion or reported movement intolerance | Remove from automatic candidates in scope, including known aliases of the same movement when the exclusion covers the movement. Do not expand a station-only exclusion to all similar exercises. |
+| Favorite, preferred grip or requested pairing | Favor among suitable options. Preserve a stated order such as hammer curls then optional reverse curls when feasible. Explain any omission. Never turn an optional finisher into a mandatory quota. |
+| Avoid if possible | Use an otherwise comparable alternative. If avoidance is the only blocker, explain and offer a decision. Do not infer exclusion from one missed visit. |
+| Completed history | Match exercise, execution, station, load basis, phase and role. Use comparable actual sets, reps, reported reserve, tolerability and recent progression. Prefer a productive incumbent over an untested, slightly higher-ranked catalog candidate. |
+| Repeated substitutions | Record scope and explicit reason. A crowded station can justify an available alternative today. Repeated preference-based swaps can prompt a permanent choice. Neither changes the saved program without permission. |
+| New, imported or custom lift | Preserve exact user identity. Require sufficient reviewed equipment, movement, target and loading data for automatic credit. Mark unresolved attributes. Permit manual use without inventing equivalence. |
+
+Resolve equipment in two stages. First verify at least one complete setup, including attachments, support surfaces and special gear. Then verify the specific station, usable range, increments, minimum load and next achievable step. Separate an unconfirmed gym from a confirmed absence. A cable stack at one gym does not establish the load on another. If the athlete reaches the top of the dumbbell rack, check earned reps, a reviewed range adjustment or a supported alternative with room to progress. Do not change a successful lift simply because a barbell is available.
+
+At each review apply a stability rule. Keep a productive, allowed movement unless the goal changes, the athlete asks, the setup becomes unavailable, a verified deficit requires a change or comparable evidence supports a trial. A single poor exposure prompts a context check. Repeated difficulty after controlling for rest, order, loading and effort can justify changing one accessory while keeping its intended dose and other comparable work stable. Review at the next two comparable exposures. If results are uncertain, say so. Do not infer muscle growth from a heavier machine stack or diagnose pain from logs.
+
+### Swap and review contract
+
+For every candidate show **what stays**, **what changes** and **what needs confirmation**. Preserve distinction between an equivalent option, a change of training purpose requiring review and an incompatible option. Keep useful alternatives discoverable when barbell status, unilateral execution or minor credits differ. Enforce actual constraints after repricing. Keep the [existing swap protections](../rewrite-engine/swap-options.test.mjs) for loading type, isolation roles, primary dose and practical reps. A rep-range tolerance during discovery cannot justify issuing unsupported reps.
+
+For a session-only change, recompute remaining time and fatigue around already completed sets. Attribute actual work to the performed variant. Expire the override after the visit. A persistent change rechecks every affected future week and phase, including methods, regional minimums, peak specificity, equipment, unilateral time and progression. Preserve old records, require exact reviewed approval, reject stale changes and support Undo. Do not substitute across an active set or rewrite historical records.
+
+### Reference cases and required failures
+
+These examples use the 384-entry catalog at 9c4dd0d. They distinguish current metadata and arithmetic from proposed ranking decisions. Re-evaluate the expectations when catalog evidence changes.
+
+| Input or change | Expected finding | Required decision |
+|---|---|---|
+| Three neutral pulldowns and three chest-supported row sets versus three chest-supported and three barbell row sets | Both have six parent back sets. Direct lats / upper back change from 3 / 3 to 0 / 6. | Reject the second as an equivalent solution to a three-set lat minimum. |
+| Three seated leg curl sets exchanged for three Romanian deadlift sets | Both give three direct hamstring sets. Knee flexion becomes a hip hinge. | Preserve a mandatory knee-flexion slot or offer a true curl alternative. |
+| Barbell row versus chest-supported dumbbell row before a heavy deadlift | Catalog lower-back rating 5 versus 0, grip 3 versus 2. Both train upper back. | Prefer support when trunk fatigue binds and the row is flexible. Require dumbbells and bench. Never replace a locked barbell row. |
+| Three reverse curls instead of three wrist curls | Current reverse-curl primary credit is biceps. Direct forearm work from that slot drops from three to zero. | Keep dedicated wrist work when required. Do not silently relabel the catalog. |
+| Three preacher curl sets and three hammer curl sets | Six direct biceps sets, with a neutral-grip second variation | Consider for a grip preference. Check elbow tolerance, grip recovery and actual equipment. |
+| Three overhead extension sets plus three pressdown sets | Six direct triceps sets. Three machine chest press sets instead provide zero direct triceps sets. | Do not close a direct triceps gap with secondary pressing. |
+| Seated calf raise in a gym listing machine equipment | Catalog includes a machine alternative. Dumbbells alone do not meet that registration. | Offer for setup confirmation. A generic gym category cannot guarantee a specific machine. |
+| §1E Upper replaces two bilateral dumbbell lateral raise sets with the registered unilateral cable version | At equal setup and rest the two sets add 70 seconds. The estimate rises from 59m 25s to 60m 35s. | Reject that exact arrangement at 60 minutes. Recheck other placements. At 60–90, time alone permits the swap if cable access is confirmed and the exercise is allowed. |
+
+Run paired-history scenarios with the same goal and gym. In one, the athlete is progressing on the supported row. In another, the station is unavailable today. In a third, the athlete has permanently excluded it. Require respectively retention, a temporary feasible alternative and a persistent exclusion with a new review. Repeat with missing history and a changed station. Verify that reordering the catalog cannot change the winner, inflating minor credits cannot rescue a lost primary function, and a successful manual choice survives renewal. Inspect the emitted exercise IDs, order, direct sets, fatigue dimensions, clock and reason for each decision independently on web and Kotlin.
+
+### Research and limits
+
+- [Exercise variation review](https://pubmed.ncbi.nlm.nih.gov/35438660/) informs purposeful variation and the case against indiscriminate rotation.
+- [Exercise order meta-analysis](https://pubmed.ncbi.nlm.nih.gov/32077380/) supports putting important strength tasks early. Do not claim a universal hypertrophy advantage for one order.
+- [Overhead versus neutral-arm cable extension trial](https://pubmed.ncbi.nlm.nih.gov/35819335/) supports considering shoulder position when selecting triceps work. It does not require every lifter to perform both variants.
+
+The decision order, review windows, proposed comparisons and placement rules are testable product policy. Catalog checks alone do not establish individual response, clinical suitability or end-to-end runtime acceptance.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

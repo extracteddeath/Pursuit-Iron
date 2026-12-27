@@ -9,6 +9,7 @@
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
 import {doseReductionRows} from './dose-reductions.mjs';
+import {reviewPlanCredits} from './muscle-credit-review.mjs';
 import {auditProgram} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
@@ -1648,6 +1649,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await reviewChoices(choices),week,byHead),
         // The same review for a builder draft (the Android builder's request).
         cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await reviewDraft(draft),week,byHead),
+        // Read-only projections. Existing plan and historical ledgers are immutable.
+        planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
+        creditReviewFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        creditReviewFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
         auditPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;

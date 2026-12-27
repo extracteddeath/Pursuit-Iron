@@ -312,7 +312,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const LEG_INTENTS=['lower','legs','full','limbs','glute','squat_focus','deadlift_focus','strength_full'];
     const singleLegDay=days.filter(d=>LEG_INTENTS.includes(d.intent)).length<2;
     const FOREARM_ISOLATION=['wrist_flexion','wrist_extension'];
+    // The source catalog still groups spinal rolling with leg curls and
+    // scapular protraction with trunk work. Keep explicit choices accessible.
     const coachedPick=(ex,day)=>!coached||phasePersonal.has(JSON.stringify([day.id,ex.id]))||!(
+        (['jefferson-curl','cable-serratus','serratus-pushup'].includes(ex.id)&&
+            !personalByBase.has(ex.id)&&!pairedMembers.has(JSON.stringify([day.id,ex.id]))&&
+            !(Array.isArray(phase.exerciseIntents)&&phase.exerciseIntents.some(q=>q?.action==='include'&&q.exerciseId===ex.id&&
+                q.dayIntent===day.intent&&days.filter(d=>d.intent===day.intent)[q.occurrence-1]===day)))||
         ['dorsiflexion','wrist_deviation','grip'].includes(ex.movementFamily)||
         !frontRaiseFallback&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&ex.muscles.front_delts?.credit===1);
     // Builder sessions past an hour have room for a second compound of a
@@ -767,7 +773,7 @@ export function verticalPullBound(input,catalog=input.catalog){
     // the hamstring and lat doses, not a separate weekly floor.
     const lean=input.coverageSharePermille!==undefined&&input.coverageSharePermille<=300;
     return Object.entries(PATTERN_DAYS).filter(([family,intents])=>!(lean&&['vertical_pull','knee_flexion'].includes(family))&&input.days.some(d=>intents.includes(d.intent))&&
-        catalog.some(e=>(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
+        catalog.some(e=>e.id!=='jefferson-curl'&&(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
         .map(([family])=>({id:'pattern.'+family,min:2000,preferred:2000,max:600000,weight:1}));
 }
 // Lower bound of the Builder session range whose top is maximumSeconds.

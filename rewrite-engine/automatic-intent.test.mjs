@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {referenceAthleteBounds,compileAutomaticIntent,planAutomaticCycle} from './automatic-intent.mjs';
+import {reviewPlanCredits} from './muscle-credit-review.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {catalogWeekContract} from './catalog-contract.mjs';
@@ -75,6 +76,19 @@ test('automatic full-catalog cycle: report actual construction or precise refusa
         assert.equal(exercises.filter(e=>e.prescription.role.endsWith('_strength')).length,4);
         assert.ok(exercises.every(e=>e.prescription.progressionSelection?.status==='method_selected'&&
             e.prescription.progressionSelection.method===e.prescription.progressionMethod));
+    }
+    const reviewed=reviewPlanCredits(result.proposal);
+    assert.equal(reviewed.status,'credit_review_ready');
+    assert.equal(reviewed.weeks.length,18);
+    for(const [i,w] of reviewed.weeks.entries()){
+        const source=result.proposal.weeks[i];
+        assert.equal(w.weekNumber,source.absoluteWeek);
+        assert.equal(w.lifts.reduce((n,l)=>n+l.sets,0),source.audit.workingSets);
+        for(const bound of source.audit.ledgers.filter(t=>t.id.startsWith('direct.'))){
+            const muscle=w.muscles[bound.id.slice(7)];
+            assert.equal(muscle.minimum,bound.min/1000);
+            if(!w.unknown.length)assert.equal(muscle.shortfall,Math.max(0,Math.ceil(bound.min/1000)-muscle.direct));
+        }
     }
     const first=result.proposal.weeks[0],peak=result.proposal.weeks[15];
     const bench=w=>w.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId==='barbell_bench');

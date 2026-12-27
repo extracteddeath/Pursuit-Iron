@@ -112,7 +112,10 @@ function focusRampCurves(bounds,athlete,p,skipChest){
         const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
         if(!m||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
         const lift=[0,0,1000,1180,1340,1450][t.weight]??1180;
-        const first=Math.round(FOCUS_TARGET[athlete.experience]*FOCUS_APPROACH[athlete.volumeApproach]/1000*.9*lift/1180/500)*500;
+        // Back is lats and upper back together: a back focus aims each region
+        // at a focus dose (Dec 27 sweep: a back focus at 9 sets for the whole
+        // back built fewer back sets than no focus, 10.5 against 12).
+        const first=Math.round(FOCUS_TARGET[athlete.experience]*FOCUS_APPROACH[athlete.volumeApproach]/1000*.9*lift/1180*(m[2]==='back'?2:1)/500)*500;
         const last=Math.min(t.max,first+Math.floor((p.weeks-1)/2)*1000);
         const entry=Math.max(base.entryPermille,Math.round(Math.min(first,t.max)*1000/t.preferred));
         const exit=Math.max(base.exitPermille,entry,Math.round(last*1000/t.preferred));
@@ -152,7 +155,11 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
         const directRequired=muscle!=='front_delts'||weight>=3;
         const directMin=optional||!directRequired?0:Math.round(min*(weight>=3?.75:.45));
         const directPreferred=optional||!directRequired?0:Math.round(preferred*(weight>=3?.8:.65));
-        bounds.push(band('direct.'+muscle,directMin,directPreferred,max,weight));
+        // A Maintain muscle (Builder) takes no more direct work than the
+        // same muscle at Normal aims for (Dec 27 sweep: hamstrings at Maintain
+        // built 7 direct sets against 5 at Normal).
+        const directMax=builder&&p==='maintenance'&&!optional&&directRequired?Math.max(directPreferred,Math.round(mid*volume*preferredScale*.65/1000)):max;
+        bounds.push(band('direct.'+muscle,directMin,directPreferred,directMax,weight));
         if(muscle==='back'){
             for(const region of ['lats','upper_back']){
                 bounds.push(band('region.'+region,Math.round(min*.4),
@@ -182,7 +189,7 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
     const reviewed=new Map(overrides.map(t=>[t.id,t]));
     const merged=bounds.map(b=>{
         const t=reviewed.get(b.id);
-        return t?{...b,min:t.min,preferred:t.preferred,max:t.max}:b;
+        return t?{...b,min:t.min,preferred:t.preferred,max:t.max,fixedCeiling:true}:b;
     });
     // Direct dose is a subset of fractional dose. Reject incompatible
     // hard bounds instead of lowering an explicitly reviewed minimum.

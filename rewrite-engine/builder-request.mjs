@@ -87,6 +87,15 @@ export function builderRequest(draft){
     // Strength lifts: placed only where the split's own method seeds no anchors.
     const lifts=effectiveBuilderLifts(draft);
     const seeded=editBuilderTopology(base,S.split,S.days);
+    // A method's own barbell lifts are part of the method: when the athlete
+    // has not set a barbell cap, the cap holds them (Dec 27 sweep: Rippler,
+    // GZCLP and 5/3/1 Beginner refused at default settings because a day
+    // has three barbell lifts and the default cap is two).
+    if(seeded.anchors.length&&draft.adv?.barbellCap===undefined){
+        const need=Math.max(0,...seeded.days?.map(d=>seeded.anchors.filter(a=>a.dayId===d.id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length)??[0],
+            ...[...new Set(seeded.anchors.map(a=>a.dayId))].map(id=>seeded.anchors.filter(a=>a.dayId===id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length));
+        if(need>seeded.barbellCap)seeded.barbellCap=need;
+    }
     if(isNamed||!lifts||seeded.anchors.length)return seeded;
     const anchors=placeLifts(S.split,S.days,lifts).anchors;
     // The goal's default lifts bend to the gym and the barbell cap. The

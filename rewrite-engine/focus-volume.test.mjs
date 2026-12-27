@@ -52,3 +52,22 @@ test('every builder refusal the sweep reached reads as a sentence',async()=>{
         assert.ok(!/don’t build ·/.test(r.message)&&/\.$/.test(r.message),d.split+': '+r.message);
     }
 });
+
+// Dec 27 sweep: a back focus aimed the whole back at one muscle's dose and
+// built fewer back sets than no focus; Maintain built more direct work than
+// Normal; Rippler refused at default settings for a Minimalist beginner.
+test('a back focus beats no focus, Maintain stays under Normal, and a method builds at defaults',{timeout:900000},async()=>{
+    const {draftOf}=await import('./settings-sweep.mjs');
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const plan=c=>{const q=reviewBuilderRequest(draftOf(c));assert.equal(q.status,'builder_request_ready',JSON.stringify(c)+' '+q.reason);
+        const r=planAutomaticCycle({...q.normalized.input,catalog:EXERCISES},{allowConstrainedReview:true});
+        assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(c)+' '+r.reason);return r.proposal.weeks;};
+    const led=(w,id)=>w.audit.ledgers.find(t=>t.id===id).actual;
+    const none=plan({}),back=plan({'mus.back':1}),hams=plan({'mus.hamstrings':2});
+    for(const [i,w] of back.entries())if(w.phase==='hypertrophy_accumulation')
+        assert.ok(led(w,'fractional.back')>=led(none[i],'fractional.back'),'week '+(i+1)+' back focus');
+    for(const [i,w] of hams.entries())if(w.phase==='hypertrophy_accumulation')
+        assert.ok(led(w,'direct.hamstrings')<=led(none[i],'direct.hamstrings'),'week '+(i+1)+' maintain');
+    plan({splitDays:'rippler:4',kind:0,exp:0,'adv.volumeApproach':'minimalist',len:90});
+});

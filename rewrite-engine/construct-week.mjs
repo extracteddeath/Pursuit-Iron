@@ -31,7 +31,7 @@ function normalize(input){
         minimumSeconds:Number.isInteger(d.minimumSeconds)&&d.minimumSeconds>0?Math.min(d.minimumSeconds,d.maximumSeconds):0
     }));
     const targets=input.targets.map(t=>t&&({
-        id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
+        id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight,...(t.fixedCeiling===true?{fixedCeiling:true}:{})
     }));
     if(days.some(d=>!d||!id(d.id)||!integer(d.maximumSeconds,1,14400)||
         !integer(d.overheadSeconds,0,d.maximumSeconds)||!integer(d.maxVisits,1,30)||
@@ -523,6 +523,15 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
+    // Work a method or the athlete authored (main lifts, retained visits) is
+    // never refused by a muscle's ceiling: the ceiling rises to hold it, and
+    // optional work still stops at the ceiling (Dec 27 sweep: Rippler for a
+    // Minimalist beginner refused because its own squat and deadlift sets
+    // passed the quads and glutes ceilings).
+    const requiredCredit=new Map();
+    for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
+    // A ceiling the athlete reviewed stays fixed.
+    const ceiling=t=>t.fixedCeiling?t.max:Math.max(t.max,requiredCredit.get(t.id)??0);
     let candidatesChecked=0,awards=0,workingSets=0;
     const family=o=>o.exclusiveGroup==='spread_shoulder_flexion'&&days.every(d=>d.spreadWorkload)?'vertical_press':o.exclusiveGroup;
     // The session-range fill may add a second compound of a distinct line
@@ -546,7 +555,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         let minimumGain=0,preferredGain=0;
         for(const [key,credit] of o.credits){
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
-            if(next>t.max)return null;
+            if(next>ceiling(t))return null;
             minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
             if(capacityBalanced&&t.preferred>0){
                 // Concave normalized utility: initial useful sets earn
@@ -562,7 +571,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         }
         if(before===0)for(const [key,credit] of o.extensionCredits){
             const regular=o.credits.find(([k])=>k===key)?.[1]??0;
-            if(dose.get(key)+n*regular+credit>targetById.get(key).max)return null;
+            if(dose.get(key)+n*regular+credit>ceiling(targetById.get(key)))return null;
         }
         // Builder plans: a day without a compound opens one before more
         // isolations (a priority, not a hard bound; the audit is unchanged).
@@ -755,11 +764,14 @@ export function auditConstructedWeek(input,rows){
         if(barbellVisits>d.maxBarbellVisits)issues.push('BARBELL:'+d.id);
         return {dayId:d.id,seconds,serialSeconds,savedSeconds,visits:active.length,barbellVisits};
     });
+    // Authored work may pass a muscle's ceiling (constructCandidate).
+    const requiredCredit=new Map();
+    for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
     const ledgers=targets.map(t=>{
         const actual=sum(options.map(o=>(seen.get(o.id)??0)*
             (o.credits.find(([key])=>key===t.id)?.[1]??0)+
             (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
-        if(actual<t.min||actual>t.max)issues.push('DOSE:'+t.id);
+        if(actual<t.min||actual>(t.fixedCeiling?t.max:Math.max(t.max,requiredCredit.get(t.id)??0)))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });
     const workingSets=sum([...seen.values()]);

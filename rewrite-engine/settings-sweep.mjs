@@ -16,7 +16,7 @@
 import vm from 'node:vm';import {randomBytes,createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,appendFileSync,mkdirSync,existsSync,mkdtempSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';import {tmpdir} from 'node:os';import {join} from 'node:path';
-import {reviewBuilderRequest} from './builder-request.mjs';
+import {reviewBuilderRequest,ADV_DEFAULTS} from './builder-request.mjs';
 import {BUILDER_SPLITS,BUILDER_MUSCLES} from './browser-builder-choices.mjs';
 
 const [mode,dir,...rest]=process.argv.slice(2);
@@ -41,12 +41,14 @@ export const SETTINGS=[
     {id:'adv.readinessMode',values:['off','advisory','review']},
     ...LIFT_KEYS.map(l=>({id:'lift.'+l,values:LIFT_VALUES})),...LIFT_KEYS.map(l=>({id:'variant.'+l,values:[0,1,2]}))];
 export const BASE={kind:1,goal:0,exp:1,splitDays:'ulppl:5',len:60,'adv.volumeApproach':'balanced','adv.equipment':'full'};
-const value=(c,id)=>c[id]??BASE[id]??SETTINGS.find(s=>s.id===id).values[0];
+// An unset Advanced setting is the app's default, and the draft leaves it
+// out, as both apps do.
+const value=(c,id)=>c[id]!==undefined?c[id]:BASE[id]!==undefined?BASE[id]:id.startsWith('adv.')&&Object.hasOwn(ADV_DEFAULTS,id.slice(4))?ADV_DEFAULTS[id.slice(4)]:SETTINGS.find(s=>s.id===id).values[0];
 // A case (setting id → value) as the builder's draft.
 export function draftOf(c){
     const [split,days]=value(c,'splitDays').split(':'),mus={},adv={},lifts={};let anyLift=false;
     for(const m of BUILDER_MUSCLES){const v=value(c,'mus.'+m);if(v)mus[m]=v;}
-    for(const s of SETTINGS)if(s.id.startsWith('adv.')&&value(c,s.id)!==null)adv[s.id.slice(4)]=value(c,s.id);
+    for(const s of SETTINGS){const k=s.id.slice(4);if(s.id.startsWith('adv.')&&value(c,s.id)!==null&&value(c,s.id)!==ADV_DEFAULTS[k])adv[k]=value(c,s.id);}
     for(const l of LIFT_KEYS){const v=value(c,'lift.'+l);if(v!=='off')anyLift=true;lifts[l]={...liftOf(v),variant:value(c,'variant.'+l)};}
     return {state:{kind:value(c,'kind'),goal:value(c,'goal'),exp:value(c,'exp'),split,days:Number(days),len:value(c,'len'),mus},adv,lifts:anyLift?lifts:null};
 }
@@ -155,7 +157,7 @@ if(mode==='analyze'){
     const res=new Map();for(let s=0;existsSync(join(dir,'results-'+s+'.jsonl'));s++)
         for(const l of readFileSync(join(dir,'results-'+s+'.jsonl'),'utf8').split('\n').filter(Boolean)){const j=JSON.parse(l);res.set(j.key,j);}
     const checks=JSON.parse(readFileSync(join(dir,'checks.json'),'utf8'));
-    const label=k=>{const c=cases.get(k).case;return Object.entries(c).filter(([id,v])=>JSON.stringify(v)!==JSON.stringify(BASE[id]??SETTINGS.find(s=>s.id===id).values[0])).map(([id,v])=>id+'='+v).join(' ');};
+    const label=k=>{const c=cases.get(k).case;return Object.entries(c).filter(([id,v])=>JSON.stringify(v)!==JSON.stringify(value({},id))).map(([id,v])=>id+'='+v).join(' ');};
     const out={builds:res.size,of:cases.size,status:{},refusals:{},violations:{},checks:{}};
     for(const [k,r] of res){out.status[r.status]=(out.status[r.status]??0)+1;
         if(r.status!=='built')(out.refusals[r.reason]??=[]).push(k);

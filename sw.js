@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1171-rece3a546bad2182b";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1172-r84a65e83d3460bb9";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -48,9 +48,9 @@ const SHELL=[
   "./modules/bundle/chunk-AXTWAJ5O.js",
   "./modules/bundle/chunk-AYNRVH3H.js",
   "./modules/bundle/chunk-AZGLQLXD.js",
+  "./modules/bundle/chunk-B2DI5HG2.js",
   "./modules/bundle/chunk-B7HI6WIQ.js",
   "./modules/bundle/chunk-BFKRXSZ6.js",
-  "./modules/bundle/chunk-BP35YUIM.js",
   "./modules/bundle/chunk-BP3IKYTO.js",
   "./modules/bundle/chunk-BRQGIAB2.js",
   "./modules/bundle/chunk-C27LKBVP.js",
@@ -63,11 +63,9 @@ const SHELL=[
   "./modules/bundle/chunk-D6C6GT6J.js",
   "./modules/bundle/chunk-DBFE5T3B.js",
   "./modules/bundle/chunk-DGDJO3QY.js",
-  "./modules/bundle/chunk-DJITHG4T.js",
   "./modules/bundle/chunk-DJR2Z6ZJ.js",
   "./modules/bundle/chunk-DKGUYKLG.js",
   "./modules/bundle/chunk-DKUDQVGL.js",
-  "./modules/bundle/chunk-DQ4FAHBM.js",
   "./modules/bundle/chunk-DRTNBBR6.js",
   "./modules/bundle/chunk-DWHMVHJ3.js",
   "./modules/bundle/chunk-E5EKX23H.js",
@@ -118,6 +116,7 @@ const SHELL=[
   "./modules/bundle/chunk-MUE6AFFV.js",
   "./modules/bundle/chunk-MY76HLVN.js",
   "./modules/bundle/chunk-NCNDRTPL.js",
+  "./modules/bundle/chunk-NESABJXL.js",
   "./modules/bundle/chunk-NULELI3D.js",
   "./modules/bundle/chunk-NYDLZOPX.js",
   "./modules/bundle/chunk-NYOTBOS7.js",
@@ -152,6 +151,7 @@ const SHELL=[
   "./modules/bundle/chunk-RW7GLZBX.js",
   "./modules/bundle/chunk-RZ4WBX4F.js",
   "./modules/bundle/chunk-S34VRUD3.js",
+  "./modules/bundle/chunk-S3CF7T2Y.js",
   "./modules/bundle/chunk-S4TZLDJ3.js",
   "./modules/bundle/chunk-S7ZGAIXM.js",
   "./modules/bundle/chunk-SBYOH5EU.js",
@@ -181,6 +181,7 @@ const SHELL=[
   "./modules/bundle/chunk-URTQRGX5.js",
   "./modules/bundle/chunk-UTX3OJHC.js",
   "./modules/bundle/chunk-UVCWX5MG.js",
+  "./modules/bundle/chunk-UYELR6H5.js",
   "./modules/bundle/chunk-V33DIMB6.js",
   "./modules/bundle/chunk-VKD5F6XI.js",
   "./modules/bundle/chunk-VOEZYSDM.js",
@@ -200,7 +201,6 @@ const SHELL=[
   "./modules/bundle/chunk-YCJLPLGC.js",
   "./modules/bundle/chunk-YFOXHANS.js",
   "./modules/bundle/chunk-YKLTNOUA.js",
-  "./modules/bundle/chunk-YKZKW75O.js",
   "./modules/bundle/chunk-YPPLUPW3.js",
   "./modules/bundle/chunk-YQ5HCYZV.js",
   "./modules/bundle/chunk-YZUQQ4LF.js",

@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1171-rece3a546bad2182b",
-  "uiMilestone": "Build 1171 · Your own barbell lift can pass the barbell limit, with a warning"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1172-r84a65e83d3460bb9",
+  "uiMilestone": "Build 1172 · Rest timer: clear buttons, a visible progress bar, reps instead of @ —"
 }

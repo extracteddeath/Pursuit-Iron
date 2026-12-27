@@ -38,8 +38,16 @@ export class OptimizeRefreshAdapter extends Adapter{
     }
     async review(op){
         if(op==='restart'&&this.screen.hasArchivedLoadReference)return this.reviewArchivedRestart();
-        const r=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:op,
-            ...(['restart','duplicate'].includes(op)?{calendar:{mode:'flexible'}}:{})}),{refresh:false});
+        const ask=extra=>this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:op,
+            ...(['restart','duplicate'].includes(op)?{calendar:{mode:'flexible'}}:{}),...extra}),{refresh:false});
+        let r=await ask({});
+        // A rebuild that would lower some sets (or would have to put a swapped
+        // lift back) is reviewed instead: the review lists each set it removes,
+        // as on Android, and nothing applies until Apply.
+        if(['refresh','restart'].includes(op)&&['DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(r?.reason)){
+            const d=await ask({allowDoseReduction:true});
+            if(d?.status==='operation_review')r=d;
+        }
         // Nothing changed, so there is nothing to undo: the done screen's Undo would
         // reverse an earlier, unrelated change. Say so on the chooser instead.
         if(r?.status==='operation_unchanged'){this.setState({s:0,op:null,r:null,done:null,toast:'No changes needed. '+cap(op)+' found nothing to change.'});return;}

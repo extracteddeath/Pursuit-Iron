@@ -732,7 +732,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope,allowDoseReduction}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -740,6 +740,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
             if(!['optimize','refresh','restart','duplicate','restart_archived'].includes(operation))
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
+            if(allowDoseReduction!==undefined&&(allowDoseReduction!==true||!['refresh','restart'].includes(operation)||restartScope!==undefined||migrationChoices!==undefined))
+                return refuse('INVALID_DOSE_REDUCTION_REVIEW');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
             if(restartScope!==undefined){
                 if(operation!=='restart'||!['original_round','original_round_keep_draft'].includes(restartScope)||fromWeekId!==undefined||migrationChoices!==undefined||!calendar)
@@ -792,6 +794,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 construction:saved.construction,recordConstructionRecipe:true,
+                ...(allowDoseReduction===true?{reviewedDoseReduction:true}:{}),
                 ...(saved.construction.input.seedRetainedRoster===true||saved.construction.kind==='automatic'&&p.customCatalogSnapshots?.length||p.weeks.some(w=>(w.reviewedPairEdit===true||w.sessions.some(s=>s.executionGroups?.length))&&(copy||w.status==='planned'))?{retentionMode:'constructive'}:{}),
                 ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
             const review=await controller.reviewPlan(request);

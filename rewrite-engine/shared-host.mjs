@@ -8,6 +8,7 @@
 // that commits it receives the new envelope to save before showing the
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
+import {doseReductionRows} from './dose-reductions.mjs';
 import {auditProgram} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
@@ -418,7 +419,7 @@ function liveWorkoutView(s){
 }
 // The engine's review of Refresh, Restart or Duplicate for one plan, as the
 // web asks for it: { review } ready to apply, or { result } to return as is.
-async function reviewReconstructionOf(session,planId,operation){
+async function reviewReconstructionOf(session,planId,operation,{reviewDose=false}={}){
     if(!['refresh','restart','duplicate'].includes(operation))return {result:{status:'plan_not_changed',reason:'INVALID_RECONSTRUCTION_OPERATION'}};
     const sel=await selectPlan(session,planId);
     if(sel.status!=='plan_selected')return {result:{status:'plan_not_changed',reason:sel.reason}};
@@ -432,6 +433,12 @@ async function reviewReconstructionOf(session,planId,operation){
         const o=await ask({restartScope:'original_round'});scope='original_round';
         if(o?.status!=='operation_review'&&s.view?.plan?.futureBlockIntent){r=await ask({restartScope:'original_round_keep_draft'});scope='original_round_keep_draft';}
         else r=o;
+    }
+    // Where the rebuild would lower some sets, the review lists them and the
+    // athlete approves them or not; nothing applies before that.
+    if(reviewDose&&scope===null&&['DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(r?.reason)&&['refresh','restart'].includes(operation)){
+        const d=await ask({allowDoseReduction:true});
+        if(d?.status==='operation_review')r=d;
     }
     if(r?.status==='operation_unchanged')return {result:{status:'plan_unchanged',planId}};
     if(r?.status!=='operation_review')return {result:{status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'}};
@@ -1148,12 +1155,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // applied, as the web's Update the program screen reviews it: the rows
         // both apps show, and the fingerprint reconstructPlan applies.
         reviewPlanChange:async({planId,operation}={})=>{
-            const r=await reviewReconstructionOf(session,planId,operation);
+            const r=await reviewReconstructionOf(session,planId,operation,{reviewDose:true});
             if(r.result)return r.result;
             const s0=await session.read();
             // A restart lists what it makes and keeps, as the web's restart review does.
             const rows=operation==='restart'?restartRows(r.review,{original:!!r.scope,name:id=>exerciseName(s0,id)}):reconstructionRows(r.review);
-            return {status:'plan_change_review',operation,planId,scope:r.scope??null,rows,fingerprint:r.review.approvalFingerprint??null};
+            return {status:'plan_change_review',operation,planId,scope:r.scope??null,rows,fewerSets:doseReductionRows(r.review.proposal?.transition?.doseReductions),fingerprint:r.review.approvalFingerprint??null};
         },
         // Refresh, restart or duplicate one plan as the web Plan screen does, in
         // one call: select it, review the reconstruction, accept it. Restart and

@@ -51,7 +51,7 @@ export function reviewExerciseCredit(exerciseId){
     const pairCandidate=!unverified&&profile.dose==='reps'&&!ex.flags.compound&&!ex.flags.barbell&&
         !ex.flags.bodyweight&&ex.stability>=5&&Object.keys(proposed).length>0&&!diverted.has(exerciseId);
     const extensions=[];
-    if(!unverified&&profile.dose==='reps'&&Object.keys(proposed).length&&!diverted.has(exerciseId)){
+    if(exerciseId!=='assisted-chinup'&&!unverified&&profile.dose==='reps'&&Object.keys(proposed).length&&!diverted.has(exerciseId)){
         for(const type of ['myo_reps','drop_set','lengthened_partials','rest_pause'])
             if(compileTechnique(ex,ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',
                 'hypertrophy_accumulation','advanced',type).status==='technique_compiled')extensions.push(type);

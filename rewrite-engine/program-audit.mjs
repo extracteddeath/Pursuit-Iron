@@ -21,6 +21,7 @@ export const PHASE_VOLUME=Object.freeze({
     foundation:.8,hypertrophy_accumulation:1,mixed_accumulation:.95,strength_accumulation:.5,
     intensification:.45,peak:.3,maintenance:.5,recovery:.4
 });
+const FOCUS=new Set(['high','specialization','primary']);
 const APPROACH=Object.freeze({minimalist:.75,balanced:1,high_volume:1.2});
 const PRIORITY=Object.freeze({maintenance:.65,normal:1,high:1.2,specialization:1.35,primary:1.45});
 // Muscles every program trains, with or without focus.
@@ -185,6 +186,22 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             const taperMax=phase==='peak'&&lastBuilding?Math.max(range.max,r1((lastBuilding[m]?.sets??0)*TAPER_RATIO)):range.max;
             if(got>taperMax+.01)v('WEEK_MUSCLE_HIGH',{week,phase,muscle:m,sets:got,max:taperMax});
         }
+        // W1b a focus muscle reaches the week's own target. A Builder plan aims
+        // each focus (High, Specialization) at a preferred dose that climbs
+        // through a building block; the week's total work for that muscle may
+        // fall short of it by less than one set (Haiden, Dec 27: chest at
+        // Priority gave lower chest volume than the plan's target).
+        if(BUILDING.has(phase)&&!limited)for(const [m,range] of ranged){
+            if(!FOCUS.has(prefs.musclePriorities?.[m]))continue;
+            const t=(w.audit?.ledgers??[]).find(x=>x.id==='fractional.'+m);
+            const got=dose[m]?.sets??0,want=Number.isFinite(t?.preferred)?r1(t.preferred/1000):null;
+            // A miss counts where a day that trains the muscle still had five
+            // minutes left: a week whose days are full keeps every muscle's
+            // minimum first (W1), and the review marks it limited.
+            const room=new Set((dose[m]?.lifts??[]).filter(l=>l.direct).map(l=>l.dayId)),
+                spare=(w.audit?.days??[]).some(d=>room.has(d.dayId)&&dayLimits.get(d.dayId)&&dayLimits.get(d.dayId).maximumSeconds-d.seconds>=300);
+            if(want!==null&&spare&&got<want-1+.01)v('WEEK_FOCUS_BELOW_TARGET',{week,phase,muscle:m,sets:got,target:want});
+        }
         // W2 small muscles get their own sets
         if(phase!=='peak'&&phase!=='recovery')for(const m of DIRECT_REQUIRED)if(muscleRange(prefs,phase,m)&&!(dose[m]?.direct>0))
             v('WEEK_NO_DIRECT_WORK',{week,phase,muscle:m});
@@ -211,8 +228,13 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         if(BUILDING.has(phase))lastBuilding=dose;
         return {week,phase,blockId:w.blockId,weekInBlock:w.weekInBlock,total:daySets.reduce((a,b)=>a+b,0),
             ...(limited?{limited:{share:r1(share),minutes:used,cap:caps,engineShare:engineShare??null}}:{}),
-            muscles:Object.fromEntries(AUDIT_MUSCLES.filter(m=>dose[m]||muscleRange(prefs,phase,m)).map(m=>[m,{...(dose[m]??{sets:0,direct:0,days:0,directDays:0,lifts:[]}),
-                range:muscleRange(prefs,phase,m)}])),days,
+            // A range's target is the week's own target where the engine set one
+            // (its preferred dose this week), so the review shows what the week
+            // aims at; otherwise the reference target for the level.
+            muscles:Object.fromEntries(AUDIT_MUSCLES.filter(m=>dose[m]||muscleRange(prefs,phase,m)).map(m=>{const range=muscleRange(prefs,phase,m),
+                t=(w.audit?.ledgers??[]).find(x=>x.id==='fractional.'+m);
+                return [m,{...(dose[m]??{sets:0,direct:0,days:0,directDays:0,lifts:[]}),
+                    range:range&&Number.isFinite(t?.preferred)&&t.preferred>0?{...range,target:r1(t.preferred/1000)}:range}];})),days,
             // The engine's own dose targets for the week, in sets, beside the
             // audit's independent count (min, preferred, max, reached).
             targets:Object.fromEntries((w.audit?.ledgers??[]).filter(t=>/^(direct|fractional)\./.test(t.id))
@@ -246,7 +268,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
 // minimums with direct arm and delt work, each block steady. Tests check
 // these in place of pinned set counts.
 export const CORE_RULES=Object.freeze(['DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
-    'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
+    'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
 export function coreViolations(plan,catalog,options){
     return auditProgram(plan,catalog,options).violations.filter(v=>CORE_RULES.includes(v.rule));
 }

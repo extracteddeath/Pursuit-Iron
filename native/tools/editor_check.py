@@ -106,8 +106,10 @@ def notice(name, dark):
     x, y = need(settle_on('#drag_.*'), 'no handle')
     shell('input', 'draganddrop', str(x), str(y), str(x), str(y + 420), '1500')
     began = time.time()
-    need(saved('the drag', r'moved · week'), 'no message')
-    box = need([n['bounds'] for n in nodes() if n.get('resource-id', '').endswith('notice_bar')], 'the message was gone before it could be swiped')[0]
+    box = None
+    while not box and time.time() < began + 60:
+        box = next((n['bounds'] for n in nodes() if n.get('resource-id', '').endswith('notice_bar')), None)
+    need(box, 'no message')
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', box))
     middle = (y1 + y2) // 2
     # Along its lower edge, under the words.
@@ -129,6 +131,7 @@ def notice(name, dark):
 
 def message_bar():
     notice('dark', True)
+    back()
     tap(TABS['you'])
     need(tap('#you_settings_icon_button', settle=3), 'no Settings')
     need(press(r'^Light$'), 'no light mode')

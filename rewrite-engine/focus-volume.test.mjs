@@ -39,3 +39,16 @@ test('a Refresh review never lists a Back line',async()=>{
     const alone=doseReductionRows([{muscle:'back',week:2,before:13,after:12}]);
     assert.deepEqual(alone.map(r=>r.text),['Lats and upper back: 1 set fewer in week 2']);
 });
+
+// The every-setting sweep (Dec 27) found refusals that showed the engine's
+// own code ("These choices don't build · sbd competition anchors required").
+test('every builder refusal the sweep reached reads as a sentence',async()=>{
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const drafts=[{split:'upper_lower_alt',days:3,kind:1,goal:0},{split:'academy_prep',days:3,kind:1,goal:0},{split:'strength_fb',days:3,kind:1,goal:0},
+        {split:'sbd_power',days:3,kind:1,goal:0}];
+    for(const d of drafts){
+        const r=reviewBuilderRequest({state:{kind:d.kind,goal:d.goal,exp:1,split:d.split,days:d.days,len:60,mus:{}},adv:{},lifts:null});
+        assert.equal(r.status,'builder_request_refused',d.split);
+        assert.ok(!/don’t build ·/.test(r.message)&&/\.$/.test(r.message),d.split+': '+r.message);
+    }
+});

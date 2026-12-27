@@ -51,6 +51,25 @@ export function draftOf(c){
     return {state:{kind:value(c,'kind'),goal:value(c,'goal'),exp:value(c,'exp'),split,days:Number(days),len:value(c,'len'),mus},adv,lifts:anyLift?lifts:null};
 }
 const keyOf=c=>createHash('sha1').update(JSON.stringify(draftOf(c))).digest('hex').slice(0,16);
+// A setting that only applies in some plans is refused elsewhere with a
+// message the athlete sees. The sweep records that refusal, then takes the
+// value back out (or lowers main-lift days, or lifts the barbell cap) so the
+// rest of the combination is still built.
+const REPAIRS={ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:c=>({...c,'adv.maximumAccessorySets':null}),
+    PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:c=>({...c,'adv.maximumAccessorySets':null}),
+    FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:c=>({...c,'adv.weeklyVolumeRamp':'standard'}),
+    MAIN_LIFTS_EXCEED_BARBELL_CAP:c=>({...c,'adv.barbellCap':12}),
+    MAIN_LIFT_UNPLACED:c=>{const l=LIFT_KEYS.find(k=>value(c,'lift.'+k)!=='off'&&value(c,'lift.'+k)[1]!=='1');
+        if(l)return {...c,['lift.'+l]:value(c,'lift.'+l)[0]+'1'};
+        const off=[...LIFT_KEYS].reverse().find(k=>value(c,'lift.'+k)!=='off');return off?{...c,['lift.'+off]:'off'}:null;}};
+export function repaired(c){
+    const refusals=[];
+    for(let i=0;i<12;i++){const r=reviewBuilderRequest(draftOf(c));
+        if(r.status==='builder_request_ready')return {case:c,refusals};
+        refusals.push({reason:r.reason,message:r.message??null});
+        const fix=REPAIRS[r.reason];const next=fix?fix(c):null;if(!next)return {case:c,refusals};c=next;}
+    return {case:c,refusals};
+}
 
 // Pairs: greedy covering set, each new case picks per setting the value that
 // covers the most pairs still open.
@@ -92,18 +111,22 @@ function derived(c){
 if(mode==='plan'){
     mkdirSync(dir,{recursive:true});
     const seed=Number(flag('seed',27)),cases=new Map(),checks=[];
-    const add=(c,origin)=>{const k=keyOf(c);if(!cases.has(k))cases.set(k,{key:k,origin,case:c});return k;};
+    const refusals=[];
+    const add=(c,origin)=>{const f=repaired(c);for(const r of f.refusals)refusals.push(r);c=f.case;
+        const k=keyOf(c);if(!cases.has(k))cases.set(k,{key:k,origin,case:c});return c;};
     add(BASE,'base');
     for(const s of SETTINGS)for(const v of s.values)add({...BASE,[s.id]:v},'single');
     for(const c of pairCases(seed))add(c,'pair');
     let r=seed;const rnd=()=>(r=(r*1664525+1013904223)>>>0)/2**32;
     for(let n=Number(flag('sample',0));n>0;n--)add(Object.fromEntries(SETTINGS.map(s=>[s.id,s.id.startsWith('mus.')&&rnd()<.85?0:s.values[Math.floor(rnd()*s.values.length)]])),'sample');
-    for(const x of [...cases.values()])for(const d of derived(x.case)){add(d.ref,'derived');checks.push(d);}
+    for(const x of [...cases.values()].filter(x=>x.origin!=='derived'))for(const d of derived(x.case)){const ref=add(d.ref,'derived');checks.push({...d,refKey:keyOf(ref)});}
+    const byReason={};for(const r of refusals){const o=byReason[r.reason]??={count:0,messages:new Set()};o.count++;o.messages.add(r.message);}
+    writeFileSync(join(dir,'refusals.json'),JSON.stringify(Object.fromEntries(Object.entries(byReason).map(([k,v])=>[k,{count:v.count,messages:[...v.messages]}])),null,1));
     writeFileSync(join(dir,'cases.json'),JSON.stringify([...cases.values()]));
     writeFileSync(join(dir,'checks.json'),JSON.stringify(checks.map(({ref,...x})=>x)));
     const by=o=>[...cases.values()].filter(x=>x.origin===o).length;
     console.log('settings',SETTINGS.length,'values',SETTINGS.reduce((n,s)=>n+s.values.length,0),'builds',cases.size,
-        'singles',by('single'),'pairs',by('pair'),'samples',by('sample'),'derived',by('derived'),'checks',checks.length);
+        'refusals repaired',refusals.length,'singles',by('single'),'pairs',by('pair'),'samples',by('sample'),'derived',by('derived'),'checks',checks.length);
 }
 if(mode==='build'){
     const [shard,shards]=rest.slice(0,2).map(Number),cases=JSON.parse(readFileSync(join(dir,'cases.json'),'utf8'));

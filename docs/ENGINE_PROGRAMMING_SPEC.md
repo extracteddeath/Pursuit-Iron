@@ -276,6 +276,108 @@ For each time example test the prior five-minute step and the first possible ste
 
 Store requested limits, actual seconds per day, binding rows, weekly shortfall, reason, first failing day, alternative tested and whether its whole plan passed. Separate unsupported structure, proven time conflict, quality shortfall, missing data and search timeout. A timeout is unverified. A lower bound is never enough to return “recommended.” Re-run the same decisions on creation, edit, Refresh, Restart, phase changes and renewal, including portable Kotlin parity when available.
 
+## 1C. Block blueprints and transition tests
+
+**Design examples for review, 2026-12-26.** These synthetic prescriptions test §1A and §1B. They are not generated-plan evidence. Use rows in order, with the P/S/C/I clock in §1B, bilateral equipment and no pairing. P and S identify anchor timing, not an instruction to train heavy during growth. Each number is the work sets for the corresponding exercise. Use the actual catalog to verify prime movers, loading, station inventory and time. Exercise labels here describe intended movements. All examples assume healthy adults who can perform the listed exercises.
+
+### Which block to use
+
+| Situation | First choice | Reasons to offer something else |
+|---|---|---|
+| Learning lifts, limited comparable history | Repeatable full-body foundation | Use fewer technical lifts if calibration consumes the budget. No automatic peak. |
+| Intermediate, four predictable visits, needs more practice and size | Upper/lower with a different emphasis on the second visit | If only three days are reliable, compare three full-body days. Never quietly drop Lower B. |
+| Experienced, five reliable visits, several growth priorities | ULPPL accumulation with a protected weekly allocation | If a priority must be crowded into one day, compare different distribution or rotate the focus next block with approval. |
+| Stronger performance on named lifts is now primary | Keep the split if it works, or preview PPLUL to distinguish volume and heavy exposures | If a split lock or fatigue conflict prevents a useful change, preserve the lock and offer revised placement. |
+| A dated performance goal and reliable lift history | Specific practice followed by a short taper | Without a test goal or eligible lift, offer a rep benchmark, continued growth or maintenance. A peak is optional. |
+
+### Foundation and four-day progression
+
+| Day | Exercises in order | Rows | Sets | Estimated time |
+|---|---|---|---:|---:|
+| Full A | Leg press, machine press, pulldown, hip thrust, leg curl, curl | C2+C2+C2+C2+I2+I2 | 12 | 39m 30s |
+| Full B | Dumbbell hinge, supported row, incline press, calf raise, pressdown | C2+C2+C2+I2+I2 | 10 | 33m 5s |
+| Full C | Goblet squat, pulldown, machine press, lateral raise, reverse fly | C2+C2+C2+I2+I2 | 10 | 33m 5s |
+| Upper A | Bench, supported row, pulldown, lateral raise, curl, extension | P3+C3+C3+I2+I2+I2 | 15 | 52m 45s |
+| Lower A | Squat, hip thrust, leg curl, calf raise | P3+C3+I3+I3 | 12 | 44m 0s |
+| Upper B | Incline press, pulldown, row, reverse fly, lateral raise, curl, pressdown | C3+C3+C3+I3+I2+I2+I2 | 18 | 51m 15s |
+| Lower B | Romanian deadlift, leg press, leg curl, calf raise | P3+C3+I3+I3 | 12 | 44m 0s |
+
+**Three-day Full Body, novice.** Use A/B/C on separated days for a four-week trial. Budget 45 minutes to allow for practice. The 39m 30s opening day rules out this exact version at 35. Week 1 starts compounds at 8–12 and isolation work at 10–15 with about 3 reps in reserve. Week 2 repeats the setup and adds a clean rep where possible. Week 3 increases load only on earned exercises. Week 4 checks range, control and repeatability. Keep sets level. If hip-hinge technique is limiting, choose a supported alternative and retain knee flexion. At renewal, progress the familiar plan if still productive. Moving to four days requires a reason and availability.
+
+**Four-day Upper/Lower, intermediate.** Use Upper A, Lower A, rest, Upper B, Lower B, then recovery days. Budget 60 minutes. The opening week needs at least 55 on a uniform five-minute scale. Use 3 × 5–8 for P, 3 × 8–12 for C and 10–20 reps for I. Begin near 3 RIR and approach 1–2 RIR selectively. Weeks 1–2 establish rep baselines, weeks 3–4 advance reps or load, weeks 5–6 add one set to each chest press only if chest growth is selected and both sessions still fit. That raises direct chest from 6 to 8 and adds 275 seconds to Upper A and 185 to Upper B. Upper A becomes 57m 20s. A 55-minute opening fit therefore cannot authorize that planned progression. Keep the six-set option only if it meets the agreed goal. If chest is protected at eight from the start, price eight immediately. For a time-limited athlete, evaluate machine pressing when lift identity is flexible and keep a locked bench when it is not.
+
+### Five-day worked cycle with optional split changes
+
+One illustrative 18-week path uses 10 weeks of growth, 5 of strength and 3 of peaking. Block lengths are choices. This is a proposed cross-block planning capability. The current Builder takes a common split and day list and has a conditional full-body peak transformation. Do not advertise arbitrary per-block split switching as implemented. Provide both a fixed-layout proposal and an explicitly approved change where supported. Never silently restart the whole program to obtain another split.
+
+Use a 75-minute limit, one barbell movement per day, no bodyweight or pairing, machine or cable accessories and a confirmed gym. The example prioritizes chest and direct arm work in growth. The strength objective is bench and squat twice and deadlift once. A peak can change frequency only when the new goal allows it.
+
+| Block | Day | Exercises in order | Rows | Sets | Estimated time |
+|---|---|---|---|---:|---:|
+| Growth | Upper | Incline bench, lat pulldown, supported row, lateral raise, supinated curl, overhead extension | P4+C3+C3+I3+I4+I4 | 21 | 67m 45s |
+| Growth | Lower | Squat, hip thrust, leg curl, calf raise, trunk flexion | P3+C4+I3+I4+I3 | 17 | 54m 40s |
+| Growth | Push | Flat bench, machine chest press, lateral raise, overhead extension, pressdown | P4+C3+I3+I3+I3 | 16 | 54m 5s |
+| Growth | Pull | Pulldown, supported row, preacher curl, cable curl, reverse fly, shrug | C3+C3+I3+I3+I4+I3 | 19 | 50m 5s |
+| Growth | Legs | Deadlift, leg press, leg curl, calf raise, bilateral hip extension machine | P3+C4+I3+I3+I3 | 16 | 52m 35s |
+| Strength | Push | Bench volume, lateral raise, pressdown | S3+I3+I3 | 9 | 32m 30s |
+| Strength | Pull | Deadlift, supported row, reverse fly, curl | P3+C3+I3+I3 | 12 | 44m 0s |
+| Strength | Legs | Squat practice, leg curl, calf raise | S3+I3+I3 | 9 | 32m 30s |
+| Strength | Upper | Heavy bench, pulldown, supported row, curl, extension | P4+C3+C2+I3+I2 | 14 | 52m 55s |
+| Strength | Lower | Heavy squat, hip thrust, leg curl, calf raise | P3+C3+I2+I2 | 10 | 39m 50s |
+| Peak | A | Squat, supported row, leg curl | P3+C2+I2 | 7 | 33m 20s |
+| Peak | B | Bench, pulldown, pressdown | P3+C2+I2 | 7 | 33m 20s |
+| Peak | C | Deadlift, machine chest press, curl | P2+C2+I2 | 6 | 28m 45s |
+| Peak | D | Bench speed practice, reverse fly | S3+I2 | 5 | 24m 55s |
+| Peak | E | Squat speed practice, calf raise | S3+I2 | 5 | 24m 55s |
+
+**Growth entry, 89 work sets.** Chest 4 + 4 + 3 = 11, biceps 4 + 3 + 3 = 10 and triceps 4 + 3 + 3 = 10. Lat and row slots each contribute six intended primary sets. Quads have seven obvious knee-dominant sets, one under the advanced growth floor of eight. If that role applies, add one leg-press set immediately, bringing Legs to 55m 40s and the week to 90. This intentional negative test must be detected even when chest and arms pass. Verify every other region separately. Count hip extension by actual catalog primary status. Never infer that all targets passed from the weekly sum.
+
+**Strength entry, 54 work sets.** Two bench visits serve different purposes. A lighter squat practice follows the deadlift day only after adequate recovery. One calendar is Push Monday, Pull Tuesday, rest Wednesday, Legs Thursday, Upper Friday, Lower Saturday, rest Sunday. Review the transition from the previous Legs day before scheduling the next heavy pull. Supported rows avoid another unsupported hinge. Chest pressing and triceps work are counted separately. Biceps move from 10 direct sets to 6 and triceps from 10 to 5. Require an explicit change to maintenance or a new allocation if growth is still protected.
+
+**Peak entry, 30 working and practice sets.** Six speed sets are practice, never six added hypertrophy sets. There is one heavy exposure per named lift. D and E are conditional technique sessions when the athlete wants five visits and speed practice is justified. They must not be confused with two additional heavy attempts. If exact practice counts disallow them or if fatigue limits recovery, propose a revised calendar. Never add overhead pressing, a fourth test lift or optional speed work merely to fill a day. Compare actual emitted primer placement against the requested lift, especially when only one barbell movement is allowed.
+
+### What changes each week
+
+| Weeks | Main work | Assistance and progression decision |
+|---|---|---|
+| 1–2 | Growth P 6–10, hinge 4–6, C 8–12, I 10–20. Start at 2–3 RIR. | Establish comparable loads and validate the corrected floor. Keep exercise identity steady. |
+| 3–4 | Earn reps or a stock increment. | If warranted add one machine press set on Push. Chest reaches 12. |
+| 5–6 | Continue double progression. | If warranted add one cable curl set on Pull. Biceps reach 11. Recheck elbow fatigue. |
+| 7–8 | Maintain clean compound reps, selected isolation work can approach 1 RIR. | If warranted add one overhead extension set on Push. Triceps reach 11. Hold earlier additions only if productive. |
+| 9–10 | Consolidate. Compare like-for-like exposures and fatigue. | No automatic final overload. Reduce fatigue if required and record the actual exit week. |
+| 11–12 | Heavy bench 4 × 4, squat and deadlift 3 × 4, practice 3 × 5–6. Leave about 2–3 RIR. | Assistance C 6–12 and I 10–15 around 2–4 RIR. Recalibrate flat bench using flat history only. |
+| 13–14 | Main lifts 3–4 × 3 at about 2 RIR, practice 3 × 4–5. | Progress load only if the rep and effort targets were met. Hold assistance or trim the specific fatigue source. |
+| 15 | Main lifts 2–3 × 2–3 with reserve. | Compare performance to the agreed test criterion. Delay the peak if repeated misses remain unresolved. |
+| 16 | Use the peak entry rows with controlled doubles, 1–2 RIR. Speed work uses easy, crisp triples. | Keep C and I work easy at 8–15 reps, about 3–5 RIR. No amplifiers. |
+| 17 | Reduce heavy work to 1–2 singles per test lift with reserve. | Remove optional assistance first. Reduce or omit primers if no longer useful. |
+| 18 | Schedule the agreed submaximal benchmark or test by lift and date. | Allow recovery before testing. Do not require five sessions or a maximal attempt. Capture outcome and next-block decision. |
+
+A long strength phase and a short taper have different jobs. Compare the last ordinary strength weeks to the taper by lift, work sets, reps, loading and effort. A smaller number of sets alone does not establish reduced fatigue. The [review of maximal-strength tapering](https://pmc.ncbi.nlm.nih.gov/articles/PMC7552788/) informs the direction of the change. The particular weeks and set counts above are design examples.
+
+### Replanning at 60 minutes
+
+For the growth example, moving the four curl sets alone leaves Upper at 60m 10s. That candidate fails. The following alternative maintains the target arm work and the corrected quad floor under the example clock.
+
+| Action | New session | Result |
+|---|---|---|
+| Move the three lateral raises from Upper to Pull and two of four overhead extensions from Upper to Legs | Upper P4+C3+C3+I4+I2 | 58m 05s |
+| Leave Lower as prescribed | Lower P3+C4+I3+I4+I3 | 54m 40s |
+| Include the possible extra machine press and extension sets by week 7 | Push P4+C4+I3+I4+I3 | 59m 15s |
+| Include the moved lateral raises and the extra cable curl | Pull C3+C3+I3+I4+I4+I3+I3 | 57m 40s |
+| Include the fifth leg press set and the moved extensions | Legs P3+C5+I3+I3+I3+I2 | 59m 05s |
+
+This passes the arithmetic only. It needs permission for triceps on Legs, room for seven exercises on Pull, recovery between shoulder exposures, enough setup time and validated per-visit set limits. Five sets of leg press may breach a chosen cap. If permission is off, keep it off and try another placement. A serial estimate with 45 seconds to spare deserves a practical timing check. If all legal distributions fail, decline this version. Neither a forced superset nor deleting a growth priority is an acceptable repair.
+
+### Transition contract and failure cases
+
+1. Store separate choices for split, days, target lift and variant, heavy versus practice frequency, loading style, direct role per region, ceiling on accessories, rest, methods and goal date per block. Inherit unchanged choices visibly. Distinguish a lock for one block from a cycle-wide lock. A stable-week preference prohibits alternating weeks. A separate split lock across blocks prohibits a phase change of layout.
+2. Compare **actual final productive week → first proposed week** for every transition. If the last week was a deload, display that as well. When only first-week snapshots are available, label them as such. Do not infer the missing progression, completed work, readiness or percentage reduction at the boundary.
+3. Map by lift, variant, equipment and training purpose, never by day letter. If Upper becomes Push, retain compatible bench history and move the relevant notes. Keep incline and flat exposures distinct. A newly introduced lift starts with calibration. Refuse ambiguous transfers and preserve completed history.
+4. Preview the before/after calendar, exact workload changes, exercise removals, new roles, any suspended priorities and the week they resume. If the new block cannot fit, retain the accepted block and offer an independently checked alternative. Never treat a failed peak as permission to replace the earlier blocks.
+5. Validate a locked ULPPL cycle, approved ULPPL → PPLUL → full-body proposal, a refused split change, no primary lift, percentage-based lift, missing station, renamed day, missed final week and return to growth. Check that a time limit still applies to every block. A peak with shorter days need not use every available minute. Renewal must restore the last sustainable growth reference with a recovery check instead of carrying forward taper volume.
+
+**Implementation boundary.** Inspect [Builder normalization](../rewrite-engine/browser-builder-choices.mjs) and [automatic intent](../rewrite-engine/automatic-intent.mjs). The current special peak conversion checks eligible splits, session budgeting, at least four days, a primary anchor and no percentage anchors. It caps visits at three on anchored days and two on other days. Its speed-primer logic may offer the same movement on multiple free days. Verify actual emitted exposures. These mechanisms alone do not prove the requested calendar, approval flow or independent Kotlin behavior.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

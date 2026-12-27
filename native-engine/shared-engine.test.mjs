@@ -498,7 +498,9 @@ test('a registered host gym gives barbell, dumbbell and cable lifts target loads
         return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i,q),reps:15,rir:2}))}))})).result;
     };
     // Day 1's first dumbbell lift: 51 lb isn't a dumbbell this gym has.
-    const d1=await log((i,q)=>i===q.findIndex(x=>x.slotId==='d1:chest_supported_row')?51:50);
+    // (Chest-Supported Row is the machine row since Dec 27; the day's first dumbbell lift is found by its gear.)
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js'),db=x=>x.slotId.startsWith('d1:')&&EXERCISES.find(e=>e.id===x.exerciseId)?.equipment.includes('dumbbell');
+    const d1=await log((i,q)=>i===q.findIndex(db)?51:50);
     assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
     assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
     assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
@@ -969,7 +971,8 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     let w=await ask('startWorkout',{});
     assert.equal(w.clock.rest,null,'no rest before the first set');
     // A lift this gym has weights saved for: an added set is checked against them.
-    const lift=w.exercises.find(e=>e.exerciseId==='chest_supported_row'&&e.sets.some(x=>x.kind==='working'));
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const lift=w.exercises.find(e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('dumbbell')&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -1140,7 +1143,7 @@ test('an extra set on a full day is logged as extra work, and the program is unc
     // The home gym registers no machine station, so a machine lift's weight is
     // found in the workout and has no stock to repeat an extra set from.
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('machine');
+    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.some(k=>k==='machine'||k.startsWith('machine'));
     for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working')&&!machineOnly(e))){
         const first=e.sets.find(x=>x.kind==='working');
         for(const l of [50,45]){const r=await ask('logSet',{rowId:first.rowId,load:l,reps:8,rir:2});if(r.status==='workout_ready'){w=r;load=l;break;}}

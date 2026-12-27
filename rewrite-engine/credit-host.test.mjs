@@ -285,3 +285,98 @@ test('a low saved readiness check-in blocks weekly increases before construction
     assert.equal(r.saved,undefined);
     assert.equal(r.result.reason,'LOW_READINESS');
 });
+
+function exchangeFixture(spec,goals){
+    const options=spec.map(([dayId,exerciseId,m,sets,max],i)=>({id:'s'+i,exerciseId,dayId,
+        minimumVisitSets:2,maximumSets:max,requiredSets:0,barbell:false,
+        setupSeconds:20,activeSeconds:40,restSeconds:80,credits:{['direct.'+m]:1000}}));
+    const rows=spec.flatMap((x,i)=>x[3]?[{optionId:'s'+i,sets:x[3]}]:[]);
+    const contract={options,days:[...new Set(options.map(o=>o.dayId))].map(id=>({id,maximumSeconds:2000,
+        maxVisits:5,maxBarbellVisits:0,overheadSeconds:0})),
+        targets:Object.entries(goals).map(([m,n])=>({id:'direct.'+m,min:2000,preferred:n*1000,max:15000,weight:2}))};
+    const policy={roster:rows.map(r=>[r.optionId,r.sets]).sort(),reserve:{},blocked:[],focus:['lats']};
+    const catalog=options.map(o=>EXERCISE_MAP.get(o.exerciseId));
+    const run=()=>{
+        const audit=auditConstructedWeek(contract,rows);
+        assert.equal(audit.status,'pass');
+        return reallocateWeek(contract,{status:'constructed_for_review',proposal:{rows,audit}},catalog,policy);
+    };
+    return {run,policy,contract,rows};
+}
+
+test('three days can exchange two sets atomically when the target day is full',()=>{
+    const {run,policy,contract,rows}=exchangeFixture([
+        ['A','machine-lat-raise','side_delts',5,5],
+        ['B','reverse-wrist-curl','forearms',2,3],
+        ['C','cable-wrist-curl','forearms',3,3],
+        ['C','bent-db-pullover','lats',2,3]
+    ],{side_delts:4,forearms:5,lats:3});
+    contract.days[2].maximumSeconds=480;
+    const r=run();
+    assert.deepEqual(r.proposal.rows.map(x=>x.sets),[4,3,2,3]);
+    assert.deepEqual(r.evidence.weeklyReallocation.map(x=>x.step),[0,0]);
+    assert.equal(r.proposal.audit.days[2].seconds,480);
+    assert.deepEqual(rows.map(x=>x.sets),[5,2,3,2]);
+    policy.blocked=['forearms'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    policy.regional=['forearms'];
+    assert.equal(run().evidence,undefined);
+    policy.regional=[];
+    contract.days[1].maximumSeconds=299;
+    assert.equal(run().evidence,undefined);
+});
+
+test('replace a repeated isolation with a complementary eligible lift only when the whole dose fits',()=>{
+    const {run,policy,contract,rows}=exchangeFixture([
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['A','neutral_pulldown','lats',2,2],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['A','bent-db-pullover','lats',0,3]
+    ],{side_delts:8,lats:4});
+    const r=run();
+    assert.equal(r.evidence.weeklyReallocation[0].replacement,true);
+    assert.equal(r.proposal.rows[0].optionId,'s4');
+    assert.equal(rows[0].optionId,'s0');
+    assert.deepEqual(r.proposal.audit.ledgers.map(t=>t.actual),[4000,8000]);
+    policy.blocked=['chest'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.options[0].balanceProtected=true;
+    assert.equal(run().evidence,undefined);
+    contract.options[0].balanceProtected=false;
+    contract.days[0].maximumSeconds=r.proposal.audit.days[0].seconds;
+    contract.options[4].setupSeconds++;
+    assert.equal(run().evidence,undefined);
+    contract.options[4].setupSeconds--;
+    contract.options[3].exerciseId='cable-y-raise';
+    assert.equal(run().evidence,undefined);
+});
+
+import {optimizeDraftWeek} from './regional-allocation.mjs';
+test('review discloses a verified swap and holds unexplained roster changes',async()=>{
+    const {run,contract,rows}=exchangeFixture([
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['A','neutral_pulldown','lats',2,2],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['A','bent-db-pullover','lats',0,3]
+    ],{side_delts:8,lats:4});
+    const result=run();
+    const review=draft=>{
+        const changed=draft.adv?.allocation?.weekly;
+        const selected=changed?result.proposal.rows:rows;
+        const sessions=contract.days.map(({id})=>({dayId:id,exercises:selected.flatMap(r=>{
+            const o=contract.options.find(x=>x.id===r.optionId);
+            return o.dayId===id?[{slotId:o.id,exerciseId:o.exerciseId,sets:r.sets}]:[];
+        })}));
+        const week={phase:'hypertrophy_accumulation',weekInBlock:1,sessions,audit:auditConstructedWeek(contract,selected),evidence:changed?result.evidence:{}};
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{weeks:[week],preferences:{minutes:60}}}};
+    };
+    const proposal=await optimizeDraftWeek({draft:{}},review);
+    assert.equal(proposal.status,'weekly_optimization_proposal');
+    assert.equal(proposal.edits[0].replacementExerciseId,'bent-db-pullover');
+    delete result.evidence;
+    assert.equal((await optimizeDraftWeek({draft:{}},review)).reason,'NO_SAFE_WEEKLY_EXCHANGE');
+});

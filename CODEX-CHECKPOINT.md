@@ -2,9 +2,11 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
-## Weekly set exchanges
+## Linked set moves and exercise replacement
 
-[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). reviewWeeklyOptimization previews a fixed-roster exchange. Priority changes retry before longer alternatives when an audited candidate exists. 99/99 across nine local suites. The five-priority 75-minute draft reached 12 direct lat sets after save and reopen. Biceps stayed two short. Adding traps to the four-priority original still produced NO_SAFE_WEEKLY_EXCHANGE on the final attempt. The UI, independent native tests and full repository gates remain open.
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). New hypertrophy drafts can trade two sets across up to three days atomically, then try one redundant isolation replacement when no set trade works. Review shows both lift identities. Recovery checks include direct ledger regions and catalog secondary work. Keep pairing, history and protected slots outside the exchange.
+
+102/102 across nine local Node suites. Controlled cases verify a three-day transfer, rollback at one second over budget, a replacement and refusal without matching evidence. Five-priority ULPPL at 75 minutes still reached 12 direct lat sets after save and reopen. Pull's biceps cap blocked a linked wrist-curl exchange. Biceps stayed at 12 of 14. Adding traps to the four-priority original still returned NO_SAFE_WEEKLY_EXCHANGE. A bounded search miss cannot establish infeasibility. Real Builder end-to-end replacement, UI, independent native and full repository gates remain open.
 
 ## Adaptive weekly evidence and nine-exercise sessions
 

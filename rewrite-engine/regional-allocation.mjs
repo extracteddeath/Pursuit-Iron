@@ -81,8 +81,9 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
     if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return refuse('WORKSPACE_CHANGED');
     const plan=r.proposal.plan,b=reviewPlanCredits(plan),comparison=comparePlanCredits(original,plan);
     if(comparison.status!=='credit_comparison_ready')return refuse(comparison.reason);
+    let edits;
     if(mode!=='weekly')retry={draft:proposal,before:b};
-    else if(!safeChanges(retry.before,b,trial.blocked??[],priorities)) {
+    else if(!(edits=safeChanges(retry.before,b,trial.blocked??[],priorities,plan))) {
         attempts.push({mode,reason:'NO_SAFE_WEEKLY_EXCHANGE'});continue;
     }
     const deficits=[],actions=[];
@@ -105,7 +106,7 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
         deficits.push({m,reason:'NO_DIRECT_GAIN'});
     if(!deficits.length){
         const losses=comparison.weeks.flatMap(w=>w.changes.filter(c=>c.delta<0).map(c=>({week:w.weekNumber,...c})));
-        return {status:'priority_proposal',...(mode==='weekly'?{redistributed:true}:{}),...(trial.report?{timing:measure(plan,proposal.state)}:{}),draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
+        return {status:'priority_proposal',...(mode==='weekly'?{redistributed:true,edits}:{}),...(trial.report?{timing:measure(plan,proposal.state)}:{}),draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
     }
     attempts.push({mode,protectAll,deficits});
  }
@@ -171,7 +172,7 @@ function weeklyDraft(draft,before,reserve,blocked){
 }
 
 // Reject incidental roster changes or lost targets from a different fallback.
-function safeChanges(before,after,blocked,priorities){
+function safeChanges(before,after,blocked,priorities,plan){
     if(after.weeks.length!==before.weeks.length)return null;
     const edits=[];
     for(const [i,w] of before.weeks.entries()){
@@ -180,7 +181,15 @@ function safeChanges(before,after,blocked,priorities){
         let net=0;
         for(const e of w.lifts){
             const next=v.lifts.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.dayId===e.dayId);
-            if(!next)return null;
+            if(!next){
+                const swap=plan.weeks[i].evidence?.weeklyReallocation?.find(x=>x.replacement&&x.from===e.slotId);
+                const added=swap&&v.lifts.find(x=>x.slotId===swap.to&&x.exerciseId===swap.exerciseId&&x.dayId===e.dayId);
+                if(!added||w.lifts.some(x=>x.slotId===swap.to))return null;
+                net+=added.sets-e.sets;
+                edits.push({week:w.weekNumber,dayId:e.dayId,exerciseId:e.exerciseId,
+                    replacementExerciseId:added.exerciseId,from:e.sets,to:added.sets});
+                continue;
+            }
             if(e.sets!==next.sets){
                 net+=next.sets-e.sets;
                 edits.push({week:w.weekNumber,dayId:e.dayId,exerciseId:e.exerciseId,from:e.sets,to:next.sets});
@@ -214,7 +223,7 @@ export async function optimizeDraftWeek({draft,blocked=[]}={},review){
     const plan=r.proposal.plan,b=reviewPlanCredits(plan),comparison=comparePlanCredits(original,plan);
     if(comparison.status!=='credit_comparison_ready')return hold(comparison.reason);
     const priorities=new Set(original.preferences?.focus??[]);
-    const edits=safeChanges(a,b,blocked,priorities);
+    const edits=safeChanges(a,b,blocked,priorities,plan);
     if(!edits)return hold('NO_SAFE_WEEKLY_EXCHANGE');
     const after=gaps(b);
     const missing=rows=>rows.flat().reduce((n,t)=>n+t.additionalWholeSets,0);

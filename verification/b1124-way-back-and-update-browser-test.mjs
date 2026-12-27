@@ -2,6 +2,7 @@
 // Real app (index.html, bundled), fresh device profile:
 //  - the new design shows "App update ready" with Restart when a release waits,
 //    and Restart hands control to the waiting worker (SKIP_WAITING);
+//    the bar follows the theme and swipes away until the app is next opened;
 //  - Settings › Help and about shows the running build;
 //  - the classic screens are no longer a choice; an old stored choice is cleared.
 import assert from 'node:assert/strict';
@@ -36,9 +37,33 @@ try{
     await page.waitForFunction(()=>!!document.querySelector('[data-ui-next]'),{timeout:60000});
     assert.equal(await page.evaluate(()=>globalThis.__pursuitRelease?.build),build,'index.html carries the stamped build');
 
+    // This page's own worker settles first: taking the page over makes the app
+    // look again for a waiting release, and the stand-in below isn't one it finds.
+    await page.evaluate(async()=>{const sw=navigator.serviceWorker;await sw.ready;for(let i=0;i<50&&!sw.controller;i++)await new Promise(r=>setTimeout(r,100));});await wait(300);
+
     // New design: update bar and Restart.
     await page.evaluate(announce);
     await page.waitForFunction(()=>!!document.querySelector('[data-app-update] button'),{timeout:10000});
+
+    // The bar takes the theme's own colors, dark on dark and light on light, and
+    // a swipe puts it away; opening the app again brings the way to update back.
+    const light=()=>page.evaluate(()=>{const c=document.createElement('canvas').getContext('2d'),lum=v=>{c.fillStyle=v;c.fillRect(0,0,1,1);const [r,g,b]=c.getImageData(0,0,1,1).data;return (r*3+g*6+b)/2550;};
+        const s=getComputedStyle(document.querySelector('.nx-snack'));return {bar:lum(s.backgroundColor),text:lum(s.color)};});
+    const was=await page.evaluate(()=>document.querySelector('[data-ui-next]').dataset.mode);
+    for(const mode of ['dark','light']){
+        await page.evaluate(m=>{document.querySelector('[data-ui-next]').dataset.mode=m;},mode);
+        const l=await light();assert.ok(mode==='dark'?l.bar<.35&&l.text>.8:l.bar>.8&&l.text<.2,mode+' '+JSON.stringify(l));
+    }
+    await page.evaluate(m=>{document.querySelector('[data-ui-next]').dataset.mode=m;},was);
+    const swipe=async dx=>{const b=await page.evaluate(()=>{const r=document.querySelector('.nx-snack span').getBoundingClientRect();return {x:r.x+20,y:r.y+r.height/2};});
+        await page.mouse.move(b.x,b.y);await page.mouse.down();await page.mouse.move(b.x+dx/2,b.y,{steps:4});await wait(200);await page.mouse.move(b.x+dx,b.y,{steps:4});await page.mouse.up();};
+    await swipe(24);await wait(300);
+    assert.ok(await page.evaluate(()=>!!document.querySelector('[data-app-update] button')),'a small nudge keeps the bar');
+    await swipe(180);
+    await page.waitForFunction(()=>!document.querySelector('[data-app-update]'),{timeout:3000});
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await wait(200);
+    await page.evaluate(announce);
+    await page.waitForFunction(()=>!!document.querySelector('[data-app-update] button'),{timeout:5000});
     await page.evaluate(()=>[...document.querySelectorAll('[data-app-update] button')].find(b=>/Restart/.test(b.textContent)).click());
     await page.waitForFunction(()=>globalThis.__posted?.type==='SKIP_WAITING',{timeout:5000});
     assert.equal(await page.evaluate(()=>globalThis.__pursuitUpdateRequested),true);
@@ -55,5 +80,5 @@ try{
     assert.equal(await page.evaluate(()=>localStorage.getItem('pi:ui-next')),null);
     assert.doesNotMatch(await page.evaluate(()=>{globalThis.__nx.go('Settings');return document.body.innerText;}),/Classic screens/);
     assert.deepEqual(errors,[]);
-    console.log('B1124_WAY_BACK_AND_UPDATE',JSON.stringify({build,updateBar:true,restartPostsSkipWaiting:true,settingsBuild:true,classicChoiceRemoved:true}));
+    console.log('B1124_WAY_BACK_AND_UPDATE',JSON.stringify({build,updateBar:true,updateBarSwipes:true,restartPostsSkipWaiting:true,settingsBuild:true,classicChoiceRemoved:true}));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

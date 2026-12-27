@@ -54,18 +54,20 @@ function useWide(){
 
 // A downloaded release waits until the lifter restarts the app (index.html
 // announces it as wpb:update-ready). The classic screen showed this as a card;
-// ui-next shows it as a bar that stays until Restart. Restart is held during a
-// workout. The reload happens on controllerchange in index.html.
+// ui-next shows it as a bar that stays until Restart. Swiped away, it is back the
+// next time the app is opened. Restart is held during a workout. The reload
+// happens on controllerchange in index.html.
 function useAppUpdate(){
-    const [worker,setWorker]=useState(null),[applying,setApplying]=useState(false);
+    const [worker,setWorker]=useState(null),[applying,setApplying]=useState(false),[away,setAway]=useState(false);
     useEffect(()=>{
         const sw=globalThis.navigator?.serviceWorker;if(!sw)return;
         let live=true;
         const check=()=>sw.getRegistration().then(reg=>{if(live&&sw.controller)setWorker(reg?.waiting??null);}).catch(()=>{});
-        const ready=e=>{if(live)setWorker(e.detail?.waiting??null);};
-        addEventListener('wpb:update-ready',ready);document.addEventListener('visibilitychange',check);sw.addEventListener('controllerchange',check);
+        const ready=e=>{if(live){setAway(false);setWorker(e.detail?.waiting??null);}};
+        const back=()=>{if(live&&document.visibilityState==='visible')setAway(false);void check();};
+        addEventListener('wpb:update-ready',ready);document.addEventListener('visibilitychange',back);sw.addEventListener('controllerchange',check);
         void check();
-        return ()=>{live=false;removeEventListener('wpb:update-ready',ready);document.removeEventListener('visibilitychange',check);sw.removeEventListener('controllerchange',check);};
+        return ()=>{live=false;removeEventListener('wpb:update-ready',ready);document.removeEventListener('visibilitychange',back);sw.removeEventListener('controllerchange',check);};
     },[]);
     const apply=useCallback(()=>{
         if(!worker||applying)return;
@@ -74,7 +76,7 @@ function useAppUpdate(){
         try{globalThis.__pursuitUpdateRequested=true;worker.postMessage({type:'SKIP_WAITING'});}
         catch{globalThis.__pursuitUpdateRequested=false;setApplying(false);}
     },[worker,applying]);
-    return {ready:!!worker,applying,apply};
+    return {ready:!!worker&&!away,applying,apply,hide:()=>setAway(true)};
 }
 
 // The tabs a lifter opens next: their numbers and code are fetched once the
@@ -200,6 +202,6 @@ export function NextApp({session:engine,initial,initialRoute}){
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
         snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}),
         !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},
-            h(Snackbar,active?{text:'App update ready. Finish your workout to restart.'}:
-                {text:update.applying?'Restarting…':'App update ready.',action:update.applying?null:'Restart',onAction:update.apply})));
+            h(Snackbar,active?{stay:true,onClose:update.hide,text:'App update ready. Finish your workout to restart.'}:
+                {stay:true,onClose:update.applying?undefined:update.hide,text:update.applying?'Restarting…':'App update ready.',action:update.applying?null:'Restart',onAction:update.apply})));
 }

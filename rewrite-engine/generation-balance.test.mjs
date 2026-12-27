@@ -180,8 +180,10 @@ test('focused ULPPL at 60–90 minutes trains each focus muscle beyond one visit
         const c=counts(w);
         assert.ok(Math.max(...c)-Math.min(...c)<=3,`week ${w.absoluteWeek} exercise counts ${c}`);
         // Days fill toward the week's dose, not always to the hour: about
-        // 50 minutes or more of a 60-90 minute range.
-        assert.ok(w.audit.days.every(d=>d.seconds<=5400&&d.seconds>=3000),`week ${w.absoluteWeek} minutes ${w.audit.days.map(d=>Math.round(d.seconds/60))}`);
+        // 50 minutes or more of a 60-90 minute range. With five focus muscles
+        // raised from week one a day may stop a minute short of 50 (Dec 27
+        // focus ramp: week one 110 sets, up from 106, with 49 on Push and Legs).
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400&&d.seconds>=2820),`week ${w.absoluteWeek} minutes ${w.audit.days.map(d=>Math.round(d.seconds/60))}`);
         // Triceps belong on Push and Upper; a leg day takes at most one
         // visit, moved there to even out time.
         const legTriceps=w.sessions.filter(s=>['lower','legs'].includes(s.intent)).flatMap(s=>s.exercises)

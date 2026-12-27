@@ -1783,10 +1783,17 @@ function planSessionCycle(input,options={}){
     // The shorter plan stands where this one has fewer sets over the block,
     // or leaves muscles further under their targets.
     // A shorter plan that gave up a second lift never replaces one that keeps it.
-    const take=built(shorter)&&!shorter.assumptions?.droppedSecondLifts?.length&&(!built(own)||sets(own).length===sets(shorter).length&&
+    // Only the same program: each week's phase and each day's kind (a
+    // peak's full-body days, say) as this length builds them.
+    const shape=r=>JSON.stringify(r.proposal.weeks.map(w=>[w.phase,w.sessions.map(s=>s.intent)]));
+    const take=built(shorter)&&!shorter.assumptions?.droppedSecondLifts?.length&&(!built(own)||shape(own)===shape(shorter)&&
         (total(own)<total(shorter)||under(shorter,own)<under(own)));
     if(!take)return replay?planAutomaticCycleLength(input,options):own;
     const kept=replay?planAutomaticCycle(lower(input),options):shorter;
+    // The plan holds this session's limits: it fits them, and renewals
+    // check the recorded limits against the recipe.
+    const asked=new Map(input.days.map(d=>[d.id,d.maximumSeconds]));
+    if(built(kept))for(const w of kept.proposal.weeks)for(const d of w.constructionLimits?.days??[])if(asked.has(d.dayId))d.maximumSeconds=asked.get(d.dayId);
     return built(kept)?{...kept,assumptions:{...kept.assumptions,sessionLength:{asked:input.days[0].maximumSeconds,
         kept:kept.assumptions?.sessionLength?.kept??lower(input).days[0].maximumSeconds}}}:kept;
 }

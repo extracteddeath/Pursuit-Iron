@@ -90,7 +90,7 @@ Rank every supported split using feasible weeks under the actual constraints. Pr
 
 | Availability or template | Construction rule | Alternative if coverage fails |
 |---|---|---|
-| 1–2 days | Full body, cover knee, hip, press and pull across available visits. Rotate emphasis within a fixed week. | Declare limited scope for one day. Offer another day or fewer priorities. |
+| 2 days | Full body, cover knee, hip, press and pull across both visits. Rotate emphasis within a fixed week. | For one day, disclose that no current automatic family qualifies. Offer a manual session or another training day. |
 | 3 days | Full body with different leading lifts or upper/lower/full for repeat exposure | PPL if chosen, disclose once-weekly coverage and concentration |
 | 4 days | Upper/lower twice, or PHUL with distinct heavier and higher-rep visits | Full body patterns for shorter days or frequent practice |
 | 5 days | ULPPL or PPLUL distributes pressing, rowing and legs over two visits each. PHAT preserves its power and hypertrophy roles. | Move compatible accessories off crowded days, retain selected ordering |
@@ -180,6 +180,101 @@ Run the same serialized scenarios through web and Android's shared engine, then 
 - [Moesgaard et al., 2022](https://pubmed.ncbi.nlm.nih.gov/35044672/) supports periodization for maximal strength more clearly than for volume-equated hypertrophy.
 
 Version the defaults separately from the evidence. Reassess them against comparable completed blocks and new reviews. Preserve original policy versions on saved plans until an explicit review. The exact muscle table, effort ranges, session distribution trigger, progression increments and example cycle are coaching policies subject to validation.
+
+## 1B. Program eligibility by available time and calendar
+
+**Planning requirement · 2026-12-26.** Recommend only a version of the program that can deliver its intended training. There is no requirement to generate every combination. A correct explanation that a program cannot fit is a successful outcome. This section governs eligibility where the general split examples in §1A are broader than the current Builder.
+
+### Decide before ranking
+
+1. Resolve exact available days, fixed dates, whether all available days must be used, hard maximum per visit, weeks to the goal and allowed block boundaries. Four available days can host a three-day plan only if the fourth may remain free. A day with 30 minutes and a day with 90 minutes are not two 60-minute days. A range supplies an upper limit unless the athlete separately set a hard cap, in which case respect both. A preferred lower endpoint never requires filler.
+2. Match the registered family, frequency, operation, phase, block length, lift requirements, equipment and exclusions. A mismatch is **ineligible for this request**. Report all independent blockers even if adding time would solve one. Do not propose extra time for a missing rack or an incompatible schedule.
+3. Price the mandatory work on its actual dates. Include locked work and all inviolable method requirements. Reject on time only when no legal placement or allowed pairing can fit. For flexible slots, one expensive arrangement does not prove impossibility. Use an optimistic lower bound or exhaust valid arrangements before declaring that none fits.
+4. Construct and independently review **every week**, including the largest planned doses, peak, recovery and any prescribed stages. Check both session time and §1A quality. A valid warm-up plus main lift with no room for required assistance fails. Return the first failing week and day plus the worst overrun. No time can be borrowed across days. Moving work is allowed only when compatible with the split and recovery.
+5. Rank complete fits first. Keep unavailable programs discoverable with the reason and a feasible alternative if verified. A smaller goal, different method, relaxed lock or longer session is a new proposal requiring consent. Preserve the original draft. If only a different program works, name it accurately. Never assign the original name to a stripped-down substitute.
+
+### Calendar and program identity matrix
+
+Derived from [the topology registry](../rewrite-engine/automatic-topologies.mjs) and [Builder rules](../rewrite-engine/browser-builder-choices.mjs) at fbd0380b. These are Pursuit Iron variants. A day count absent from a row is unsupported for that family. A permitted count is only the first check. “Flexible” means no extra fixed wave length specified here. Apply all operation, phase, method and equipment checks. The automatic Builder has no one-day entry. Manual one-off sessions remain separate.
+
+| Family ID | Days/week | Block requirements | Protect when time is tight, or offer another plan |
+|---|---|---|---|
+| full_body | 2,3,4,5,6 | Flexible | Preserve lower, press and pull coverage. Spread leading lifts across visits. At two days, test the larger per-day workload before recommending. |
+| full_body_patterns | 2,3,4,5,6 | Flexible | Preserve each ordered lower and upper pattern pair plus required coverage. Offer ordinary full body if a required pattern cannot be placed. |
+| upper_lower | 2,3,4,5,6 | Flexible | Keep upper and lower identities. For odd counts show actual exposure imbalance. For two short days compare full body. |
+| upper_lower_alt | 3 | One finite hypertrophy program, even weeks ≥2 | Alternate U/L/U with L/U/L. No fixed-week request, authored anchors, personal exercise IDs or automatic pairing. Check both weeks. |
+| phul | 4 | Mixed accumulation | First two days require primary strength work, then upper and lower growth days. Keep both purposes or offer ordinary upper/lower. |
+| phat | 5 | Mixed accumulation | First two power days, then back, legs and chest emphasis. If power days overrun, test ULPPL with separately reviewed priorities. |
+| five_three_one | 4 | Strength, exactly 4 weeks per wave | Press, deadlift, bench, squat in order. Three main sets per visit. Preserve all wave weeks. |
+| texas | 3 | Strength, 1-week unit | Squat and bench on each day. Preserve volume, recovery, intensity order. Volume day determines the first time screen. |
+| five31_beginner | 3 | Strength, exactly 4 weeks per wave | Each visit has a three-set main lift and five-set First Set Last secondary lift. Dropping FSL changes the method. |
+| rippler | 4 | Strength, exactly 3 weeks per wave | Five primary and three secondary sets per visit. Preserve both lift bases and the wave. |
+| jt | 4 | Strength, 3 or 4 weeks per block | Six primary and three secondary sets per visit. A two-week deadline cannot host this variant. |
+| gzclp | 4 | Strength, 1-week stage units | Preserve independent tier stages. Check primary sets 5/6/10 and secondary sets 3. Recheck before a conditional stage advance. |
+| strength_fb | 3 | Strength, ≥2 weeks | Two different anchors each day, 2–5 sets each, at least two distinct primaries across the week. |
+| academy_prep | 3,4 | Strength, ≥2 weeks | Preserve the first three strength full-body days. The optional fourth full-body day cannot replace one. |
+| sbd_power | 3,4 | Strength, ≥2 weeks | Four sets each on squat, bench and deadlift days. Fourth day adds three secondary bench sets. No deadlift makes this variant unavailable. |
+| ppl | 3,4,5,6 | Flexible | Repeat push, pull, legs in order. Four or five visits can leave unequal frequencies. Show them before selection. |
+| ulppl | 5 | Flexible | Upper, lower, push, pull, legs. Relieve Upper through compatible push and pull visits, preserving protected work. |
+| pplul | 5 | Flexible | Push, pull, legs, upper, lower. Check carryover into Upper and the next week's Push. |
+| arnold | 6 | Flexible | Chest/back, shoulders/arms, legs twice. Test chest/back without assuming paired work. Five days requires another split. |
+| hybrid | 5 | Flexible | Keep upper/lower/push/pull/legs and authored lift roles. An identical day order does not authorize dropping strength practice. |
+| bro | 5,6 | Flexible | Chest, back, shoulders, legs, arms, optional second legs. Check concentrated single-day volume. Offer distributed work when it exceeds the cap. |
+| glute_focus | 3,4,5 | Flexible | Two glute visits separated by upper work. Fourth adds upper and fifth adds core. Do not fill all visits with extra hip work. |
+| torso_limbs | 4,5 | Flexible | Alternate torso and limbs, fifth is torso. Check competing arm and leg work on limbs days. |
+| ppla | 4,5 | Flexible | Push, pull, legs and dedicated shoulders/arms. Five days inserts Upper before shoulders/arms. Protect the extra focus day. |
+| ula | 5 | Flexible | Upper/lower twice, then arms. Four days cannot retain this identity. Offer upper/lower with a reviewed arm distribution. |
+| custom | 3,4,5,6 | Explicit allowed day intents | Validate actual authored days and locks. A custom label never bypasses calendar, time or direct-dose review. |
+
+The Builder accepts 1–8 blocks and at most 104 total weeks, with one block for a standalone program. A one-week unit describes the prescription unit, not mastery or automatic progression. A finite cycle must be expressible in **complete supported units** under the selected operation. For example, six weeks cannot be represented as one and a half four-week waves. Offer a complete four-week plan ending early only if the user allows an earlier finish. Do not pad the remaining weeks or insert an unsupported phase into a named family. Validate continuity separately for ongoing plans. The current Builder rejects authored percentage anchors in continuous creation.
+
+A loading scheme is distinct from a family. In the current Builder, per-lift Madcow, nSuns and German Volume Training options use one-week entries of 5, 9 and 10 sets respectively. Validate the allowed phase, reps, load and scheme-specific rest using the [percentage prescription](../rewrite-engine/percentage-prescription.mjs). A single such slot does not establish eligibility for an entire branded program. Equipment profiles such as dumbbell-only and garage gym constrain the rows above. They do not confer extra days or shorten a wave.
+
+### How much time rules out a session
+
+The following are reproducible **mandatory-work examples** for the shared Builder's default serial clock. They are lower bounds for the indicated rows, not measured workout durations or promises of a full program. Recompute when the actual recipe, rests, allowed pairing, setup or timing policy differs. No universal minute cutoff is justified by the split name alone.
+
+The [Builder](../rewrite-engine/browser-builder-choices.mjs) reserves 420 seconds per day. In [automatic intent](../rewrite-engine/automatic-intent.mjs) and [prescription policy](../rewrite-engine/prescription-policy.mjs), a bilateral strength anchor reserves 405 seconds setup, 35 seconds per set and 240 seconds between primary sets or 180 between secondary sets. Ordinary compound and isolation examples use setup of 165 and 45 seconds and rest of 150 and 90 respectively. Use 70 seconds active for default unilateral work. Include actual overrides, extensions and any additional required time once. The [week constructor](../rewrite-engine/construct-week.mjs) charges no trailing rest after a row's last set.
+
+For the examples, elapsed seconds = 420 + sum of (setup + sets × active + (sets − 1) × rest). P, S, C and I mean primary, secondary, compound and isolation. Each term is one separate exercise. The first possible cap rounds **up** to the next available five-minute choice. Compare exact seconds before rounding for display.
+
+| Configuration | Required rows | Seconds | First possible cap (min) | Ineligible caps (min) for these rows |
+|---|---|---:|---:|---|
+| 5/3/1 main lift | P3 | 1410 | 25 | 20 |
+| SBD primary day | P4 | 1685 | 30 | 20–25 |
+| Strength Full Body or Academy, smallest anchor pair | P2+S2 | 1790 | 30 | 20–25 |
+| Strength Full Body or Academy, five sets each | P5+S5 | 3260 | 55 | 20–50 |
+| PHUL or PHAT default power day | P3+S3 | 2280 | 40 | 20–35 |
+| Beginner 5/3/1 with FSL | P3+S5 | 2710 | 50 | 20–45 |
+| Rippler or GZCLP primary stage 1 | P5+S3 | 2830 | 50 | 20–45 |
+| J&T or GZCLP primary stage 2 | P6+S3 | 3105 | 55 | 20–50 |
+| Texas volume | P5+P5 | 3500 | 60 | 20–55 |
+| Texas recovery | P2+P2 | 1850 | 35 | 20–30 |
+| Texas intensity | P1+P1 | 1300 | 25 | 20 |
+| GZCLP primary stage 3 | P10+S3 | 4205 | 75 | 20–70 |
+| Full body with three required two-set compounds | C2+C2+C2 | 1575 | 30 | 20–25 |
+| Full body with three required three-set compounds | C3+C3+C3 | 2130 | 40 | 20–35 |
+| Two compounds and two isolations, three sets each | C3+C3+I3+I3 | 2220 | 40 | 20–35 |
+| Three compounds and two isolations, three sets each | C3+C3+C3+I3+I3 | 2790 | 50 | 20–45 |
+| Main lift, two compounds and two isolations | P3+C3+C3+I3+I3 | 3210 | 55 | 20–50 |
+| Beginner 5/3/1 plus two required isolations | P3+S5+I3+I3 | 3370 | 60 | 20–55 |
+
+For a uniform cap take the **largest** required visit across the calendar, never the average. Texas needs at least 60 minutes on its volume day in this example, even though the intensity work fits in 25. At 60 minutes only 100 seconds remain on the volume day. If another mandatory row takes longer, the full plan still fails. A day-specific 60/35/25 schedule clears just these three screens where variable caps are supported. Never silently replace it with a uniform cap.
+
+### What to show on a failed fit
+
+- **45-minute Beginner 5/3/1.** “The two required lifts take 45 min 10 sec before assistance. This version exceeds your limit by 10 seconds. The next cap to check is 50 minutes.” If two three-set isolations are also locked, the example takes 56 min 10 sec and the next cap to check is 60. Do not promise either cap without rebuilding.
+- **60-minute GZCLP.** Stage 1 and 2 anchor pairs clear the time screen. Stage 3 takes 70 min 5 sec. If stage 3 is scheduled, the cycle fails. If performance determines advancement, show the future limitation up front, allow only a separately accepted feasible horizon and recheck before transition. Never silently remove stage sets or claim uninterrupted compatibility.
+- **75-minute ULPPL.** Demand five actual days. A required Upper of 4,501 seconds fails even if Pull has 15 minutes spare. Test a legal move and repeat all checks. If none fits, offer the smallest verified new cap or an eligible alternative. A one-barbell limit independently rules out the standard two-barbell Texas day even at 120 minutes.
+- **Shortened workout today.** A 20-minute fallback during an existing cycle can be valid as a partial visit. It cannot prove the entire program is eligible at 20 minutes. Track lost work and preserve the original program.
+
+### Required regression checks
+
+Generate a coverage report from the live registry. This snapshot has 25 automatic families and 47 family/day combinations, plus four Custom day counts. Test every supported count and adjacent unsupported counts, wrong phase, wrong operation and incompatible block lengths. A new unmapped family is unverified until reviewed.
+
+For each time example test the prior five-minute step and the first possible step, then exact seconds at limit − 1, limit and limit + 1 in the timing layer. Test the 20–240 minute Builder range, hard caps inside common ranges, unequal days, no supersets, longer rest, unilateral work, limited equipment, protected direct sets, a later week that exceeds time and changing only the number of available weeks. A longer cap cannot invalidate the identical already-feasible schedule merely because a preferred time range changed.
+
+Store requested limits, actual seconds per day, binding rows, weekly shortfall, reason, first failing day, alternative tested and whether its whole plan passed. Separate unsupported structure, proven time conflict, quality shortfall, missing data and search timeout. A timeout is unverified. A lower bound is never enough to return “recommended.” Re-run the same decisions on creation, edit, Refresh, Restart, phase changes and renewal, including portable Kotlin parity when available.
 
 ## 2. Entry point and lifecycle map
 

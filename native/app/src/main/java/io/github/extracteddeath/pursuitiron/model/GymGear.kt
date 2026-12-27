@@ -22,6 +22,7 @@ object GymGear {
       "declinebench" to "Decline bench",
       "preacher" to "Preacher bench",
       "pullup_bar" to "Pull-up bar",
+      "dip" to "Parallel dip bars",
       "reversehyper" to "Reverse hyper",
     ),
     "Free weights" to listOf(

@@ -2,6 +2,8 @@
 
 Reviewed against [shared engine fc37a5e](https://github.com/extracteddeath/Pursuit-Iron/commit/fc37a5e681f7805a06ec8305cda437620dab24f0) on 2026-12-26. Companion to [programming specification §1H](ENGINE_PROGRAMMING_SPEC.md). This is a snapshot and a correction queue. It does not change any runtime credits, authorizations or records.
 
+The [prospective credit review](#prospective-credit-review) below records the December 27 follow-up to this snapshot. It keeps original entries for comparison. See [§1L](ENGINE_PROGRAMMING_SPEC.md#1l-direct-set-floors-and-individual-exercise-quality) for scope and validation.
+
 ## What the audit established
 
 The 384 distinct IDs were grouped by intended function into 90 comparison groups. The group note is part of each row's review. Review covered each registered primary, secondary and minor credit, movement and regional intent, required setup and alternatives, seven fatigue dimensions and possible substitutions. There are 385 primary assignments, 78 secondary assignments and 294 minor assignments. The extra primary assignment comes from conventional_deadlift. Those numbers describe metadata, not training volume.
@@ -1049,3 +1051,439 @@ Hip flexion plus trunk and shoulder support. Check hold duration.
 | Exercise and stable ID | Current credits P / S / M | Setup and checks | Fatigue | Candidate IDs | Disposition and concerns |
 |---|---|---|---|---|---|
 | L-Sit Hold (l-sit) · core | core / – / – | bodyweight · confirm support and clearance, verify seconds rather than reps, bodyweight flag differs from setup | 2 0 0 0 0 0 0 | Review | Hold · check shoulder support · systemic only |
+
+
+## Prospective credit review
+
+Generated from [muscle-credit-review.mjs](../rewrite-engine/muscle-credit-review.mjs) at ccba55f0. The table compares built-in source credits with the proposed projection. Unchanged means this pass makes no numerical adjustment. It does not certify a record's anatomical accuracy. The earlier tables retain individual concerns and setup notes. Never add parent back and regional totals together.
+
+- A value of 1 contributes a direct set. Values below 1 contribute only to the secondary estimate. The proposed 0.25 press factor is a conservative product choice. It can change without rewriting historical logs. A projection marked Review is unresolved.
+- Growth and strength are existing preferred rep ranges. A dash means no strength preference was supplied. A hold or carry needs a time or distance prescription. Check working range, load increment and actual performance before progression.
+- Recorded means at least one non-systemic fatigue field was populated. Review means all six non-systemic fields were zero. Do not infer low joint or grip cost. The screen withholds optional technique candidates in those cases.
+- Check partner means a potential alternating-superset member only. Require consent, an eligible partner, compatible doses, non-overlapping demands, sufficient recovery, station access and a positive timing result. Ordered sequences remain independent.
+- Extensions list candidates from the existing technique compiler for an advanced growth block after the review screen. No automatic permission follows. A fresh exercise, poor readiness, protected work, an unverified attachment, a conflicting pair or a time overrun can still rule one out. A missing entry never erases performed work.
+
+### Credit review 1–48
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| barbell_bench | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 6–10 | 3–6 | Recorded | — | — |
+| paused_bench | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 5–10 | 3–7 | Recorded | — | — |
+| incline_smith | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 8–12 | — | Recorded | — | drop set, rest pause |
+| machine_press | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 8–15 | — | Recorded | — | drop set, rest pause |
+| cable_fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| chest_supported_row | Unchanged | 6–12 | 5–10 | Recorded | — | drop set, rest pause |
+| barbell_row | Unchanged | 6–12 | 4–8 | Recorded | — | — |
+| neutral_pulldown | Unchanged | 8–12 | — | Recorded | — | drop set, rest pause |
+| pullup | Unchanged | 5–12 | 3–8 | Recorded | — | — |
+| rear_delt_fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable_lateral_raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| band_lateral_raise | Unchanged | 15–30 | — | Recorded | — | — |
+| machine_ohp | Unchanged | 8–15 | — | Recorded | — | drop set, rest pause |
+| preacher_curl | Unchanged | 8–15 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| cable_curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable_triceps | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| overhead_cable_triceps | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| back_squat | Unchanged | 5–8 | 3–6 | Recorded | — | — |
+| hack_squat | Unchanged | 6–12 | — | Recorded | — | drop set, rest pause |
+| leg_press | Unchanged | 10–15 | — | Recorded | — | drop set, rest pause |
+| leg_extension | Unchanged | 10–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| rdl | Unchanged | 6–10 | 4–8 | Recorded | — | — |
+| seated_leg_curl | Unchanged | 8–15 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| hip_thrust | Unchanged | 8–12 | — | Recorded | — | — |
+| standing_calf | Unchanged | 8–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable_crunch | Unchanged | 10–20 | — | Review | — | — |
+| incline_db_press | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 8–12 | 5–8 | Recorded | — | — |
+| one_arm_db_row | Unchanged | 8–15 | — | Recorded | — | rest pause |
+| db_lateral_raise | Unchanged | 12–25 | — | Recorded | — | — |
+| db_rear_delt_raise | Unchanged | 12–25 | — | Recorded | — | — |
+| db_curl | Unchanged | 8–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| db_overhead_triceps | Unchanged | 10–18 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| db_split_squat | Unchanged | 8–15 | — | Recorded | — | — |
+| db_rdl | Unchanged | 8–12 | — | Recorded | — | — |
+| db_calf_raise | Unchanged | 10–20 | — | Recorded | — | — |
+| dumbbell_crunch | Unchanged | 10–20 | — | Review | — | — |
+| bodyweight_crunch | Unchanged | 15–30 | — | Review | — | — |
+| conventional_deadlift | Unchanged | 4–6 | 2–5 | Recorded | — | — |
+| barbell_ohp | Unchanged | 5–10 | 3–6 | Recorded | — | — |
+| inc-bb-bench | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 6–10 | 5–8 | Recorded | — | — |
+| low-inc-bb-bench | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 6–10 | 5–8 | Recorded | — | — |
+| high-inc-bb-bench | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 6–10 | 5–8 | Recorded | — | — |
+| db-bench | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.25 | 8–12 | 5–8 | Recorded | — | — |
+| dips-chest | Unchanged | 6–12 | 5–8 | Recorded | — | — |
+| assisted-dip | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| inc-cable-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| pec-deck | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| smith-bench | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.25 | 6–10 | 5–8 | Recorded | — | drop set, rest pause |
+
+### Credit review 49–96
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| db-fly | Unchanged | 12–18 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| pushup | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| lat-pulldown | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| seated-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| tbar-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| machine-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| deadlift | lower_back 1, hamstrings 0.5, glutes 0.5, traps 0.25 → hamstrings 1, glutes 1, back 0.5 | 4–6 | 4–6 | Recorded | — | — |
+| straight-pulldown | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| inv-row | Unchanged | 8–15 | 5–8 | Recorded | — | — |
+| superman | Unchanged | 12–20 | — | Recorded | — | — |
+| ohp | front_delts 1, triceps 0.5 → front_delts 1, triceps 0.5, side_delts 0.25 | 5–10 | 5–8 | Recorded | — | — |
+| db-shoulder | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| rear-fly | rear_delts 1 → rear_delts 1, back 0.25 | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| face-pull | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| arnold | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| front-raise | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| pike-pushup | Unchanged | 8–15 | 5–8 | Recorded | — | — |
+| inc-curl | Unchanged | 8–12 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| bayesian-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| ez-curl | Unchanged | 8–12 | — | Recorded | — | — |
+| hammer | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| bb-curl | Unchanged | 8–12 | — | Recorded | — | — |
+| chinup | Unchanged | 6–12 | 5–8 | Recorded | — | — |
+| assisted-chinup | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| band-curl | Unchanged | 12–20 | — | Recorded | — | — |
+| oh-cable-ext | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, lengthened partials, rest pause |
+| pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| rope-pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| ez-pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cgbp | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| skullcrusher | Unchanged | 8–12 | — | Recorded | — | — |
+| db-oh-ext | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| dips-tri | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| diamond-pushup | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| bench-dip | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| front-squat | Unchanged | 5–8 | 5–8 | Recorded | — | — |
+| bulgarian | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| smith-squat | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| goblet | Unchanged | 8–15 | 5–8 | Recorded | — | — |
+| walking-lunge | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| bw-squat | Unchanged | 15–25 | 5–8 | Recorded | — | — |
+| bw-lunge | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| bw-bulgarian | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| lying-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| db-rdl | hamstrings 1, glutes 0.5, lower_back 0.25, traps 0.25 → hamstrings 1, glutes 0.5, back 0.25 | 8–12 | 5–8 | Recorded | — | — |
+| good-morning | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| slrdl | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| nordic | Unchanged | 5–10 | — | Recorded | — | — |
+
+### Credit review 97–144
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| hip-thrust | Unchanged | 8–12 | 5–8 | Review | — | — |
+| db-hip-thrust | Unchanged | 10–15 | 5–8 | Review | — | — |
+| cable-kickback | Unchanged | 12–20 | — | Review | — | — |
+| sl-hip-thrust | Unchanged | 10–15 | 5–8 | Review | — | — |
+| glute-bridge | Unchanged | 12–20 | 5–8 | Review | — | — |
+| sumo-dl | Unchanged | 4–8 | 4–8 | Review | — | — |
+| seated-calf | Unchanged | 12–20 | — | Review | — | — |
+| smith-calf | Unchanged | 10–15 | — | Review | — | — |
+| bw-calf | Unchanged | 15–25 | — | Review | — | — |
+| hanging-raise | Unchanged | 8–15 | — | Review | — | — |
+| leg-raise | Unchanged | 10–20 | — | Review | — | — |
+| crunch | Unchanged | 12–25 | — | Review | — | — |
+| bicycle | Unchanged | 15–25 | — | Review | — | — |
+| russian-twist | Unchanged | 15–25 | — | Review | — | — |
+| plank | Unchanged | hold | — | Review | — | — |
+| cable-woodchop | Unchanged | 12–20 | — | Review | — | — |
+| oblique-crunch | Unchanged | 15–25 | — | Review | — | — |
+| hanging-oblique | Unchanged | 10–15 | — | Review | — | — |
+| serratus-pushup | core 1 → serratus_anterior 1 | 12–20 | — | Review | — | — |
+| cable-serratus | core 1 → serratus_anterior 1 | 12–20 | — | Review | — | — |
+| banded-tib-raise | calves 1 → tibialis_anterior 1 | 15–25 | — | Review | — | — |
+| bb-shrug | Unchanged | 10–15 | — | Review | — | — |
+| db-shrug | Unchanged | 12–20 | — | Review | — | — |
+| cable-shrug | Unchanged | 12–20 | — | Review | — | — |
+| wrist-curl | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| reverse-curl | Unchanged | 10–15 | — | Recorded | — | — |
+| farmers | Unchanged | carry | — | Recorded | — | — |
+| decline-bench | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.25 | 6–10 | 5–8 | Recorded | — | — |
+| decline-db-press | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.25 | 8–12 | 5–8 | Recorded | — | — |
+| incline-machine-press | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| floor-press | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.25 | 6–10 | 5–8 | Recorded | — | — |
+| machine-dip | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| high-cable-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| incline-pushup | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| decline-pushup | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| cable-press | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| pendlay-row | Unchanged | 5–8 | 5–8 | Recorded | — | — |
+| meadows-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| seal-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| inc-db-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| wide-pulldown | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| close-pulldown | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| one-arm-pulldown | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| assisted-pullup | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| rack-pull | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| kroc-row | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| db-pullover | Unchanged | 10–15 | — | Review | — | — |
+| floor-db-pullover | Unchanged | 10–15 | — | Review | — | — |
+
+### Credit review 145–192
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| bent-db-pullover | Unchanged | 12–15 | — | Review | — | — |
+| seated-ohp | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| seated-db-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| smith-ohp | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| landmine-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| machine-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| leaning-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable-rear-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable-front-raise | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| upright-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| db-upright-row | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| concentration-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| spider-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| machine-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| rope-hammer-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cross-hammer | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| zottman-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| drag-curl | Unchanged | 10–15 | — | Recorded | — | — |
+| v-bar-pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| straight-bar-pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| dual-rope-pushdown | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| single-pushdown | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| jm-press | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| tricep-kickback | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| machine-ext | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| ez-oh-ext | Unchanged | 10–15 | — | Recorded | — | — |
+| pendulum-squat | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| belt-squat | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| box-squat | Unchanged | 5–8 | 5–8 | Recorded | — | — |
+| split-squat | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| step-up | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| reverse-lunge | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| single-leg-press | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| sissy-squat | Unchanged | 10–20 | — | Recorded | — | — |
+| stiff-deadlift | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| standing-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| ghr | Unchanged | 6–12 | 5–8 | Recorded | — | — |
+| pull-through | Unchanged | 12–20 | 5–8 | Recorded | — | drop set, rest pause |
+| kb-swing | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| machine-hip-thrust | Unchanged | 8–12 | 5–8 | Review | — | — |
+| smith-hip-thrust | Unchanged | 8–12 | 5–8 | Review | — | — |
+| hip-abduction | Unchanged | 12–20 | — | Review | — | — |
+| cable-abduction | Unchanged | 12–20 | — | Review | — | — |
+| reverse-hyper | Unchanged | 10–15 | — | Review | — | — |
+| frog-pump | Unchanged | 15–25 | — | Review | — | — |
+| leg-press-calf | Unchanged | 10–15 | — | Review | — | — |
+| donkey-calf | Unchanged | 12–20 | — | Review | — | — |
+| single-calf | Unchanged | 12–20 | — | Review | — | — |
+
+### Credit review 193–240
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| ab-wheel | Unchanged | 8–15 | — | Review | — | — |
+| hanging-knee | Unchanged | 10–20 | — | Review | — | — |
+| machine-crunch | Unchanged | 12–20 | — | Review | — | — |
+| decline-situp | Unchanged | 12–20 | — | Review | — | — |
+| toes-to-bar | Unchanged | 8–15 | — | Review | — | — |
+| side-plank | Unchanged | hold | — | Review | — | — |
+| pallof | Unchanged | 12–20 | — | Review | — | — |
+| woodchopper | Unchanged | 12–20 | — | Review | — | — |
+| v-up | Unchanged | 12–20 | — | Review | — | — |
+| mountain-climber | Unchanged | 20–40 | — | Review | — | — |
+| smith-shrug | Unchanged | 12–20 | — | Review | — | — |
+| machine-shrug | Unchanged | 12–20 | — | Review | — | — |
+| behind-shrug | Unchanged | 12–20 | — | Review | — | — |
+| reverse-wrist-curl | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| behind-wrist-curl | Unchanged | 15–20 | — | Recorded | — | — |
+| wrist-roller | Unchanged | 10–15 | — | Recorded | — | — |
+| hammer-radial-dev | Unchanged | 12–20 | — | Recorded | — | — |
+| hammer-ulnar-dev | Unchanged | 12–20 | — | Recorded | — | — |
+| cable-radial-dev | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| band-ulnar-dev | Unchanged | 15–25 | — | Recorded | — | — |
+| plate-pinch | Unchanged | hold | — | Recorded | — | — |
+| push-press | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| side-lying-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| single-cable-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| underhand-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| underhand-pulldown | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| single-cable-row | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| close-cable-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| wide-cable-row | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| underhand-cable-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| rope-cable-row | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| dual-cable-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| wide-machine-row | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| neutral-machine-row | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| wide-tbar-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| kelso-shrug | Unchanged | 12–20 | — | Review | — | — |
+| single-cable-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| incline-hammer | biceps 1 → biceps 1, forearms 0.25 | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| neck-extension | Unchanged | 12–20 | — | Review | — | — |
+| neck-curl | Unchanged | 12–20 | — | Review | — | — |
+| neck-harness | Unchanged | 12–20 | — | Review | — | — |
+| neck-lateral | Unchanged | 12–20 | — | Review | — | — |
+| cable-crossover | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| squeeze-press | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| tate-press | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| z-press | Unchanged | 5–10 | 5–8 | Recorded | — | — |
+| cable-y-raise | Unchanged | 12–20 | — | Review | — | — |
+| bstance-hip-thrust | Unchanged | 10–15 | 5–8 | Review | — | — |
+
+### Credit review 241–288
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| curtsy-lunge | Unchanged | 10–15 | 5–8 | Review | — | — |
+| lateral-walk | Unchanged | 15–25 | — | Review | — | — |
+| band-leg-curl | Unchanged | 12–20 | — | Recorded | — | — |
+| jefferson-curl | hamstrings 1, glutes 0.25, lower_back 0.25 → Review | 8–12 | — | Recorded | — | — |
+| bw-single-calf | Unchanged | 15–25 | — | Review | — | — |
+| trap-bar-shrug | Unchanged | 10–15 | — | Review | — | — |
+| power-shrug | Unchanged | 6–10 | — | Review | — | — |
+| dead-hang | Unchanged | hold | — | Recorded | — | — |
+| suitcase-carry | Unchanged | carry | — | Recorded | — | — |
+| dead-bug | Unchanged | 10–20 | — | Review | — | — |
+| hollow-hold | Unchanged | hold | — | Review | — | — |
+| dragon-flag | Unchanged | 5–12 | — | Review | — | — |
+| cable-side-bend | Unchanged | 12–20 | — | Review | — | — |
+| copenhagen | Unchanged | hold | — | Review | — | — |
+| cyclist-squat | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| spanish-squat | Unchanged | 12–20 | — | Recorded | — | — |
+| incline-cable-press | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| smith-incline | chest 1, triceps 0.5, front_delts 0.25 → chest 1, triceps 0.25, front_delts 0.5 | 6–10 | 5–8 | Recorded | — | drop set, rest pause |
+| low-incline-db | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 8–12 | 5–8 | Recorded | — | — |
+| band-pushup | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| svend-press | Unchanged | 12–20 | — | Recorded | — | — |
+| yates-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| cs-db-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| cable-pullover | Unchanged | 12–20 | — | Review | — | — |
+| machine-pullover | Unchanged | 10–15 | — | Review | — | — |
+| trap-bar-deadlift | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| snatch-deadlift | Unchanged | 4–6 | 4–6 | Recorded | — | — |
+| renegade-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| band-pulldown | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| cable-upright-row | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| bradford-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| viking-press | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| rear-band-pull-apart | Unchanged | 15–25 | — | Recorded | — | — |
+| plate-front-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| prone-y-raise | Unchanged | 12–20 | — | Review | — | — |
+| ez-cable-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| waiter-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| seated-incline-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| rev-grip-curl | biceps 1 → biceps 1, forearms 0.5 | 10–15 | — | Recorded | — | — |
+| pinwheel-curl | biceps 1 → biceps 1, forearms 0.25 | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| underhand-pushdown | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| pjr-pullover | Unchanged | 8–12 | — | Recorded | — | — |
+| lying-db-ext | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable-tri-kickback | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| california-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| zercher-squat | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| lm-squat | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| heels-up-goblet | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+
+### Credit review 289–336
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| wall-sit | Unchanged | hold | — | Review | — | — |
+| pistol-squat | Unchanged | 5–12 | 5–8 | Recorded | — | — |
+| v-squat | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| cable-rdl | Unchanged | 10–15 | 5–8 | Recorded | — | drop set, rest pause |
+| slider-curl | Unchanged | 8–15 | — | Recorded | — | — |
+| band-good-morning | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| single-lying-curl | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| kas-glute-bridge | Unchanged | 10–15 | 5–8 | Review | — | — |
+| band-hip-thrust | Unchanged | 15–25 | 5–8 | Review | — | — |
+| glute-kickback-machine | Unchanged | 12–20 | — | Review | — | — |
+| sumo-squat | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| step-through-lunge | Unchanged | 10–15 | 5–8 | Review | — | — |
+| hack-calf | Unchanged | 10–15 | — | Review | — | — |
+| tibialis-raise | calves 1 → tibialis_anterior 1 | 15–25 | — | Review | — | — |
+| single-leg-press-calf | Unchanged | 12–20 | — | Review | — | — |
+| reverse-crunch | Unchanged | 12–20 | — | Review | — | — |
+| cable-reverse-crunch | Unchanged | 12–20 | — | Review | — | — |
+| l-sit | Unchanged | hold | — | Review | — | — |
+| weighted-plank | Unchanged | hold | — | Review | — | — |
+| windshield-wiper | Unchanged | 8–15 | — | Review | — | — |
+| stir-pot | Unchanged | 10–20 | — | Review | — | — |
+| incline-shrug | traps 1 → traps 1, back 0.25 | 12–20 | — | Review | — | — |
+| cable-face-shrug | Unchanged | 12–20 | — | Review | — | — |
+| cable-wrist-curl | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| gripper | Unchanged | 10–20 | — | Recorded | — | — |
+| towel-hang | Unchanged | hold | — | Recorded | — | — |
+| back-ext-45 | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| situp | Unchanged | 15–25 | — | Review | — | — |
+| adduction-machine | Unchanged | 12–20 | — | Review | — | — |
+| cable-adduction | Unchanged | 12–20 | — | Review | — | — |
+| band-adduction | Unchanged | 15–25 | — | Review | — | — |
+| cossack-squat | Unchanged | 10–15 | 5–8 | Review | — | — |
+| adductor-sumo | Unchanged | 10–15 | 5–8 | Review | — | — |
+| standing-cable-abduction | Unchanged | 12–20 | — | Review | — | — |
+| side-lying-abduction | Unchanged | 15–25 | — | Review | — | — |
+| band-abduction | Unchanged | 15–25 | — | Review | — | — |
+| db-floor-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| db-neutral-press | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| db-incline-fly | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| bodyweight-deficit-pushup | Unchanged | 10–20 | 5–8 | Recorded | — | — |
+| helms-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| kb-gorilla-row | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| t-bar-chest-supported | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| bodyweight-doorway-row | Unchanged | 12–20 | 5–8 | Recorded | — | — |
+| doorway-biceps-curl | Unchanged | 10–20 | — | Recorded | — | — |
+| prone-rear-delt-raise | Unchanged | 12–25 | — | Recorded | — | — |
+| db-lu-raise | Unchanged | 12–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| prone-db-rear-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+
+### Credit review 337–384
+
+| Exercise ID | Original → proposed credits | Growth | Strength | Local fatigue | Pair | Possible extensions |
+|---|---|---|---|---|---|---|
+| cable-behind-back-lateral | Unchanged | 12–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| db-6-way-raise | Unchanged | 10–12 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable-rear-delt-row | Unchanged | 12–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| bands-face-pull | Unchanged | 15–20 | — | Recorded | — | — |
+| db-deficit-lunge | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| smith-reverse-lunge | Unchanged | 8–12 | 5–8 | Recorded | — | drop set, rest pause |
+| db-deficit-step-up | Unchanged | 10–12 | 5–8 | Recorded | — | — |
+| jefferson-squat | Unchanged | 6–10 | 5–8 | Recorded | — | — |
+| bodyweight-reverse-nordic | Unchanged | 8–12 | — | Recorded | — | — |
+| bands-squat | Unchanged | 15–25 | 5–8 | Recorded | — | — |
+| deficit-db-rdl | Unchanged | 8–12 | 5–8 | Recorded | — | — |
+| db-good-morning | Unchanged | 10–15 | 5–8 | Recorded | — | — |
+| deficit-barbell-deadlift | Unchanged | 4–6 | 4–6 | Recorded | — | — |
+| cable-behind-back-curl | Unchanged | 12–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cable-cross-body-extension | Unchanged | 12–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| bands-tricep-ext | Unchanged | 15–20 | — | Recorded | — | — |
+| db-weighted-crunch | Unchanged | 10–15 | — | Review | — | — |
+| bands-chest-press | Unchanged | 12–15 | 5–8 | Recorded | — | — |
+| db-incline-shrug | Unchanged | 12–15 | — | Review | — | — |
+| high-bar-squat | Unchanged | 5–8 | 5–8 | Recorded | — | — |
+| low-bar-squat | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| paused-squat | Unchanged | 3–6 | 3–6 | Recorded | — | — |
+| pin-squat | Unchanged | 3–6 | 3–6 | Recorded | — | — |
+| tempo-squat | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| spoto-press | chest 1, front_delts 0.25 → chest 1, front_delts 0.25, triceps 0.25 | 3–6 | 3–6 | Recorded | — | — |
+| larsen-press | chest 1, front_delts 0.25 → chest 1, front_delts 0.25, triceps 0.25 | 4–8 | 4–8 | Recorded | — | — |
+| board-press | chest 1, front_delts 0.25 → chest 1, front_delts 0.25, triceps 0.25 | 3–6 | 3–6 | Recorded | — | — |
+| pin-bench | chest 1, front_delts 0.25 → chest 1, front_delts 0.25, triceps 0.25 | 3–6 | 3–6 | Recorded | — | — |
+| pause-bench | chest 1, front_delts 0.25 → chest 1, front_delts 0.25, triceps 0.25 | 3–6 | 3–6 | Recorded | — | — |
+| paused-deadlift | Unchanged | 3–6 | 3–6 | Recorded | — | — |
+| pin-press-ohp | Unchanged | 4–8 | 4–8 | Recorded | — | — |
+| barbell-skullover | Unchanged | 8–12 | — | Recorded | — | — |
+| seated-db-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| single-db-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| chest-supported-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| seated-cable-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| cuff-cable-lat-raise | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| seated-rear-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| single-cable-rear-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| chest-supported-rear-fly | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| high-inc-db-press | chest 1, triceps 0.5, front_delts 0.5 → chest 1, triceps 0.25, front_delts 0.5 | 8–12 | 5–8 | Recorded | — | — |
+| bottom-half-db-fly | Unchanged | 12–18 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| deficit-pendlay-row | Unchanged | 5–8 | 5–8 | Recorded | — | — |
+| low-to-high-face-pull | Unchanged | 12–20 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| leaning-cable-ohext | Unchanged | 10–15 | — | Recorded | Check partner | myo reps, drop set, rest pause |
+| ad-press-barbell | Unchanged | 8–12 | 6–10 | Recorded | — | — |
+| ad-press-smith | front_delts 1, triceps 0.25 → front_delts 1, triceps 0.5 | 8–12 | 6–10 | Recorded | — | drop set, rest pause |
+| bodyweight-floor-glute-bridge | Unchanged | 12–20 | — | Review | — | — |
+

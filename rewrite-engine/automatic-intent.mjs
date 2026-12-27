@@ -1859,7 +1859,7 @@ function planAutomaticCycleBodyRest(input,options={}){
 // A plan edit proves each step by building the same cycle again, often the very
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
-const BUILT=new Map(),BUILT_LIMIT=8;
+const BUILT=new Map(),BUILT_LIMIT=24;
 function planAutomaticCycleOnce(input,options={}){
     const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true]);
     let result=BUILT.get(key);

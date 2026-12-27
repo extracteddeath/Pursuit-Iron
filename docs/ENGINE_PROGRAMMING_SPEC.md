@@ -650,6 +650,107 @@ For equally important goals, offer an explicit two-block rotation only after pri
 - Test 50, 55, 60, 65, 70 and 75 minutes, extra setup on Lower, one-sided substitutions, no pairing, a four-set accessory maximum and the approved versus prohibited lateral-raise move. Recheck every planned week, including late additions and return from taper.
 - Record the same decision, direct gaps, timing, authorization and restoration behavior across creation, edits, Optimize, Refresh, Restart and renewal. Compare shared web and independent Kotlin results. This section supplies reproducible expected outcomes. It does not certify runtime enforcement.
 
+## 1F. Adaptive volume, progression and session time
+
+**Proposed shared behavior · 2026-12-26.** Make one auditable decision per exercise exposure and one per muscle at weekly review. A stronger bench can earn more weight while chest volume stays flat. A fatigued triceps slot can lose a set in the same week. Additional time is never evidence that additional sets will help.
+
+### Three distinct time choices
+
+At engine revision 69237e6 and web main d219f8e the web Builder presents five ranges and a custom cap. [Builder request](../rewrite-engine/builder-request.mjs) passes a numeric length to [normalization](../rewrite-engine/browser-builder-choices.mjs). Days receive a finite maximum. [Automatic intent](../rewrite-engine/automatic-intent.mjs) infers a preferred range floor from that maximum. This loses the distinction between a 90-minute hard cap and a 60–90 choice. True uncapped construction requires implementation.
+
+| Athlete choice | Stored intent | Construction and review |
+|---|---|---|
+| Time range | range, preferred minimum and hard maximum | Preserve 20–40, 40–60, 60–90, 90–120 and the current 120+ option with its 150-minute maximum disclosed. Prefer a good distribution in the range. A productive shorter session passes. |
+| Exact cap | cap, maximum only | 20–240 minutes in five-minute steps. No lower target. A 75-minute maximum allows a 48-minute session. |
+| No time limit | work_first, neither bound | Complete the recoverable work justified by goals, evidence and chosen method. Show estimated duration before approval. No time-based refusal, filler or forced pairing. |
+
+Use “No time limit” with the explanation “Plan the work I need and show me how long it should take.” Keep equal access to all three choices in creation, edit, review, Coach renewal and each supported day or block override. Resolve explicit day choice before block choice before plan default. Show inherited restrictions. A separate hard availability constraint remains binding until the athlete changes it. A shortened visit today does not change future intent.
+
+- Persist the mode with the draft, executable recipe, review fingerprint, backup and restore. A saved explicit range or exact flag wins. For a legacy numeric limit without reliable provenance preserve its ceiling and existing plan, label it as an existing limit and offer a choice on edit. Never infer unlimited from missing or corrupt data.
+- For a range, enforce the high endpoint in seconds on every day. Prefer the lower endpoint only among otherwise equivalent useful plans. Do not turn recovery days into normal sessions to reach it. Do not reinterpret the midpoint as a cap.
+- For work_first, remove time-derived visit budgets, range floors, compact-session fallbacks, underfill bonuses, cap-based split ranking and overrun penalties. Do not pass zero, infinity, 240 minutes or a large sentinel into finite arithmetic. Keep the duration estimator, normal rests, exercise and dose limits, fatigue checks, exact lift requirements, stock, protected roles and exclusions. Bound the search by eligible exercises, reviewed set ceilings and deterministic search budgets. Resource exhaustion returns unverified. An unsupported client must preserve the mode and refuse lossy regeneration.
+- Minimize unnecessary setup and redundancy after satisfying the work. Never assume the athlete wants maximum volume, automatically lengthen rest, add techniques or override no-pairing. Show the longest day, week total and which work drives duration. A reviewed estimate can exceed 240 minutes without a time error. Review excessive fatigue and quality independently.
+
+### What counts as evidence
+
+Read the current authoritative performed-set records and [rolling plan history](../rewrite-engine/continuous-history.mjs), including archived blocks and the latest valid corrections. [Coach block totals](../rewrite-engine/coach-view.mjs) are context only. Reconcile the final performed set against the prescription at issuance. Keep planned, issued, performed, missed, intentionally shortened and unknown distinct.
+
+| Evidence | Required treatment |
+|---|---|
+| Load and reps | Normalize units and per-side conventions. Match lift, variant, machine or station, assistance, range, method, set role and comparable effort. Compare the same number of work sets. Extra sets do not establish rep improvement. |
+| Effort and quality | Use reported RIR separately from prescribed or estimated RIR. Missing RIR stays unknown. At equal load, more reps at substantially lower reserve may reflect effort alone. Check technique, rest, order and assistance before crediting progress. |
+| Muscle work | Rebuild actual direct sets from exercise identity and primary regions using §1A. Keep fractional exposure and fatigue separately. Include eligible extra work and permanent or temporary swaps exactly once. Never count warmups, skipped sets or primers as growth work. |
+| Recovery | Use available local soreness or readiness reports, how the next comparable exposure went, repeated misses, technique changes and known disruptions. Missing reports are unknown. A single poor night or a generic readiness score cannot dictate every muscle's volume. |
+| Context | Separate planned taper, deload, return after interruption, illness, lack of time, equipment changes and logging gaps from ordinary training. Imported work with verified identity and units can inform a baseline. Incomplete imports cannot authorize precise progression. |
+
+For each region, inspect up to three recent comparable, completed ordinary weeks in the current training context. Use the median of sustainable actual direct sets as a starting reference, retaining the underlying weeks and any deviations from the approved plan. A week is sustainable only when the work was tolerated and subsequent observations support it. A just-completed high week remains provisional. Keep unsuccessful weeks in the fatigue and adherence review. Excluding them from the baseline must never erase a decline. Look across a block boundary for the last relevant growth weeks, never through a material layoff without recalibration.
+
+For each exercise compare the latest two matched exposures for immediate direction and three for a possible plateau. One reliable exposure can inform calibration. With no comparable history begin at the conservative end of §1A, maintain an approved existing plan and earn progression through observed work. No automatic set escalation on sparse evidence. A new machine can reset the load comparison while retaining verified muscle work. Expire stale evidence after a material change in readiness, equipment or training context and explain what changed.
+
+### Exercise decision at the next exposure
+
+Preserve [the selected progression method](../rewrite-engine/progression-selection.mjs), manual locks and named-method rules first. The following defaults apply to ordinary double progression. Use distinct heavy, secondary and back-off histories. Evaluate in order.
+
+| Observation | Next prescription |
+|---|---|
+| Pain, loss of control or unsafe execution | Stop the affected movement for review. Do not prescribe a harder set, forced retry or automatic diagnostic conclusion. |
+| Session cut short, station unavailable, missed log or conflicting data | Preserve the unresolved target. Record the cause. Do not infer failure or add catch-up volume. |
+| One miss, unusually low reserve or disrupted rest | Hold or make the immediate load adjustment needed for clean execution. Restore ordinary conditions and reassess. No automatic weekly volume cut. |
+| Repeated comparable misses isolated to one lift, other regional work stable | Review technique, load step, exercise order and equipment. Reduce one available load step or follow the method reset. Keep the region's work steady unless separate fatigue evidence supports a reduction. |
+| Clean sets within range at target effort | Add one total rep to a suitable set next time. Preserve load, set count, intended reserve and technique. Stop at the upper bound. |
+| Every work set at the top with intended reserve and consistent form | Take the smallest practical available increase and return toward the lower end. If the jump would miss the range, hold and offer a smaller increment or reviewed alternative. |
+| Apparently better numbers with worse effort or uncertain comparability | Hold and repeat under comparable conditions. Do not count a change in machine, extra assistance or a rep-out as a new baseline. |
+
+For example, at 25 kg, 3 × 8–12 with 2 RIR, 12/11/10 supports a target of 12/11/11. At 12/12/12 with reserve and a viable 26 kg step, issue 26 kg toward 8–10. At 12/12/12 with unexpected failure on the final rep, repeat without raising weight. If RIR is absent, use the selected method's objective completion rules where defined. Do not manufacture a reserve value.
+
+### Weekly decision per muscle
+
+Use the following as versioned starting policies for testing. They are not individual physiological thresholds. Review every week but separate a decision to hold from a failure to evaluate.
+
+| State | Evidence gate | Action |
+|---|---|---|
+| Productive | Clean reps, load or comparable execution improving and recovery acceptable | Keep direct sets level. Advance the appropriate exercise only. |
+| Under-delivered | Actual sets below plan due to schedule, adherence, substitutions or gym access | Fix the delivery problem first. Retain the planned target visibly. Do not add sets on top of uncompleted work. |
+| Below agreed floor | A feasible prescribed correction is needed and the athlete can tolerate it | Restore required work before optional increases. If tolerance is uncertain, propose a staged return or reviewed exception. Distinguish repair from earning extra volume. |
+| Possible plateau | Three matched exposures without meaningful progress and no recent set increase | Check effort, rest, load granularity, technique, exercise choice and adherence. A flat strength metric alone does not prove absent hypertrophy. |
+| Eligible for a trial increase | Growth role, plateau or explicit planned ramp, two comparable weeks delivered, positive recovery evidence, no repeated misses, room below the reviewed ceiling and no unresolved competing fatigue | Trial one additional weekly direct set on the best eligible exercise. Keep its load and rep target stable. Review the next two comparable exposures before another increase. |
+| Local recovery problem | Repeated deterioration across relevant exposures with corroborating local recovery concerns under comparable conditions | Remove one low-value optional set from the implicated region or reverse its recent increase. Prefer a change with little effect on other muscles. Schedule reassessment. |
+| Broad recovery problem | Decline across unrelated patterns with corroborating fatigue, independent of obvious schedule or equipment causes | Pause increases and review a lighter week under §1A or the named recovery method. Never automatically reset the entire cycle after one bad workout. |
+| Maintenance, peak or deliberate recovery | Phase-specific role governs the week | No growth ramp. Protect required practice, preserve the intended reduction and restore the reviewed role at the agreed boundary. |
+
+A planned ramp is conditional. Reaching week three alone earns nothing. If an increase produces worse performance or unresolved fatigue, undo that increase first and retain the last tolerated reference. After recovery, restore one step at a time. Do not bank missed sets or jump straight back to the highest historical volume. Never lower a protected floor silently. If recovery and a floor conflict, suspend the affected advancement, flag the shortfall and request a reviewed temporary target with an expiry. Safety takes precedence over filling a quota.
+
+### Resolve competing changes together
+
+1. Form one proposal from all regional decisions. Check cumulative changes against the approved baseline. An added compound set can affect multiple regions and a new load can increase secondary fatigue. Recalculate direct sets, secondary work, practice exposures, recovery windows and time from the resulting rows. Prefer an isolation change if the compound would overload another recovering area.
+2. Treat an ordinary exercise's load, reps, sets and intensity technique as separate levers. Change one upward at a time for a controlled trial. Do not couple another upward change to the same muscle during that trial without method-specific justification. Several regions can progress independently. If they compete for a day, apply §1E before approving any increases.
+3. Use available time as a feasibility constraint only. In §1E the 84-set example has ten direct biceps sets. Increasing Upper dumbbell curls from three to four makes Upper **61m 30s**. Increasing Pull cable curls from three to four instead makes Pull **56m 20s**, keeps Upper at **59m 25s** and leaves the longest day at **59m 35s**. Both variants deliver eleven direct biceps sets with all other direct totals unchanged. At a 60-minute cap only the latter clears time. Under 60–90 or No time limit both clear time. Check local concentration, grip fatigue and the following deadlift before choosing. With poor recovery neither increase is justified.
+4. If the trial cannot fit any eligible placement, hold the current productive dose and disclose the blocked increase. A mandatory deficit still requires review. Never cut calves, quads or another unrelated muscle to force the change. Offer verified alternatives with their exact impact.
+5. Rebuild affected future weeks only. Enforce plan permissions separately for volume, exercises and phase changes. Keep issued work, locks, named methods and accepted exceptions intact. Corrected logs, Undo, changed gym or time mode invalidate stale proposals. A repeated review of the same input must not add the set twice.
+
+### Worked review across muscles
+
+Assume the examples below have approved floors allowing the stated changes. Each row is a separate decision in one review. Numbers are synthetic.
+
+| Region | Recent observations | Decision and follow-up |
+|---|---|---|
+| Chest | 11 direct sets each week. Same bench load and 2 RIR, 10/9/8 then 10/10/8 | Hold 11, try another clean rep. Do not add a set just because chest is prioritized. |
+| Biceps | 10 direct sets completed twice. Three matched curl exposures at 10/10/9 with 2 RIR, rest and technique stable, recovered, no attainable load step yet | After checking the plateau, trial 11 if allowed. Reassess the first three sets independently of the new fourth set. |
+| Triceps | 10 → 11 sets followed by two poorer extension exposures and persistent local fatigue while pressing is stable | Return to 10. Recheck pressing overlap. Hold off on advancing shared presses if recovery would be compromised. |
+| Quads | Eight planned, five completed because the gym closed | Retain eight for the next feasible ordinary week. Do not prescribe eleven to catch up or treat five as the athlete's capacity. |
+| Calves | Six direct sets, all three sets of a calf exercise reach the top of the range at intended reserve | Hold six sets and try the smallest viable weight increase. |
+| Lats | New pulldown station, incomparable stack, no reported effort | Retain direct work, calibrate the station, withhold any inferred strength gain or loss. |
+
+### Required evidence and acceptance
+
+Every decision records the muscle and affected slots, plan and history revisions, comparable exposure IDs, excluded observations and reasons, actual versus planned sets, load/reps/effort evidence, recovery source or unknown, old and proposed targets, phase role, time mode, daily seconds before/after, conflicts, consent and next review trigger. Show a plain reason such as “Keep 10 biceps sets. You added two clean reps at the same weight, and your last session ran short.” Avoid invented fatigue percentages or estimated personal maximum recoverable volume.
+
+Test identical preferences with different histories. A progressing athlete holds sets, an eligible plateau can earn one and a deteriorating athlete receives a recovery review. Replay absent RIR, a late correction, duplicate import, rest change, machine swap, rep-out, novice calibration, interruption, plateau after a single missed visit, and a muscle under a method-specific lock. Confirm scratch rebuild and incremental replay agree. Run through two block transitions and renewal, including a decline after an increase, partial recovery and a successful restoration. Use actual emitted prescriptions and approvals on web, Android and independent Kotlin where supported.
+
+For time modes test 60–90 at 48, 60, 75, 90 and 90 minutes plus one second. Only the last exceeds its time ceiling. At a 75-minute cap, 75 minutes plus one second fails. A 151-minute estimate fails the current 120+ range and may pass a 155-minute cap. A 241-minute estimate exceeds every current custom cap. No time limit must return no time rejection for either long estimate, while retaining independent quality review. Check that toggling to work_first cannot add sets without performance justification and that returning to a cap re-evaluates the whole week before saving.
+
+**Evidence boundary.** [Plotkin et al.](https://pubmed.ncbi.nlm.nih.gov/36199287/) compared progression by reps and load. [Hickmott et al.](https://pubmed.ncbi.nlm.nih.gov/35038063/) reviewed load and volume autoregulation. These inform the choice of levers. The history windows, one-set trials, conflict ordering and time semantics here are product policies requiring prospective testing. This section does not certify a live adaptive controller or an uncapped application mode.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

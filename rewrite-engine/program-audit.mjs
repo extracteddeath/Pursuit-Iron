@@ -25,6 +25,7 @@ const FOCUS=new Set(['high','specialization','primary']);
 const APPROACH=Object.freeze({minimalist:.75,balanced:1,high_volume:1.2});
 const PRIORITY=Object.freeze({maintenance:.65,normal:1,high:1.2,specialization:1.35,primary:1.45});
 // Muscles every program trains, with or without focus.
+const OPTIONAL_MUSCLES=Object.freeze(['traps','forearms','adductors','abductors','neck','lower_back']);
 export const MAJOR=Object.freeze(['chest','back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves']);
 // Trained directly whenever there is time; never only through compounds.
 const DIRECT_REQUIRED=Object.freeze(['biceps','triceps','side_delts','rear_delts','calves']);
@@ -50,7 +51,7 @@ const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
 import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
-import {regionalCredit} from './catalog-contract.mjs';
+import {regionalCredit,catalogExerciseEligible} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
 // engine's common share of its minimum.
@@ -95,6 +96,10 @@ export function muscleRange(prefs,phase,muscle){
     // Lats and upper back take back's priority unless set on their own.
     const pri=prefs.musclePriorities?.[muscle]??(['lats','upper_back'].includes(muscle)?prefs.musclePriorities?.back??'normal':MAJOR.includes(muscle)?'normal':null);
     if(!pri)return null;
+    // Traps, forearms, adductors, abductors, neck and lower back at Maintain
+    // are left as the engine leaves them: no weekly floor of their own (Dec 27
+    // sweep: setting one to Maintain flagged every week as below minimum).
+    if(pri==='maintenance'&&OPTIONAL_MUSCLES.includes(muscle))return null;
     const m=PRIORITY[pri]??1;
     // Lats and upper back each carry part of back's range.
     // (a row also trains the lats, a pulldown the upper back: their parts
@@ -122,6 +127,11 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
     const byId=new Map(catalog.map(e=>[e.id,e]));
     const dayLimits=new Map((limits??weeks[0]?.constructionLimits?.days??[]).map(d=>[d.dayId,d]));
     let lastBuilding=null;
+    // A pattern the plan's gym has no lift for (a vertical pull with only
+    // dumbbells and a bench) is not a missing pattern (Dec 27 sweep).
+    const gear=Array.isArray(prefs.equipment)?new Set(prefs.equipment):null,excluded=new Set(prefs.excludedExerciseIds??[]),inGym=new Map();
+    const patternInGym=need=>{if(!gear)return true;if(!inGym.has(need))inGym.set(need,catalog.some(x=>PATTERN_TEST[need](x)&&
+        catalogExerciseEligible(x,gear,prefs.allowBodyweight!==false,excluded)));return inGym.get(need);};
     const summary=weeks.map((w,wi)=>{
         const week=wi+1,dose=weekDose(w,catalog),days=[];
         for(const s of w.sessions??[]){
@@ -145,7 +155,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             const fullDays=(w.sessions??[]).filter(x=>x.intent==='full').length;
             const needs=s.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERNS[s.intent]??[];
             if(BUILDING.has(w.phase))for(const need of needs){
-                if(!s.exercises.some(e=>{const x=byId.get(e.exerciseId);return x&&PATTERN_TEST[need](x);}))
+                if(!s.exercises.some(e=>{const x=byId.get(e.exerciseId);return x&&PATTERN_TEST[need](x);})&&patternInGym(need))
                     v('DAY_MISSING_PATTERN',{week,dayId:s.dayId,intent:s.intent,pattern:need});
             }
             // D3 sets for one muscle in one session

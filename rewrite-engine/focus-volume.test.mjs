@@ -30,3 +30,12 @@ test('a back focus at 60 minutes builds under the Builder rules and gives more b
     assert.ok(f.weeks[0].total>=none.weeks[0].total-4,'a whole plan, not the older generator: '+f.weeks[0].total+' vs '+none.weeks[0].total);
     assert.ok(f.weeks[0].muscles.back.sets>=none.weeks[0].muscles.back.sets,f.weeks[0].muscles.back.sets+' vs '+none.weeks[0].muscles.back.sets);
 });
+
+// Haiden, Dec 24: the athlete sees Upper back, Lower back and Lats, never "Back".
+test('a Refresh review never lists a Back line',async()=>{
+    const {doseReductionRows}=await import('./dose-reductions.mjs');
+    const both=doseReductionRows([{muscle:'back',week:4,before:13,after:11},{muscle:'lats',week:4,before:6,after:4}]);
+    assert.deepEqual(both.map(r=>r.label),['Lats']);
+    const alone=doseReductionRows([{muscle:'back',week:2,before:13,after:12}]);
+    assert.deepEqual(alone.map(r=>r.text),['Lats and upper back: 1 set fewer in week 2']);
+});

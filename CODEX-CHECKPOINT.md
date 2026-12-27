@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Duration alternatives and two-block review
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#reviewing-a-second-block-and-alternative-session-lengths). reviewPriorityOptions holds the original reference fixed. 63/63 focused tests passed, including simulated rotation, stale revision, protected priority lift and retaining a shorter tradeoff while finding a lossless option. Synthetic 75-minute ULPPL refused both nominated rotations. 80 minutes gave a tradeoff, 85 preserved direct sets, saved and reopened. Several rebuilds are expensive. Run on demand. UI, independent Kotlin acceptance, live transition review and prior CI failures remain open. Check this commit's push runs separately.
+
 ## Regional focus and protected priorities · 3a70ea42
 
 [§1L](docs/ENGINE_PROGRAMMING_SPEC.md#regional-preferences-and-adding-priorities) covers reviewPriorityChange. Pass the prior draft, surface losses, and require review before saving a proposal. 61/61 focused local tests passed. The 75-minute five-priority attempt stopped at 9/10 forearm sets on the final retry. The 90-minute example gained five trap sets in week four without direct losses. Repeated construction may be slow. Measure latency before interactive use. UI adoption, independent Kotlin, full long-cycle acceptance and prior integration failures remain open. [Eight push checks](https://github.com/extracteddeath/Pursuit-Iron/commit/3a70ea42f7ad3a57c12e0e3c9d012b110370f178/checks) queued or running at sampling.

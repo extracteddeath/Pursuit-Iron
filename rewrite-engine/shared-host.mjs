@@ -1,4 +1,4 @@
-import {prioritize} from './regional-allocation.mjs';
+import {prioritize,priorityOptions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
 // scripts/build-shared-engine.mjs) in an on-device JavaScript engine, so
@@ -25,7 +25,7 @@ import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-l
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
-import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
+import {effectiveBuilderLifts,builderMusclePriorities,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {rankReviewedSwaps} from './substitution-purpose.mjs';
@@ -1655,6 +1655,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        reviewPriorityOptions:request=>{
+            if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
+            // Time-dependent default main lifts belong to the original draft.
+            const lifts=effectiveBuilderLifts(request.draft),locked=builderMusclePriorities({},lifts);
+            if(Array.isArray(request.rotate)&&request.rotate.some(m=>Object.hasOwn(locked,m)))
+                return {status:'priority_review_required',reason:'PRIORITY_LIFT_PROTECTED'};
+            return priorityOptions({...request,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft);
         },
         reviewPriorityChange:request=>prioritize(request,reviewDraft),
         compareDraftCredits:async({before,after}={})=>{

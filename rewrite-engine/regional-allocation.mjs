@@ -33,7 +33,7 @@ export function matches(id,m,k){
 }
 export const bonus=(x,id)=>x&&Object.entries(x.focus).some(([m,k])=>matches(id,m,k))?50:0;
 const count=(w,m,k)=>w.lifts.reduce((n,e)=>n+(matches(e.exerciseId,m,k)?e.sets:0),0);
-export async function prioritize({draft,add=[],focus={},minimum={}}={},review){
+export async function prioritize({draft,add=[],focus={},minimum={}}={},review,trial={}){
  const refuse=(reason,detail={})=>({status:'priority_review_required',reason,...detail});
  if(!draft?.state||!Array.isArray(add)||add.some(m=>!known(m))||!validMin(minimum)||!validAllocation({focus,floors:[{}]}))
     return refuse('INVALID_PRIORITY_REQUEST');
@@ -44,6 +44,12 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review){
  const mus={...draft.state.mus,...Object.fromEntries(add.map(m=>[m,1]))};
  const priorities=new Set([...Object.keys(mus).filter(m=>mus[m]===1),...(original.preferences?.focus??[])]);
  if(Object.keys(focus).some(m=>!priorities.has(m)))return refuse('SELECT_PRIORITY_FIRST');
+ if(trial.rotate){
+    for(const m of trial.rotate){
+        delete mus[m];
+        priorities.delete(m);
+    }
+ }
  const attempts=[];
  const added=add.some(m=>draft.state.mus?.[m]!==1);
  for(const mode of (added?['all','priority','surplus']:['preference','all'])){
@@ -61,7 +67,7 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review){
     const enforce=floors.map((row,i)=>mode==='preference'||mode==='priority'?
         {...draft.adv?.allocation?.floors?.[i],...Object.fromEntries(Object.entries(row).filter(([m])=>
             Object.hasOwn(minimum,m)||mode==='priority'&&priorities.has(m)))}:row);
-    const proposal={...draft,state:{...draft.state,mus},adv:{...draft.adv,allocation:{focus:{...draft.adv?.allocation?.focus,...focus},floors:enforce}}};
+    const proposal={...draft,state:{...draft.state,mus,...(trial.minutes?{len:trial.minutes}:{})},adv:{...draft.adv,allocation:{focus:{...draft.adv?.allocation?.focus,...focus},floors:enforce}}};
     const r=await review(proposal);
     if(r?.status!=='operation_review'){attempts.push({mode,protectAll,reason:r?.reason,message:r?.message});continue;}
     if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return refuse('WORKSPACE_CHANGED');
@@ -85,9 +91,61 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review){
         deficits.push({m,reason:'NO_DIRECT_GAIN'});
     if(!deficits.length){
         const losses=comparison.weeks.flatMap(w=>w.changes.filter(c=>c.delta<0).map(c=>({week:w.weekNumber,...c})));
-        return {status:'priority_proposal',draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
+        return {status:'priority_proposal',...(trial.report?{timing:measure(plan,proposal.state)}:{}),draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
     }
     attempts.push({mode,protectAll,deficits});
  }
  return refuse('NO_VERIFIED_FIT',{attempts,minutes:draft.state.len,add,minimum,focus});
+}
+
+// Compare every counterfactual to the same original plan. Rebuilding the
+// reference at a longer cap would move the athlete's protected targets.
+function measure(plan,state){
+ const weeks=[];
+ for(const w of plan.weeks){
+    const days=w.audit?.days;
+    if(w.audit?.status!=='pass'||!Array.isArray(days)||days.length!==state.days||
+       new Set(days.map(d=>d.dayId)).size!==days.length||
+       days.some(d=>!Number.isSafeInteger(d.seconds)||d.seconds<=0||d.seconds>state.len*60||
+          !w.sessions.some(s=>s.dayId===d.dayId)))return null;
+    weeks.push(days.map(({dayId,seconds})=>({dayId,seconds})));
+ }
+ return {weeks,maximumSeconds:Math.max(...weeks.flat().map(d=>d.seconds))};
+}
+export async function priorityOptions(request,review){
+ const {draft,add,minutes=[],rotate=[],focus={},minimum={}}=request??{};
+ const cap=draft?.state?.len;
+ const fail=reason=>({status:'priority_review_required',reason});
+ if(!Number.isSafeInteger(cap)||!Array.isArray(add)||!add.length||add.some(m=>!known(m)||draft.state.mus?.[m]===1)||
+    new Set(add).size!==add.length||!Array.isArray(minutes)||minutes.length>4||
+    minutes.some(n=>!Number.isSafeInteger(n)||n<=cap||n>240||n%5)||
+    !Array.isArray(rotate)||new Set(rotate).size!==rotate.length||!record(focus)||!validMin(minimum)||
+    rotate.some(m=>!known(m)||draft.state.mus?.[m]!==1||Object.hasOwn(focus,m)||
+      draft.adv?.allocation?.focus?.[m]||m==='traps'&&draft.adv?.trapEmphasis))return fail('INVALID_PRIORITY_OPTIONS');
+ const base=await review(draft);
+ if(base?.status!=='operation_review')return base;
+ const original=base.proposal.plan,first=measure(original,draft.state);
+ if(!first)return fail('UNVERIFIED_ORIGINAL_TIMING');
+ const tryPlan=async trial=>prioritize({draft,add,focus,minimum},d=>d===draft?base:review(d),{...trial,report:true});
+ const current=await tryPlan({});
+ const verified=x=>x.status==='priority_proposal'&&x.timing;
+ const blocked=x=>x.reason==='NO_VERIFIED_FIT';
+ if(!verified(current)&&!blocked(current))return current.status==='priority_proposal'?fail('UNVERIFIED_TIMING'):current;
+ const result={status:'priority_options',originalMinutes:cap,current,alternatives:[],rotation:null};
+ if(verified(current))return result;
+ if(rotate.length){
+    const next=await tryPlan({rotate});
+    if(!verified(next)&&!blocked(next))return fail(next.reason??'UNVERIFIED_TIMING');
+    result.rotation=verified(next)?{status:'rotation_preview',rotate,add,
+        blocks:[{draft,timing:first},{draft:next.draft,timing:next.timing}],
+        comparison:next.comparison,losses:next.losses,actions:next.actions,
+        recheckBeforeTransition:true}:next;
+ }
+ for(const n of [...new Set(minutes)].sort((a,b)=>a-b)){
+    const next=await tryPlan({minutes:n});
+    if(!verified(next)&&!blocked(next))return fail(next.reason??'UNVERIFIED_TIMING');
+    result.alternatives.push({...next,minutes:n});
+    if(verified(next)&&next.protectAll)break;
+ }
+ return result;
 }

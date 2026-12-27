@@ -152,3 +152,57 @@ test('regional review is read-only and its returned draft replays after save',as
         assert.equal(w.lifts.reduce((n,e)=>n+(matches(e.exerciseId,'biceps','neutral')?e.sets:0),0),proposal.result.actions[i].to);
     for(const w of (await call('planWeeks')).result.weeks)assert.ok(w.days.every(d=>d.minutes<=75));
 });
+
+import {priorityOptions} from './regional-allocation.mjs';
+test('duration alternatives retain the original comparison and only rotate named priorities',async()=>{
+    const draft={state:{mus:{biceps:1,chest:1},days:1,len:60}};
+    const request={draft,add:['traps'],rotate:['biceps'],minutes:[75,65,70,70]};
+    const seen=[];
+    const review=async d=>{
+        const {mus,len}=d.state;
+        seen.push(len);
+        const rows=[['db_curl',mus.traps&&len<70?8:10],['db-bench',10],['machine-shrug',mus.traps?3:0]];
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{weeks:[{
+            phase:'hypertrophy_accumulation',weekInBlock:1,
+            audit:{status:'pass',days:[{dayId:'d1',seconds:len*60}],ledgers:[{id:'direct.biceps',min:7000}]},
+            sessions:[{dayId:'d1',exercises:rows.filter(x=>x[1]).map(([exerciseId,sets])=>({slotId:exerciseId,exerciseId,sets}))}]
+        }]}}};
+    };
+    const result=await priorityOptions(request,review);
+    assert.equal(result.current.reason,'NO_VERIFIED_FIT');
+    assert.deepEqual(result.alternatives.map(x=>x.minutes),[65,70]);
+    assert.equal(result.alternatives[1].timing.maximumSeconds,4200);
+    assert.equal(result.rotation.blocks[1].draft.state.mus.biceps,undefined);
+    assert.equal(result.rotation.losses[0].delta,-2);
+    assert.equal(result.rotation.blocks[0].draft.state.mus.biceps,1);
+    assert.equal(draft.state.len,60);
+    assert.equal(seen.includes(75),false);
+    assert.equal((await priorityOptions({...request,minutes:[61]},review)).reason,'INVALID_PRIORITY_OPTIONS');
+    assert.equal((await priorityOptions({...request,minimum:{biceps:10}},review)).rotation.reason,'NO_VERIFIED_FIT');
+    const stale=await priorityOptions(request,async d=>{
+        const x=await review(d);
+        if(d.state.len===65)x.screen.workspaceRevision++;
+        return x;
+    });
+    assert.equal(stale.reason,'WORKSPACE_CHANGED');
+    assert.equal(stale.rotation,undefined);
+});
+
+test('a shorter tradeoff stays visible while the search continues to a lossless option',async()=>{
+    const draft={state:{mus:{chest:1},days:1,len:60}};
+    const r=await priorityOptions({draft,add:['traps'],minutes:[65,70,75]},async d=>{
+        const {mus,len}=d.state;
+        const rows=[['db_curl',mus.traps&&len<70?8:10],['db-bench',10],['machine-shrug',mus.traps&&len>60?3:0]];
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{weeks:[{
+            phase:'hypertrophy_accumulation',weekInBlock:1,
+            audit:{status:'pass',days:[{dayId:'d1',seconds:len*60}],ledgers:[{id:'direct.biceps',min:7000}]},
+            sessions:[{dayId:'d1',exercises:rows.filter(x=>x[1]).map(([exerciseId,sets])=>({slotId:exerciseId,exerciseId,sets}))}]
+        }]}}};
+    });
+    assert.deepEqual(r.alternatives.map(x=>[x.minutes,x.protectAll]),[[65,false],[70,true]]);
+    let id=0;const host=await createSharedEngine({today:'2026-12-27',newId:()=>'options-'+(++id)});
+    const response=JSON.parse(await host.call('reviewPriorityOptions',JSON.stringify({
+        draft:{...draft,lifts:{bench:{on:true,imp:'priority'}}},rotate:['chest'],add:['traps']})));
+    assert.equal(response.saved,undefined);
+    assert.equal(response.result.reason,'PRIORITY_LIFT_PROTECTED');
+});

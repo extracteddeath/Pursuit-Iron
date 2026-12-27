@@ -1121,6 +1121,25 @@ Read [the movement list](../rewrite-engine/regional-allocation.mjs) for all 60 o
 3. As a provisional product rule, other muscles retain at least 80 percent of each week's direct work rounded up. This is a limit on proposed tradeoffs, not a biological minimum. Present every loss and the complete comparison for approval. A regional request also requires at least one matching set and no weekly decline in that action. The method does not guarantee preservation of every unrequested movement pattern or exercise identity.
 4. Only a `priority_proposal` returns a candidate draft. Show the differences before sending that exact draft through ordinary reviewed creation. On `NO_VERIFIED_FIT`, retain the original, show each failed attempt and any measured deficits. Offer to retry with a longer permitted session, additional training day or fewer concurrent priorities. Ask before changing constraints. A bounded search failure does not prove impossibility. Never silently change the cap, enable supersets or use secondary credit to fill a direct deficit.
 
+### Reviewing a second block and alternative session lengths
+
+Call `reviewPriorityOptions` with the **original** Builder draft, a nonempty list of new priorities in `add`, optional `focus` and `minimum`, and two optional lists. For example, to explore adding traps after a four-week block with four priorities:
+
+```js
+await call('reviewPriorityOptions', {
+    draft, add: ['traps'], rotate: ['forearms'], minutes: [80, 85, 90]
+})
+```
+
+- Start from the unchanged plan at its chosen limit. Freeze the default main lifts at this duration. Compare every trial to this one reference, including the original weekly direct sets. Do not regenerate a more demanding reference at each longer duration.
+- First test the full request at the current cap. If it passes, return it for review. If it fails with measured shortfalls or no verified fit, assess any nominated rotation at that same cap. A rotation preview shows the original block followed by a separately constructed block. Only the named priorities can return to ordinary status. Keep the earlier direct floors and the 80 percent retention safeguard. Preserve explicit minimums, regional choices and main-lift priorities. Decline a rotation that conflicts with those selections.
+- A rotation is a two-block preview, never automatic activation. Surface every change, including reductions outside the nominated muscles. Before transition, recheck completed volume, effort, recovery, movement tolerance, current equipment and available time. Review loads against the exact exercise history. Do not carry a planned performance forward as a logged result. These lifetime and recovery checks are still the responsibility of the transition flow.
+- Consider at most four supplied longer limits on the five-minute grid, through 240 minutes. Sort and deduplicate. Retain shorter options with disclosed losses. Stop after the first verified option preserving every weekly direct count. A shorter option with losses may still be preferable to the athlete. Show failed limits and individual shortfalls. No selection is applied automatically.
+- Check every scheduled day against its own cap using whole estimated seconds. Require a passing audit and one measurement per day. Report the busiest session and all day estimates. A duration bucket can supply candidate limits inside the bucket. This method does not choose the midpoint, change a hard cap or implement unlimited time.
+- A changed workspace invalidates the comparison. Separate the saved program from preview data. Run this bounded search on demand because it may involve several full rebuilds. Unverified alternatives never supply a replacement draft.
+
+In the synthetic five-day example, the four-priority 75-minute draft was the fixed reference. Neither a forearm rotation nor a biceps rotation met the safeguards at 75 minutes. At 80 minutes the longest estimate was 78:50, with losses including two quad sets in week four. At 85 minutes the longest estimate was 84:25 and there were no direct losses. Both options added five trap sets each week. Search stopped before 90 minutes. Saving and reopening the 85-minute example preserved all four trap counts and all 20 sessions were within the limit. This measures predicted duration, not observed workout time.
+
 ### Acceptance and limits
 
 - Test draft, choices, plan and cold replay with [credit-host.test.mjs](../rewrite-engine/credit-host.test.mjs). Test missing baselines, unmatched weeks, above-floor losses, technique accounting and action changes with [muscle-credit-review.test.mjs](../rewrite-engine/muscle-credit-review.test.mjs).

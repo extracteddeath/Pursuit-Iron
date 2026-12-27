@@ -71,9 +71,13 @@ def holding():
 def settings_row(tag):
     tap(TABS['you'])
     need(tap('#you_settings_icon_button', settle=3), 'no Settings')
-    for _ in range(6):  # the rows for data are at the end
-        shell('input', 'swipe', '540', '1800', '540', '500', '150'); time.sleep(1)
-    need(find(tag, wait=5), f'no {tag} in Settings')
+    # The rows for data are near the end: up fast, then slowly to a place well on the screen.
+    for i in range(25):
+        at = find(tag, wait=0)
+        if at and at[1] < 1900:
+            return
+        shell('input', 'swipe', '540', '1700', '540', *(['900', '700'] if at or i > 8 else ['500', '200'])); time.sleep(1.5)
+    raise Stop(f'no {tag} in Settings')
 
 
 def pick(name):
@@ -222,4 +226,6 @@ with tempfile.NamedTemporaryFile('w', suffix='.csv') as f:
 scan()
 for step in [from_before, new_file, next_file, own_backup, tabs]:
     part(step)
+    if problems:
+        break  # each part stands on the one before
 finish()

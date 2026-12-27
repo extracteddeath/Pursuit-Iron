@@ -1,3 +1,4 @@
+import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
@@ -312,7 +313,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const LEG_INTENTS=['lower','legs','full','limbs','glute','squat_focus','deadlift_focus','strength_full'];
     const singleLegDay=days.filter(d=>LEG_INTENTS.includes(d.intent)).length<2;
     const FOREARM_ISOLATION=['wrist_flexion','wrist_extension'];
+    // The source catalog still groups spinal rolling with leg curls and
+    // scapular protraction with trunk work. Keep explicit choices accessible.
     const coachedPick=(ex,day)=>!coached||phasePersonal.has(JSON.stringify([day.id,ex.id]))||!(
+        (['jefferson-curl','cable-serratus','serratus-pushup'].includes(ex.id)&&
+            !personalByBase.has(ex.id)&&!pairedMembers.has(JSON.stringify([day.id,ex.id]))&&
+            !(Array.isArray(phase.exerciseIntents)&&phase.exerciseIntents.some(q=>q?.action==='include'&&q.exerciseId===ex.id&&
+                q.dayIntent===day.intent&&days.filter(d=>d.intent===day.intent)[q.occurrence-1]===day)))||
         ['dorsiflexion','wrist_deviation','grip'].includes(ex.movementFamily)||
         !frontRaiseFallback&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&ex.muscles.front_delts?.credit===1);
     // Builder sessions past an hour have room for a second compound of a
@@ -533,7 +540,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:quality(ex),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -767,7 +774,7 @@ export function verticalPullBound(input,catalog=input.catalog){
     // the hamstring and lat doses, not a separate weekly floor.
     const lean=input.coverageSharePermille!==undefined&&input.coverageSharePermille<=300;
     return Object.entries(PATTERN_DAYS).filter(([family,intents])=>!(lean&&['vertical_pull','knee_flexion'].includes(family))&&input.days.some(d=>intents.includes(d.intent))&&
-        catalog.some(e=>(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
+        catalog.some(e=>e.id!=='jefferson-curl'&&(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
         .map(([family])=>({id:'pattern.'+family,min:2000,preferred:2000,max:600000,weight:1}));
 }
 // Lower bound of the Builder session range whose top is maximumSeconds.
@@ -1015,6 +1022,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // (Schoenfeld et al. 2016): a priority in the allocator, not a bound.
             ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
                 {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
+            ...(input.allocation?{protectedDirect:input.allocation.floors}:{}),
             visits:options.visits,doseCurve:phaseCurve,
             // Builder training blocks hold each muscle at the block's full
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the
@@ -1734,7 +1742,52 @@ function visitConflict(r){
         for(const v of Object.values(x)){const f=walk(v);if(f)return f;}return null;};
     return walk(r);
 }
+// Only ordinary elevation variants have an unambiguous direction here.
+// Incline, face and explosive shrugs remain eligible but get no bonus.
+const elevation=new Set(['bb-shrug','db-shrug','cable-shrug','smith-shrug','machine-shrug','behind-shrug','trap-bar-shrug']);
+const shrugKind=id=>id==='kelso-shrug'?'retraction':elevation.has(id)?'elevation':null;
+export function reviewTrapAllocation(reference,candidate,emphasis){
+    const reject=reason=>({accepted:false,reason});
+    if(!['elevation','retraction'].includes(emphasis)||reference?.status!=='cycle_constructed_for_review'||
+        candidate?.status!=='cycle_constructed_for_review')return reject('UNRESOLVED');
+    const old=reference.proposal.weeks,next=candidate.proposal.weeks;
+    if(old.length!==next.length)return reject('WEEKS_CHANGED');
+    let gain=0;
+    for(const [i,w] of old.entries()){
+        const v=next[i];
+        if(v.phase!==w.phase||v.blockId!==w.blockId||v.audit?.status!=='pass'||w.audit?.status!=='pass'||
+            w.sessions.length!==v.sessions.length)return reject('AUDIT_OR_PHASE_CHANGED');
+        let delta=0,total=0;
+        for(const [j,s] of w.sessions.entries()){
+            const day=v.sessions[j];
+            if(s.dayId!==day.dayId||s.exercises.length!==day.exercises.length)return reject('SCHEDULE_CHANGED');
+            const rows=new Map(day.exercises.map(e=>[e.slotId,e]));
+            for(const e of s.exercises){
+                const row=rows.get(e.slotId);
+                if(!row||row.exerciseId!==e.exerciseId)return reject('ROSTER_CHANGED');
+                const diff=row.sets-e.sets,kind=shrugKind(e.exerciseId);
+                if(!kind&&diff)return reject('OTHER_WORK_CHANGED');
+                total+=diff;
+                if(kind===emphasis)delta+=diff;
+            }
+        }
+        if(total!==0||delta<0)return reject('WEEKLY_DOSE_CHANGED');
+        gain+=delta;
+    }
+    return gain>0?{accepted:true,gain}:reject('NO_GAIN');
+}
 export function planAutomaticCycle(input,options={}){
+    if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
+    const {trapEmphasis,...base}=input;
+    if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');
+    const reference=planWithSessionFallbacks(base,options);
+    if(reference.status!=='cycle_constructed_for_review')return reference;
+    const candidate=planWithSessionFallbacks(input,options);
+    const review=reviewTrapAllocation(reference,candidate,trapEmphasis);
+    const selected=review.accepted?candidate:reference;
+    return {...selected,assumptions:{...selected.assumptions,trapAllocation:{emphasis:trapEmphasis,...review}}};
+}
+function planWithSessionFallbacks(input,options={}){
     // Short days (Haiden, Dec 27 2026: "Yes" to "when a day can't fit both
     // the main lift and the method's second lift, build the plan without the
     // second lift and say so"). A required visit that does not fit, or one
@@ -1772,7 +1825,7 @@ function planSessionCycle(input,options={}){
     const replay=REPLAY_FIELDS.some(k=>Array.isArray(input[k])&&input[k].length);
     const fresh={...input};for(const k of REPLAY_FIELDS)delete fresh[k];
     const built=r=>r?.status==='cycle_constructed_for_review';
-    const own=planAutomaticCycleLength(fresh,options),shorter=planAutomaticCycle(lower(fresh),options);
+    const own=planAutomaticCycleLength(fresh,options),shorter=planWithSessionFallbacks(lower(fresh),options);
     const sets=r=>r.proposal.weeks.map(w=>w.audit.workingSets);
     // Measured against this length's targets: a shorter session can lower
     // them (the coverage share), so its own ledgers are not comparable.
@@ -1789,7 +1842,7 @@ function planSessionCycle(input,options={}){
     const take=built(shorter)&&!shorter.assumptions?.droppedSecondLifts?.length&&(!built(own)||shape(own)===shape(shorter)&&
         (total(own)<total(shorter)||under(shorter,own)<under(own)));
     if(!take)return replay?planAutomaticCycleLength(input,options):own;
-    const kept=replay?planAutomaticCycle(lower(input),options):shorter;
+    const kept=replay?planWithSessionFallbacks(lower(input),options):shorter;
     // The plan holds this session's limits: it fits them, and renewals
     // check the recorded limits against the recipe.
     const asked=new Map(input.days.map(d=>[d.id,d.maximumSeconds]));

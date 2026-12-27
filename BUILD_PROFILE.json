@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1170-r3b460e081a5340b0",
-  "uiMilestone": "Build 1170 · Workouts stop at target; short days drop a second lift and say so"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1171-rece3a546bad2182b",
+  "uiMilestone": "Build 1171 · Your own barbell lift can pass the barbell limit, with a warning"
 }

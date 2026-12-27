@@ -600,7 +600,11 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     // Reserve authored lifts/retained visits before optional work.
     for(const o of options)if(o.requiredSets){
         const a=trial(o,o.requiredSets);
-        if(!a)return unresolved('REQUIRED_VISIT_CONFLICT',evidence());
+        // Which visit did not fit, and the required ones already on its day:
+        // the Builder may then build the week without a method's second lift.
+        if(!a)return unresolved('REQUIRED_VISIT_CONFLICT',{...evidence(),conflict:{optionId:o.id,dayId:o.dayId,
+            time:dayState.get(o.dayId).seconds+cost(o,counts.get(o.id)+o.requiredSets)-cost(o,counts.get(o.id))>dayState.get(o.dayId).maximumSeconds,
+            placed:options.filter(x=>x.requiredSets&&x.dayId===o.dayId&&counts.get(x.id)>0).map(x=>x.id)}});
         award(a);
     }
     // Lexicographic target deficit improvement, then useful dose per

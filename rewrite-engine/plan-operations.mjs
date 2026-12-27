@@ -5883,6 +5883,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const share=result?.assumptions?.coverageSharePermille;
         if(Number.isInteger(share)&&request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined)
             request={...request,construction:{...request.construction,input:{...request.construction.input,coverageSharePermille:share}}};
+        // The same for a method's second lift a short session gave up.
+        const dropped=result?.assumptions?.droppedSecondLifts;
+        if(Array.isArray(dropped)&&dropped.length&&request.construction?.kind==='automatic'&&request.construction.input?.droppedSecondLifts===undefined)
+            request={...request,construction:{...request.construction,input:{...request.construction.input,droppedSecondLifts:[...dropped]}}};
         if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
             // A new recipe must describe the entire original block.
             // A partial swap must not claim the original block-wide
@@ -5912,6 +5916,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
                 ...(Number.isInteger(result.assumptions?.coverageSharePermille)?{coverageSharePermille:result.assumptions.coverageSharePermille}:{}),
+                ...(result.assumptions?.droppedSecondLifts?.length?{droppedSecondLifts:[...result.assumptions.droppedSecondLifts]}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
                 ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}

@@ -72,7 +72,7 @@ function groupRow(key,muscles){
 
 // plan: a reviewed plan (weeks with sessions and audits); catalog: EXERCISES.
 // week: index of the week whose muscles to show; byHead: the delts instead of Shoulders.
-export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null}={}){
+export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null,dropped=null}={}){
     const audit=auditProgram(plan,catalog,{constrained});
     const weeks=audit.weeks.map((w,i)=>({index:i,week:w.week,phase:w.phase,phaseLabel:PHASE[w.phase]??w.phase,total:w.total,
         taper:w.phase==='peak',deload:w.phase==='recovery',blockStart:i===0||audit.weeks[i-1].blockId!==w.blockId,limited:w.limited??null}));
@@ -96,5 +96,14 @@ export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null}=
         days:(w?.days??[]).map(d=>({day:Number(String(d.dayId).slice(1)),dayId:d.dayId,label:INTENT[d.intent]??d.intent,sets:d.sets,minutes:d.minutes,
             lifts:d.lifts.map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,reps:l.reps,rir:l.rir,main:/_strength$/.test(l.role??'')}))})),
         muscles:rows,scale:top,
-        notes:audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))};
+        notes:[...droppedNotes(dropped,catalog,plan),...audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))]};
+}
+// A method's second lift a session too short for both gave up (Haiden, Dec
+// 27 2026: build the plan without it and say so).
+function droppedNotes(dropped,catalog,plan){
+    if(!Array.isArray(dropped)||!dropped.length)return [];
+    const names=new Map(catalog.map(e=>[e.id,e.name??e.id])),intents=new Map((plan?.weeks?.[0]?.sessions??[]).map(s=>[s.dayId,s.intent]));
+    return dropped.map(slot=>{const [dayId,exerciseId]=String(slot).split(':'),n=Number(String(dayId).slice(1));
+        const day='Day '+n+(INTENT[intents.get(dayId)]?' ('+INTENT[intents.get(dayId)]+')':'');
+        return {rule:'SECOND_LIFT_DROPPED',week:null,text:day+': no '+(names.get(exerciseId)??exerciseId)+'. The session is too short for it and the main lift, so the plan leaves it out.'};});
 }

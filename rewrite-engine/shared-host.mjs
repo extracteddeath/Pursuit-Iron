@@ -672,7 +672,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // time cap) and the same words when it can't. Not yet saved.
     const reviewOf=(r,week,byHead)=>{if(r?.status!=='operation_review')return r;
         const share=r.proposal.transition?.coverageSharePermille;
-        return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});};
+        return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
+            dropped:r.proposal.transition?.droppedSecondLifts??null});};
     const reviewDraft=async draft=>{
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;

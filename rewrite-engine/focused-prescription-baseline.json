@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
-  "sourceRun": "local re-freeze, Dec 27 2026: focus muscles start at the SekuFit level and gain a set every two weeks",
+  "sourceRun": "local re-freeze, Dec 27 2026: the day cover counts arms by their own sets",
   "scope": "standard executable phase, sessions and construction limits; no constrained outputs",
   "prescriptions": {
     "full_body:3:60": "47b64f5ae9c9eb24d4a0ed912da380b7060529214aea32a93210a95211d4c728",
@@ -48,7 +48,7 @@
     "ulppl:5:40": "6d3bc9bd465aa24b278579e88634bac425aeb101d974b8200cf13a45cc7b5852",
     "ulppl:5:60": "e2f9c8a966b6d7639b8fe450f92061a866a40a7c6c3443ff477cbf7e3c9299a9",
     "ulppl:5:90": "cd938d46beb36c97c9238bd1026b9676e17a82ab98a2e2ee68d5e1200e129f9d",
-    "ulppl:5:120": "99e6582db0cbda86a8bcf39cad1a99b3c968e6fadc2ffd3a5b5a8a0f84d5da93",
+    "ulppl:5:120": "464b7419efd9a503478d07a0f2ea3b34797a32d02f43ff45178d7c7abacef826",
     "ulppl:5:150": "83afeb37b946021cfcd3ad049c33b82bca0bc88b8b85effd2794cd3da3080c13",
     "upper_lower:3:60": "d5ece9852d6cc64b9b2e266f02d2a1f04e10664b1efd34ebd81e9f1f162f8a94",
     "upper_lower:3:90": "48e054eb632a9dfe24b5f65518973b84c82baffc5b88ce03a94495cabc5777ee",

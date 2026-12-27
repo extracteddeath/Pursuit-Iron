@@ -67,6 +67,7 @@ export function reviewPlanCredits(plan){
     const weeks=[],cache=new Map();
     for(const w of plan.weeks){
         if(!Array.isArray(w?.sessions))return fail('INVALID_WEEK');
+        const actions=new Map();
         const totals=new Map(),lifts=[],unknown=[],slots=new Set(),floors=new Map();
         const get=k=>{if(!totals.has(k))totals.set(k,empty());return totals.get(k);};
         const ledgers=w.audit?.ledgers;
@@ -96,7 +97,12 @@ export function reviewPlanCredits(plan){
                     else get(k).originalSecondary+=Math.round(1000*v)*sets;
                 }
                 for(const [k,v] of Object.entries(credit.proposed)){
-                    if(v===1)get(k).direct+=sets;
+                    if(v===1){
+                        get(k).direct+=sets;
+                        if(!actions.has(k))actions.set(k,new Map());
+                        const breakdown=actions.get(k);
+                        breakdown.set(credit.action,(breakdown.get(credit.action)??0)+sets);
+                    }
                     else get(k).secondary+=Math.round(1000*v)*sets;
                 }
             }
@@ -106,8 +112,45 @@ export function reviewPlanCredits(plan){
             return [k,{...m,originalSecondary:m.originalSecondary/1000,secondary:m.secondary/1000,minimum:min===undefined?null:min/1000,
                 shortfall:min===undefined||unknown.length?null:Math.max(0,Math.ceil(min/1000)-m.direct)}];
         }));
-        weeks.push({weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,muscles,lifts,unknown,hasDirectFloors:floors.size>0});
+        const directByAction=Object.fromEntries([...actions].map(([k,a])=>[k,Object.fromEntries(a)]));
+        weeks.push({weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,
+            weekInBlock:w.weekInBlock??null,muscles,directByAction,lifts,unknown,hasDirectFloors:floors.size>0});
     }
     return {status:'credit_review_ready',policy:'prospective-direct-v1',planId:plan.id,weeks,
         exercises:[...cache.values()].filter(Boolean)};
+}
+
+// Compare independently reviewed plans. A direct minimum is a lower bound,
+// so retain decreases above that minimum and changes within the same muscle.
+export function comparePlanCredits(before,after){
+    const a=reviewPlanCredits(before),b=reviewPlanCredits(after);
+    const unavailable=reason=>({status:'credit_comparison_unavailable',reason,weeks:[]});
+    if(a.status!=='credit_review_ready'||b.status!=='credit_review_ready')
+        return unavailable(a.reason??b.reason);
+    if(a.weeks.length!==b.weeks.length)return unavailable('WEEK_COUNT_CHANGED');
+    const weeks=[];
+    for(const [i,x] of a.weeks.entries()){
+        const y=b.weeks[i];
+        if(!x.phase||x.phase!==y.phase||x.weekNumber!==y.weekNumber||x.weekInBlock!==y.weekInBlock||
+            !Number.isSafeInteger(x.weekInBlock)||x.weekInBlock<1)
+            return unavailable('MATCHED_PHASE_WEEK_REQUIRED');
+        if(x.unknown.length||y.unknown.length)return unavailable('UNRESOLVED_CREDITS');
+        const changes=[];
+        for(const muscle of new Set([...Object.keys(x.muscles),...Object.keys(y.muscles)])){
+            const left=x.muscles[muscle],right=y.muscles[muscle];
+            const from=left?.direct??0,to=right?.direct??0;
+            const first=x.directByAction[muscle]??{},last=y.directByAction[muscle]??{};
+            const actions=[];
+            for(const action of new Set([...Object.keys(first),...Object.keys(last)])){
+                const start=first[action]??0,end=last[action]??0;
+                if(start!==end)actions.push({action,from:start,to:end});
+            }
+            const priorMinimum=left?.minimum??null,minimum=right?.minimum??null;
+            if(from!==to||actions.length||priorMinimum!==minimum||right?.shortfall>0)
+                changes.push({muscle,from,to,delta:to-from,priorMinimum,minimum,
+                    shortfall:right?.shortfall??null,actions});
+        }
+        weeks.push({weekNumber:x.weekNumber,phase:x.phase,weekInBlock:x.weekInBlock,changes});
+    }
+    return {status:'credit_comparison_ready',weeks};
 }

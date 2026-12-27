@@ -30,6 +30,16 @@ test('75-minute ULPPL credit review agrees across draft, choices, selected plan 
     assert.equal(a.weeks.length,4);
     const doses=r=>r.weeks.map(w=>w.muscles);
     assert.deepEqual(doses(await read('creditReviewFromChoices',reviewBuilderRequest(draft).choices)),doses(a));
+    const noTrap=structuredClone(draft);
+    delete noTrap.state.mus.traps;
+    const comparison=await read('compareDraftCredits',{before:noTrap,after:draft});
+    assert.equal(comparison.status,'credit_comparison_ready',JSON.stringify(comparison).slice(0,200));
+    assert.equal(comparison.weeks.length,4);
+    for(const [i,w] of comparison.weeks.entries()){
+        const t=w.changes.find(c=>c.muscle==='traps');
+        assert.equal(t.to,a.weeks[i].muscles.traps.direct);
+        assert.equal(t.delta,t.actions.reduce((n,r)=>n+r.to-r.from,0));
+    }
     const saved=JSON.parse(await host.call('createPlanFromDraft',JSON.stringify(draft)));
     assert.equal(saved.result.status,'transaction_committed');
     const live=await read('planCreditReview');

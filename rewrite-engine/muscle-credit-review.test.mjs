@@ -73,3 +73,24 @@ test('coached selection cannot source knee curls from a Jefferson curl or abs fr
     assert.ok(verticalPullBound(q).some(b=>b.id==='pattern.knee_flexion'));
     assert.ok(!verticalPullBound({...q,excludedExerciseIds:['seated_leg_curl']}).some(b=>b.id==='pattern.knee_flexion'));
 });
+
+test('matched weeks expose action shifts, above-floor losses and withheld comparisons',async()=>{
+    const {comparePlanCredits}=await import('./muscle-credit-review.mjs');
+    const make=(k,m,c)=>({weeks:[{...week([slot('kelso-shrug',k),slot('machine-shrug',m),slot('db_curl',c)],
+        [floor('biceps',4000)]),phase:'hypertrophy_accumulation',weekInBlock:1}]});
+    const a=make(2,5,12),b=make(5,2,10);
+    const delta=comparePlanCredits(a,b).weeks[0].changes;
+    const traps=delta.find(r=>r.muscle==='traps'),arms=delta.find(r=>r.muscle==='biceps');
+    assert.equal(traps.delta,0);
+    assert.deepEqual(traps.actions,[{action:'scapular_retraction',from:2,to:5},{action:'shrug',from:5,to:2}]);
+    assert.equal(arms.delta,-2);
+    assert.equal(arms.shortfall,0);
+    assert.deepEqual(comparePlanCredits(a,a).weeks[0].changes,[]);
+    b.weeks[0].phase='peak';
+    assert.equal(comparePlanCredits(a,b).reason,'MATCHED_PHASE_WEEK_REQUIRED');
+    b.weeks[0].phase=a.weeks[0].phase;
+    b.weeks[0].sessions[0].exercises.push(slot('custom:unknown'));
+    assert.equal(comparePlanCredits(a,b).reason,'UNRESOLVED_CREDITS');
+    b.weeks.push(a.weeks[0]);
+    assert.equal(comparePlanCredits(a,b).reason,'WEEK_COUNT_CHANGED');
+});

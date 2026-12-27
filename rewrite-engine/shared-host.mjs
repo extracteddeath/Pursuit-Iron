@@ -9,7 +9,7 @@
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
 import {doseReductionRows} from './dose-reductions.mjs';
-import {reviewPlanCredits} from './muscle-credit-review.mjs';
+import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
 import {auditProgram} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
@@ -1654,6 +1654,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        compareDraftCredits:async({before,after}={})=>{
+            const a=await reviewDraft(before);
+            if(a?.status!=='operation_review')return a;
+            const b=await reviewDraft(after);
+            if(b?.status!=='operation_review')return b;
+            if(a.screen.workspaceRevision!==b.screen.workspaceRevision)
+                return {status:'credit_comparison_unavailable',reason:'WORKSPACE_CHANGED',weeks:[]};
+            return comparePlanCredits(a.proposal.plan,b.proposal.plan);
         },
         creditReviewFromDraft:async draft=>{
             const r=await reviewDraft(draft);

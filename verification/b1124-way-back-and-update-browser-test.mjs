@@ -37,6 +37,10 @@ try{
     await page.waitForFunction(()=>!!document.querySelector('[data-ui-next]'),{timeout:60000});
     assert.equal(await page.evaluate(()=>globalThis.__pursuitRelease?.build),build,'index.html carries the stamped build');
 
+    // This page's own worker settles first: taking the page over makes the app
+    // look again for a waiting release, and the stand-in below isn't one it finds.
+    await page.evaluate(async()=>{const sw=navigator.serviceWorker;await sw.ready;for(let i=0;i<50&&!sw.controller;i++)await new Promise(r=>setTimeout(r,100));});await wait(300);
+
     // New design: update bar and Restart.
     await page.evaluate(announce);
     await page.waitForFunction(()=>!!document.querySelector('[data-app-update] button'),{timeout:10000});

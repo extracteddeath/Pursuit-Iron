@@ -107,10 +107,12 @@ const FOCUS_APPROACH={minimalist:750,balanced:1000,high_volume:1200};
 // muscle's ceiling nor below the ordinary curve. Small muscles (front delts,
 // abs, traps, forearms, neck) keep the ordinary focus dose.
 function focusRampCurves(bounds,athlete,p,skipChest){
-    const out={},base=phaseCurves[p.phase];
+    // A bound the athlete reviewed keeps its reviewed dose (the planner's
+    // 1168 review: the ramp did not skip reviewed IDs).
+    const out={},base=phaseCurves[p.phase],reviewed=new Set((athlete.reviewedDoseBounds??[]).map(t=>t.id));
     for(const t of bounds){
         const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
-        if(!m||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
+        if(!m||reviewed.has(t.id)||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
         const lift=[0,0,1000,1180,1340,1450][t.weight]??1180;
         // Back is lats and upper back together: a back focus aims each region
         // at a focus dose (Dec 27 sweep: a back focus at 9 sets for the whole
@@ -1485,8 +1487,10 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         .reduce((m,t)=>m+Math.max(0,t.preferred-t.actual),0),0);
     // Every muscle's weekly target, direct and fractional (focus climbs
     // included): what a day's spare minutes may still serve.
-    const underTarget=r=>r.proposal.weeks.reduce((n,w)=>n+w.audit.ledgers.filter(t=>/^(direct|fractional)\./.test(t.id))
-        .reduce((m,t)=>m+Math.max(0,t.preferred-t.actual),0),0);
+    // Measured against one plan's targets (by), so two plans compare fairly.
+    const underTarget=(r,by=r)=>r.proposal.weeks.reduce((n,w,i)=>{const actual=new Map(w.audit.ledgers.map(t=>[t.id,t.actual]));
+        return n+(by.proposal.weeks[i]??w).audit.ledgers.filter(t=>/^(direct|fractional)\./.test(t.id))
+            .reduce((m,t)=>m+Math.max(0,t.preferred-(actual.get(t.id)??0)),0);},0);
     // A reviewed shortfall plan already lists every floor it misses and the
     // floors (two sets per muscle) still hold under the cap, so only the
     // strict plan bounds the preferred dose the cap may give up.
@@ -1496,9 +1500,16 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     // on Upper. Counted from exercises with at least half catalog credit
     // (a squat trains the glutes, a row the rear delts).
     const defs=new Map(input.catalog.map(e=>[e.id,e]));
+    // The day cover counts arms by their own sets, as the program audit counts them: a row
+    // or a press is not a biceps or triceps day (Dec 27 sweep: full body
+    // three days gave biceps one direct day a week; Haiden, Dec 24: low
+    // direct arm work should not be able to happen).
+    const ARMS=['biceps','triceps'];
+    const trains=(e,m)=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=(ARMS.includes(m)?1:0.5);
     const frequency=w=>Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,w.sessions.filter(s=>s.exercises.some(e=>
         (defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5)).length]));
-    const reach=weeks.map(frequency);
+    const armDays=w=>Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,w.sessions.filter(s=>s.exercises.some(e=>trains(e,m))).length]));
+    const reach=weeks.map(frequency),armReach=armDays(weeks[0]);
     // Only days whose split intent trains the muscle count (calves on Push
     // and Pull in a three-day PPL are spill, not the split's frequency).
     const intended=Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,input.days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes(m)).length]));
@@ -1508,9 +1519,9 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     // A day also covers a muscle its split intends for it (triceps on Upper
     // and Push) when the reference week reached it fewer than twice.
     const dayIntents=new Map(input.days.map(d=>[d.id,INTENT[dayIntent(input,d)]??[]]));
-    const cover=new Map(weeks[0].sessions.map(s=>[s.dayId,MAJOR_MUSCLES.filter(m=>reach[0][m]<=2&&intended[m]>=2&&
-        (s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5)||
-            reach[0][m]<2&&dayIntents.get(s.dayId)?.includes(m)))]));
+    const cover=new Map(weeks[0].sessions.map(s=>[s.dayId,MAJOR_MUSCLES.filter(m=>armReach[m]<=2&&intended[m]>=2&&
+        (s.exercises.some(e=>trains(e,m))||
+            armReach[m]<2&&dayIntents.get(s.dayId)?.includes(m)))]));
     const covered=days=>days.map(d=>cover.get(d.id)?.length?{...d,coverMuscles:cover.get(d.id)}:d);
     // Each day held at its first-week exercise count, when a later week adds one.
     const hold=(base,ws)=>{const first=new Map(ws[0].audit.days.map(d=>[d.dayId,d.visits]));
@@ -1551,7 +1562,7 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         // Stop at target (Haiden, Dec 27 2026): a day takes one more exercise
         // only when it brings a muscle closer to its weekly target, never
         // just because the session has minutes left.
-        const tryRaise=ids=>{const inp=raised(ids),t=plan(inp);return accept(t)&&spread(t)<=Math.max(2,spread(r))&&underTarget(t)<underTarget(r)?{...t,budgetedInput:inp,
+        const tryRaise=ids=>{const inp=raised(ids),t=plan(inp);return accept(t)&&spread(t)<=Math.max(2,spread(r))&&underTarget(t)<underTarget(r,t)?{...t,budgetedInput:inp,
             assumptions:{...t.assumptions,sessionExerciseCap:{...r.assumptions.sessionExerciseCap,filledShortDays:ids.map(x=>x.dayId)}}}:null;};
         let best=tryRaise(short);
         if(!best){let cur=r,done=[];for(const d of short){const t=tryRaise([...done,d]);if(t){cur=t;done.push(d);}}best=done.length?cur:null;}
@@ -1568,8 +1579,7 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         const floored=ids=>({...r.budgetedInput,days:r.budgetedInput.days.map(d=>ids.includes(d.id)?{...d,minimumSeconds:sessionRangeFloor(d.maximumSeconds)}:d)});
         const ids=r.budgetedInput.days.filter(d=>sessionRangeFloor(d.maximumSeconds)>0).map(d=>d.id);
         if(!ids.length)return r;
-        // A session range never leaves a muscle further under its target.
-        const fits=u=>accept(u)&&underTarget(u)<=underTarget(r);
+        const fits=accept;
         let inp=floored(ids),t=plan(inp);
         // Where filling every day at once costs a muscle a training day
         // later in the block, fill the days one at a time and keep each
@@ -1590,7 +1600,7 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
             if(!low.length)break;
             const next={...cur,days:cur.days.map(d=>low.includes(d.id)?{...d,maxVisits:d.maxVisits+1}:d)};
             const u=plan(next);
-            if(!accept(u)||spread(u)>Math.max(2,spread(t))||underTarget(u)>=underTarget(t))break;
+            if(!accept(u)||spread(u)>Math.max(2,spread(t))||underTarget(u)>=underTarget(t,u))break;
             cur=next;t=u;
         }
         return {...t,budgetedInput:cur,assumptions:{...t.assumptions,sessionExerciseCap:{...r.assumptions.sessionExerciseCap,sessionRangeFloor:true}}};

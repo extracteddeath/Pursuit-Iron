@@ -1487,8 +1487,13 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     // on Upper. Counted from exercises with at least half catalog credit
     // (a squat trains the glutes, a row the rear delts).
     const defs=new Map(input.catalog.map(e=>[e.id,e]));
-    const frequency=w=>Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,w.sessions.filter(s=>s.exercises.some(e=>
-        (defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5)).length]));
+    // Arms count by their own sets, as the program audit counts them: a row
+    // or a press is not a biceps or triceps day (Dec 27 sweep: full body
+    // three days gave biceps one direct day a week; Haiden, Dec 24: low
+    // direct arm work should not be able to happen).
+    const ARMS=['biceps','triceps'];
+    const trains=(e,m)=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=(ARMS.includes(m)?1:0.5);
+    const frequency=w=>Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,w.sessions.filter(s=>s.exercises.some(e=>trains(e,m))).length]));
     const reach=weeks.map(frequency);
     // Only days whose split intent trains the muscle count (calves on Push
     // and Pull in a three-day PPL are spill, not the split's frequency).
@@ -1500,7 +1505,7 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     // and Push) when the reference week reached it fewer than twice.
     const dayIntents=new Map(input.days.map(d=>[d.id,INTENT[dayIntent(input,d)]??[]]));
     const cover=new Map(weeks[0].sessions.map(s=>[s.dayId,MAJOR_MUSCLES.filter(m=>reach[0][m]<=2&&intended[m]>=2&&
-        (s.exercises.some(e=>(defs.get(e.exerciseId)?.muscles?.[m]?.credit??0)>=0.5)||
+        (s.exercises.some(e=>trains(e,m))||
             reach[0][m]<2&&dayIntents.get(s.dayId)?.includes(m)))]));
     const covered=days=>days.map(d=>cover.get(d.id)?.length?{...d,coverMuscles:cover.get(d.id)}:d);
     // Each day held at its first-week exercise count, when a later week adds one.

@@ -1,3 +1,4 @@
+import {prioritize,priorityOptions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
 // scripts/build-shared-engine.mjs) in an on-device JavaScript engine, so
@@ -9,6 +10,7 @@
 // result. The workspace rules are the web store's (workspace-write-rules,
 // the same integrity hash and active-workout replay check).
 import {doseReductionRows} from './dose-reductions.mjs';
+import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
 import {auditProgram} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
@@ -23,9 +25,10 @@ import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from './own-l
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
-import {reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
+import {effectiveBuilderLifts,builderMusclePriorities,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
+import {rankReviewedSwaps} from './substitution-purpose.mjs';
 import {exerciseDirectory} from './exercise-directory.mjs';
 import {GEAR_MARK,ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -37,6 +40,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
     DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {barbellLimitText,barbellLimitOptionText} from './barbell-limit-note.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {planWeeks} from './plan-weeks.mjs';
 import {programDetailView,doneByWeek} from './program-detail-view.mjs';
@@ -473,7 +477,8 @@ const liveOptions=(s,options)=>options.map(x=>({exerciseId:x.exerciseId,name:exe
     loads:x.requiresManualInventory?[]:[...(x.loads??[])],anyWeight:!!x.requiresManualInventory,
     ...(x.reps?{reps:x.reps}:{}),...(x.rir!=null?{rir:x.rir}:{}),...(x.outside?{outsidePlan:true}:{}),
     // A bodyweight lift outside the plan: zero added load, and the gear the gym doesn't list.
-    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{})}));
+    ...(x.bodyweight?{bodyweight:true}:{}),...(x.gearMissing?{gearMissing:[...x.gearMissing]}:{}),
+    ...(x.barbellLimit?{barbellLimit:{...x.barbellLimit},barbellLimitText:barbellLimitOptionText(x.barbellLimit)}:{})}));
 // One logger event on the workout under way; a clock that needs recovering
 // (the app was closed for a while) is recovered once and the event retried,
 // as the web logger does.
@@ -1163,7 +1168,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
                     equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
             }
-            return {status:'swap_options_ready',slotId,options};
+            const source=n.session.exercises?.find(e=>e.slotId===slotId);
+            const p=source?.prescription,reps=p?.reps;
+            const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;
+            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(source?.exerciseId,options,
+                {repRange,protectedLift:!!p?.strengthScheme})};
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
@@ -1470,7 +1479,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
             const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
             if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
-            return {status:'swap_options_ready',slotId,options:liveOptions(s,o.options)};
+            const pending=w.rows.filter(r=>r.kind==='working'&&r.status==='pending'&&r.identity?.slotId===slotId);
+            const reps=pending.flatMap(r=>(r.target??r.issuedTarget)?.reps??[]).filter(Number.isSafeInteger);
+            const repRange=reps.length?[Math.min(...reps),Math.max(...reps)]:null;
+            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(
+                pending[0]?.identity?.exerciseId,liveOptions(s,o.options),{repRange})};
         },
         // The rest of a lift today done as another: load is its first weight.
         swapInWorkout:async({slotId,exerciseId,load}={})=>{
@@ -1500,6 +1513,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 if(x?.status==='live_addition_options_ready')extra=x.options.filter(y=>!inPlan.has(y.exerciseId)).map(y=>({...y,outside:true}));
             }
             return {status:'add_options_ready',outsidePlan,options:liveOptions(s,[...o.options,...extra].filter(x=>!have.has(x.exerciseId)))};
+        },
+        // Today's barbell lifts against the day's barbell limit, for the lifts
+        // on the phone's workout (exerciseIds), one of them just added. Over
+        // the limit, the add is still allowed and text says so.
+        barbellLimit:async({exerciseIds=[]}={})=>{
+            const s=await session.read(),v=s?.view,i=v?.activeWorkout?.issuance,week=v?.plan?.weeks?.find(w=>w.id===i?.weekId);
+            const limit=week?.constructionLimits?.days?.find(d=>d.dayId===i.dayId)?.maxBarbellVisits;
+            if(!Array.isArray(exerciseIds)||!Number.isSafeInteger(limit))return {status:'no_barbell_limit'};
+            const lifts=new Set(exerciseIds.filter(id=>EXERCISES.find(e=>e.id===id)?.flags?.barbell)).size,text=barbellLimitText({lifts,limit});
+            return {status:text?'over_barbell_limit':'within_barbell_limit',lifts,limit,...(text?{text}:{})};
         },
         // Adds a lift for today: sets × reps at load, rir reps left. Logged as
         // extra work outside the plan when the plan has no room for it.
@@ -1639,6 +1662,34 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await reviewChoices(choices),week,byHead),
         // The same review for a builder draft (the Android builder's request).
         cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await reviewDraft(draft),week,byHead),
+        // Read-only projections. Existing plan and historical ledgers are immutable.
+        planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
+        creditReviewFromChoices:async choices=>{
+            const r=await reviewChoices(choices);
+            return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        reviewPriorityOptions:request=>{
+            if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
+            // Time-dependent default main lifts belong to the original draft.
+            const lifts=effectiveBuilderLifts(request.draft),locked=builderMusclePriorities({},lifts);
+            if(Array.isArray(request.rotate)&&request.rotate.some(m=>Object.hasOwn(locked,m)))
+                return {status:'priority_review_required',reason:'PRIORITY_LIFT_PROTECTED'};
+            return priorityOptions({...request,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft);
+        },
+        reviewPriorityChange:request=>prioritize(request,reviewDraft),
+        compareDraftCredits:async({before,after}={})=>{
+            const a=await reviewDraft(before);
+            if(a?.status!=='operation_review')return a;
+            const b=await reviewDraft(after);
+            if(b?.status!=='operation_review')return b;
+            if(a.screen.workspaceRevision!==b.screen.workspaceRevision)
+                return {status:'credit_comparison_unavailable',reason:'WORKSPACE_CHANGED',weeks:[]};
+            return comparePlanCredits(a.proposal.plan,b.proposal.plan);
+        },
+        creditReviewFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
         auditPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;

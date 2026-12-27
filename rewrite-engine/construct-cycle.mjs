@@ -390,12 +390,18 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const building=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
             const kept=policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
                 blockRows.every(r=>currentOptions.has(r.optionId))?blockRows:null;
+            // Paired lines only distinguish lifts inside a movement family.
+            // When retrying an already valid roster with its family constraints
+            // removed, strip the dependent line too, after a full audit.
+            const verifiedRoster=kept&&kept.some(r=>currentOptions.get(r.optionId).pairedGroup)&&
+                auditConstructedWeek(contract,kept).status==='pass';
             const keptOptions=less=>contract.options.filter(o=>kept.some(r=>r.optionId===o.id)).map(o=>{
                 const r=kept.find(x=>x.optionId===o.id),n=Math.min(o.maximumSets,Math.max(r.sets-less,o.minimumVisitSets));
                 // A kept row is required now, whatever earned it its place;
                 // the rows already stood together last week, so no family
                 // limit separates them now.
                 const {fillOnly,exclusiveGroup,...required}=o;
+                if(verifiedRoster)delete required.pairedGroup;
                 return {...required,requiredSets:Math.max(o.requiredSets,n)};});
             let heldRoster=kept&&archivedStrengthCeiling===null?constructWeek({...contract,options:keptOptions(0)}):null;
             // A week whose days are already full (a main lift's sets or rest

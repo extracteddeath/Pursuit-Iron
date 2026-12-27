@@ -16,7 +16,7 @@ export const GEAR_MARK='gear:v1';
 export const GEAR_GROUPS=Object.freeze([
     ['Bars',[['barbell','Barbell'],['ezbar','EZ curl bar'],['trapbar','Trap / hex bar'],['landmine','Landmine']]],
     ['Benches and racks',[['rack','Squat rack'],['bench','Flat bench'],['inclinebench','Adjustable / incline bench'],['declinebench','Decline bench'],
-        ['preacher','Preacher bench'],['pullup_bar','Pull-up bar'],['reversehyper','Reverse hyper']]],
+        ['preacher','Preacher bench'],['pullup_bar','Pull-up bar'],['dip','Parallel dip bars'],['reversehyper','Reverse hyper']]],
     ['Free weights',[['dumbbell','Dumbbells'],['kettlebell','Kettlebells'],['bands','Resistance bands']]],
     ['Small equipment',[['abwheel','Ab wheel'],['wristroller','Wrist roller'],['gripper','Hand gripper'],['neckharness','Neck harness']]],
     ['Leg machines',[['leg_press','Leg press'],['hacksquat','Hack squat'],['vsquat','V-squat'],['pendulum','Pendulum squat'],['beltsquat','Belt squat'],
@@ -84,7 +84,7 @@ const ALIAS={legpress:'leg_press',pullup:'pullup_bar'};
 const withImplied=gear=>{const s=new Set(gear);if(s.has('dualcable'))s.add('cable');return s;};
 
 // Every setup of a lift in detailed names, or null when a name has no item in
-// the list (a dip station: the engine can't use one yet, so nothing asks for it).
+// the list. Never infer parallel bars from an assisted dip or a seated machine.
 export function gearSetups(ex){
     if(Object.hasOwn(CABLE_LIFTS,ex.id)){const [station,attachments,also]=CABLE_LIFTS[ex.id];return attachments.map(a=>[station,'attachment:'+a,...also]);}
     if(Object.hasOwn(SETUPS,ex.id))return SETUPS[ex.id];

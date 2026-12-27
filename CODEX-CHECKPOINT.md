@@ -2,6 +2,30 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Duration alternatives and two-block review
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#reviewing-a-second-block-and-alternative-session-lengths). reviewPriorityOptions holds the original reference fixed. 63/63 focused tests passed, including simulated rotation, stale revision, protected priority lift and retaining a shorter tradeoff while finding a lossless option. Synthetic 75-minute ULPPL refused both nominated rotations. 80 minutes gave a tradeoff, 85 preserved direct sets, saved and reopened. Several rebuilds are expensive. Run on demand. UI, independent Kotlin acceptance, live transition review and prior CI failures remain open. Check this commit's push runs separately.
+
+## Regional focus and protected priorities · 3a70ea42
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#regional-preferences-and-adding-priorities) covers reviewPriorityChange. Pass the prior draft, surface losses, and require review before saving a proposal. 61/61 focused local tests passed. The 75-minute five-priority attempt stopped at 9/10 forearm sets on the final retry. The 90-minute example gained five trap sets in week four without direct losses. Repeated construction may be slow. Measure latency before interactive use. UI adoption, independent Kotlin, full long-cycle acceptance and prior integration failures remain open. [Eight push checks](https://github.com/extracteddeath/Pursuit-Iron/commit/3a70ea42f7ad3a57c12e0e3c9d012b110370f178/checks) queued or running at sampling.
+
+## Optional trap emphasis · 6d1a655e
+
+[§1L safeguards](docs/ENGINE_PROGRAMMING_SPEC.md#trap-emphasis-with-weekly-safeguards). 58/58 focused and 64/64 combined local tests, including cold reopen at 75 minutes and mixed restart. At 75 and 90 minutes the elevation preference moved three week-four sets from Kelso to machine shrugs. The 120-minute reference survived a worse proposal. UI, independent Kotlin, general multi-priority redistribution and incomplete fatigue metadata remain open.
+
+[CI snapshot](https://github.com/extracteddeath/Pursuit-Iron/commit/6d1a655e39e3e7103ed8d8f305dd56ec2353f46b/checks). Mounted general builders and general comparison passed. Gallery 52118726675 missing the Arnold peak stock event, feedback 52118726756 failed live substitutions, high-volume topology 52118726678 failed strength renewal (RENEWAL_CONSTRUCTION_UNRESOLVED). Bundle 52118726717, focused 52118726729 and renewal 52118726722 pending at sampling. Recheck before integration. Earlier 56df8eba bundle and focused passed, d66def73 bundle passed and renewed topology failed.
+
+## Direct volume and continuity · 56df8eba
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#1l-direct-set-floors-and-individual-exercise-quality) and [384-entry screen](docs/ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review). 56/56 local tests. Arnold completed 51 workouts and 898 working sets. Separate custom Optimize and Refresh regression passed with five subsequent workouts each. compareDraftCredits shows above-floor losses and directByAction changes. Projected credits stay separate from historical facts and automatic targets. App rendering, independent Kotlin parity, incomplete local fatigue and priority reallocation remain open.
+
+CI snapshot, see [56df8eba](https://github.com/extracteddeath/Pursuit-Iron/commit/56df8eba68d0e4b36791234ccec9244fae1dd9f2/checks). Gallery 52116579268 still expects M3E_ARNOLD_PEAK_STOCK_REFUSAL. The current final week only issues barbell primers. Preserve the refusal test and construct a qualifying stock fixture. Bundle and focused checks pending at sampling. On d66def73 focused prototype, alternating method and fixed terminal passed. Gallery, isolated batch, mounted Arnold peak and complete cycles, feedback, ordinary reconstruction, high-volume topology and catalog archive failed. Renewed topology and bundle pending at sampling. Do not infer release readiness from local results.
+
+## Substitution review · 6fcfedcd
+
+[§1K](docs/ENGINE_PROGRAMMING_SPEC.md#1k-biomechanics-and-substitution-quality) covers planned and live swap ordering, parallel dip bars and the 384-source directory audit. Local isolated tests passed 25/25 with catalog and builder dependency slices. Both host adapter slices passed with a mock session. The 8,526 same-family comparisons are descriptive. On 6fcfedcd, focused 52088030292 and bundle 52088030301 passed. Garage Gym initially failed on the expanded opt-in list at 3f4c6de5, then passed after the exact-list update and default checks. Gallery 52088030363 and feedback 52088030298 still lack the Arnold peak stock and cumulative substitution cap refusal evidence. Keep these gates. Pending work includes remaining position tags, regional and setup-specific validation, rendered use and independent Kotlin parity.
+
 ## Exercise variation handoff · ad5746bb
 
 See [§1J](docs/ENGINE_PROGRAMMING_SPEC.md#1j-variation-selection-and-history-continuity) and the [directory](docs/ENGINE_EXERCISE_DIRECTORY.md). Local focused checks passed 20/20 using isolated catalog and builder dependencies, plus 64 inventory/station combinations in the host draft slice. All 240,590 distinct variant-ID pairs required review in a synthetic identity comparison. These checks do not establish end-to-end progression. Preserve source receipts. App owners still need to adopt the directory, persist execution/setup IDs and verify ranking, station selectors and independent Kotlin behavior. Gallery 52084284590 and feedback 52084284560 failed at the prior Arnold and substitution marker checks. Track bundle 52084284581 and focused 52084284573 separately.

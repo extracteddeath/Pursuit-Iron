@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Direct volume and continuity · 56df8eba
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#1l-direct-set-floors-and-individual-exercise-quality) and [384-entry screen](docs/ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review). 56/56 local tests. Arnold completed 51 workouts and 898 working sets. Separate custom Optimize and Refresh regression passed with five subsequent workouts each. compareDraftCredits shows above-floor losses and directByAction changes. Projected credits stay separate from historical facts and automatic targets. App rendering, independent Kotlin parity, incomplete local fatigue and priority reallocation remain open.
+
+CI snapshot, see [56df8eba](https://github.com/extracteddeath/Pursuit-Iron/commit/56df8eba68d0e4b36791234ccec9244fae1dd9f2/checks). Gallery 52116579268 still expects M3E_ARNOLD_PEAK_STOCK_REFUSAL. The current final week only issues barbell primers. Preserve the refusal test and construct a qualifying stock fixture. Bundle and focused checks pending at sampling. On d66def73 focused prototype, alternating method and fixed terminal passed. Gallery, isolated batch, mounted Arnold peak and complete cycles, feedback, ordinary reconstruction, high-volume topology and catalog archive failed. Renewed topology and bundle pending at sampling. Do not infer release readiness from local results.
+
 ## Substitution review · 6fcfedcd
 
 [§1K](docs/ENGINE_PROGRAMMING_SPEC.md#1k-biomechanics-and-substitution-quality) covers planned and live swap ordering, parallel dip bars and the 384-source directory audit. Local isolated tests passed 25/25 with catalog and builder dependency slices. Both host adapter slices passed with a mock session. The 8,526 same-family comparisons are descriptive. On 6fcfedcd, focused 52088030292 and bundle 52088030301 passed. Garage Gym initially failed on the expanded opt-in list at 3f4c6de5, then passed after the exact-list update and default checks. Gallery 52088030363 and feedback 52088030298 still lack the Arnold peak stock and cumulative substitution cap refusal evidence. Keep these gates. Pending work includes remaining position tags, regional and setup-specific validation, rendered use and independent Kotlin parity.

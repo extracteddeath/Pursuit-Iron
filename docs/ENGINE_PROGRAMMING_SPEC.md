@@ -888,6 +888,72 @@ For each correction retain the source version, ID, old and proposed values, evid
 
 These sources support selected functional distinctions. The audit does not establish individualized regional growth, exact fractional weights or measured fatigue for each variant. Runtime corrections and independent coaching validation remain open.
 
+## 1I. Optional pairing, final-set techniques and exercise identity
+
+**Design and acceptance requirements · 2026-12-27.** The complete ordinary prescription is the starting point. Every optional method needs an athlete choice, a reason for this exercise and a feasible alternative if skipped. Never make opting out a reason to reduce a protected muscle target without review.
+
+### Independent controls and ownership
+
+- Provide independent Off, Manual only and Allow suggestions settings for alternating supersets, ordered sequences, myo-reps, drop sets and lengthened partials. Initial automatic selection is off. An experienced athlete choosing high volume, short workouts or No time limit has not consented to any technique. A general “No pairing” disables both pair types. “No supersets” forbids alternating work without invalidating a separately authorized ordered sequence.
+- Permit block, day and exercise restrictions. Most restrictive applicable prohibition wins. A manual-only choice cannot be converted into recurring automatic programming. A one-workout override expires. Preserve explicit existing prescriptions when reading older plans. Review conflicts before changing future work. Allow skip, remove, replace, unpair and Undo with exact consequences.
+- Keep ordinary working sets, technique stages, pairing order and rest timing separate. A permission to suggest is not approval to save. Recheck changed equipment, exercise, loads, technique permission and history before applying. If an athlete disables an active method, keep performed records and stop or remove only unperformed stages after confirmation.
+
+### Selection by goal and readiness
+
+| Situation | Pairing | Final-set work |
+|---|---|---|
+| New lifter, new movement, return after a layoff | Prefer independent sets. An ordered sequence can establish an easy-to-follow order. No automatic alternating until both movements are familiar. | No automatic extensions. Establish technique and calibration first. |
+| Intermediate growth block | Suggest a simple compatible pair after checking prior performance and the gym layout. | Start with one eligible isolation slot for one priority in the week. Review two subsequent comparable exposures before expanding. |
+| Advanced growth or mixed block | Consider pairs for efficiency or explicit preference. Preserve strength anchors, practice quality and full recovery. | Use the smallest justified trial. Multiple permissions do not imply multiple simultaneous techniques. |
+| Strength or intensification | Preserve heavy-lift order and rest. Consider independent accessory pairing only if explicitly permitted and interference is low. | No automatic extensions on strength work or in these blocks. |
+| Peak, recovery, deload, poor readiness or acute symptoms | Remove optional density. A plain ordered list may remain when useful. | Suspend suggestions and active escalation. An early stop is not a failed ordinary set. |
+
+Keep experience local to the movement. Review recent execution, effort, actual rest, missed targets, reported discomfort, grip, joint and next-day demands under §1F. Missing fatigue budgets disable automatic additions. Uncertain readiness favors the straight prescription. A hard miss, technique breakdown or worsening discomfort ends the extension. Repeated deterioration after adding a technique warrants withdrawing it before reducing previously tolerated base work.
+
+### Pairing decisions
+
+**Ordered sequence** means finish every set of A, then perform B. Retain each independent load, rep range, rest and progression. Unequal counts and same-muscle finishers are valid when both movements are otherwise allowed. For example, three hammer curl sets then two reverse EZ-bar curl sets can be an optional ordered finisher. Verify the EZ bar, elbow tolerance and barbell count. Provide a separate remove-finisher action. Never assume this covers direct wrist work or saves time.
+
+**Alternating superset** means A1, B1, A2, B2 and so forth. Use the [pair policy](../rewrite-engine/pair-policy.mjs). The present planned path requires equal, fixed counts of at least two, eligible stable isolation exercises, no overlapping material credits, no conflicting extensions and positive time savings. Do not generalize unequal live execution to planned savings. An authorized live 3 + 2 pairing leaves A3 with its required recovery. Reversing counts leaves B3. Never invent a matching set.
+
+| Consider | Avoid or re-evaluate |
+|---|---|
+| Curl and pressdown using genuinely available setups | Two curls, two elbow extensions, or grip work before a key pull |
+| Leg curl and extension with separate accessible equipment | A single selectorized station requiring lengthy reconfiguration |
+| Rear-delt isolation and calves if transitions are practical | A nominally unrelated pair competing for the same station, grip, joint or next lift |
+| Straight sets when preferred | Pairing just to increase volume or because a schedule otherwise fails |
+
+Check station identity, exclusive use, attachment changes, walking, setup, per-side work and unilateral transitions. Preserve minimum recovery for **both** exercises. Compute the savings from the actual timeline, with no setup discount. At three sets each, 35 seconds of work per set, 90 seconds of rest and 15 seconds each way, wait another 25 seconds between B and the return transition. The pair uses 125 seconds of rest and transitions versus 360 seconds of serial rest. It saves 235 seconds while preserving 90 seconds between same-exercise efforts. A 63-minute serial workout becomes 59m 05s only if these assumptions hold. When unpaired under a 60-minute cap, disclose the original three-minute overrun and reprice legal alternatives.
+
+### Final working set only
+
+The [technique compiler](../rewrite-engine/technique-policy.mjs) defines the following candidate protocols. Treat the numbers as engine presets subject to review, not universal optimal doses. Never force a trainee to finish every stage.
+
+| Option | Current prescription after the last ordinary set | Added clock | Conditions |
+|---|---|---:|---|
+| Myo-reps | Up to three mini-sets of 3–5 at the same load, 20 seconds before each | 120 s | Stable familiar isolation, repeatable movement and control |
+| Drop set | Up to two reductions, 6–10 reps each, 10 seconds before each | 90 s | Resolve at or below 80% and 60% of the performed base load. Require distinct decreasing available loads. |
+| Lengthened partials | One extension of 4–6 controlled partial reps at the same load | 25 s | Reviewed exercise and a clearly defined lengthened segment. Stop on lost position. |
+| Rest-pause | Two clusters of 2–4 reps at the same load, 15 seconds before each | 60 s | Separate explicit method supported by the compiler. Do not activate through the myo-rep setting. |
+
+1. Build and audit a valid ordinary roster first. Automatic selection uses the [weekly selector](../rewrite-engine/automatic-techniques.mjs). Restrict suggestions to allowed intermediate or advanced growth or mixed phases, priority isolation work with at least two sets, prescribed reserve at most two, eligible stability, applicable recovery budgets and available daily and weekly allowances. Respect user-owned, paired, suspended, protected and reviewed-rest slots. A compiler accepting a method alone does not establish automatic suitability.
+2. Require one verified final working-set receipt at the correct slot and position. Use its actual load, units and reported effort. The current load review requires 0–2 RIR. Never use the first top set, an unperformed suggestion or another extension. At 25 kg with 15/20/25 kg available, a drop sequence uses 20 then 15 kg. With only 20/25 kg, refuse the unavailable sequence. Do not improvise a second 20 kg drop.
+3. Count the qualifying base set once. Extensions add no ordinary sets or direct-dose credit. Charge actual stage time and fatigue. Never replace missing direct sets with mini-sets. Do not stack myo-reps, partials and drops on the same base. Do not raise the base load because extension repetitions were completed.
+4. The current partials allowlist resolves seven catalog IDs, including two related overhead cable extension IDs. The listed calf_raise ID is absent in the reviewed catalog. Do not grant eligibility to every calf lift by name. Review each variant and execution range separately. A separately authored partial-range exercise is distinct from an extension.
+5. For each optional method show added time, affected muscle, actual rest and the reason it was proposed. A 59m 20s workout under 60 minutes can accommodate the 25-second example but neither the 90- nor 120-second example. At 60–90 minutes each clears time independently. In work-first mode a fatigue or eligibility refusal still stands. Never shorten prescribed rest or silently enable a superset to make room.
+6. Store each completed stage with its own identity linked to the base receipt. On interruption restore the next unperformed stage, actual load, side and remaining rest once. Skip closes remaining stages without phantom reps. Correcting or undoing the base invalidates dependent pending work, requires reconciliation of logged stages and preserves the audit trail. Avoid duplicate timers, notifications and history on reopen.
+
+### Exercise names, variants and coverage
+
+The [directory audit](ENGINE_EXERCISE_DIRECTORY.md) lists every original ID and its searchable display choices. The new shared-host exerciseDirectory method returns stable variant IDs, source IDs, labels, exact setup tokens and configured station options. Keep catalog() as the historical source. Use the directory for discovery only. A display alias never changes the selected exercise's progression, attachments or technique eligibility. A new grip or handle is not another primary muscle. Show unavailable setups distinctly from unconfirmed ones. Check the selected setup again on issuance and swap.
+
+### Acceptance and evidence
+
+- Compare identical plans with all methods off, manual only, each suggestion independently enabled and all permitted. With all off, enforce no paired time credit, extensions, extra timers or technique-dependent volume. Reopen after opt-out and verify the decision persists.
+- Test equal and unequal schedules in both directions, a gym change, attachment conflict, manual removal, one side completed, changed rest, daily limits, non-priority deficits, late-block fatigue, missing RIR, missing drop loads, corrected and stale receipts and renewal. Confirm no automatic method appears on a protected or prohibited slot.
+- [Focused tests](../rewrite-engine/exercise-directory.test.mjs) cover directory identity, exact attachment matching, pair consent, unequal tails, time accounting, phase and experience gates and final-set loading. Live, browser and Android acceptance remain separate.
+- [Superset review](https://pubmed.ncbi.nlm.nih.gov/39903375/) and [drop-set review](https://pubmed.ncbi.nlm.nih.gov/37523092/) inform efficiency tradeoffs. A study comparing training formats cannot justify assuming that an extension added to an unchanged workout saves time. Keep protocol defaults and experience gates versioned as product policy.
+
 ## 2. Entry point and lifecycle map
 
 The worker is transport only. `modules/generation-worker.js:executeGenerationTask` validates the operation, replaces the worker-local catalog from request data, installs loading/rest/gym settings, allocates IDs and calls the canonical engine. `generationReply` returns a typed error with code/message/recovery instead of swallowing a refusal. `modules/engine-api.js` is the public facade. `generation-runtime.js` manages transport; UI may not invent substitute training.

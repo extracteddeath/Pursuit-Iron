@@ -107,10 +107,12 @@ const FOCUS_APPROACH={minimalist:750,balanced:1000,high_volume:1200};
 // muscle's ceiling nor below the ordinary curve. Small muscles (front delts,
 // abs, traps, forearms, neck) keep the ordinary focus dose.
 function focusRampCurves(bounds,athlete,p,skipChest){
-    const out={},base=phaseCurves[p.phase];
+    // A bound the athlete reviewed keeps its reviewed dose (the planner's
+    // 1168 review: the ramp did not skip reviewed IDs).
+    const out={},base=phaseCurves[p.phase],reviewed=new Set((athlete.reviewedDoseBounds??[]).map(t=>t.id));
     for(const t of bounds){
         const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
-        if(!m||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
+        if(!m||reviewed.has(t.id)||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
         const lift=[0,0,1000,1180,1340,1450][t.weight]??1180;
         // Back is lats and upper back together: a back focus aims each region
         // at a focus dose (Dec 27 sweep: a back focus at 9 sets for the whole

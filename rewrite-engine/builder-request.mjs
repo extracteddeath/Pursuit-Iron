@@ -87,6 +87,15 @@ export function builderRequest(draft){
     // Strength lifts: placed only where the split's own method seeds no anchors.
     const lifts=effectiveBuilderLifts(draft);
     const seeded=editBuilderTopology(base,S.split,S.days);
+    // A method's own barbell lifts are part of the method: when the athlete
+    // has not set a barbell cap, the cap holds them (Dec 27 sweep: Rippler,
+    // GZCLP and 5/3/1 Beginner refused at default settings because a day
+    // has three barbell lifts and the default cap is two).
+    if(seeded.anchors.length&&draft.adv?.barbellCap===undefined){
+        const need=Math.max(0,...seeded.days?.map(d=>seeded.anchors.filter(a=>a.dayId===d.id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length)??[0],
+            ...[...new Set(seeded.anchors.map(a=>a.dayId))].map(id=>seeded.anchors.filter(a=>a.dayId===id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length));
+        if(need>seeded.barbellCap)seeded.barbellCap=need;
+    }
     if(isNamed||!lifts||seeded.anchors.length)return seeded;
     const anchors=placeLifts(S.split,S.days,lifts).anchors;
     // The goal's default lifts bend to the gym and the barbell cap. The
@@ -104,6 +113,12 @@ const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main
     DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED:'Direct reference minimums require an ordinary finite hypertrophy program or cycle with optional recovery weeks. Change the minimums in Advanced.',
     PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'Per-block accessory caps require an ordinary finite cycle, hypertrophy blocks, and no automatic pairing or global accessory cap.',
     INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS:'A direct minimum exceeds its reference ceiling. Lower the minimum or review the overall volume and muscle priority.',
+    // Found by the every-setting sweep (Dec 27): these showed the engine's code.
+    ALTERNATING_UPPER_LOWER_FINITE_EVEN_BLOCK_REQUIRED:'Upper / Lower Alternate runs as a fixed hypertrophy program of an even number of weeks, with no Strength lifts or automatic pairing. Change those, or pick another split.',
+    ACADEMY_PREP_STRENGTH_DAYS_REQUIRED:'Academy Prep runs strength blocks of two weeks or more, with a main and a second strength lift on each of its first three days. Pick the Strength goal, or another split.',
+    STRENGTH_FULL_BODY_ANCHORS_REQUIRED:'Strength Full Body runs strength blocks of two weeks or more on three days, with a main and a second strength lift each day. Pick the Strength goal, or another split.',
+    SBD_COMPETITION_ANCHORS_REQUIRED:'SBD Power runs strength blocks of two weeks or more, with squat, bench press and deadlift as its main lifts. Pick the Strength goal and keep those lifts, or pick another split.',
+    BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'This method loads its main lifts by percentage, which needs a barbell. Add a barbell in Equipment, or pick another split.',
     ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'The accessory set cap works only for a fixed hypertrophy program with a standard split and no automatic pairing. Change it in Advanced.'};
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const refused=(reason,message)=>({status:'builder_request_refused',reason,message});

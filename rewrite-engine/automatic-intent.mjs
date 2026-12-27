@@ -189,7 +189,9 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
     const reviewed=new Map(overrides.map(t=>[t.id,t]));
     const merged=bounds.map(b=>{
         const t=reviewed.get(b.id);
-        return t?{...b,min:t.min,preferred:t.preferred,max:t.max,fixedCeiling:true}:b;
+        // A Builder plan's own reference ceilings may rise to hold a
+        // method's authored lifts (construct-week); a reviewed one may not.
+        return t?{...b,min:t.min,preferred:t.preferred,max:t.max}:builder?{...b,raisableCeiling:true}:b;
     });
     // Direct dose is a subset of fractional dose. Reject incompatible
     // hard bounds instead of lowering an explicitly reviewed minimum.

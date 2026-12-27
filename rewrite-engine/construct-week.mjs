@@ -31,7 +31,7 @@ function normalize(input){
         minimumSeconds:Number.isInteger(d.minimumSeconds)&&d.minimumSeconds>0?Math.min(d.minimumSeconds,d.maximumSeconds):0
     }));
     const targets=input.targets.map(t=>t&&({
-        id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight,...(t.fixedCeiling===true?{fixedCeiling:true}:{})
+        id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight,...(t.raisableCeiling===true?{raisableCeiling:true}:{})
     }));
     if(days.some(d=>!d||!id(d.id)||!integer(d.maximumSeconds,1,14400)||
         !integer(d.overheadSeconds,0,d.maximumSeconds)||!integer(d.maxVisits,1,30)||
@@ -524,14 +524,14 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     // Work a method or the athlete authored (main lifts, retained visits) is
-    // never refused by a muscle's ceiling: the ceiling rises to hold it, and
-    // optional work still stops at the ceiling (Dec 27 sweep: Rippler for a
+    // not refused by a Builder plan's reference ceiling: that ceiling rises
+    // to hold it, and optional work still stops at the ceiling (Dec 27 sweep: Rippler for a
     // Minimalist beginner refused because its own squat and deadlift sets
     // passed the quads and glutes ceilings).
     const requiredCredit=new Map();
     for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
-    // A ceiling the athlete reviewed stays fixed.
-    const ceiling=t=>t.fixedCeiling?t.max:Math.max(t.max,requiredCredit.get(t.id)??0);
+    // Only a Builder reference ceiling rises; a reviewed or explicit one stays.
+    const ceiling=t=>t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max;
     let candidatesChecked=0,awards=0,workingSets=0;
     const family=o=>o.exclusiveGroup==='spread_shoulder_flexion'&&days.every(d=>d.spreadWorkload)?'vertical_press':o.exclusiveGroup;
     // The session-range fill may add a second compound of a distinct line
@@ -771,7 +771,7 @@ export function auditConstructedWeek(input,rows){
         const actual=sum(options.map(o=>(seen.get(o.id)??0)*
             (o.credits.find(([key])=>key===t.id)?.[1]??0)+
             (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
-        if(actual<t.min||actual>(t.fixedCeiling?t.max:Math.max(t.max,requiredCredit.get(t.id)??0)))issues.push('DOSE:'+t.id);
+        if(actual<t.min||actual>(t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });
     const workingSets=sum([...seen.values()]);

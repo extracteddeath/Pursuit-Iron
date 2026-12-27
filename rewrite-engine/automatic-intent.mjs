@@ -1023,6 +1023,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
                 {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             ...(input.allocation?{protectedDirect:input.allocation.floors}:{}),
+            ...(input.allocation?.weekly?{weekly:{...input.allocation.weekly,
+                focus:Object.keys(input.athlete.musclePriorities).filter(focusedMuscle=>['high','primary','specialization'].includes(input.athlete.musclePriorities[focusedMuscle]))}}:{}),
             visits:options.visits,doseCurve:phaseCurve,
             // Builder training blocks hold each muscle at the block's full
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the

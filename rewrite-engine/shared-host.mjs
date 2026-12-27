@@ -1,5 +1,5 @@
 import {adaptiveWeek} from './observed-volume.mjs';
-import {prioritize,priorityOptions} from './regional-allocation.mjs';
+import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
 // scripts/build-shared-engine.mjs) in an on-device JavaScript engine, so
@@ -692,6 +692,35 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         return {...r,screen:s};
     };
     // Plain helpers the native screens need besides the session.
+    const readAdaptive=async({feedback=[]}={})=>{
+            const screen=await session.read(),check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return {status:'adaptive_review_stale'};
+            return adaptiveWeek({workspace,planId:screen.view?.plan?.id,catalog:EXERCISES,asOf:now(),
+                lowReadiness:feelOf(check)==='beat_up',feedback});
+        };
+    const withRecovery=async(request,run)=>{
+        const {feedback=[],blocked=[]}=request??{};
+        const hold=reason=>({status:'weekly_optimization_held',reason});
+        if(!Array.isArray(blocked)||!Array.isArray(feedback))return hold('INVALID_RECOVERY_CONSTRAINT');
+        const screen=await session.read();
+        const check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+        if(feelOf(check)==='beat_up')return hold('LOW_READINESS');
+        const avoid=new Set(blocked);
+        if(screen.view?.plan||feedback.length){
+            const evidence=await readAdaptive({feedback});
+            if(evidence.status!=='adaptive_week_ready'&&(feedback.length||
+                screen.view?.plan?.weeks?.some(w=>w.status==='completed')||evidence.status==='adaptive_review_stale'))
+                return hold(evidence.reason??'RECOVERY_UNAVAILABLE');
+            for(const row of evidence.rows??[])if(row.action!=='hold'||row.repeatedMiss||
+                row.trend==='repeated_regression'||row.reason==='RECOVERY_LIMITED')avoid.add(row.target.slice(7));
+            if(evidence.stale)return hold('STALE_HISTORY');
+        }
+        for(const f of feedback)if(f.recovery==='poor'||f.discomfort==='pain')avoid.add(f.target.slice(7));
+        if([...avoid].some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))return hold('INVALID_RECOVERY_CONSTRAINT');
+        const result=await run({...request,blocked:[...avoid]});
+        return (await session.read()).workspaceRevision===screen.workspaceRevision?result:hold('WORKSPACE_CHANGED');
+    };
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
         percentageOptions:()=>BUILDER_PERCENTAGE_OPTIONS,
@@ -1669,22 +1698,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
-        reviewAdaptiveWeek:async({feedback=[]}={})=>{
-            const screen=await session.read(),check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
-            const workspace=await store.read();
-            if(workspace.revision!==screen.workspaceRevision)return {status:'adaptive_review_stale'};
-            return adaptiveWeek({workspace,planId:screen.view?.plan?.id,catalog:EXERCISES,asOf:now(),
-                lowReadiness:feelOf(check)==='beat_up',feedback});
-        },
+        reviewAdaptiveWeek:readAdaptive,
+        reviewWeeklyOptimization:request=>withRecovery(request,q=>optimizeDraftWeek(q,reviewDraft)),
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
             // Time-dependent default main lifts belong to the original draft.
             const lifts=effectiveBuilderLifts(request.draft),locked=builderMusclePriorities({},lifts);
             if(Array.isArray(request.rotate)&&request.rotate.some(m=>Object.hasOwn(locked,m)))
                 return {status:'priority_review_required',reason:'PRIORITY_LIFT_PROTECTED'};
-            return priorityOptions({...request,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft);
+            return withRecovery(request,q=>priorityOptions({...q,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft));
         },
-        reviewPriorityChange:request=>prioritize(request,reviewDraft),
+        reviewPriorityChange:request=>withRecovery(request,q=>prioritize(q,reviewDraft,{blocked:q.blocked})),
         compareDraftCredits:async({before,after}={})=>{
             const a=await reviewDraft(before);
             if(a?.status!=='operation_review')return a;

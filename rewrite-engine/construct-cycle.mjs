@@ -1,3 +1,4 @@
+import {reallocateWeek} from './weekly-reallocation.mjs';
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
@@ -662,6 +663,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                         previousRows:[...prior.values()].map(o=>({id:o.id,dayId:o.dayId,exerciseId:o.exerciseId})),
                         novelRows:rows.filter(r=>!identityMatches(currentOptions.get(r.optionId)))},completed);
             }
+            if(policy.weekly&&!source&&!historical&&!protectedBaseline&&block.phase==='hypertrophy_accumulation')
+                result=reallocateWeek(contract,result,input.catalog,policy.weekly);
             const sets=result.proposal.audit.workingSets;
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,

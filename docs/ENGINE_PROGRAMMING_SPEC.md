@@ -1140,6 +1140,20 @@ await call('reviewPriorityOptions', {
 
 In the synthetic five-day example, the four-priority 75-minute draft was the fixed reference. Neither a forearm rotation nor a biceps rotation met the safeguards at 75 minutes. At 80 minutes the longest estimate was 78:50, with losses including two quad sets in week four. At 85 minutes the longest estimate was 84:25 and there were no direct losses. Both options added five trap sets each week. Search stopped before 90 minutes. Saving and reopening the 85-minute example preserved all four trap counts and all 20 sessions were within the limit. This measures predicted duration, not observed workout time.
 
+### Weekly set redistribution before longer sessions
+
+Call reviewWeeklyOptimization with the finite hypertrophy Builder draft. Optional blocked lists muscles that cannot take additional work. Optional feedback uses the same plan, week and revision checks as reviewAdaptiveWeek. Show the edits, remaining direct gaps and day estimates before submitting the returned draft to normal plan creation. The review does not rewrite a saved plan.
+
+For priority changes, reviewPriorityChange and reviewPriorityOptions first try full protection, priority protection and guarded surplus. When those attempts miss the requested work and a complete candidate exists, try weekly redistribution on the last such candidate before suggesting rotation or longer sessions. Without a complete roster there is nothing to exchange. Failure does not prove impossibility.
+
+1. Keep exercise identities, training days and each week's total sets. The existing balancer can move identical work between eligible days. The additional pass trades individual sets across scheduled exercises on the same or different days. Keep minimum exposures. Exclude required, manually protected and extended work. Skip paired contracts.
+2. Prefer reducing surplus sets from repeated action and position combinations. Preserve direct preferences already met, priority counts, floors and at least 80 percent of nonpriority direct work. Repetition across days can serve frequency. Keep each movement's exposure and remove only excess sets.
+3. Rank recipients by weighted direct deficits. Prefer same-day trades at comparable benefit. Try up to six accepted exchanges per week. Audit seconds, rest, visits, barbell limits, muscle windows and configured recovery budgets on each exchange.
+4. Keep weekly systemic and axial fatigue scores from increasing. Keep every day's systemic, axial, lower-back, grip, shoulder, elbow and knee scores at or below the prior weekly peak for that dimension. These are catalog estimates. A low daily check-in holds the review. Current recovery restrictions block additional work involving the affected muscle, including secondary contributions in the exchange. New athletes may review drafts without personal evidence.
+5. Check the original workspace revision, roster, set totals, time and protected work after reconstruction. Require fewer missing direct sets for a standalone proposal. Recheck before acceptance if recovery or history changes.
+
+In the five-priority 75-minute ULPPL example, week four kept 148 sets. Upper moved one set from chest-supported lateral raises (3 to 2) to dumbbell pullovers (2 to 3). Direct side-delt work fell from 13 to 12 against a preference of 8. Lats reached 12 from 11. Biceps stayed at 12 against 14. An extra curl on Pull would have raised peak grip demand. A separate controlled transfer from Upper to Pull fit at 300 seconds and failed at 299. An exhausted recovery window or a protected slot also blocked that transfer.
+
 ### Nine exercises and time fit
 
 A nine-exercise session is acceptable when the work serves the program and fits its timing, recovery and equipment constraints. Nine is neither a quota nor a universal maximum. Preserve explicit exercise limits, split rules, phase requirements, warm-ups, transitions, rest and pairing permissions. Do not shorten rest or insert techniques just to fit. Evaluate every week including peak accumulation.

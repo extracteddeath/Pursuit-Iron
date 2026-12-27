@@ -210,3 +210,78 @@ test('a shorter tradeoff stays visible while the search continues to a lossless 
     assert.equal(response.saved,undefined);
     assert.equal(response.result.reason,'PRIORITY_LIFT_PROTECTED');
 });
+
+import {auditConstructedWeek} from './construct-week.mjs';
+import {reallocateWeek} from './weekly-reallocation.mjs';
+test('a surplus set can move across days only under the clock, joint, recovery and ownership limits',()=>{
+    const ids=['machine-lat-raise','chest-supported-lat-raise','bent-db-pullover'];
+    const contract={
+        days:['upper','pull'].map(id=>({id,overheadSeconds:0,maximumSeconds:1200,maxVisits:4,maxBarbellVisits:0})),
+        targets:['direct.side_delts','direct.lats','window.pull'].map((id,i)=>({id,min:i===2?0:2000,
+            preferred:[6000,3000,0][i],weight:2,max:i===2?3000:9000})),
+        options:ids.map((exerciseId,i)=>({id:exerciseId,exerciseId,dayId:i===2?'pull':'upper',barbell:false,
+            minimumVisitSets:2,maximumSets:5,requiredSets:0,setupSeconds:20,activeSeconds:40,restSeconds:80,
+            credits:i===2?{'direct.lats':1000,'window.pull':1000}:{'direct.side_delts':1000}}))
+    };
+    const rows=ids.map((optionId,i)=>({optionId,sets:[4,3,2][i]}));
+    const audit=auditConstructedWeek(contract,rows);
+    assert.equal(audit.status,'pass');
+    const initial={status:'constructed_for_review',proposal:{rows,audit}};
+    const policy={roster:rows.map(r=>[r.optionId,r.sets]).sort(),reserve:{},focus:['lats'],blocked:[]};
+    const catalog=ids.map(id=>EXERCISE_MAP.get(id));
+    const run=()=>reallocateWeek(contract,initial,catalog,policy);
+    const improved=run();
+    assert.equal(improved.proposal.audit.workingSets,9);
+    assert.equal(improved.proposal.audit.ledgers.find(x=>x.id==='direct.lats').actual,3000);
+    assert.equal(improved.proposal.audit.days[1].seconds,300);
+    contract.days[1].maximumSeconds=299;
+    assert.equal(run(),initial);
+    contract.days[1].maximumSeconds=300;
+    contract.targets[2].max=2000;
+    assert.equal(run(),initial);
+    contract.targets[2].max=3000;
+    policy.blocked=['lats'];
+    assert.equal(run(),initial);
+    policy.blocked=[];
+    contract.options[2].balanceProtected=true;
+    assert.equal(run(),initial);
+    contract.options[2].balanceProtected=false;
+    catalog[2]={...catalog[2],fatigue:{...catalog[2].fatigue,elbow:8}};
+    assert.equal(run(),initial);
+    assert.equal(rows[2].sets,2);
+});
+test('weekly optimization improves 75-minute direct work, stays read-only and survives cold replay',async()=>{
+    let i=0;
+    const config={today:'2026-12-27',newId:()=>'week-'+(++i)};
+    let host=await createSharedEngine(config);
+    const call=async(name,arg)=>JSON.parse(await host.call(name,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ulppl',days:5,len:75,
+        mus:{chest:1,biceps:1,triceps:1,forearms:1,traps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',barbellCap:1,allowBodyweight:false,allowSupersets:false}};
+    const response=await call('reviewWeeklyOptimization',{draft});
+    assert.equal(response.saved,undefined);
+    const r=response.result;
+    assert.equal(r.status,'weekly_optimization_proposal');
+    assert.ok(r.timing.flat().every(d=>d.withinTime));
+    assert.equal(r.comparison.weeks[3].changes.find(c=>c.muscle==='lats').delta,1);
+    assert.equal(r.edits.reduce((n,e)=>n+e.to-e.from,0),0);
+    const held=await call('reviewWeeklyOptimization',{draft,blocked:['lats','biceps']});
+    assert.equal(held.result.status,'weekly_optimization_held');
+    const saved=await call('createPlanFromDraft',r.draft);
+    assert.equal(saved.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:saved.saved});
+    const actual=(await call('planCreditReview')).result;
+    assert.deepEqual(actual.weeks.map(w=>w.sessionFit),r.timing);
+    assert.equal(actual.weeks[3].muscles.lats.direct,12);
+    assert.equal(actual.weeks[3].muscles.traps.direct,7);
+});
+
+test('a low saved readiness check-in blocks weekly increases before construction',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'low-'+(++id)});
+    const call=async(name,arg)=>JSON.parse(await host.call(name,JSON.stringify(arg)));
+    assert.equal((await call('checkIn',{feel:'beat_up'})).result.status,'checkin_saved');
+    const r=await call('reviewWeeklyOptimization',{draft:{}});
+    assert.equal(r.saved,undefined);
+    assert.equal(r.result.reason,'LOW_READINESS');
+});

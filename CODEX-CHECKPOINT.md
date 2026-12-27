@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Weekly set exchanges
+
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). reviewWeeklyOptimization previews a fixed-roster exchange. Priority changes retry before longer alternatives when an audited candidate exists. 99/99 across nine local suites. The five-priority 75-minute draft reached 12 direct lat sets after save and reopen. Biceps stayed two short. Adding traps to the four-priority original still produced NO_SAFE_WEEKLY_EXCHANGE on the final attempt. The UI, independent native tests and full repository gates remain open.
+
 ## Adaptive weekly evidence and nine-exercise sessions
 
 [§1L](docs/ENGINE_PROGRAMMING_SPEC.md#nine-exercises-and-time-fit). reviewAdaptiveWeek is read-only. The selection guard protects met direct targets when shortening a week whose busiest day has nine exercises. 96/96 local tests across nine suites, including programming matrix, shared host and Arnold replay. Synthetic ULPPL week four at 75 minutes had 9/7/7/9/9 exercises and a longest estimate of 4485 seconds. Biceps 12/14, lats 11/12. Earlier provisional guard covering shorter sessions broke the Arnold 99-set opener and was narrowed. No expected counts changed.

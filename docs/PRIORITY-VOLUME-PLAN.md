@@ -32,7 +32,7 @@ Require at least 48 hours from session end for chest, quads and glutes as well a
 
 ## Phase 3 flexible curl selection
 
-The shared classifier comes from feat/builder-swaps at aa410801. Count noncompound elbow flexion with full biceps credit toward one direct target. For flexible advanced PPL and custom drafts, retain the existing best block first. The additional search protects both curl styles, ranks total dedicated gains first and favors a more even mix on ties. There is no fixed brachialis quota. Row and pulldown credits still count toward the session ceiling.
+The shared classifier comes from feat/builder-swaps at aa410801. Count noncompound elbow flexion with full biceps credit toward one direct target. For flexible advanced PPL and custom drafts, retain the existing best block first. The additional search protects both curl styles, ranks total dedicated gains first and favors a more even mix on ties. There is no fixed brachialis quota. The three-day coordinated pass below permits a one-set change of grip to open a second pattern. Row and pulldown credits still count toward the session ceiling.
 
 For a new curl day, require an intervening session on both sides throughout the repeating schedule. With three days, raising frequency still requires a separate dated review. Reprice every session after changing variants or moving isolation sets. Keep protected lifts, explicit pairs and manual work out of this search.
 
@@ -42,6 +42,20 @@ For a new curl day, require an intervening session on both sides throughout the 
 | Custom, 90, 105 or 120 minutes | 11 | 13 | 4 |
 
 Compared with 9c619961, the 16 unpaired three-day and four-day fixtures at 75, 90, 105 and 120 minutes held or improved weekly direct and combined credit in both reports. Weekly, peak-session and consecutive-session workload stayed within the prior modeled values on every axis. All 64 weeks fit their caps. Four further 90-minute five-day and six-day PPL and custom fixtures held their volumes and passed the same comparisons across 16 weeks. The two 75-minute four-day PPL misses cleared. No extra sets were accepted in the three-day cases. The 90-minute flexible three-day PPL case still has six dedicated sets. Use the dated proposal when actual windows permit it.
+
+## Three-day compound and isolation exchanges
+
+Compared with fbfbb24c, three of nine flexible, unpaired four-week drafts gained one dedicated curl each week. The remaining six kept their existing volume. Use the same advanced, high-volume settings as the original fixture with the following changes.
+
+| Split and priorities | Cap | Weekly dedicated curls before | After | Brachialis-biased sets after |
+|---|---:|---|---|---:|
+| PPL, back and biceps | 100 min | 5 each week | 6 each week | 2 |
+| Custom, chest and arms | 90 min | 9, 10, 10, 10 | 10, 11, 11, 11 | 2 |
+| Custom, chest and arms | 105 min | 12 each week | 13 each week | 4 |
+
+The PPL exchange uses a row with less biceps credit, changes curl and rear-delt variants and redistributes hinge and hip extension work. The combined biceps credit stays at ten. The 90-minute custom plan keeps a compound pulldown on the first day and uses straight-arm pulldowns on the third. It trades one conventional curl for a two-set hammer visit. The 105-minute plan also shifts one conventional set to introduce a second hammer visit. Preserve every muscle's direct and combined credit and both back regions. Keep compound vertical pulling at or above its preferred pattern floor.
+
+Recheck session time, weekly and peak single and consecutive session costs, and adjacency across the week boundary. Do not assume a recovery interval from flexible day order. Use the existing dated review for additional adjacent exposures. The 90-minute custom fixture has zero audit findings. The 105-minute fixture retains the existing high lat volume flags. The 100-minute PPL fixture still misses combined back and biceps targets. The original flexible 90-minute PPL case remains at six direct sets.
 
 ## Work in order
 

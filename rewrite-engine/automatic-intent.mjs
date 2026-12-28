@@ -2235,7 +2235,13 @@ function allocateDirectCurls(input,base,options,flexible){
                 defs.get(e.exerciseId)?.muscles.biceps?.credit>=.5))))homes.push(d);
         }
     }
-    const compiled=compileAutomaticIntent({...input,[extraFocus]:homes.map(d=>({day:d.id,muscle:'biceps'})),
+    const threeDay=flexible&&input.days.length===3;
+    // A budgeted draft may already carry a reviewed coverage share.
+    // Replay that exact share. Never search for a lower target.
+    const share=threeDay&&base.assumptions?.coverageSharePermille;
+    const extraMuscles=threeDay?['biceps','traps','glutes']:['biceps'];
+    const compiled=compileAutomaticIntent({...input,...(share?{coverageSharePermille:share}:{}),
+        [extraFocus]:homes.flatMap(d=>extraMuscles.map(muscle=>({day:d.id,muscle}))),
         [extraCredit]:['chest']},{compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
         compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
         focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
@@ -2381,6 +2387,184 @@ function allocateDirectCurls(input,base,options,flexible){
                 })};
         }
         return {...base,proposal};
+    }
+    function coordinated(rows,gains){
+        if(!safe(rows))return null;
+        // Keep at least one compound vertical pull and preserve every
+        // muscle and regional ledger even when changing movement patterns.
+        const compoundPull=r=>{
+            const e=defs.get(visits.get(r.optionId).exerciseId);
+            return e.flags.compound&&e.movementFamily==='vertical_pull';
+        };
+        if(rows.some(rs=>!rs.some(compoundPull)))return null;
+        // Check new exposures for every muscle, not just curls. A
+        // first trap visit is fine, an additional adjacent one is not.
+        const exposures=rs=>input.days.map(d=>{
+            const active=new Set();
+            for(const r of rs){
+                const v=visits.get(r.optionId);
+                if(v.dayId===d.id)for(const [muscle,c] of Object.entries(credits(v)))
+                    if(c.credit>=.5)active.add(muscle);
+            }
+            return active;
+        });
+        const priorDays=weeks.flatMap(w=>exposures(w.rows)),nextDays=rows.flatMap(exposures);
+        for(const [i,day] of nextDays.entries()){
+            const j=(i+1)%nextDays.length;
+            for(const muscle of day)if(nextDays[j].has(muscle)&&
+                !(priorDays[i].has(muscle)&&priorDays[j].has(muscle)))return null;
+        }
+        const built=reconstructPriorityBlock(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review')return null;
+        for(const [i,w] of built.proposal.weeks.entries()){
+            const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            for(const t of weeks[i].audit.ledgers){
+                const next=ledger.get(t.id);
+                const minimum=t.id==='pattern.vertical_pull'?Math.max(t.min,t.preferred):t.actual;
+                if(!next||next.preferred!==t.preferred||next.min<t.min||next.actual<minimum||
+                    (t.id==='direct.biceps'&&next.actual<t.actual+1000*gains[i]))return null;
+            }
+            const share=mix(rows[i]);
+            // One conventional set may become part of a two-set hammer
+            // visit only if the direct total rises and both grips remain.
+            if(share[1]<priorMix[i][1]||share[0]<Math.max(Math.min(2,priorMix[i][0]),priorMix[i][0]-1))return null;
+            if(block.weeks[i].days.some(d=>rows[i].filter(r=>{
+                const v=visits.get(r.optionId);
+                return v.dayId===d.id&&defs.get(v.exerciseId).flags.compound;
+            }).length<(d.minCompoundVisits??0)))return null;
+            if(i&&built.proposal.weeks[i-1].audit.ledgers.some(t=>ledger.get(t.id)?.actual<t.actual))return null;
+            const prior=new Map(weeks[i].rows.map(r=>[r.optionId,r.sets]));
+            const next=new Map(rows[i].map(r=>[r.optionId,r.sets]));
+            const changes=[...new Set([...prior.keys(),...next.keys()])].filter(id=>prior.get(id)!==next.get(id));
+            w.evidence={...weeks[i].evidence,directCurlGain:gains[i],brachialisSets:share[1],
+                coordinatedChanges:changes.map(id=>({optionId:id,before:prior.get(id)??0,after:next.get(id)??0}))};
+        }
+        return {...base,proposal:built.proposal};
+    }
+    // With one Pull day, trade row assistance for direct work without
+    // giving up lat or upper-back sets. Move a hinge set only between
+    // existing hinge days. Relocate hip extension to the remaining hinge
+    // exposure when the Legs glute ceiling would otherwise bind.
+    if(threeDay&&homes.length===1){
+        const day=homes[0].id;
+        const on=(d,line)=>current.find(v=>v.dayId===d&&v.exclusiveGroup===line);
+        const row=on(day,'lat_biased_horizontal_pull'),hinge=on(day,'hip_hinge');
+        const rear=on(day,'rear_delt');
+        const lighter=rear&&available.find(v=>v.dayId===day&&v.exclusiveGroup===rear.exclusiveGroup&&fatigue(v).systemic<fatigue(rear).systemic&&credits(v).back?.credit>=credits(rear).back?.credit);
+        if(row&&hinge)for(const other of input.days.filter(d=>d.id!==day)){
+            const dest=on(other.id,'hip_hinge'),hip=on(other.id,'hip_extension');
+            if(!dest||!hip||dest.exerciseId!==hinge.exerciseId)continue;
+            const replacement=available.find(a=>a.dayId===day&&a.exclusiveGroup===hip.exclusiveGroup&&
+                !roster.has(a.id)&&fatigue(a).grip<fatigue(hip).grip&&credits(a).glutes?.credit===1);
+            if(!replacement)continue;
+            for(const alt of available.filter(a=>a.dayId===day&&a.exclusiveGroup===row.exclusiveGroup&&
+                a.role===row.role&&credits(a).biceps?.credit<credits(row).biceps?.credit)){
+                for(const arm of current.filter(v=>v.dayId===day&&curl(v))){
+                    const gains=weeks.map((w,i)=>Math.min(gaps[i],Math.floor(w.rows.find(r=>r.optionId===row.id).sets*
+                        (credits(row).biceps.credit-credits(alt).biceps.credit))));
+                    if(!gains.every(Boolean))continue;
+                    for(const shift of [1,2]){
+                        const rows=weeks.map((w,i)=>w.rows.map(r=>{
+                            const change=r.optionId===arm.id?gains[i]:r.optionId===hinge.id?-shift:r.optionId===dest.id?shift:0;
+                            const id=r.optionId===row.id?alt.id:r.optionId===hip.id?replacement.id:
+                                lighter&&rear.id===r.optionId?lighter.id:relief.get(r.optionId)??r.optionId;
+                            return {optionId:id,sets:r.sets+change};
+                        }));
+                        const result=coordinated(rows,gains);
+                        if(result)return result;
+                    }
+                }
+            }
+        }
+    }
+    // Rebalance two existing pull exposures. Keep the compound vertical
+    // pull on the first day. Replace its counterpart only if a row and
+    // pullovers restore both back regions and a shrug restores trap work.
+    if(threeDay&&homes.length===2){
+        const [upper,lower,full]=input.days.map(d=>d.id);
+        const on=(day,line)=>current.find(v=>v.dayId===day&&v.exclusiveGroup===line);
+        const pick=(day,line,filter)=>available.find(v=>v.dayId===day&&v.exclusiveGroup===line&&
+            !roster.has(v.id)&&!defs.get(v.exerciseId).flags.barbell&&filter(v));
+        const first=on(upper,'vertical_pull'),second=on(full,'vertical_pull'),row=on(full,'horizontal_pull');
+        const curlSlot=on(upper,'elbow_flexion'),tri=on(upper,'elbow_extension'),over=on(lower,'elbow_extension_overhead');
+        const hip=on(lower,'hip_extension'),knee=on(lower,'knee_flexion');
+        const sides=[upper,full].map(d=>on(d,'lateral_raise'));
+        const lat=[upper,full].map(d=>on(d,'shoulder_extension'));
+        const raises=[upper,full].map(d=>pick(d,'vertical_press',v=>credits(v).side_delts?.credit===1&&v.role==='hypertrophy_isolation'));
+        const straight=pick(full,'vertical_pull',v=>!defs.get(v.exerciseId).flags.compound&&credits(v).back?.credit===1);
+        const hammer=pick(upper,'elbow_flexion_neutral',biased);
+        const shrug=pick(upper,'shrug',v=>credits(v).traps?.credit===1);
+        const cheaper=knee&&pick(lower,'knee_flexion',v=>fatigue(v).systemic<fatigue(knee).systemic);
+        if([first,second,row,curlSlot,tri,over,hip,knee,...sides,...lat,...raises,straight,hammer,shrug,cheaper].every(Boolean)&&
+            defs.get(first.exerciseId).flags.compound&&credits(second).traps&&relief.has(hip.id)&&
+            !on(upper,'elbow_flexion_neutral')&&!on(upper,'shrug')&&sides.every(v=>!on(v.dayId,'vertical_press'))){
+            for(const gain of [2,1]){
+                if(gaps.some(g=>g<gain))continue;
+                const rows=weeks.map(w=>{
+                    const counts=new Map(w.rows.map(r=>[r.optionId,r.sets]));
+                    const add=(v,n)=>counts.set(v.id,(counts.get(v.id)??0)+n);
+                    const swap=(v,id,n=counts.get(v.id))=>{counts.delete(v.id);counts.set(id,n);};
+                    swap(second,straight.id,straight.minimumVisitSets);
+                    swap(hip,relief.get(hip.id));
+                    swap(knee,cheaper.id);
+                    add(row,1);
+                    add(shrug,shrug.minimumVisitSets);
+                    add(hammer,hammer.minimumVisitSets);
+                    add(curlSlot,gain-hammer.minimumVisitSets);
+                    // Replace the secondary chest credit on the extension
+                    // with pullover work on the same two back days.
+                    const moved=counts.get(tri.id);
+                    counts.delete(tri.id);add(over,moved);
+                    const shift=Math.min(moved,lat[0].maximumSets-counts.get(lat[0].id));
+                    add(lat[0],shift);add(lat[1],moved-shift);
+                    const lateral=counts.get(sides[0].id)+counts.get(sides[1].id);
+                    for(const v of [...raises,sides[0]])counts.set(v.id,v.minimumVisitSets);
+                    counts.set(sides[1].id,Math.max(sides[1].minimumVisitSets,lateral-
+                        counts.get(sides[0].id)-counts.get(raises[0].id)-counts.get(raises[1].id)));
+                    return [...counts].map(([optionId,sets])=>({optionId,sets}));
+                });
+                const result=coordinated(rows,weeks.map(()=>gain));
+                if(result)return result;
+            }
+        }
+    }
+    // Coordinated transfer on a three-day block. A lower-grip pulldown
+    // can lose trap credit, so reserve a shrug on the same day. Free the
+    // slot by moving extension work to a day already training triceps.
+    if(threeDay){
+        const on=(day,line)=>current.find(v=>v.dayId===day&&v.exclusiveGroup===line);
+        const swaps=(v,filter)=>available.filter(a=>!roster.has(a.id)&&a.dayId===v.dayId&&
+            a.exclusiveGroup===v.exclusiveGroup&&a.role===v.role&&a.pairedGroup===v.pairedGroup&&
+            !defs.get(a.exerciseId).flags.barbell&&filter(a));
+        for(const pull of current.filter(v=>v.exclusiveGroup==='vertical_pull'&&credits(v).traps)){
+            const day=pull.dayId,arm=on(day,'elbow_flexion'),tri=on(day,'elbow_extension'),raise=on(day,'lateral_raise');
+            if(!arm||!tri||!raise||on(day,'elbow_flexion_neutral')||on(day,'shrug'))continue;
+            const alt=swaps(pull,a=>fatigue(a).grip<fatigue(pull).grip&&credits(a).back?.credit===1)[0];
+            const lighter=swaps(raise,a=>fatigue(a).shoulder<fatigue(raise).shoulder)[0];
+            const add=line=>available.find(v=>v.dayId===day&&v.exclusiveGroup===line&&!roster.has(v.id)&&
+                !defs.get(v.exerciseId).flags.barbell&&v.role==='hypertrophy_isolation');
+            const hammer=add('elbow_flexion_neutral'),shrug=add('shrug');
+            if(!alt||!lighter||!hammer||!biased(hammer)||!shrug)continue;
+            for(const other of input.days.filter(d=>d.id!==day)){
+                const ext=on(other.id,'elbow_extension'),over=on(other.id,'elbow_extension_overhead');
+                if(!ext||!over)continue;
+                for(let cap=hammer.maximumSets;cap>0;cap--){
+                    const gains=gaps.map(g=>Math.min(g,cap));
+                    if(!gains.every(Boolean))continue;
+                    const rows=weeks.map((w,i)=>{
+                        const sets=v=>w.rows.find(r=>r.optionId===v.id).sets;
+                        const moved=Math.min(sets(tri),over.maximumSets-sets(over));
+                        const n=Math.max(hammer.minimumVisitSets,gains[i]);
+                        const changes=new Map([[over.id,moved],[ext.id,sets(tri)-moved],[arm.id,gains[i]-n]]);
+                        const replace=new Map([...relief,[pull.id,alt.id],[raise.id,lighter.id]]);
+                        return [...w.rows.filter(r=>r.optionId!==tri.id).map(r=>({optionId:replace.get(r.optionId)??r.optionId,
+                            sets:r.sets+(changes.get(r.optionId)??0)})),{optionId:shrug.id,sets:shrug.minimumVisitSets},{optionId:hammer.id,sets:n}];
+                    });
+                    const result=coordinated(rows,gains);
+                    if(result)return result;
+                }
+            }
+        }
     }
     return base;
 }

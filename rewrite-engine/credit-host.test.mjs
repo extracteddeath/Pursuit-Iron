@@ -1234,3 +1234,30 @@ test('flexible PPL and custom grow dedicated curls while retaining both grip sty
         }
     }
 });
+
+test('three-day compound and isolation exchanges preserve back work and stay inside flexible budgets',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'exchange-'+(++id)});
+    for(const [split,len,expected,hammer] of [['ppl',100,[6,6,6,6],2],['custom',90,[10,11,11,11],2],['custom',105,[13,13,13,13],4]]){
+        const mus=split==='ppl'?{biceps:1,back:1}:{chest:1,biceps:1,triceps:1};
+        const draft={state:{kind:0,goal:0,exp:2,split,days:3,len,mus},
+            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        const call=async name=>JSON.parse(await host.call(name,JSON.stringify(draft))).result;
+        const audit=await call('auditPlanFromDraft');
+        const review=await call('creditReviewFromDraft');
+        assert.equal(review.weeks.length,4);
+        if(len===90)assert.deepEqual(audit.violations,[]);
+        for(const [i,w] of review.weeks.entries()){
+            const share=curlShare(w.lifts,[...EXERCISE_MAP.values()]);
+            assert.equal(share.of,expected[i]);
+            assert.equal(share.sets,hammer);
+            assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=len*60));
+            assert.ok(w.lifts.some(l=>EXERCISE_MAP.get(l.exerciseId).movementFamily==='vertical_pull'&&EXERCISE_MAP.get(l.exerciseId).flags.compound));
+            if(split==='ppl'){
+                assert.equal(w.muscles.biceps.secondary,4);
+                assert.equal(audit.weeks[i].muscles.biceps.directDays,1);
+                assert.ok(audit.weeks[i].muscles.back.direct>=15);
+            }
+        }
+    }
+});

@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Three-day flexible follow-up
+
+See [priority volume plan](docs/PRIORITY-VOLUME-PLAN.md). Coordinated compound and isolation substitutions improved 100-minute back-priority PPL and 90/105-minute custom drafts by one dedicated curl set per week. The 90-minute PPL case remains at six. No expansion of adjacent exposures or inferred dates. Keep the dated path for verified windows.
+
 ## Phase 3 flexible curl selection
 
 See [priority volume plan](docs/PRIORITY-VOLUME-PLAN.md). Shared curl-bias.mjs from aa410801 guides selection in the existing advanced priority search. Four-day PPL at 75 minutes improved from six to nine dedicated sets. Four-day custom at 90, 105 and 120 minutes improved from eleven to thirteen. Three-day flexible cases held their baseline. Keep the separate dated review for adjacent exposures. Native parity and remote CI remain open.

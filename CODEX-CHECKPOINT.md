@@ -2,6 +2,14 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Two-way frequency adjustments
+
+Same-split frequency review can now exchange two sets when neither day can accept an extra set alone. See §1L. The helper lift must already exist on both days. Existing approval and recovery checks remain in force.
+
+Local credit-host and Arnold rehearsal tests cover a controlled exchange on two full days, a generated ULPPL trap rebalance (120 minutes, 20 sessions, exit 2+5 to 3+4) and a held 75-minute biceps trial (5+7). Generated trials use synthetic plateau evidence. No real alternative split acceptance, Android parity or UI acceptance claimed.
+
+Base ffebc800 push CI failed mounted peak 52204830017 (missing fixture), complete cycles 52204830050 (advanced cumulative dose mismatch and ordinary failure) and gallery 52204830110. Local Arnold replay produced 51 workouts, 896 sets, 286 receipts, no stock recovery. Investigate before integration with app branches. Leave release baselines alone.
+
 ## Personalized frequency review
 
 [§1L frequency trials](docs/ENGINE_PROGRAMMING_SPEC.md#personalized-recovery-and-frequency-trials). reviewAdaptiveWeek adds frequency by direct target. reviewFrequencyOptions tests the current finite hypertrophy draft first and considers supplied alternative splits only at a completed block. Review only. Never assume an untested frequency is optimal.

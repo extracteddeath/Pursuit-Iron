@@ -133,6 +133,31 @@ export function reallocateWeek(contract,result,catalog,policy){
                         consider([[from,to]],100*gap+Number(from.ex.id===to.ex.id));
                 }
             }
+            // If a full day cannot take a set alone, return one set of
+            // another existing lift. Never concentrate that lift further.
+            if(!best){
+                const receivers=new Map();
+                for(const e of entries)if(canTake(e)&&!e.direct.includes(key)){
+                    if(!receivers.has(e.ex.id))receivers.set(e.ex.id,[]);
+                    receivers.get(e.ex.id).push(e);
+                }
+                let budget=512;
+                exchanges:for(const from of entries){
+                    if(!canGive(from)||!from.direct.includes(key))continue;
+                    for(const to of entries){
+                        const gap=counts.get(dayOf(from))-counts.get(dayOf(to));
+                        if(gap<2||!canTake(to)||!sameMuscle(from,to))continue;
+                        for(const out of entries){
+                            if(dayOf(out)!==dayOf(to)||out.direct.includes(key)||!canGive(out))continue;
+                            for(const into of receivers.get(out.ex.id)??[]){
+                                if(dayOf(into)!==dayOf(from)||!sameMuscle(out,into)||out.row.sets<=into.row.sets)continue;
+                                if(--budget<0)break exchanges;
+                                consider([[from,to],[out,into]],100*gap+Number(from.ex.id===to.ex.id));
+                            }
+                        }
+                    }
+                }
+            }
             if(!best)break;
         }
         const donors=entries.filter(e=>canGive(e)&&spare(e,1));

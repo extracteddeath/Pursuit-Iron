@@ -596,3 +596,89 @@ test('compare approved splits only after the current split fails, never at anoth
     evidence.blockComplete=false;
     assert.equal((await run()).reason,'NO_VERIFIED_FREQUENCY_FIT');
 });
+
+test('balance two full days with one audited exchange, respecting recovery and visit limits',()=>{
+    const {run,policy,contract,rows}=exchangeFixture([
+        ['A','machine-curl','biceps',5,5],['B','machine-curl','biceps',3,5],
+        ['A','cable-wrist-curl','forearms',3,5],['B','cable-wrist-curl','forearms',5,5]
+    ],{biceps:8,forearms:8});
+    policy.balance='biceps';
+    for(const day of contract.days)day.maximumSeconds=840;
+    const r=run();
+    assert.deepEqual(r.proposal.rows.map(x=>x.sets),[4,4,4,4]);
+    assert.deepEqual(r.evidence.weeklyReallocation.map(x=>x.step),[0,0]);
+    assert.deepEqual(r.proposal.audit.days.map(x=>x.seconds),[840,840]);
+    policy.blocked=['forearms'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.options[1].maximumSets=3;
+    assert.equal(run().evidence,undefined);
+    assert.deepEqual(rows.map(x=>x.sets),[5,3,3,5]);
+});
+import {createMemoryWorkspaceStore} from './shared-host.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {reviewExerciseCredit,reviewPlanCredits} from './muscle-credit-review.mjs';
+test('generated ULPPL trial keeps all four weeks within the available time and preserves direct work',async()=>{
+    let i=0;
+    const now=Date.parse('2026-12-27T00:00Z');
+    const store=await createMemoryWorkspaceStore(null,()=>{});
+    await store.initializeEmpty({accepted:true});
+    const session=createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>'2026-12-27',clock:()=>({wallMs:now,timebaseId:'trial',elapsedMs:now}),newId:()=>'trial-'+(++i)});
+    const reviews=new Map();
+    const review=async draft=>{
+        if(reviews.has(draft))return reviews.get(draft);
+        const {choices:q,normalized:n}=reviewBuilderRequest(draft),screen=await session.read();
+        assert.ok(n);
+        const r=await session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,operation:n.operation??q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        reviews.set(draft,{...r,screen});
+        return reviews.get(draft);
+    };
+    const draft={state:{kind:0,goal:0,exp:2,split:'ulppl',days:5,len:120,
+        mus:{chest:1,biceps:1,triceps:1,forearms:1,traps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',barbellCap:1,allowBodyweight:false,allowSupersets:false}};
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:28},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:120}))};
+    const clock=recoveryClock(await store.read(),now);
+    const schedule=(plan,draft)=>{
+        const calendar=fitCalendar(plan,availability,clock);
+        return calendar.status==='calendar_fit'?{calendar,draft}:calendar;
+    };
+    const original=await review(draft);
+    const before=await store.read();
+    const target='direct.traps';
+    const history=Array.from({length:4},()=>({directDays:2,setsByDay:[2,5]}));
+    const row={target,history:[7,7,7,7],weeks:4,trend:'plateau',action:'hold',reason:'REVIEW_STABLE_PLATEAU'};
+    row.frequency=frequencyDecision(row,history,{recovery:'adequate',availableTime:true,discomfort:'none'},false);
+    const evidence={status:'adaptive_week_ready',workspaceRevision:before.revision,blockComplete:true,split:'ulppl',rows:[row]};
+    const result=await frequencyOptions({draft,target,schedule,splits:['ppl']},evidence,review,optimizeDraftWeek);
+    assert.equal(result.status,'frequency_proposal',JSON.stringify(result.attempts));
+    assert.equal(result.changed,false);
+    assert.equal(result.mayAutoApply,false);
+    assert.equal(result.calendar.timeline.length,20);
+    assert.ok(result.calendar.timeline.every(d=>d.seconds<=7200&&d.gaps.every(g=>g.hours>=g.required)));
+    const weeks=d=>reviewPlanCredits(d.proposal.plan).weeks;
+    const baseline=weeks(original),candidate=weeks(await review(result.draft));
+    const traps=w=>{
+        const days=new Map();
+        for(const l of w.lifts)if(reviewExerciseCredit(l.exerciseId).proposed.traps===1)
+            days.set(l.dayId,(days.get(l.dayId)??0)+l.sets);
+        return [...days.values()].sort((a,b)=>a-b);
+    };
+    assert.deepEqual(traps(baseline.at(-1)),[2,5]);
+    assert.deepEqual(candidate.map(traps),[[2,3],[3,3],[3,3],[3,4]]);
+    for(const [index,w] of baseline.entries())for(const [muscle,x] of Object.entries(w.muscles))
+        assert.ok((candidate[index].muscles[muscle]?.direct??0)>=x.direct,muscle);
+    // The existing curl on the shorter first day is already at its visit limit.
+    const short={...draft,state:{...draft.state,len:75}};
+    const arm={...row,target:'direct.biceps',history:[12,12,12,12]};
+    arm.frequency=frequencyDecision(arm,history.map(h=>({...h,setsByDay:[5,7]})),
+        {recovery:'adequate',availableTime:true,discomfort:'none'},false);
+    const held=await frequencyOptions({draft:short,target:arm.target,schedule},
+        {...evidence,rows:[arm]},review,optimizeDraftWeek);
+    assert.equal(held.reason,'NO_VERIFIED_FREQUENCY_FIT');
+    assert.deepEqual(held.attempts,[{split:'ulppl',reason:'DISTRIBUTION_OR_COVERAGE'}]);
+    assert.deepEqual(await store.read(),before);
+});

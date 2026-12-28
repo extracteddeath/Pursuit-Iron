@@ -152,6 +152,15 @@ export function reconstructPriorityBlock(input,rows){
         return fail('INVALID_PRIORITY_BLOCK',null);
     return constructCycleOnce(input,{},false,rows);
 }
+// Reaudit the complete sequence after a building block changes. Week
+// indices are absolute here, including the unchanged strength and peak rows.
+export function reconstructPriorityCycle(input,rows){
+    if(!Array.isArray(input?.blocks)||!Array.isArray(rows)||
+        input.blocks.reduce((n,b)=>n+b.weeks.length,0)!==rows.length||
+        input.predecessorWeek||input.lockedWeeks?.length||input.retentionWeeks?.length||input.swapRetentionWeeks?.length)
+        return fail('INVALID_PRIORITY_CYCLE',null);
+    return constructCycleOnce(input,{},false,rows);
+}
 function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true,priorityRows=null){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
@@ -431,7 +440,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 }
             }
             if(priorityRows){
-                const rows=priorityRows[index],audit=auditConstructedWeek(contract,rows);
+                const rows=priorityRows[completed.length],audit=auditConstructedWeek(contract,rows);
                 if(audit.status!=='pass')return fail('PRIORITY_ROSTER_REFUSED',{...where,issues:audit.issues},completed);
                 baseline={status:'constructed_for_review',proposal:{rows,audit},evidence:{priorityReconstruction:true}};
             }else if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;

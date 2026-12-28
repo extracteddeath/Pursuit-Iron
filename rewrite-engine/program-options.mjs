@@ -130,11 +130,15 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
         if(!changed&&split==='ppl'&&draft.state.days===3&&!blocked.length&&base.focus.includes('biceps')&&
             scheduled.draft?.recoverySchedule&&base.weeks.some(w=>w.missing>0)){
             const ceiling=scheduled.calendar.workload;
-            for(const third of [false,true]){
+            const paired=draft.adv?.automaticPairing==='superset'&&draft.adv.allowSupersets===true;
+            for(const mode of paired?['ordinary','paired','third']:['ordinary','third']){
+                const third=mode==='third';
+                if(third&&scheduled.draft.recoverySchedule.pairedCurlTrial)break;
                 if(third&&(!scheduled.draft.recoverySchedule.priorityTrial||draft.state.exp!==2))break;
                 const trial=structuredClone(scheduled.draft),cal=trial.recoverySchedule;
                 cal.priorityTrial=true;
                 if(third)cal.thirdCurlDay=true;
+                if(mode==='paired')cal.pairedCurlTrial=true;
                 cal.input.byMuscle={...cal.input.byMuscle,biceps:Math.max(48,cal.input.byMuscle?.biceps??cal.input.minimumHours)};
                 const r=await review(trial,{searchPriorityDates:true});
                 if(r.status==='operation_review'&&r.screen.workspaceRevision===first.screen.workspaceRevision){

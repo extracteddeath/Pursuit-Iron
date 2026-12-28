@@ -1041,6 +1041,24 @@ A source-level sweep across 8,526 ordered, distinct pairs within the same origin
 
 ## 1L. Direct-set floors and individual exercise quality
 
+### Priority exposure reconstruction
+
+For fresh high-volume Builder plans with a single hypertrophy or mixed accumulation block and supersets off, consider a further direct isolation when a priority falls short by at least one set. Rank eligible choices by recovered volume, spacing, low fatigue, existing joint load and available time. A new exposure needs an intervening session on each side, including the weekly wrap. An existing direct day may take a different pattern if capacity permits. The ordinary eligibility rules, exclusions and recovery budgets apply. A flexible calendar supplies no measured recovery hours.
+
+Try at most twelve candidates for one additional slot across the block. Reconstruct and realize each week with the original prescriptions intact. Reject any loss of direct, fractional or regional credit, changed preferred target, hard visit limit violation, recovery violation or time overrun. Keep the original proposal if reconstruction fails. History-based allocation, protected replay, authored exercise intents and multiphase plans keep their existing paths.
+
+Compared with 2b899156, the advanced 90-minute high-volume sweep with high chest, biceps and triceps priorities, no bodyweight and no supersets covered 51 combinations and 202 weeks. Core passes rose from 41 to 46 and full passes from 34 to 39. Only the five rows below changed their violation reports.
+
+| Split | Added work in successive weeks | Focus misses cleared |
+| --- | --- | ---: |
+| Bro 5 | Day 4 cable fly, 2/3/3/4 sets | 4 |
+| Bro 6 | Day 4 cable fly, 2/3/3/4 sets | 4 |
+| PPLA 4 | Day 3 cable fly, 2/3/3/4 sets | 4 |
+| PPL 4 | Day 4 preacher curl, 4/4/4/5 sets | 4 |
+| PHAT 5 | Day 3 cable fly, two sets each week | 1 |
+
+Four misses remain. Three-day PPL has 11.3 of 13 chest sets in week one and 10 of 13 and 13.5 biceps sets in weeks one and two. Three-day custom has 11.3 of 13 chest sets in week one. These are rounded fractional totals. PPL is already at the relevant session ceilings and custom has only 45 seconds free per day at the end of its block. The search did not establish infeasibility. Test coordinated replacements with unchanged muscle totals before escalating time or changing splits. The audit thresholds remain unchanged.
+
 Use the [384-entry credit review](ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review) with the [shared projection](../rewrite-engine/muscle-credit-review.mjs). Historical records, raw catalog values and issued prescriptions stay intact. The proposed accounting is versioned separately as prospective-direct-v1. These checks describe planned work. They cannot establish what the athlete actually performed or recovered from.
 
 ### What the engine now does

@@ -5,7 +5,8 @@ import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible,DAY_PATTERN_CREDITS} from './catalog-contract.mjs';
-import {planCycle} from './phase-policy.mjs';
+import {reconstructPriorityBlock} from './construct-cycle.mjs';
+import {planCycle,compileCyclePolicy} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
@@ -436,6 +437,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         (matching(ex,input.split==='five31_beginner'?'strength_full':dayIntent(input,day),input.allowTricepsOnLower&&!tricepsBetween(day))||
             sbdThreeDayAccessory(ex,day)||alternatingShoulderAccessory(ex,day)||
             finisher(ex,day)||
+            (!ex.flags.compound&&!ex.flags.barbell&&input[extraFocus]?.some(g=>g.day===day.id&&ex.muscles[g.muscle]?.credit===1))||
             // With one leg day, calves also go on a non-leg day to train
             // twice a week, but not on a pull day, which already carries the
             // most muscles (lats, upper back, rear delts, biceps).
@@ -1793,8 +1795,100 @@ export function reviewTrapAllocation(reference,candidate,emphasis){
     }
     return gain>0?{accepted:true,gain}:reject('NO_GAIN');
 }
+const extraFocus=Symbol('supplemental isolation');
+function priorityBlock(input,base,options){
+    const phase=input?.phases?.[0];
+    if(base.status!=='cycle_constructed_for_review'||input.visitBalance!=='session_budget_v1'||
+        input.athlete?.volumeApproach!=='high_volume'||input.phases.length!==1||
+        !['hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)||input.allocation||input.predecessorWeek||
+        options.personalPhaseSource||input.allowSupersets||input.coverageSharePermille||
+        REPLAY_FIELDS.some(k=>input[k]?.length)||phase.exerciseIntents?.length)return base;
+    const weeks=base.proposal.weeks;
+    const defs=new Map(input.catalog.map(e=>[e.id,e]));
+    const lifts=weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>({day:s.dayId,id:e.exerciseId}))));
+    const goals=[];
+    for(const [muscle,priority] of Object.entries(input.athlete.musclePriorities??{})){
+        if(!['high','primary','specialization'].includes(priority))continue;
+        const gaps=weeks.map(w=>{
+            const t=w.audit.ledgers.find(t=>t.id==='fractional.'+muscle);
+            return t?Math.round((t.preferred-t.actual)/100)/10:0;
+        });
+        if(Math.max(...gaps)<1)continue;
+        const home=new Set(lifts.filter(l=>(defs.get(l.id)?.muscles[muscle]?.credit??0)>=.5).map(l=>l.day));
+        if(!home.size)continue;
+        for(const [i,d] of input.days.entries()){
+            // Flexible calendars can put successive sessions on consecutive
+            // dates. Keep an intervening session on both sides, including wrap.
+            const n=input.days.length;
+            const alreadyDirect=weeks.every(w=>w.sessions.find(s=>s.dayId===d.id)?.exercises.some(e=>
+                defs.get(e.exerciseId)?.muscles[muscle]?.credit===1));
+            if(!alreadyDirect&&[-1,0,1].some(k=>home.has(input.days[(i+k+n)%n].id)))continue;
+            // A second pattern on an existing day still needs room for a
+            // minimum two-set visit every week, including the busiest week.
+            if(weeks.some(w=>{
+                const used=w.audit.days.find(a=>a.dayId===d.id);
+                return !used||used.visits>=d.maxVisits||used.seconds>=d.maximumSeconds;
+            }))continue;
+            goals.push({muscle,day:d.id,gaps,alreadyDirect});
+        }
+    }
+    if(!goals.length)return base;
+    const compiled=compileAutomaticIntent({...input,[extraFocus]:goals},{
+        compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
+        compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
+        focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const block=policy.contract.blocks[0];
+    if(block.weeks.length!==weeks.length)return base;
+    const candidates=[];
+    const axes=['axial','lowerBack','grip','shoulder','elbow','knee'];
+    for(const {day,muscle,gaps,alreadyDirect} of goals){
+        for(const v of block.weeks[0].visits){
+            const ex=defs.get(v.exerciseId);
+            if(v.dayId!==day||!ex||ex.flags.compound||ex.flags.barbell||ex.muscles[muscle]?.credit!==1||
+                v.requiredSets||v.balanceProtected||v.pairedGroup||ex.custom||!ex.fatigue||
+                lifts.some(l=>l.id===ex.id)||ex.fatigue.systemic!==1||
+                axes.some(k=>!Number.isFinite(ex.fatigue[k])||ex.fatigue[k]>1))continue;
+            // Prefer days already carrying less of this isolation's joint load.
+            const jointLoad=Math.max(...weeks.map(w=>w.sessions.find(s=>s.dayId===day).exercises.reduce((total,e)=>
+                total+e.sets*axes.reduce((n,k)=>n+ex.fatigue[k]*(defs.get(e.exerciseId)?.fatigue?.[k]??Infinity),0),0)));
+            if(!Number.isFinite(jointLoad))continue;
+            let sets=0;
+            const doses=gaps.map(g=>sets=Math.max(sets,v.minimumVisitSets,Math.min(v.maximumSets,Math.ceil(g))));
+            const score=gaps.reduce((sum,g,i)=>sum+Math.min(doses[i],Math.max(0,g)),0);
+            const slack=Math.min(...weeks.map(w=>input.days.find(d=>d.id===day).maximumSeconds-w.audit.days.find(d=>d.dayId===day).seconds));
+            candidates.push({v,doses,score,slack,alreadyDirect,jointLoad,stress:Object.values(ex.fatigue).reduce((a,b)=>a+b,0)});
+        }
+    }
+    candidates.sort((a,b)=>b.score-a.score||Number(a.alreadyDirect)-Number(b.alreadyDirect)||a.stress-b.stress||a.jointLoad-b.jointLoad||b.slack-a.slack||b.v.preference-a.v.preference||order(a.v.id,b.v.id));
+    for(const {v,doses} of candidates.slice(0,12)){
+        // Reconstruct the whole block with its original slots and doses fixed.
+        // Only the builder's soft visit budget may open up, within input.days.
+        const rows=weeks.map((w,i)=>[...w.rows,{optionId:v.id,sets:doses[i]}]);
+        const built=reconstructPriorityBlock(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review')continue;
+        if(!built.proposal.weeks.every((w,i)=>{
+            const actual=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            const issued=new Map(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e])));
+            return w.rows.length===weeks[i].rows.length+1&&issued.get(v.id)?.sets===doses[i]&&
+                weeks[i].sessions.every(s=>s.exercises.every(e=>{
+                    const next=issued.get(e.slotId);
+                    return next?.exerciseId===e.exerciseId&&next.sets===e.sets&&
+                        JSON.stringify(next.prescription)===JSON.stringify(e.prescription);
+                }))&&
+                weeks[i].audit.ledgers.every(t=>actual.get(t.id)?.actual>=t.actual&&actual.get(t.id).preferred===t.preferred);
+        }))continue;
+        return {...built,policyVersion:policy.policyVersion,assumptions:{...compiled.assumptions,
+            ...(base.assumptions?.compactPullDosePolicy?{compactPullDosePolicy:base.assumptions.compactPullDosePolicy}:{}),
+            priorityExposure:{optionId:v.id,doses}},
+            ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
+    }
+    return base;
+}
 export function planAutomaticCycle(input,options={}){
-    if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
+    if(input?.trapEmphasis===undefined)return priorityBlock(input,planWithSessionFallbacks(input,options),options);
     const {trapEmphasis,...base}=input;
     if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');
     const reference=planWithSessionFallbacks(base,options);

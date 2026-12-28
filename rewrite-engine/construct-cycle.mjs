@@ -143,7 +143,16 @@ export function constructCycle(input,options={}){
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
     return constructCycleOnce(input,options,false);
 }
-function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true){
+// Reuse the same catalog, continuity and realization gates as generation.
+// A supplemental visit is optional, never an authored ceiling override.
+export function reconstructPriorityBlock(input,rows){
+    if(input?.blocks?.length!==1||!Array.isArray(rows)||rows.length!==input.blocks[0]?.weeks?.length||
+        !['hypertrophy_accumulation','mixed_accumulation'].includes(input.blocks[0]?.phase)||
+        input.predecessorWeek||input.lockedWeeks?.length||input.retentionWeeks?.length||input.swapRetentionWeeks?.length)
+        return fail('INVALID_PRIORITY_BLOCK',null);
+    return constructCycleOnce(input,{},false,rows);
+}
+function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true,priorityRows=null){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
         !Array.isArray(input.excludedExerciseIds)||typeof input.allowBodyweight!=='boolean')
@@ -389,7 +398,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             // climb or hold (program audit BLOCK_*). Where that can't build, the
             // ordinary construction decides.
             const building=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
-            const kept=policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
+            const kept=!priorityRows&&policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
                 blockRows.every(r=>currentOptions.has(r.optionId))?blockRows:null;
             // Paired lines only distinguish lifts inside a movement family.
             // When retrying an already valid roster with its family constraints
@@ -421,7 +430,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     if(r.status==='constructed_for_review'){heldRoster=r;break;}
                 }
             }
-            if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
+            if(priorityRows){
+                const rows=priorityRows[index],audit=auditConstructedWeek(contract,rows);
+                if(audit.status!=='pass')return fail('PRIORITY_ROSTER_REFUSED',{...where,issues:audit.issues},completed);
+                baseline={status:'constructed_for_review',proposal:{rows,audit},evidence:{priorityReconstruction:true}};
+            }else if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
             else if(archivedStrengthCeiling!==null&&contract.targets.length<100){
                 const id='construction.archived_strength_sets';
                 const originalMin=savedDose.predecessor.workingSets*1000;

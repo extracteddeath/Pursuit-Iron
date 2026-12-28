@@ -938,3 +938,52 @@ test('time audit uses each week and the tightest applicable cap and requires uni
     assert.deepEqual(timing([limit(3600)]),[[1,'DAY_TIMING_UNVERIFIED'],[2,'DAY_OVER_TIME'],
         [3,'DAY_TIMING_UNVERIFIED'],[4,'DAY_OVER_TIME']]);
 });
+
+test('priority reconstruction keeps the full block, separated exposures and hard session caps',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'focus-'+(++id)});
+    for(const [split,days,muscle,original] of [
+        ['bro',5,'chest',[111,117,122,130]],['bro',6,'chest',[121,128,134,140]],
+        ['ppla',4,'chest',[109,114,119,127]],['ppl',4,'biceps',[106,111,115,119]],
+        ['phat',5,'chest',[119,119,122,122,126,128]]
+    ]){
+        const draft={state:{kind:0,goal:0,exp:2,split,days,len:90,mus:{chest:1,biceps:1,triceps:1}},
+            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        const q=reviewBuilderRequest(draft);
+        const {result}=JSON.parse(await host.call('auditPlanFromChoices',JSON.stringify(q.choices)));
+        assert.deepEqual(result.violations,[],split+days);
+        assert.equal(result.weeks.length,original.length);
+        for(const [i,w] of result.weeks.entries()){
+            const m=w.muscles[muscle];
+            assert.ok(m.sets>=m.range.target&&m.directDays>=2);
+            assert.ok(w.total>=original[i]+2);
+            assert.ok(w.days.every(d=>d.minutes<=90));
+            const direct=new Set(m.lifts.filter(l=>l.direct).map(l=>l.dayId));
+            for(let j=0;j<days;j++)if(direct.has('d'+(j+1))&&direct.has('d'+((j+1)%days+1))){
+                // PHAT already has its two programmed pressing days across the boundary.
+                assert.ok(split==='phat'&&j===days-1);
+            }
+        }
+    }
+});
+
+test('tight three-day blocks preserve the original work and report any remaining priority gaps',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'tight-'+(++id)});
+    for(const [split,totals] of [['ppl',[102,106,109,111]],['custom',[97,105,106,106]]]){
+        const q=reviewBuilderRequest({state:{kind:0,goal:0,exp:2,split,days:3,len:90,
+            mus:{chest:1,biceps:1,triceps:1}},adv:{blockWeeks:4,volumeApproach:'high_volume',
+            allowBodyweight:false,allowSupersets:false}});
+        const {result}=JSON.parse(await host.call('auditPlanFromChoices',JSON.stringify(q.choices)));
+        assert.equal(result.weeks.length,4);
+        assert.ok(result.violations.every(v=>v.rule==='WEEK_FOCUS_BELOW_TARGET'));
+        for(const [i,w] of result.weeks.entries()){
+            assert.ok(w.total>=totals[i]&&w.days.every(d=>d.minutes<=90));
+            assert.ok(w.muscles.chest.direct>=10&&w.muscles.biceps.direct>=6);
+            if(i===0)for(const muscle of split==='ppl'?['biceps','chest']:['chest']){
+                const m=w.muscles[muscle];
+                if(m.sets<=m.range.target-1)assert.ok(result.violations.some(v=>v.week===1&&v.muscle===muscle));
+            }
+        }
+    }
+});

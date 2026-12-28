@@ -893,15 +893,35 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         read = { withContext(Dispatchers.Default) { runCatching { engine().ownLifts() }.getOrNull() } },
         options = { day -> withContext(Dispatchers.Default) { runCatching { engine().ownLiftOptions(day) }.getOrDefault(emptyList()) } },
         review = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().reviewOwnLift(day, id, sets) }.getOrElse { iron.shared.OwnLiftReview("", emptyList(), "ENGINE_UNAVAILABLE") } } },
-        add = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().addOwnLift(day, id, sets) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) programChanged() } },
-        remove = { slot -> withContext(Dispatchers.Default) { runCatching { engine().removeOwnLift(slot) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) programChanged() } },
+        add = { day, id, sets -> withContext(Dispatchers.Default) { runCatching { engine().addOwnLift(day, id, sets) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) { syncDraftCount(); programChanged() } } },
+        remove = { slot -> withContext(Dispatchers.Default) { runCatching { engine().removeOwnLift(slot) }.getOrDefault("ENGINE_UNAVAILABLE") }.also { if (it == null) { syncDraftCount(); programChanged() } } },
     )
+
+    // The program editor's draft (shared engine editor-draft.mjs): changes wait
+    // there until the lifter reviews and saves them. Null when none is open,
+    // else how many changes it holds.
+    private val _draftChanges = MutableStateFlow<Int?>(null)
+    val draftChanges: StateFlow<Int?> = _draftChanges.asStateFlow()
+    private suspend fun syncDraftCount() { if (_draftChanges.value != null) _draftChanges.value = withContext(Dispatchers.Default) { runCatching { engine().editorDraftChanges() }.getOrNull() } }
+    /** Leaving the editor drops its draft; changes not saved are said so. */
+    private fun leaveEditorDraft() {
+        if (_uiState.value.activeOverlay != ActiveOverlay.ProgramEditor) return
+        val n = _draftChanges.value ?: return
+        discardEditorDraft()
+        if (n > 0) postNotice(if (n == 1) "Your change to the program wasn't saved" else "Your $n changes to the program weren't saved")
+    }
+    /** Drops the editor's draft without saving, as the editor closes. */
+    fun discardEditorDraft() {
+        if (_draftChanges.value == null) return
+        _draftChanges.value = null
+        viewModelScope.launch(Dispatchers.Default) { runCatching { engine().discardEditorDraft() } }
+    }
 
     private val _programRevision = MutableStateFlow(0)
     /** Goes up when the program changes by another way than the editor's own calls: an Undo, a progression, a lift of the lifter's own. */
     val programRevision: StateFlow<Int> = _programRevision.asStateFlow()
 
-    /** Edit program (shared engine program-editor-host.mjs, as the web's page): each change saves at once, with Undo. */
+    /** Edit program (shared engine program-editor-host.mjs, as the web's page): changes go to a draft, reviewed before Save (editor-draft.mjs). */
     val programEditorHost = io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorHost(
         read = { weekId ->
             withContext(Dispatchers.Default) {
@@ -912,7 +932,18 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         change = { work ->
             val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).work() }.onFailure { android.util.Log.w("PursuitEngine", "program change", it) }.getOrNull() }
                 ?: iron.shared.EditorChange("program_not_changed", why = "It wasn't saved. Try again in a moment.")
-            if (r.changed) {
+            if (r.changed && _draftChanges.value != null) {
+                // In the draft: nothing saved yet; Undo takes it back from the draft.
+                syncDraftCount()
+                postNotice("${r.notice} · not saved yet", "Undo") {
+                    viewModelScope.launch(Dispatchers.Default) {
+                        val back = runCatching { engine().undoEditorDraft() }.getOrDefault(false)
+                        syncDraftCount()
+                        postNotice(if (back) "Undone" else "It can't be undone.")
+                        _programRevision.update { it + 1 }
+                    }
+                }
+            } else if (r.changed) {
                 refreshEngineToday()
                 val undo = r.operationId
                 if (undo == null) postNotice(r.notice) else postNotice(r.notice, "Undo") {
@@ -928,6 +959,31 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         swaps = { at -> withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).programSwapOptions(at) }.getOrElse { iron.shared.SwapPicks(why = "Not now. Try again in a moment.") } } },
         pairs = { week, day, slot, block -> withContext(Dispatchers.Default) { runCatching { engine().programPairOptions(week, day, slot, block) }.getOrElse { iron.shared.PairPicks(why = "Not now. Try again in a moment.") } } },
         moves = { week -> withContext(Dispatchers.Default) { runCatching { engine().programLiftMoves(week) }.getOrElse { iron.shared.LiftMoves("Not now. Try again in a moment.") } } },
+        start = start@{
+            if (_draftChanges.value != null) return@start true
+            val planId = _uiState.value.let { it.enginePlans[it.activeProgramId] }
+            val open = withContext(Dispatchers.Default) { runCatching { engine().let { e -> (planId == null || e.selectPlan(planId)) && e.startEditorDraft() } }.getOrDefault(false) }
+            _draftChanges.value = if (open) 0 else null
+            open
+        },
+        review = { withContext(Dispatchers.Default) { runCatching { engine().reviewEditorDraft() }.getOrNull() } },
+        save = {
+            val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).saveEditorDraft() }.getOrNull() }
+                ?: iron.shared.EditorChange("program_not_changed", why = "It wasn't saved. Try again in a moment.")
+            if (r.changed) {
+                _draftChanges.value = null
+                programChanged()
+                val undo = r.operationId
+                if (undo == null) postNotice("${r.label} · saved") else postNotice("${r.label} · saved", "Undo") {
+                    viewModelScope.launch(Dispatchers.Default) {
+                        val back = runCatching { engine().undoPlanChange(undo) }.getOrNull()
+                        postNotice(if (back != null) "Undone" else "It can't be undone any more, because the program changed after it.")
+                        programChanged()
+                    }
+                }
+            } else syncDraftCount()
+            r
+        },
     )
 
     /** Takes out a lift the lifter added, for the editor. It has no Undo of its own; adding it again is one tap away. */
@@ -1331,7 +1387,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // A shorter workout leaves some lifts out entirely.
             val swaps = state.todaySwaps?.takeIf { it.isFor(today) }?.lifts.orEmpty()
             val exercises = shown.workoutExercises.filter { short == null || minutes == null || it.slotId in short }.mapNotNull { ex ->
-                val lift = lifts[ex.id.substringAfter(':')]
+                val lift = lifts[ex.plannedAs ?: ex.id.substringAfter(':')]
                 io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lift), lift, state.activeGym.barWeights.barbellLbs)
                     .let { if (keep == null) it else it.keeping(keep[ex.id] ?: 0) }
                     ?.let { planned -> swaps[ex.id]?.let { io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(planned, it, lifts[it.exerciseId]) } ?: planned }
@@ -1708,6 +1764,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openOverlay(overlay: ActiveOverlay) {
+        if (overlay != ActiveOverlay.ProgramEditor) leaveEditorDraft()
         _uiState.update { it.copy(activeOverlay = overlay) }
         if (overlay == ActiveOverlay.WorkoutLogger) {
             ensureWorkoutClockRunning()
@@ -1715,6 +1772,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun closeOverlay() {
+        leaveEditorDraft()
         _uiState.update {
             it.copy(
                 activeOverlay = ActiveOverlay.None,
@@ -2395,8 +2453,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     /** Bans a lift from the program editor and swaps it out of this program wherever the engine can. */
     fun banInProgram(exerciseId: String, name: String, onDone: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.Default) {
-            val r = engineBan(exerciseId, true, swap = true)
-            refreshAfterBan()
+            val r = if (_draftChanges.value != null) runCatching { engine().banLift(ExerciseCatalog.findByIdOrName(exerciseId)?.id ?: exerciseId, true, swap = true, draft = true) }.getOrNull()
+                else engineBan(exerciseId, true, swap = true)
+            if (_draftChanges.value == null) refreshAfterBan()
+            syncDraftCount()
             programChanged()
             val text = when {
                 r == null -> "$name couldn't be banned"
@@ -3877,6 +3937,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         // Still never logged: it keeps waiting for the workout that logs it.
         if (r.reason == "LOG_LIFT_FIRST") { dismissSnackbar(); return false }
         _uiState.update { if (it.pendingProgression == change) it.copy(pendingProgression = null) else it }
+        // A progression saves at once; an editor draft open beside it is made again on top.
+        if (r.changed && _draftChanges.value != null) withContext(Dispatchers.Default) { runCatching { engine().rebaseEditorDraft() }.getOrNull() }?.let { postNotice("$it no longer fits the program. Review your changes.") }
         programChanged()
         postNotice(
             if (r.changed) "${change.label} for ${r.span.replaceFirstChar { it.lowercase() }.ifEmpty { "your upcoming sessions" }}" + if (r.partly) "; the other weeks stay as planned" else ""

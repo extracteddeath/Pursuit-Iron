@@ -46,6 +46,8 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
     val reps = Regex("×\\s*(\\d+)").find(item.dose)?.groupValues?.get(1)?.toIntOrNull() ?: 0
     WorkoutExercise(
       id = item.slotId ?: "engine_$i",
+      // A swap saved for this day of a week under way: the slot does another lift today.
+      plannedAs = item.exerciseId?.takeIf { x -> item.slotId?.let { x != it.substringAfter(':') } == true },
       initials = item.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       name = item.name,
       subtitle = item.tag,

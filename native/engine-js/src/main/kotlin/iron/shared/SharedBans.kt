@@ -41,8 +41,9 @@ private fun lifts(list: List<JsonObject>) = list.map { BannedLift(it.str("exerci
 suspend fun SharedEngine.bannedLifts(): List<BannedLift> = lifts(result("bannedLifts").list("lifts"))
 
 /** Bans or unbans [exerciseId]. [swap] also swaps it out of the selected program's weeks still to come. Null when the engine refused. */
-suspend fun SharedEngine.banLift(exerciseId: String, banned: Boolean = true, swap: Boolean = false): BanResult? {
-  val r = result("banLift", buildJsonObject { put("exerciseId", exerciseId); put("banned", banned); put("swap", swap) })
+/** [draft]: in the program editor's open draft, saved with it (editor-draft.mjs). */
+suspend fun SharedEngine.banLift(exerciseId: String, banned: Boolean = true, swap: Boolean = false, draft: Boolean = false): BanResult? {
+  val r = result("banLift", buildJsonObject { put("exerciseId", exerciseId); put("banned", banned); put("swap", swap); if (draft) put("draft", true) })
   val status = r.str("status")
   if (status != "lift_banned" && status != "lift_unbanned") return null
   fun swaps(key: String) = r.list(key).map { BanSwap(it.int("week") ?: 0, it.str("day").orEmpty(), it.str("from") ?: it.str("name").orEmpty(), it.str("to"), it.str("why")) }

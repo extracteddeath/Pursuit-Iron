@@ -21,7 +21,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String)
+/** [exerciseId]: the lift the workout does in the slot (a swap saved for the day can make it another than the slot's own). */
+data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String, val exerciseId: String? = null)
 
 /** One Monday–Sunday tile: kind is done, today, planned or empty. */
 data class TodayStripCell(val day: String, val label: String, val kind: String)
@@ -88,7 +89,7 @@ data class TodayView(
         primary = model.str("primary"),
         outline = model.arr("outline").map {
           val o = it.obj()
-          TodayOutlineItem(o.str("slotId"), o.str("name") ?: "", o.str("dose") ?: "", o.str("tag") ?: "")
+          TodayOutlineItem(o.str("slotId"), o.str("name") ?: "", o.str("dose") ?: "", o.str("tag") ?: "", o.str("exerciseId"))
         },
         strip = model.arr("week").map {
           val o = it.obj()

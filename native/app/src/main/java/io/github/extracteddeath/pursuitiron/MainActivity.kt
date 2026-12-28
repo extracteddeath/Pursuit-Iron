@@ -606,6 +606,8 @@ fun PursuitIronRoot(
                         onChangeProgression = viewModel::changeEngineProgression,
                         onRemoveOwnLift = viewModel::removeOwnLift,
                         onBanLift = { lift -> viewModel.banInProgram(lift.exerciseId, lift.name) },
+                        draftChanges = viewModel.draftChanges.collectAsStateWithLifecycle().value,
+                        onDiscardDraft = viewModel::discardEditorDraft,
                         onNotice = viewModel::notice,
                         onOpenLift = viewModel::openEngineLift,
                         onChangeAnything = { viewModel.openHandProgram(edit = true) },

@@ -23,7 +23,7 @@ data class TodaySwaps(val planId: String, val week: Int, val title: String?, val
 val WorkoutExercise.slotId: String get() = id.substringBefore('>')
 
 /** The engine's name for this lift. */
-val WorkoutExercise.engineLiftId: String get() = swappedTo ?: addedAs ?: id.substringAfter(':')
+val WorkoutExercise.engineLiftId: String get() = swappedTo ?: addedAs ?: plannedAs ?: id.substringAfter(':')
 
 object EngineSwap {
   /**

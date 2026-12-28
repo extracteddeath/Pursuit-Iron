@@ -1069,6 +1069,16 @@ In the four-week fixture, a close cable row replaces the Helms row, the reverse 
 
 Regression fixture in credit-host.test.mjs uses 28 daily 90-minute windows from 2026-12-28 at 16:00 UTC. The dated PPL audit passes for all four weeks, including 12 sessions. A short pull-to-legs interval must hold the save. Blocked biceps and inadequate spacing must keep the new exposure out. These are synthetic schedules, separate from the 51-case flexible sweep.
 
+### Advanced direct biceps priority
+
+For a fresh single building block with advanced experience and biceps at high, primary or specialization priority, compare dedicated curl sets with each week's existing rounded direct preference. Pulls still count toward the fractional ledger, session ceilings and fatigue. Their secondary credit cannot satisfy the direct preference. Keep reviewed allocations, retained history, personal phase work, flat ramps and paired programming on their existing paths.
+
+The direct search works from the ordinary reviewed result. It can increase an existing curl, pair different curl patterns on an existing exposure day, redistribute isolation sets between existing days, and substitute lower-cost variants. It checks the original direct, fractional and regional ledgers and the day limits. Weekly, highest-session and highest consecutive-session-pair catalog loads must not increase on any fatigue axis. Try undoing substitutions individually to keep the smallest necessary change. Keep the original plan when the search cannot improve it safely. The direct target is a preference. Preserve an unmet remainder in credit review.
+
+For three-day high-volume PPL, first obtain the ordinary timed two-exposure proposal. A third exposure may be proposed only if it increases direct work again in every week. Rebalance core work and the incline press alongside curl placement. Validate actual elapsed hours from the preceding session end, including week boundaries and logged work. The dated path compares weekly and rolling 72/168-hour workloads with the original program, as well as with its workload on the candidate dates. Recheck the fixed schedule and workspace revision before saving. The existing two-exposure proposal remains available when the third trial fails.
+
+The regression uses synthetic availability at 10:00 UTC on the first day of each week and two hours later on each successive day. All 11 biceps intervals across 12 sessions clear the 48-hour trial minimum. Nine dedicated sets and five secondary equivalents survive cold reopen. The equal-time calendar retains eight direct sets. Flexible PPL without verified dates keeps six. None of these numbers should be substituted for individual history or treated as universal prescriptions.
+
 Use the [384-entry credit review](ENGINE_EXERCISE_CATALOG_AUDIT.md#prospective-credit-review) with the [shared projection](../rewrite-engine/muscle-credit-review.mjs). Historical records, raw catalog values and issued prescriptions stay intact. The proposed accounting is versioned separately as prospective-direct-v1. These checks describe planned work. They cannot establish what the athlete actually performed or recovered from.
 
 ### What the engine now does

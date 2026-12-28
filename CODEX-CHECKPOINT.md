@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Advanced direct curl follow-up
+
+Local credit-host and Arnold checks passed 41/41. Against 05e444c2 the high-volume 90-minute flexible sweep added 19 direct biceps sets across 11 of 202 weeks. Three-day Full Body gained two per week, four-day PPL gained two per week, three-day Full Body Patterns gained one in each of the final two weeks, and Arnold gained one in week five. Audit findings matched in all 51 configurations (47 core and 40 full passes). The separate staggered calendar test raises three-day PPL from eight to nine dedicated sets when a third exposure clears every recovery interval. Equal-time availability keeps two exposures. See §1L and credit-host.test.mjs for details. Never conflate the direct preference with the combined focus audit. Base 05e444c2 had the same four CI failures described below.
+
 ## Builder quality sweep and reserved compound fix
 
 See §1L. A Full Body Patterns reservation now occupies its paired movement line before optional shortlisting. Previously the same slot could appear twice and DUPLICATE_IDENTITY sent construction through the fallback. The independent time audit now uses each week's tightest cap and flags absent or ambiguous durations.

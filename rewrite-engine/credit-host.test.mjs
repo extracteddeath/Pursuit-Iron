@@ -1036,3 +1036,64 @@ test('dated PPL coordinates row, hip extension, curls and time, and rechecks rec
     assert.equal((await call('schedule')).result.fixed,true);
     assert.equal((await call('planCreditReview')).result.weeks[0].muscles.biceps.direct,8);
 });
+
+test('advanced curl allocation pursues the direct preference even when pulling already covers the combined target',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'curl-'+(++id)});
+    const call=async(name,arg)=>JSON.parse(await host.call(name,JSON.stringify(arg))).result;
+    for(const [split,days,floor] of [['full_body',3,[13,13,13,13]],['ppl',4,[12,12,12,13]]]){
+        const draft={state:{kind:0,goal:0,exp:2,split,days,len:90,mus:{chest:1,biceps:1,triceps:1}},
+            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        const audit=await call('auditPlanFromDraft',draft);
+        assert.deepEqual(audit.violations,[]);
+        const credits=await call('creditReviewFromDraft',draft);
+        assert.equal(credits.weeks.length,4);
+        for(const [i,w] of credits.weeks.entries()){
+            const target=w.directTargets.find(t=>t.muscle==='biceps');
+            const curls=w.lifts.filter(e=>EXERCISE_MAP.get(e.exerciseId).movementFamily==='elbow_flexion');
+            assert.equal(curls.reduce((n,e)=>n+e.sets,0),w.muscles.biceps.direct);
+            assert.ok(target.direct>=floor[i]&&target.direct<=target.preferred);
+            assert.equal(target.additionalWholeSets,target.preferred-target.direct);
+            assert.ok(w.muscles.biceps.secondary>target.additionalWholeSets);
+            assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=5400));
+        }
+    }
+});
+
+test('a third PPL curl exposure requires elapsed recovery including the week boundary and survives cold reopen',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'curl-clock-'+(++id),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:28},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,10+2*(i%7))).toISOString().slice(0,16)+'Z',minutes:90}))};
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft,availability});
+    assert.equal(saved,undefined);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.draft.recoverySchedule.thirdCurlDay,true);
+    const gaps=r.calendar.timeline.flatMap(s=>s.gaps.filter(g=>g.muscle==='biceps'));
+    assert.equal(gaps.length,11);
+    assert.ok(gaps.every(g=>g.hours>=g.required&&g.required>=48));
+    const before=(await call('auditPlanFromDraft',draft)).result;
+    const after=(await call('auditPlanFromDraft',r.draft)).result;
+    assert.deepEqual(after.violations,[]);
+    for(const [i,w] of after.weeks.entries()){
+        assert.equal(w.muscles.biceps.directDays,3);
+        assert.ok(w.muscles.biceps.direct>=9);
+        for(const [m,v] of Object.entries(before.weeks[i].muscles)){
+            assert.ok(w.muscles[m].direct>=v.direct&&w.muscles[m].sets>=v.sets,m);
+        }
+    }
+    const unsafe=structuredClone(r.draft);
+    unsafe.recoverySchedule.input.byMuscle.biceps=72;
+    const held=await call('createPlanFromDraft',unsafe);
+    assert.equal(held.saved,undefined);
+    assert.equal(held.result.reason,'RECOVERY_HOURS_SHORT');
+    const accepted=await call('createPlanFromDraft',r.draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:accepted.saved});
+    const review=(await call('planCreditReview')).result;
+    assert.ok(review.weeks.every(w=>w.muscles.biceps.direct>=9&&w.sessionFit.every(d=>d.seconds<=5400)));
+});

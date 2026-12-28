@@ -129,20 +129,25 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
         // reviewed draft can establish the rest interval and rolling workload.
         if(!changed&&split==='ppl'&&draft.state.days===3&&!blocked.length&&base.focus.includes('biceps')&&
             scheduled.draft?.recoverySchedule&&base.weeks.some(w=>w.missing>0)){
-            const trial=structuredClone(scheduled.draft),cal=trial.recoverySchedule;
-            cal.priorityTrial=true;
-            cal.input.byMuscle={...cal.input.byMuscle,biceps:Math.max(48,cal.input.byMuscle?.biceps??cal.input.minimumHours)};
-            const r=await review(trial,{searchPriorityDates:true});
-            if(r.status==='operation_review'&&r.screen.workspaceRevision===first.screen.workspaceRevision){
-                const next=describe(r.proposal.plan,base,blocked,true);
-                if(!next.reason&&next.weeks.every((w,i)=>w.direct.biceps>base.weeks[i].direct.biceps)){
-                    const compare=inspectSchedule(next.loads,scheduled.calendar.workload);
-                    const sameDates=inspectSchedule(next.loads,null,base.loads);
-                    const fit=schedule(r.proposal.plan,trial,timeline=>sameDates(timeline)&&compare(timeline));
-                    if(fit.calendar){scheduled=fit;report=next;}
-                    else attempts.push({split,reason:fit.reason});
-                }else attempts.push({split,reason:next.reason??'NO_PRIORITY_GAIN'});
-            }else attempts.push({split,reason:r.reason??'PRIORITY_REVIEW_HELD'});
+            const ceiling=scheduled.calendar.workload;
+            for(const third of [false,true]){
+                if(third&&(!scheduled.draft.recoverySchedule.priorityTrial||draft.state.exp!==2))break;
+                const trial=structuredClone(scheduled.draft),cal=trial.recoverySchedule;
+                cal.priorityTrial=true;
+                if(third)cal.thirdCurlDay=true;
+                cal.input.byMuscle={...cal.input.byMuscle,biceps:Math.max(48,cal.input.byMuscle?.biceps??cal.input.minimumHours)};
+                const r=await review(trial,{searchPriorityDates:true});
+                if(r.status==='operation_review'&&r.screen.workspaceRevision===first.screen.workspaceRevision){
+                    const next=describe(r.proposal.plan,base,blocked,true);
+                    if(!next.reason&&next.weeks.every((w,i)=>w.direct.biceps>report.weeks[i].direct.biceps)){
+                        const compare=inspectSchedule(next.loads,ceiling);
+                        const sameDates=inspectSchedule(next.loads,null,base.loads);
+                        const fit=schedule(r.proposal.plan,trial,timeline=>sameDates(timeline)&&compare(timeline));
+                        if(fit.calendar){scheduled=fit;report=next;}
+                        else attempts.push({split,reason:fit.reason});
+                    }else attempts.push({split,reason:next.reason??'NO_PRIORITY_GAIN'});
+                }else attempts.push({split,reason:r.reason??'PRIORITY_REVIEW_HELD'});
+            }
         }
         const {calendar}=scheduled;
         if(!changed)limit=calendar.workload;

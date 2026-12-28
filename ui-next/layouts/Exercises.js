@@ -9,7 +9,7 @@ import {Badge,Header} from './parts.js';
 
 // Android ExerciseLibraryRow: badge shape and colour by body area.
 const LOOK={Legs:['cookie9','var(--pc)','var(--opc)'],Chest:['clover4','var(--ambC)','var(--oAmbC)'],Shoulders:['clover4','var(--ambC)','var(--oAmbC)'],
-    Back:['sunny','var(--ampC)','var(--oAmpC)'],Arms:['pill','var(--sucC)','var(--oSucC)'],Core:['pill','var(--sucC)','var(--oSucC)']};
+    'Upper back':['sunny','var(--ampC)','var(--oAmpC)'],Lats:['sunny','var(--ampC)','var(--oAmpC)'],'Lower back':['sunny','var(--ampC)','var(--oAmpC)'],Arms:['pill','var(--sucC)','var(--oSucC)'],Core:['pill','var(--sucC)','var(--oSucC)']};
 const look=cat=>LOOK[cat]??['cookie9','var(--schh)','var(--p)'];
 const star=on=>h('svg',{width:20,height:20,viewBox:'0 0 24 24','aria-hidden':'true',fill:on?'currentColor':'none',stroke:'currentColor',strokeWidth:1.8,strokeLinejoin:'round'},
     h('path',{d:'M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z'}));

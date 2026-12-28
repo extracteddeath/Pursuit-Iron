@@ -37,6 +37,7 @@ import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
+import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 
 // In-workout pain: report (or update) an injury, then optionally protect today's
 // remaining sets with the engine's reviewed injury adjustment (fewer sets or stop).
@@ -1073,7 +1074,7 @@ export class WorkoutAdapter extends Adapter{
             stats:(()=>{const w=ex.rows.filter(r=>r.kind==='working');const rirs=w.map(r=>r.target.rir).filter(Number.isInteger);const lo=Math.min(...rirs),hi=Math.max(...rirs);
                 return [{v:ex.range?ex.range.join('–'):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
             records,...trend,hist,histEmpty:!sess.length,
-            infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(m),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
+            infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(regionOf(ex.cat,m)),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
             infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
             ...(()=>{const h=st.hurt??{},rv=st.hurtRv;
                 const regs=this.hurtRegions(ex);

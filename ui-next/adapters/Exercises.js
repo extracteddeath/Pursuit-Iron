@@ -10,11 +10,10 @@ import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {exerciseGroup,EXERCISE_GROUPS,regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
 
 const words=s=>String(s??'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
-const GROUP={chest:'Chest',back:'Back',lats:'Back',upper_back:'Back',traps:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
-    side_delts:'Shoulders',front_delts:'Shoulders',rear_delts:'Shoulders',biceps:'Arms',triceps:'Arms',forearms:'Arms',brachialis:'Arms',core:'Core'};
 const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'EX';
 
 export class ExercisesAdapter extends Adapter{
@@ -59,11 +58,12 @@ export class ExercisesAdapter extends Adapter{
             if(ex?.flags?.bodyweight===false&&ex.equipment?.length&&!ex.equipment.includes('bands'))
                 best.set(id,Math.max(0,...scopeSessions.get(key).map(x=>x.estimate??0)));
         }
-        const groupOf=e=>{const p=Object.entries(e.muscles??{}).find(([,c])=>c.role==='primary');return GROUP[p?.[0]]??'Other';};
-        const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(m).toLowerCase());
+        // Upper back, Lats and Lower back, never "Back" (shared with Android).
+        const groupOf=e=>exerciseGroup(e)??'Other';
+        const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(regionOf(e,m)).toLowerCase());
             const eq=(e.equipment??[]).filter(x=>!['bench','rack'].includes(x))[0];return [ms.join(' · '),eq?(/^machine/.test(eq)?'Machine':/^cable/.test(eq)?'Cable':words(eq)):'Bodyweight'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
-        const fl=this.ctx.wide?['All','Today','Favorites','Chest','Back','Legs','Shoulders','Arms']:['All','Recent','Favorites','Chest','Back','Legs','Shoulders','Arms'];
+        const fl=[...(this.ctx.wide?['All','Today','Favorites']:['All','Recent','Favorites']),...EXERCISE_GROUPS];
         const {gym,here}=discoveryGymContext(this.gyms,s.workspaceRevision);
         const fctx={favs,recent,here};
         const nf=activeCount();
@@ -103,7 +103,7 @@ export class ExercisesAdapter extends Adapter{
         const alternativeReview=selEx?discoverCatalogAlternatives({catalog:all,exerciseId:selEx.id,gym,
             excludedExerciseIds:v?.plan?.preferences?.excludedExerciseIds??[],allowBodyweight:v?.plan?.preferences?.allowBodyweight!==false}):null;
         const alts=(alternativeReview?.candidates??[]).slice(0,4).map(c=>({c,e:all.find(e=>e.id===c.exerciseId)}));
-        const muscleChips=Object.entries(selEx?.muscles??{}).map(([m,c])=>({t:words(m),bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
+        const muscleChips=Object.entries(selEx?.muscles??{}).map(([m,c])=>({t:words(regionOf(selEx,m)),bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
         const sel=selEx?{n:selEx.name,m:meta(selEx),ab:abbr(selEx.name),e1:selectedBest?String(Math.round(selectedBest)):'—',top:selectedTop?String(selectedTop):'—',
             plan:freq.get(selEx.id)?freq.get(selEx.id)+'×/wk':'—',cues:'',mus:muscleChips.map(x=>[x.t,x.bg==='var(--p)'?1:0]),pin:setup.map(f=>[f.key,f.value])}:{};
         return {

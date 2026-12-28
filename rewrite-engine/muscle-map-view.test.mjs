@@ -41,7 +41,8 @@ test('the map shows this week\'s sets, planned and done, with the lifts behind e
         assert.equal(m.planned.sets,dose[m.key]?.sets??0,m.key);
         assert.ok(MAP_LEVELS[m.planned.level]);
         assert.equal(Math.round(m.planned.lifts.reduce((n,l)=>n+l.counts,0)*10)/10,m.planned.sets,m.key+' is the sum of its lifts');
-        assert.equal(m.done.text,'0 of '+m.planned.text.split(' · ')[0]);
+        assert.equal(m.done.text,'0 of 0 so far · '+m.planned.text.split(' · ')[0]+' this week');
+        assert.equal(m.done.level,'none','nothing done and no day done yet');
     }
     const chest=v.muscles.find(m=>m.key==='chest');
     assert.equal(chest.planned.level,'ok');assert.match(chest.planned.text,/sets · range [\d.]+–[\d.]+$/);
@@ -56,6 +57,16 @@ test('the map shows this week\'s sets, planned and done, with the lifts behind e
     const top=after.muscles.find(m=>m.done.sets===2);
     assert.deepEqual(top.done.lifts.map(l=>[l.exerciseId,l.text]),[[first.exerciseId,'2 sets']]);
     assert.equal(after.week,1,'the plan still shows the week in progress');
+    // The week so far: each muscle against the sets the program had for the day done.
+    const day=weekDose({sessions:[s.view.nextSession.session]},EXERCISES);
+    assert.equal(after.daysDone,1);assert.equal(after.doneLabel,'Week so far');
+    for(const m of after.muscles){
+        assert.equal(m.done.soFar,day[m.key]?.sets??0,m.key);
+        const want=m.done.sets<m.done.soFar-.5?'low':m.done.sets>0?'ok':'none';
+        if(!(m.range&&m.done.sets>m.range.max))assert.equal(m.done.level,want,m.key);
+    }
+    assert.ok(after.muscles.some(m=>m.done.level==='low'),'one lift of a whole day leaves muscles behind');
+    assert.ok(after.doneLevels.some(l=>l.id==='low'&&l.label==='Behind the days done'));
 });
 
 test('a lift\'s notes are kept, shown and removed through the host, in a workout or out of one',{timeout:300000},async()=>{

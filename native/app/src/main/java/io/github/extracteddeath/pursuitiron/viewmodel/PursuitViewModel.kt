@@ -3603,11 +3603,21 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     /** The logger's countdown follows the one clock, whoever changes it: the logger or the notification. */
     private suspend fun followRest() = RestTimer.clock.collectLatest { clock ->
         if (clock == null) _uiState.update { if (it.restPillVisible && it.activeRestPauseSetId == null) it.copy(isRestRunning = false, restPillVisible = false, restPillExpanded = false, supersetTransitionNote = null) else it }
-        else while (true) {
-            val now = System.currentTimeMillis()
-            _uiState.update { it.copy(restSecondsRemaining = clock.left(now), restTotalSeconds = clock.total, isRestRunning = clock.running(now)) }
-            if (!clock.running(now)) break
-            delay(clock.untilTick(now))
+        else {
+            var counting = false
+            while (true) {
+                val now = System.currentTimeMillis()
+                val left = clock.left(now)
+                if (left > 0 && !clock.paused) counting = true
+                _uiState.update { it.copy(restSecondsRemaining = left, restTotalSeconds = clock.total, isRestRunning = clock.running(now)) }
+                if (!clock.running(now)) {
+                    // Rest ran out while the app is open: chime and buzz here, as the
+                    // notification does when it isn't (Haiden, Dec 27: no alert was heard).
+                    if (counting && left == 0 && _uiState.value.trainingPrefs.restNotification) io.github.extracteddeath.pursuitiron.platform.RestChime.play(getApplication())
+                    break
+                }
+                delay(clock.untilTick(now))
+            }
         }
     }
 

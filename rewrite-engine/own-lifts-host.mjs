@@ -9,7 +9,7 @@ import {barbellLimitDayText,barbellLimitOptionText} from './barbell-limit-note.m
 
 // The catalog and the lifter's own lifts made from a catalog lift, each as the
 // lift it's based on with its own id and name (as the engine snapshots it).
-async function catalogOf(session,s){
+export async function catalogOf(session,s){
     const d=await session.readProfileDashboard?.({workspaceRevision:s?.workspaceRevision});
     const own=(d?.status==='profile_dashboard_ready'?d.profile?.customExercises??[]:[]).filter(x=>!x.archived&&x.baseExerciseId).flatMap(x=>{
         const base=EXERCISES.find(e=>e.id===x.baseExerciseId);

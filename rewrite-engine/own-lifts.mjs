@@ -14,7 +14,7 @@
 // bodyweight (pull-ups, dips) climbs the rep ladder, as in a program written by
 // hand; every other lift uses double progression.
 import {visitPrescription} from './prescription-policy.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,catalogLedgerContribution} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots} from './custom-exercise-catalog.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
@@ -54,6 +54,12 @@ export function ownCustomSnapshots(workspace){
 export function ownLiftCatalog(workspace){
     return [...EXERCISES,...[...ownCustomSnapshots(workspace).values()].map(s=>s.entry)];
 }
+// The same, from a training screen alone (the web's Plan board): the catalog
+// and the lifter's lifts that the screen lists with a full catalog entry.
+export function screenOwnLiftCatalog(screen){
+    const own=(screen?.personalExerciseLibrary??[]).map(x=>x?.entry).filter(e=>e&&String(e.id).startsWith('custom:')&&e.muscles&&e.flags);
+    return [...EXERCISES,...own.map(e=>({...e,custom:true}))];
+}
 const bodyweight=ex=>ex.flags?.bodyweight===true;
 export const ownLiftSets=(lift,week)=>week.phase==='recovery'?Math.max(1,Math.ceil(lift.sets/2)):lift.sets;
 
@@ -86,6 +92,32 @@ export function sessionWithOwnLifts(plan,week,session,catalog){
         if(row){rows.push(row);have.add(l.exerciseId);}
     }
     return rows.length?{...session,exercises:[...session.exercises,...rows]}:session;
+}
+
+// The week's muscle ledgers with the lifter's own lifts counted in, for the
+// Plan and program screens' weekly sets. The engine's audit stays as built
+// (see the top of this file); this is only a view, so 4 sets of a crunch added
+// by hand show under Abs like any other lift (Haiden, Dec 27). A lift counts
+// in the weeks it joins, at that week's sets, as sessionWithOwnLifts issues it.
+export function weekLedgersWithOwnLifts(plan,week,catalog){
+    const base=week?.audit?.ledgers??[];
+    const lifts=(plan?.ownLifts??[]).filter(l=>week&&week.absoluteWeek>=l.fromWeek);
+    if(!lifts.length||!catalog)return base;
+    const out=new Map(base.map(l=>[l.id,{...l}]));
+    for(const l of lifts){
+        const s=week.sessions?.find(d=>d.dayId===l.dayId),ex=catalog.find(e=>e.id===l.exerciseId);
+        if(!s||!ex||s.exercises.some(e=>e.exerciseId===l.exerciseId))continue;
+        const row=ownLiftRow(plan,week,l,catalog);
+        if(!row)continue;
+        const ids=[...Object.keys(ex.muscles??{}).flatMap(m=>['direct.'+m,'fractional.'+m]),'direct.lats','direct.upper_back','region.lats','region.upper_back'];
+        for(const id of new Set(ids)){
+            const c=catalogLedgerContribution(ex,id);
+            if(!c)continue;
+            const t=out.get(id)??{id,actual:0,min:0};
+            t.actual+=c*row.sets;out.set(id,t);
+        }
+    }
+    return [...out.values()];
 }
 
 // What adding (or removing) one lift does to each week still to come: the

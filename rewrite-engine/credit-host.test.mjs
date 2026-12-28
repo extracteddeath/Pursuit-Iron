@@ -803,3 +803,97 @@ test('three coordinated replacements must jointly fit grip, setup time and direc
     assert.equal(run().evidence,undefined);
     assert.deepEqual(rows,original);
 });
+
+import {programOptions} from './program-options.mjs';
+
+test('program comparison catches elapsed workload across the phase boundary and preserves specialization',async()=>{
+    const now=Date.parse('2026-12-27T00:00Z'),clock=recoveryClock({},now);
+    const input={anchorDate:'2026-12-28',minimumHours:18,windows:[0,5,7,12].map(i=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:60}))};
+    const draft={state:{kind:1,goal:2,split:'upper_lower',days:2,len:60},lifts:{}};
+    const review=async({state:{split}})=>{
+        const weeks=['hypertrophy_accumulation','strength_accumulation'].map((phase,i)=>{
+            const counts=i&&split==='stacked'?[4,2]:[2,4];
+            const sessions=counts.map((sets,j)=>({dayId:'d'+(j+1),exercises:[
+                {slotId:'curl'+j,exerciseId:i&&split==='lost'?'machine-shrug':'machine-curl',sets},
+                {slotId:'wrist'+j,exerciseId:'cable-wrist-curl',sets:6-sets},
+                {slotId:'bench'+j,exerciseId:'db-bench',sets:2,prescription:{role:'primary_strength',
+                    reps:i&&split==='changed'?3:5}}]}));
+            const audit={status:'pass',days:sessions.map(s=>({dayId:s.dayId,seconds:split==='short'?3540:3600})),
+                ledgers:[{id:'direct.biceps',min:0,preferred:6000}]};
+            return {phase,weekInBlock:1,sessions,audit};
+        });
+        return {status:'operation_review',screen:{workspaceRevision:1},
+            proposal:{plan:{preferences:{split,minutes:60,focus:['biceps']},weeks}}};
+    };
+    const schedule=(plan,draft,inspect)=>{
+        const calendar=fitCalendar(plan,input,clock,null,inspect);
+        return calendar.status==='calendar_fit'?{calendar,draft}:calendar;
+    };
+    const run=()=>programOptions({draft,splits:['stacked','lost','changed','short'],schedule},review);
+    const result=await run();
+    assert.equal(result.changed,false);
+    assert.deepEqual(result.attempts.map(x=>x.reason),['WORKLOAD_LIMIT','DIRECT_VOLUME_LOSS','MAIN_LIFT_CHANGED']);
+    assert.equal(result.calendar.workload[72].elbow,16);
+    assert.equal(result.calendar.workload[168].elbow,16);
+    assert.deepEqual(result.summary.weeks.map(w=>w.focusSets.biceps),[6,6]);
+    assert.equal(result.alternatives[0].split,'short');
+    input.windows[0].minutes=59;
+    const shorter=await run();
+    assert.equal(shorter.summary.split,'short');
+    assert.equal(shorter.changed,true);
+    assert.equal(shorter.mayAutoApply,false);
+    assert.equal(shorter.calendar.timeline[0].seconds,3540);
+    input.byMuscle={biceps:48};
+    assert.equal((await run()).reason,'NO_VERIFIED_PROGRAM_FIT');
+});
+
+test('calendar keeps shortened peak days in order without accepting an unrelated split',()=>{
+    const clock=recoveryClock({},Date.parse('2026-12-27T00:00Z'));
+    const input={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:14},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:60}))};
+    const week=(phase,ids)=>({phase,sessions:ids.map(dayId=>({dayId,exercises:[{exerciseId:'machine-curl'}]})),
+        audit:{days:ids.map(dayId=>({dayId,seconds:3600}))}});
+    const plan={preferences:{minutes:60},weeks:[week('strength_accumulation',['d1','d2','d3']),week('peak',['d1','d3'])]};
+    const check=()=>fitCalendar(plan,input,clock,{d1:0,d2:2,d3:5});
+    assert.equal(check().timeline.at(-1).start,input.windows[12].start);
+    for(const ids of [['d3','d1'],['d1','d4'],['d1','d1'],[]]){
+        plan.weeks[1]=week('peak',ids);
+        assert.equal(check().reason,'CHANGING_SPLIT_REQUIRES_REVIEW');
+    }
+    plan.weeks[1]=week('strength_accumulation',['d1','d3']);
+    assert.equal(check().reason,'CHANGING_SPLIT_REQUIRES_REVIEW');
+});
+
+test('six-week powerbuilding calendar compares full constructions and restores the three-day peak',async()=>{
+    let i=0;
+    const config={today:'2026-12-27',newId:()=>'program-'+(++i),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,arg={})=>JSON.parse(await host.call(name,JSON.stringify(arg)));
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:42},(_,j)=>({
+        start:new Date(Date.UTC(2026,11,28+j,16)).toISOString().slice(0,16)+'Z',minutes:90}))};
+    const draft={state:{kind:1,goal:2,exp:2,split:'ulppl',days:5,len:90,mus:{biceps:1,chest:1}},
+        blocks:['hypertrophy_accumulation','strength_accumulation','peak'].map(phase=>({phase,weeks:2})),
+        adv:{allowSupersets:false,barbellCap:2,allowBodyweight:false}};
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft,availability,splits:['pplul']});
+    assert.equal(saved,undefined);
+    assert.equal(r.status,'calendar_optimization_proposal',r.reason);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.changed,false);
+    assert.equal(r.attempts[0].reason,'WEEKLY_VOLUME_CHANGED');
+    assert.deepEqual(r.summary.weeks.map(w=>w.sets),[97,112,63,63,34,6]);
+    assert.equal(r.calendar.timeline.length,28);
+    assert.deepEqual(r.calendar.timeline.slice(-3).map(x=>x.dayId),['d1','d2','d5']);
+    assert.ok(r.calendar.timeline.every(d=>d.seconds<=5400&&d.gaps.every(g=>g.hours>=g.required)));
+    const accepted=await call('createPlanFromDraft',r.draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:accepted.saved});
+    const credit=(await call('planCreditReview')).result;
+    assert.equal(credit.weeks.length,6);
+    for(const [j,w] of credit.weeks.entries()){
+        const summary=r.summary.weeks[j];
+        assert.equal(w.phase,summary.phase);
+        assert.equal(w.lifts.reduce((n,l)=>n+l.sets,0),summary.sets);
+        for(const m of ['chest','biceps'])assert.equal(w.muscles[m]?.direct??0,summary.focusSets[m]);
+    }
+});

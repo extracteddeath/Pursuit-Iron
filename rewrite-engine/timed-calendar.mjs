@@ -36,7 +36,7 @@ export function recoveryClock(workspace,now){
 
 // One explicitly zoned window per available local date. Reuse weekday
 // offsets, never a fixed number of milliseconds, across a clock change.
-export function fitCalendar(plan,input,clock,fixed=null){
+export function fitCalendar(plan,input,clock,fixed=null,inspect=null){
     if(clock.status!=='clock_ready')return clock;
     const {anchorDate,windows,minimumHours,byMuscle={}}=input??{};
     const anchor=dayNumber(anchorDate),weeks=plan.weeks;
@@ -44,7 +44,19 @@ export function fitCalendar(plan,input,clock,fixed=null){
         !windows.length||windows.length>364||!byMuscle||typeof byMuscle!=='object'||Array.isArray(byMuscle)||
         Object.values(byMuscle).some(n=>!validHours(n)||!n))return fail('INVALID_RECOVERY_CALENDAR');
     const ids=weeks[0].sessions.map(s=>s.dayId),slots=new Map();
-    if(weeks.some(w=>w.sessions.length!==ids.length||w.sessions.some((s,i)=>s.dayId!==ids[i])))
+    // A taper may omit sessions. Keep its remaining days on the original
+    // weekday offsets instead of compacting them into the start of the week.
+    if(!ids.length||ids.length>7||new Set(ids).size!==ids.length||weeks.some(w=>{
+        if(!w.sessions.length)return true;
+        if(w.sessions.length!==ids.length&&!['peak','recovery'].includes(w.phase))return true;
+        let last=-1;
+        for(const s of w.sessions){
+            const index=ids.indexOf(s.dayId);
+            if(index<=last)return true;
+            last=index;
+        }
+        return false;
+    }))
         return fail('CHANGING_SPLIT_REQUIRES_REVIEW');
     for(const w of windows){
         const start=w?.start,local=typeof start==='string'?dayNumber(start.slice(0,10)):null;
@@ -111,7 +123,10 @@ export function fitCalendar(plan,input,clock,fixed=null){
             }
             timeline.push({week,dayId,start:slot.start,seconds,availableMinutes:slot.minutes,gaps});
         }
-        if(!best||margin>best.margin)best={margin,offsets:{...offsets},timeline};
+        const workload=inspect?.(timeline);
+        if(inspect&&!workload){conflict??={reason:'WORKLOAD_LIMIT'};return;}
+        if(!best||margin>best.margin||margin===best.margin&&workload?.improves(best.workload))
+            best={margin,offsets:{...offsets},timeline,workload};
     }
     function search(index,start,offsets){
         if(index===ids.length)return evaluate(offsets);
@@ -122,7 +137,7 @@ export function fitCalendar(plan,input,clock,fixed=null){
         }
     }
     search(0,0,{});
-    if(!best)return fail(conflict?'RECOVERY_HOURS_SHORT':'NO_AVAILABLE_PATTERN',conflict??nearest);
+    if(!best)return fail(conflict?.reason??(conflict?'RECOVERY_HOURS_SHORT':'NO_AVAILABLE_PATTERN'),conflict??nearest);
     return {status:'calendar_fit',frequency,offsets:best.offsets,timeline:best.timeline,
-        minimumSpareHours:Number.isFinite(best.margin)?best.margin/hour:null};
+        ...(best.workload?{workload:best.workload.summary}:{}),minimumSpareHours:Number.isFinite(best.margin)?best.margin/hour:null};
 }

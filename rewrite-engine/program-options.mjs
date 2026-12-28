@@ -1,0 +1,134 @@
+import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {reviewPlanCredits} from './muscle-credit-review.mjs';
+import {effectiveBuilderLifts} from './builder-request.mjs';
+
+const axes=['systemic','axial','lowerBack','shoulder','elbow','knee','grip'];
+const blank=()=>Object.fromEntries(axes.map(k=>[k,0]));
+const above=(a,b)=>axes.some(k=>a[k]>b[k]);
+const lower=(a,b)=>!above(a,b)&&above(b,a);
+const sum=rows=>rows.reduce((n,e)=>n+e.sets,0);
+
+// Relative catalogue costs for scheduled work, not a readiness prediction.
+// Scan elapsed windows continuously, including across a change of block.
+function inspectSchedule(loads,limit,reference){
+    // When no original calendar fits, compare both sequences on the same
+    // candidate start times. This is a workload comparison only.
+    const project=reference&&!limit?inspectSchedule(reference):null;
+    return timeline=>{
+        const ceiling=limit??project?.(timeline).summary;
+        const summary={};
+        for(const hours of [72,168]){
+            const peak=blank(),total=blank();
+            let left=0;
+            for(const [i,d] of timeline.entries()){
+                const start=Date.parse(d.start);
+                while(left<i&&Date.parse(timeline[left].start)<=start-hours*3600000){
+                    for(const k of axes)total[k]-=loads[left][k];
+                    left++;
+                }
+                for(const k of axes){
+                    total[k]+=loads[i][k];
+                    peak[k]=Math.max(peak[k],total[k]);
+                }
+            }
+            if(ceiling&&above(peak,ceiling[hours]))return null;
+            summary[hours]=peak;
+        }
+        return {summary,improves:prior=>[72,168].every(h=>!above(summary[h],prior.summary[h]))&&
+            [72,168].some(h=>lower(summary[h],prior.summary[h]))};
+    };
+}
+
+function anchors(w){
+    return w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription?.role?.endsWith('_strength'))
+        .map(e=>JSON.stringify([e.exerciseId,e.sets,e.prescription]))).sort().join('\n');
+}
+
+function describe(plan,reference,blocked){
+    const credits=reviewPlanCredits(plan),loads=[],weeks=[];
+    const fail=(reason,week,muscle)=>({reason,week,muscle});
+    if(credits.status!=='credit_review_ready'||!credits.weeks.length)return fail('CREDITS_REQUIRED');
+    if(reference&&reference.weeks.length!==credits.weeks.length)return fail('WEEK_COUNT_CHANGED');
+    const focus=reference?.focus??plan.preferences.focus??[];
+    for(const [i,w] of credits.weeks.entries()){
+        const source=plan.weeks[i],old=reference?.weeks[i],n=i+1;
+        if(source.audit?.status!=='pass'||w.unknown.length||w.sessionFit.some(d=>!d.withinTime))
+            return fail('UNVERIFIED_WEEK',n);
+        const main=anchors(source),sets=sum(w.lifts);
+        if(old&&(w.phase!==old.phase||w.weekInBlock!==old.weekInBlock||w.sessionFit.length!==old.days))
+            return fail('PHASE_CHANGED',n);
+        if(old&&main!==old.main)return fail('MAIN_LIFT_CHANGED',n);
+        if(old&&sets!==old.sets)return fail('WEEKLY_VOLUME_CHANGED',n);
+        const stress=blank();
+        for(const s of source.sessions){
+            const day=blank();
+            for(const e of s.exercises){
+                const f=EXERCISE_MAP.get(e.exerciseId)?.fatigue;
+                if(e.prescription?.advancedTechnique||!f||axes.some(k=>!Number.isFinite(f[k])))
+                    return fail('UNMODELED_WORKLOAD',n);
+                for(const k of axes)day[k]+=e.sets*f[k];
+            }
+            loads.push(day);
+            for(const k of axes)stress[k]+=day[k];
+        }
+        const direct=Object.fromEntries(Object.entries(w.muscles).map(([m,x])=>[m,x.direct]));
+        if(old){
+            for(const [m,count] of Object.entries(old.direct))if((direct[m]??0)<count)
+                return fail('DIRECT_VOLUME_LOSS',n,m);
+            for(const m of blocked)if((direct[m]??0)>(old.direct[m]??0)||
+                (w.muscles[m]?.secondary??0)>(old.muscles[m]?.secondary??0))return fail('RECOVERY_CONSTRAINT',n,m);
+            if(above(stress,old.stress))return fail('WEEKLY_WORKLOAD_INCREASE',n);
+        }
+        const targets=old?.targets??w.directTargets.filter(t=>focus.includes(t.muscle));
+        const missing=targets.reduce((v,t)=>v+Math.max(0,t.preferred-(direct[t.muscle]??0)),0);
+        weeks.push({phase:w.phase,weekInBlock:w.weekInBlock,days:w.sessionFit.length,sets,main,
+            muscles:w.muscles,direct,stress,targets,missing});
+    }
+    return {weeks,loads,focus};
+}
+
+export async function programOptions({draft,splits=[],schedule,blocked=[],observed},review){
+    const attempts=[],fits=[];
+    const hold=reason=>({status:'program_review_held',reason,attempts,mayAutoApply:false});
+    if(!draft?.state||![0,1].includes(draft.state.kind)||!schedule||!Array.isArray(splits)||
+        splits.length>5||splits.some(s=>typeof s!=='string'||!s))return hold('FINITE_DRAFT_AND_AVAILABILITY_REQUIRED');
+    if(observed?.stale||observed?.lowReadiness)return hold('RECOVERY_FIRST');
+    const first=await review(draft);
+    if(first.status!=='operation_review')return hold(first.reason??'BASELINE_REQUIRED');
+    const base=describe(first.proposal.plan,null,blocked);
+    if(base.reason)return hold(base.reason);
+    const lifts=effectiveBuilderLifts(draft);
+    let limit;
+    for(const split of new Set([draft.state.split,...splits])){
+        const changed=split!==draft.state.split;
+        if(changed&&(draft.adv?.allocation||draft.adv?.trapEmphasis||draft.state.split==='custom'||
+            split==='custom'||observed&&!observed.blockComplete||blocked.length)){
+            attempts.push({split,reason:'PROTECTED_TOPOLOGY'});continue;
+        }
+        const candidate=changed?{...draft,lifts,state:{...draft.state,split}}:draft;
+        const built=changed?await review(candidate):first;
+        if(built.status!=='operation_review'){attempts.push({split,reason:built.reason??built.status});continue;}
+        if(built.screen.workspaceRevision!==first.screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
+        const plan=built.proposal.plan;
+        if(plan.preferences.split!==split||plan.preferences.minutes!==draft.state.len)
+            return hold('DRAFT_MISMATCH');
+        const report=changed?describe(plan,base,blocked):base;
+        if(report.reason){attempts.push({split,...report});continue;}
+        const scheduled=schedule(plan,candidate,inspectSchedule(report.loads,limit,changed?base.loads:null));
+        if(!scheduled.calendar){attempts.push({split,reason:scheduled.reason,detail:scheduled.detail});continue;}
+        const {calendar}=scheduled;
+        if(!changed)limit=calendar.workload;
+        const weeks=report.weeks.map(({phase,weekInBlock,sets,days,direct,missing})=>({
+            phase,weekInBlock,sets,days,focusSets:Object.fromEntries(base.focus.map(m=>[m,direct[m]??0])),missing}));
+        const summary={split,weeks,missing:weeks.reduce((n,w)=>n+w.missing,0),
+            minimumSpareHours:calendar.minimumSpareHours,maximumSeconds:Math.max(...calendar.timeline.map(d=>d.seconds))};
+        fits.push({...scheduled,summary,changed});
+    }
+    if(!fits.length)return hold('NO_VERIFIED_PROGRAM_FIT');
+    // Keep the original split when its protected targets are just as well served.
+    fits.sort(({summary:a,changed:x},{summary:b,changed:y})=>a.missing-b.missing||Number(x)-Number(y)||
+        (b.minimumSpareHours??-1)-(a.minimumSpareHours??-1)||a.maximumSeconds-b.maximumSeconds);
+    const [best,...rest]=fits;
+    return {status:'calendar_optimization_proposal',...best,attempts,workspaceRevision:first.screen.workspaceRevision,
+        alternatives:rest.map(x=>x.summary),mayAutoApply:false};
+}

@@ -1,3 +1,4 @@
+import {programOptions} from './program-options.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
 import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
 import {adaptiveWeek} from './observed-volume.mjs';
@@ -749,8 +750,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 input.byMuscle={...input.byMuscle,[muscle]:hours};
                 spacingTrials.push({muscle,prior,hours});
             }
-            schedule=(plan,draft)=>{
-                const calendar=fitCalendar(plan,input,clock);
+            schedule=(plan,draft,inspect)=>{
+                const calendar=fitCalendar(plan,input,clock,null,inspect);
                 if(calendar.status!=='calendar_fit')return calendar;
                 return {calendar:{...calendar,spacingTrials},draft:{...draft,recoverySchedule:{input,offsets:calendar.offsets,revision:workspace.revision}}};
             };
@@ -1737,7 +1738,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         reviewAdaptiveWeek:readAdaptive,
         reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
-        reviewWeeklyOptimization:request=>withRecovery(request,q=>optimizeDraftWeek(q,reviewDraft)),
+        reviewProgramOptions:request=>withRecovery(request,q=>programOptions(q,reviewDraft)),
+        reviewWeeklyOptimization:request=>withRecovery(request,q=>q.draft?.state?.kind===1&&q.schedule
+            ?programOptions(q,reviewDraft):optimizeDraftWeek(q,reviewDraft)),
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
             // Time-dependent default main lifts belong to the original draft.

@@ -2,6 +2,14 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Whole-program calendar comparison
+
+See §1L. reviewProgramOptions compares generated fixed drafts or complete cycles at the same cap. Cycle requests through reviewWeeklyOptimization with availability use it too. Review only. Preserve weekly direct work, anchors, taper day IDs, logged intervals and per-axis workload across phase boundaries. The 72/168-hour rolling costs are comparative planning estimates.
+
+34/34 local credit-host and Arnold rehearsal tests passed. A generated six-week ULPPL powerbuilding cycle scheduled 28 sessions at a 90-minute cap, including d1/d2/d5 in the final week. Saved and reopened in a disposable workspace. Weekly totals 97/112/63/63/34/6. PPLUL changed week-one volume and was held. A controlled comparison detected an elbow workload increase across phases and a separate time-window case selected the shorter alternative.
+
+Base de0a3e08 bundle and focused contracts passed. Gallery source audit failed. Full family coverage, a positive generated split change, native parity and UI acceptance remain open. Keep release branches unchanged.
+
 ## Coordinated replacements and week reconstruction
 
 See §1L. A bounded three-lift search can recover a direct deficit when two supporting changes are both necessary. Recheck substitutions inherited within the block against each week's own audited set counts. Keep prior identity, history, recovery and time protections.

@@ -589,6 +589,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             ...(ownEntries.has(d.exerciseId)?{entry:clone(ownEntries.get(d.exerciseId).entry)}:{})
         })):null;
         const exerciseFavorites=profile.status==='training_profile_index_ready'?profile.exerciseFavorites:null;
+        const exerciseBans=profile.status==='training_profile_index_ready'?profile.exerciseBans.filter(x=>x.banned).map(x=>x.exerciseId):[];
         const exerciseSetups=profile.status==='training_profile_index_ready'?profile.exerciseSetups:null;
         const preferredUnit=profile.status==='training_profile_index_ready'?profile.preferredUnit:'lb',preferredUnitEventId=profile.status==='training_profile_index_ready'?profile.preferredUnitEventId:null;
         // These are read-only labels for registered setups, not suggested
@@ -610,12 +611,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const library=visiblePlans.map(libraryEntry),archivedLibrary=w.plans.filter(p=>p.libraryDisposition==='archived').map(libraryEntry);
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -626,6 +627,23 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        // A controller over an in-memory copy of the workspace as it is now:
+        // a program can be built and changed there to show what it would be,
+        // and nothing reaches the saved workspace (lift swaps while creating).
+        async scratchController(){
+            let w=await store.read();
+            return createBrowserTrainingController({read:async()=>structuredClone(w),
+                compareAndSwap:async(expected,next)=>{if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;}});
+        },
+        // Each program in the library (archived ones left out) with the lift ids
+        // of its weeks still to come, the lifter's own lifts included. Read-only;
+        // screens flag banned lifts and lifts the gym can't do from it.
+        async readLibraryLifts(){
+            const w=await store.read();
+            return {status:'library_lifts_ready',workspaceRevision:w.revision,programs:(w.plans??[]).filter(p=>!p.archived).map(p=>({planId:p.id,name:p.preferences?.name??'Program',
+                lifts:[...new Set((p.weeks??[]).filter(x=>x.status!=='completed').flatMap(x=>(x.sessions??[]).flatMap(d=>[...d.exercises.map(e=>e.exerciseId),
+                    ...(p.ownLifts??[]).filter(l=>l.dayId===d.dayId&&x.absoluteWeek>=l.fromWeek).map(l=>l.exerciseId)])))]}))};
+        },
         async readFreestyleDashboard(){
             const w=await store.read(),r=readFreestyleRoutines(w);
             if(r.status!=='freestyle_routines_ready')return r;
@@ -2185,7 +2203,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read();
             // A new custom lift may be made during a workout, to be added to it; the
             // workout keeps its own copy of each lift it holds, so edits wait.
-            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite','exercise_goal','daily_checkin','block_focus'].includes(type)&&
+            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite','exercise_ban','exercise_goal','daily_checkin','block_focus'].includes(type)&&
                 !(type==='custom_exercise'&&previousEventId===null))return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
             if(type==='exercise_goal'){
                 const performance=reviewScheduledPerformance(w);

@@ -4,6 +4,7 @@
 // behind each number with how much each one counts, and the audit's notes.
 // One view model from the program audit; web and Android render it as is.
 import {auditProgram} from './program-audit.mjs';
+import {curlShare} from './curl-bias.mjs';
 
 export const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
     shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
@@ -88,7 +89,10 @@ export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null,d
         const m=muscles[key];if(!m)continue;
         // Muscles with no range and no work (abductors on most plans) stay out.
         if(!m.range&&!(m.sets>0))continue;
-        rows.push(row(key,m));
+        const r=row(key,m);
+        // How many of the biceps sets are brachialis curls (curl-bias.mjs).
+        if(key==='biceps'){const share=curlShare(r.lifts.filter(l=>l.direct),catalog);if(share)r.share=share;}
+        rows.push(r);
     }
     const top=Math.max(1,...rows.map(r=>Math.max(r.sets,r.range?.max??0)));
     return {status:'cycle_review_ready',ok:audit.violations.length===0,

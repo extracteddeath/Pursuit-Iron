@@ -37,7 +37,8 @@ test('a draft changes nothing until Save, is reviewed, can undo, and saves every
     const one=await call('swapProgramLift',{...at(rows[0]),exerciseId:pick.exerciseId,draft:true});
     assert.equal(one.status,'program_changed');
     assert.equal(one.operationId,null,'nothing saved, so nothing to undo in the program');
-    assert.deepEqual(dayNames(await call('programEditor'),day.dayId),dayNames(saved,day.dayId),'the saved program is unchanged');
+    assert.deepEqual(dayNames(await call('programEditor',{draft:false}),day.dayId),dayNames(saved,day.dayId),'the saved program is unchanged');
+    assert.ok(dayNames(await call('programEditor'),day.dayId).includes(pick.name),'while a draft is open, the editor reads it');
     assert.ok(dayNames(await call('programEditor',{draft:true}),day.dayId).includes(pick.name),'the draft holds the swap');
     // The review: the change, its weeks, and what it does to the day.
     let review=await call('reviewEditorDraft');

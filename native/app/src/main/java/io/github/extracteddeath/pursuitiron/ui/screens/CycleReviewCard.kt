@@ -176,6 +176,11 @@ private fun MuscleRow(m: ReviewMuscle, scale: Double, raised: Boolean, open: Boo
         Text(fmt(m.sets), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
             color = if (m.status == "low" || m.status == "high") cs.error else cs.onSurface, modifier = Modifier.width(40.dp))
     }
+    // Under Biceps: how many of its curl sets are brachialis curls (Dec 28).
+    m.share?.let { sh ->
+        Text("${sh.label}: ${fmt(sh.sets)} of ${fmt(sh.of)} curl sets", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp).testTag("builder_review_share_${m.key}"))
+    }
     if (open) Column(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val small = MaterialTheme.typography.bodySmall
         m.range?.let { r ->

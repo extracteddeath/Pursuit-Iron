@@ -31,7 +31,11 @@ data class ReviewLift(val name: String, val day: Int, val sets: Int, val credit:
 data class ReviewMuscle(
   val key: String, val label: String, val sets: Double, val range: ReviewRange?, val status: String,
   val lifts: List<ReviewLift>, val heads: List<ReviewMuscle>,
+  /** Under Biceps: how many of its curl sets are brachialis curls (curl-bias.mjs). */
+  val share: ReviewShare? = null,
 )
+
+data class ReviewShare(val label: String, val sets: Double, val of: Double)
 
 data class ReviewDayLift(val name: String, val sets: Int, val reps: String, val rir: Int?, val main: Boolean, val exerciseId: String = "")
 
@@ -73,6 +77,7 @@ data class CycleReview(
         ReviewLift(it.str("name"), it.int("day"), it.int("sets"), it.num("credit"), it.num("counts"), it.bool("direct"))
       } },
       heads = m.arr("heads").map { muscle(it.obj()) },
+      share = (m["share"] as? JsonObject)?.let { ReviewShare(it.str("label"), it.num("sets"), it.num("of")) },
     )
 
     private fun JsonElement?.obj(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())

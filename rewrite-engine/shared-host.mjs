@@ -22,6 +22,7 @@ import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swa
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
+import {bannedIds,withBans,swapBannedLift,programLiftFlags,flagEditorRows,EXERCISE_BAN_LIMIT} from './lift-bans-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
@@ -649,7 +650,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         return a?.status==='transaction_committed'?{ok:true,review}:{ok:false,reason:a?.reason??a?.status??'REFUSED'};
     };
     // The builder's choices as a reviewed plan: checked in full, not yet saved.
-    const reviewChoices=async choices=>{
+    const reviewChoices=async(choices,sess=session)=>{
+        choices=withoutSwaps(choices);
         // The split's own defaults first, as the web builder applies them
         // (for example PHAT's power-day lifts). Authored lifts are kept.
         // Next-set coaching is on unless the choices turn it off, as in the
@@ -665,10 +667,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const gear=new Set(q.equipment),out=new Set(q.excludedExerciseIds??[]);
             q.anchors=defaultMainLifts({...q,mainLifts},EXERCISES,ex=>catalogExerciseEligible(ex,gear,q.allowBodyweight!==false,out));
         }
+        // Lifts the lifter banned stay out, except main lifts they named.
+        const bans=bannedIds(await profileNow());
+        if(bans.length&&Array.isArray(q.excludedExerciseIds))q.excludedExerciseIds=withBans(q.excludedExerciseIds,bans,(q.anchors??[]).map(a=>a.exerciseId));
         const n=normalizeBuilderChoices(q);
         if(n?.status!=='builder_ready')return n;
-        const s=await session.read();
-        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
+        const s=await sess.read();
+        const r=await sess.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         return r?.status==='operation_review'?{...r,screen:s}:r;
     };
@@ -679,16 +684,83 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const share=r.proposal.transition?.coverageSharePermille;
         return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
-    const reviewDraft=async draft=>{
+    const reviewDraft=async(draft,sess=session)=>{
+        draft=withoutSwaps(draft);
+        // Lifts the lifter banned stay out, except main lifts the draft names.
+        const bans=bannedIds(await profileNow());
+        if(bans.length&&draft&&typeof draft==='object'){
+            const first=reviewBuilderRequest(draft);
+            if(first.status==='builder_request_ready'){
+                const named=(first.choices.anchors??[]).map(a=>a.exerciseId),own=draft.adv?.excludedExerciseIds??[];
+                draft={...draft,adv:{...(draft.adv??{}),excludedExerciseIds:withBans(own,bans,named)}};
+            }
+        }
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;
-        const q=checked.choices,n=checked.normalized,s=await session.read();
-        const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+        const q=checked.choices,n=checked.normalized,s=await sess.read();
+        const r=await sess.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
         const problem=builderProposalProblem(q,r);
         if(problem)return {status:'builder_request_refused',...problem};
         return {...r,screen:s};
+    };
+    // Swaps the lifter picks while creating a program (Haiden, Dec 27):
+    // liftSwaps [{dayId,slotId,exerciseId}] on a draft or choices, against the
+    // program those choices build. Each swap is made after the program is
+    // built, in every block whose first week still to come holds that lift on
+    // that day; one that no longer fits (the choices changed) is listed as not
+    // kept, with why. A scratch copy of the workspace previews them; Create
+    // makes them for real.
+    const scratch=async()=>sessionOn(await createMemoryWorkspaceStore(current,()=>{}));
+    const SWAP_LIMIT=32;
+    const liftSwapsOf=x=>Array.isArray(x?.liftSwaps)?x.liftSwaps.filter(q=>q&&typeof q.dayId==='string'&&typeof q.slotId==='string'&&typeof q.exerciseId==='string').slice(0,SWAP_LIMIT):[];
+    const withoutSwaps=x=>{if(!x||typeof x!=='object'||!Object.hasOwn(x,'liftSwaps'))return x;const {liftSwaps,...rest}=x;return rest;};
+    const applyLiftSwaps=async(sess,swaps)=>{
+        const out=[];
+        for(const q of swaps){
+            const first=await programEditorOf(sess,{});
+            if(first.status!=='program_editor_ready'){out.push({...q,kept:false,why:'The program can\'t change now.'});continue;}
+            const blocks=first.weeks.filter((w,i,all)=>w.status==='planned'&&all.findIndex(x=>x.blockId===w.blockId&&x.status==='planned')===i);
+            let from=null,to=null,made=0,why=null,original=null;
+            for(const w of blocks){
+                const ed=await programEditorOf(sess,{weekId:w.id}),day=ed.days?.find(d=>d.dayId===q.dayId);
+                const row=original===null?day?.rows.find(r=>r.slotId===q.slotId):day?.rows.find(r=>r.exerciseId===original&&!r.own);
+                if(!row){if(original===null){why='The program no longer has that lift on that day.';break;}continue;}
+                if(original===null){original=row.exerciseId;from=row.name;}
+                if(row.exerciseId===q.exerciseId){made++;continue;}
+                const sw=await swapProgramLift(sess,{weekId:w.id,dayId:q.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
+                if(sw.status==='program_not_changed'){why=why??sw.why??null;continue;}
+                made++;
+            }
+            if(original!==null)to=exerciseName(await sess.read(),q.exerciseId);
+            out.push({dayId:q.dayId,slotId:q.slotId,exerciseId:q.exerciseId,from,to,kept:made>0,why:made>0?null:why??'The engine couldn\'t make this swap.'});
+        }
+        return out;
+    };
+    // The program a draft or choices would build, on a scratch copy, with
+    // the lifter's creation swaps made. review is reviewDraft or reviewChoices.
+    const scratchPlan=async(x,review)=>{
+        const sc=await scratch(),r=await review(withoutSwaps(x),sc);
+        if(r?.status!=='operation_review')return {r};
+        const a=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return {r:a};
+        return {sc,swaps:await applyLiftSwaps(sc,liftSwapsOf(x))};
+    };
+    const previewWithSwaps=async(x,review)=>{
+        const {sc,swaps,r}=await scratchPlan(x,review);
+        if(!sc)return r;
+        const sread=await sc.read();
+        return {...planWeeks(sread,[],await ownLiftCatalogOf(sc,sread)),status:'plan_preview_ready',liftSwaps:swaps};
+    };
+    // What can take a lift's place in the program being created: the same
+    // choices as the program editor's swap, banned lifts left out.
+    const creationSwapOptions=async(x,review,{dayId,slotId}={})=>{
+        const {sc,r}=await scratchPlan(x,review);
+        if(!sc)return {status:'swap_options_unavailable',reason:r?.reason??r?.status??'BUILD_REFUSED',options:[]};
+        const ed=await programEditorOf(sc,{}),o=await programSwapOptions(sc,{weekId:ed.weekId,dayId,slotId});
+        const bans=new Set(bannedIds(await profileNow()));
+        return o.status==='swap_options_ready'?{...o,options:o.options.filter(c=>!bans.has(c.exerciseId))}:o;
     };
     // Plain helpers the native screens need besides the session.
     const helpers={
@@ -873,6 +945,31 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const s=await session.read(),p=await profileNow();
             return {status:'block_focus_read',note:p?.blockFocus.find(f=>f.planId===s?.selectedPlanId)?.note??''};
         },
+        // The lifts the lifter banned: one list for web and Android, kept in
+        // the profile. New programs leave them out (a main lift the lifter
+        // names stays theirs).
+        bannedLifts:async()=>{
+            const ids=bannedIds(await profileNow()),s=await session.read();
+            return {status:'banned_lifts_ready',limit:EXERCISE_BAN_LIMIT,lifts:ids.map(id=>({exerciseId:id,name:exerciseName(s,id)}))};
+        },
+        // Ban or unban one lift. swap: also swap it out of the selected
+        // program's weeks still to come, wherever the engine has a swap; the
+        // answer lists what was swapped and what stayed, with why.
+        banLift:async({exerciseId,banned=true,swap=false}={})=>{
+            if(typeof exerciseId!=='string'||!exerciseId)return {status:'lift_not_banned',reason:'EXERCISE_REQUIRED'};
+            const prior=(await profileNow())?.exerciseBans?.find(x=>x.exerciseId===exerciseId);
+            if((prior?.banned??false)!==!!banned){
+                const r=await profileChange('exercise_ban',{exerciseId,banned:!!banned},prior?.eventId??null);
+                if(r)return {status:'lift_not_banned',reason:r};
+            }
+            const s=await session.read(),name=exerciseName(s,exerciseId);
+            if(!banned)return {status:'lift_unbanned',exerciseId,name};
+            const out=swap&&s?.view?.plan?await swapBannedLift(session,exerciseId,bannedIds(await profileNow())):null;
+            return {status:'lift_banned',exerciseId,name,...(out?out:{})};
+        },
+        // Every program with lifts still to come that are banned or that the
+        // default gym can't do, by name, and a line saying so. Read-only.
+        programLiftFlags:async()=>programLiftFlags(session,await store.read(),bannedIds(await profileNow())),
         // A personal lift based on a catalog lift, which it moves and loads like.
         // It can be made during a workout and then added to it with addOptions.
         createCustomLift:async({name,baseExerciseId,notes=''}={})=>{
@@ -1144,7 +1241,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // its last set, progression and what can change (program-editor-host.mjs).
         // The changes apply from that week to the block's end unless scope is
         // 'week', and undoPlanChange takes the last one back.
-        programEditor:q=>programEditorOf(session,q??{}),
+        programEditor:async q=>flagEditorRows(session,await programEditorOf(session,q??{}),bannedIds(await profileNow())),
         programSwapOptions:q=>programSwapOptions(session,q??{}),
         swapProgramLift:q=>swapProgramLift(session,q??{}),
         moveProgramLift:q=>moveProgramLift(session,q??{}),
@@ -1297,13 +1394,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // builder does: the same request, the same checks of the reviewed
         // program (equipment, time cap) and the same words when it can't.
         createPlanFromDraft:async draft=>{
-            const r=await reviewDraft(draft);
+            const r=await reviewDraft(withoutSwaps(draft));
             if(r?.status!=='operation_review')return r;
-            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(draft);
+            return a?.status==='transaction_committed'&&swaps.length?{...a,liftSwaps:await applyLiftSwaps(session,swaps)}:a;
         },
+        // What can take a lift's place in the program this draft builds.
+        creationSwapOptions:({draft,dayId,slotId}={})=>creationSwapOptions(draft,reviewDraft,{dayId,slotId}),
         // The program a builder draft would create, week by week in planWeeks'
         // shape, or why it can't be built. Nothing is saved.
         previewPlanFromDraft:async draft=>{
+            if(liftSwapsOf(draft).length)return previewWithSwaps(draft,reviewDraft);
             const r=await reviewDraft(draft);
             if(r?.status!=='operation_review')return r;
             return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
@@ -1647,10 +1748,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
         createPlanFromChoices:async choices=>{
-            const r=await reviewChoices(choices);
+            const r=await reviewChoices(withoutSwaps(choices));
             if(r?.status!=='operation_review')return r;
-            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(choices);
+            return a?.status==='transaction_committed'&&swaps.length?{...a,liftSwaps:await applyLiftSwaps(session,swaps)}:a;
         },
+        // What can take a lift's place in the program these choices build.
+        creationSwapOptionsFromChoices:({choices,dayId,slotId}={})=>creationSwapOptions(choices,reviewChoices,{dayId,slotId}),
         // The program these choices would create, week by week in planWeeks'
         // shape. Nothing is saved; creating it afterwards builds the same one.
         // The program these choices would create, checked against the program
@@ -1697,6 +1801,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
         },
         previewPlanFromChoices:async choices=>{
+            if(liftSwapsOf(choices).length)return previewWithSwaps(choices,reviewChoices);
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             const plan=r.proposal.plan;

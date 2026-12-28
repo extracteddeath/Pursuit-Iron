@@ -22,7 +22,10 @@ const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:en
     excludedExerciseIds:v=>distinct(v,id,100),directSessionCaps:v=>record(v)&&Object.keys(v).length<=4&&Object.entries(v).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,2,20))};
 const PHASES=['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance'];
 export function copyDefinitiveIntent(d){
-    if(!keys(d,['state','adv','lifts','equip','blocks'])||!record(d.state))return null;
+    if(!keys(d,['state','adv','lifts','equip','blocks','liftSwaps'])||!record(d.state))return null;
+    // Lifts swapped on the review step (Dec 27): made when the program is built.
+    const swaps=d.liftSwaps??[];
+    if(!Array.isArray(swaps)||swaps.length>32||!swaps.every(q=>keys(q,['dayId','slotId','exerciseId'])&&id(q.dayId)&&id(q.slotId)&&id(q.exerciseId)))return null;
     const {step,kind,goal,exp,days,len,split,mus}=d.state;
     if(!int(step,0,5)||!int(kind,0,2)||!int(goal,0,2)||!int(exp,0,2)||!int(days,2,6)||
         !int(len,20,240)||len%5!==0||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
@@ -38,7 +41,7 @@ export function copyDefinitiveIntent(d){
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
-    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.quick===true?{quick:true}:{}),...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
+    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.quick===true?{quick:true}:{}),...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks,...(swaps.length?{liftSwaps:swaps}:{})}));
 }
 export function openDefinitiveDraftStore({scope,storage,guard=()=>true}={}){
     const permitted=()=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&guard()===true;
@@ -66,12 +69,13 @@ export function createDefinitiveDraftState(){
     const target=blank();let store=null;
     const save=()=>{if(store&&target.state)store.write(target);};
     const draft=new Proxy(target,{set(obj,key,value){
-        if(!Object.hasOwn(obj,key))return false;
+        // liftSwaps is kept only while the draft has some.
+        if(!Object.hasOwn(obj,key)&&key!=='liftSwaps')return false;
         obj[key]=value;save();return true;
     }});
     return {draft,configure(next){
-        store=next??null;Object.assign(target,blank(),store?.read()??{});
+        store=next??null;delete target.liftSwaps;Object.assign(target,blank(),store?.read()??{});
         if(target.state)target.state={...target.state,review:null,msg:''};
         return !!target.state;
-    },reset(){Object.assign(target,blank());store?.write(null);}};
+    },reset(){delete target.liftSwaps;Object.assign(target,blank());store?.write(null);}};
 }

@@ -4,6 +4,7 @@
 // the score only by its own record; estimates carried over from a related lift
 // show on that lift alone.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {displayName} from './catalog-contract.mjs';
 
 // The selection the score uses: the first equipment of each lift that has a
 // standard of its own.
@@ -34,7 +35,7 @@ export function strengthView(dashboard,profile){
     if(dashboard?.status!=='strength_dashboard_ready')return {status:'strength_unavailable',reason:dashboard?.reason??dashboard?.status??'STRENGTH_UNAVAILABLE'};
     const {standards:st,lifted,estimated,displayUnit:unit}=dashboard,mass=profile?.bodyWeight??null;
     const bodyWeight=mass?Math.round((mass.unit===unit?mass.value:mass.unit==='kg'?mass.value/0.45359237:mass.value*0.45359237)*10)/10:null;
-    const ready=st?.status==='strength_standards_ready',name=id=>EXERCISES.find(e=>e.id===id)?.name??id;
+    const ready=st?.status==='strength_standards_ready',name=id=>displayName(EXERCISES.find(e=>e.id===id))??id;
     const row=r=>({exerciseId:r.identity.exerciseId,name:name(r.identity.exerciseId),load:r.sourceLoad,level:r.level,levelIndex:r.levelIndex,
         within:r.within,score:Math.round((r.levelIndex+(r.levelIndex===5?0:r.within))*20),
         ratio:bodyWeight?Math.round(r.benchmarkLoad/bodyWeight*100)/100:null,related:r.crossExerciseEstimate?REFERENCE[r.referenceId]??r.referenceId:null,next:toGo(r,r.sourceLoad)});

@@ -403,6 +403,8 @@ fun ProgramSwitcherSheet(
     onReview: (String?, String) -> Unit = { _, _ -> },
     onRestart: (String) -> Unit = {},
     onDuplicate: (String) -> Unit = {},
+    /** The engine's note on each program's banned lifts and lifts the gym can't do, by engine plan id. */
+    flags: Map<String, String> = emptyMap(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The program and operation (refresh, restart, duplicate) whose engine review is open.
@@ -488,6 +490,14 @@ fun ProgramSwitcherSheet(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    uiState.enginePlans[prog.id]?.let { flags[it] }?.let { note ->
+                                        Text(
+                                            text = note,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(top = 4.dp).testTag("switcher_flags_${prog.id}"),
+                                        )
+                                    }
                                 }
                                 if (isActive) {
                                     Row(

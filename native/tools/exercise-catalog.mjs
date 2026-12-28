@@ -8,6 +8,7 @@ import {dirname} from 'node:path';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {gearSetups} from '../../rewrite-engine/gym-gear.mjs';
 import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
+import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 
 const GROUP={chest:'Chest',back:'Back',traps:'Back',lower_back:'Back',neck:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
     side_delts:'Shoulders',front_delts:'Shoulders',rear_delts:'Shoulders',biceps:'Arms',triceps:'Arms',forearms:'Arms',core:'Core'};
@@ -31,7 +32,7 @@ function entry(e){
         has('bands')?'Band':first.every(k=>['bodyweight','bench','inclinebench','declinebench','pullup_bar','pullup','dip','rack'].includes(k))?'Bodyweight':'Machine';
     const primary=role('primary'),reps=e.preferredReps?.hypertrophy??e.practicalReps??[8,12];
     if(!pattern||!GROUP[primary[0]])throw Error('No pattern or group for '+e.id);
-    return {id:e.id,name:e.name,group:GROUP[primary[0]],pattern,equipment:type,angle,attachment:ATTACHMENT[attached]??'None',primary:primary.map(muscle),secondary:role('secondary').map(muscle),
+    return {id:e.id,name:displayName(e),group:GROUP[primary[0]],pattern,equipment:type,angle,attachment:ATTACHMENT[attached]??'None',primary:primary.map(muscle),secondary:role('secondary').map(muscle),
         reps,rest:e.flags.barbell&&e.flags.compound?180:e.flags.compound?120:75,
         // Any one setup is enough, in the gym's item names; null: no gym item stands for it yet.
         setups,

@@ -14,6 +14,8 @@ const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x)
 // Training experience is the athlete's own, set once (onboarding) and edited
 // in the profile; program creation reads it instead of asking again.
 const PROFILE_KEYS=['reference','birthDate','birthEstimated','bodyWeightOverride'];
+// The most lifts one lifter can ban: a bound on the saved list, as the builder's own exclusions.
+export const EXERCISE_BAN_LIMIT=100;
 export const PROFILE_EXPERIENCE=Object.freeze(['novice','intermediate','advanced']);
 const profile=x=>(fields(x,PROFILE_KEYS)||fields(x,[...PROFILE_KEYS,'experience'])&&PROFILE_EXPERIENCE.includes(x.experience))&&
     (x.reference===null||['male','female','unadjusted'].includes(x.reference))&&
@@ -89,7 +91,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map(),checkIns=new Map(),focus=new Map();let settings=blank(),previous=null,unitPreference=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),bans=new Map(),setups=new Map(),noteLinks=new Map(),checkIns=new Map(),focus=new Map();let settings=blank(),previous=null,unitPreference=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -158,6 +160,16 @@ export function trainingProfileIndex(events=[]){
                 customId(v.exerciseId)&&(!customExercises.has(v.exerciseId)||v.favorite&&customExercises.get(v.exerciseId).value.archived))
                 return fail('INVALID_EXERCISE_FAVORITE');
             favorites.set(v.exerciseId,e);
+        }else if(e.type==='exercise_ban'){
+            // A lift the lifter never wants programmed (Haiden, Dec 27). Kept in
+            // the profile so web and Android share one list: new programs leave
+            // it out, and programs that still hold it say so.
+            const v=e.value,prior=bans.get(v?.exerciseId);
+            if(!fields(v,['exerciseId','banned'])||!key(v.exerciseId)||typeof v.banned!=='boolean'||
+                e.previousEventId!==(prior?.id??null)||v.banned===(prior?.value.banned??false)||
+                v.banned&&[...bans.values()].filter(x=>x.value.banned).length>=EXERCISE_BAN_LIMIT)
+                return fail('INVALID_EXERCISE_BAN');
+            bans.set(v.exerciseId,e);
         }else if(e.type==='exercise_goal'){
             const v=e.value,prior=goals.get(v?.scope);
             if(!fields(v,['scope','targetLoad'])||!goalScope(v.scope)||
@@ -187,7 +199,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,preferredUnit:unitPreference?.value.unit??'lb',preferredUnitEventId:unitPreference?.id??null,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),
+    return {status:'training_profile_index_ready',settings,preferredUnit:unitPreference?.value.unit??'lb',preferredUnitEventId:unitPreference?.id??null,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseBans:[...bans.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),
         dailyCheckIns:[...checkIns.values()].map(e=>({...clone(e.value),eventId:e.id,at:e.at})).sort((a,b)=>a.date.localeCompare(b.date)),
         blockFocus:[...focus.values()].filter(e=>e.value.note).map(e=>({...clone(e.value),eventId:e.id,at:e.at})),
         blockFocusEventIds:Object.fromEntries([...focus.values()].map(e=>[e.value.planId,e.id])),events:clone(events)};
@@ -208,7 +220,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,preferredUnit:index.preferredUnit,preferredUnitEventId:index.preferredUnitEventId,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseGoals:index.exerciseGoals,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,dailyCheckIns:index.dailyCheckIns,blockFocus:index.blockFocus,blockFocusEventIds:index.blockFocusEventIds,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseGoals:index.exerciseGoals,exerciseFavorites:index.exerciseFavorites,exerciseBans:index.exerciseBans,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,dailyCheckIns:index.dailyCheckIns,blockFocus:index.blockFocus,blockFocusEventIds:index.blockFocusEventIds,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -289,6 +301,13 @@ export async function applyProfileEvent(workspace,request){
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const definition=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
             if(!EXERCISES.some(x=>x.id===e.value.exerciseId)&&(!definition||definition.archived&&e.value.fields.length))return fail('EXERCISE_SETUP_REFERENCE_REQUIRED');
+        }
+        if(e.type==='exercise_ban'){
+            // Metadata only: no saved plan, workout or receipt changes.
+            if(!fields(e.value,['exerciseId','banned'])||!key(e.value.exerciseId)||typeof e.value.banned!=='boolean')return fail('INVALID_EXERCISE_BAN');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            if(e.value.banned&&!EXERCISES.some(x=>x.id===e.value.exerciseId)&&!index.customExercises.some(x=>x.exerciseId===e.value.exerciseId))
+                return fail('EXERCISE_BAN_REFERENCE_REQUIRED');
         }
         if(e.type==='exercise_favorite'){
             // Metadata only; the active issuance, rows and receipts are not modified.

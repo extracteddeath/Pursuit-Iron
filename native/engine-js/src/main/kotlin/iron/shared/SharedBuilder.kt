@@ -70,6 +70,8 @@ data class BuilderRequest(
   val adaptiveRest: Boolean = false,
   val equipment: List<String> = listOf("barbell", "bench", "rack", "dumbbell", "machine", "cable"),
   val excludedExerciseIds: List<String> = emptyList(),
+  /** Swaps the lifter picked on the preview, made when the program is built. */
+  val liftSwaps: List<LiftSwap> = emptyList(),
 ) {
   /** In the web builder's order: the number it saves is the place here. */
   enum class Kind { Fixed, Cycle, AutoCoach }
@@ -104,12 +106,19 @@ data class BuilderRequest(
       }
     }
     putJsonObject("equip") { putJsonArray("list") { equipment.forEach { add(it) } } }
+    if (liftSwaps.isNotEmpty()) putJsonArray("liftSwaps") { liftSwaps.forEach { q -> addJsonObject { put("dayId", q.dayId); put("slotId", q.slotId); put("exerciseId", q.exerciseId) } } }
   }
 }
 
+/** One lift on the preview swapped for another, by the preview's day and slot. */
+data class LiftSwap(val dayId: String, val slotId: String, val exerciseId: String)
+
+/** What became of a [LiftSwap]: [kept] false with [why] when the program no longer has that lift there. */
+data class LiftSwapResult(val swap: LiftSwap, val from: String?, val to: String?, val kept: Boolean, val why: String?)
+
 /** The program a request would create, or why it can't be made, in words for the lifter. */
 sealed interface PlanPreview {
-  data class Ready(val weeks: PlanWeeks) : PlanPreview
+  data class Ready(val weeks: PlanWeeks, val swaps: List<LiftSwapResult> = emptyList()) : PlanPreview
   data class Refused(val reason: String, val message: String) : PlanPreview
 }
 
@@ -129,7 +138,12 @@ private fun refused(status: String?, r: JsonObject) = PlanPreview.Refused(r.text
 /** Nothing is saved. */
 suspend fun SharedEngine.previewProgram(request: BuilderRequest): PlanPreview {
   val (status, r) = ask("previewPlanFromDraft", request)
-  return if (status == "plan_preview_ready") PlanPreview.Ready(PlanWeeks.parse(r)) else refused(status, r)
+  return if (status == "plan_preview_ready") PlanPreview.Ready(PlanWeeks.parse(r), swapResults(r)) else refused(status, r)
+}
+
+internal fun swapResults(r: JsonObject): List<LiftSwapResult> = ((r["liftSwaps"] as? kotlinx.serialization.json.JsonArray) ?: emptyList()).mapNotNull { it as? JsonObject }.map {
+  LiftSwapResult(LiftSwap(it.text("dayId").orEmpty(), it.text("slotId").orEmpty(), it.text("exerciseId").orEmpty()),
+    it.text("from"), it.text("to"), (it["kept"] as? JsonPrimitive)?.contentOrNull == "true", it.text("why"))
 }
 
 /** Builds and selects the program. Null when it was created, else why not. */

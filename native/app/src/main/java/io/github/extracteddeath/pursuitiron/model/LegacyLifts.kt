@@ -25,7 +25,7 @@ internal object LegacyLifts {
         Lift("pec_deck_fly", "Pec Deck Fly", "pec-deck"),
         Lift("push_up", "Weighted Push-Up", "pushup"),
         Lift("chest_dip", "Chest Dip", "dips-chest"),
-        Lift("chest_supported_row", "Chest-Supported Row", "chest_supported_row"),
+        Lift("chest_supported_row", "Chest-Supported Row (Machine)", "chest_supported_row"),
         Lift("barbell_row", "Barbell Row", "barbell_row"),
         Lift("pendlay_row", "Pendlay Row", "pendlay-row"),
         Lift("db_row", "Single-Arm DB Row", "one_arm_db_row"),

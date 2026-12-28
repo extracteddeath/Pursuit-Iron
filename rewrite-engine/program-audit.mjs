@@ -51,7 +51,7 @@ const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
 import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
-import {regionalCredit,catalogExerciseEligible} from './catalog-contract.mjs';
+import {regionalCredit,catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
 // engine's common share of its minimum.
@@ -138,7 +138,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             const lim=dayLimits.get(s.dayId),seconds=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds??null;
             const sets=s.exercises.reduce((n,e)=>n+e.sets,0);
             days.push({dayId:s.dayId,intent:s.intent,sets,minutes:seconds==null?null:Math.ceil(seconds/60),
-                lifts:s.exercises.map(e=>({exerciseId:e.exerciseId,name:byId.get(e.exerciseId)?.name??e.exerciseId,sets:e.sets,
+                lifts:s.exercises.map(e=>({exerciseId:e.exerciseId,name:displayName(byId.get(e.exerciseId))??e.exerciseId,sets:e.sets,
                     reps:e.prescription?.reps??null,rir:e.prescription?.rir??null,role:e.prescription?.role??null}))});
             // D1 time
             if(lim&&seconds!=null&&seconds>lim.maximumSeconds)v('DAY_OVER_TIME',{week,dayId:s.dayId,minutes:Math.ceil(seconds/60),cap:lim.maximumSeconds/60});

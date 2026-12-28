@@ -431,6 +431,10 @@ data class ProgramTemplate(
         }
 }
 
+/** A lift swapped on the builder's preview: the program's [slotId] on [dayId] becomes [exerciseId]. */
+@Serializable
+data class DraftLiftSwap(val dayId: String, val slotId: String, val exerciseId: String)
+
 @Serializable
 data class BuilderDraft(
     val name: String = "My Pursuit Cycle",
@@ -445,6 +449,8 @@ data class BuilderDraft(
     val coachThreeBlocks: Boolean = false,
     /** The lifter chose [split] themselves; until then the builder keeps the engine's best fit. */
     val splitPicked: Boolean = false,
+    /** Lifts swapped on the preview, by day and slot; the engine makes them when the program is built. */
+    val liftSwaps: List<DraftLiftSwap> = emptyList(),
 ) {
     /** The same draft on other days: a split that doesn't run on them gives way to one that does. */
     fun onDays(weekdays: Set<Int>): BuilderDraft {

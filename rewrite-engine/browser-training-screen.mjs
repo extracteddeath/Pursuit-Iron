@@ -69,6 +69,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     }
     return Object.freeze({
         read:()=>exclusive(read),
+        // A session over a scratch copy of the workspace (scratchController),
+        // with this session's clock: what it changes is never saved.
+        scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),
         // The screen as the last read left it (every accepted event reads it
         // again), for a caller that just made one. Read-only: never change it.
         lastRead:()=>screen,
@@ -83,6 +86,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         invalidateStartReview,
         invalidatePlanSettingsReview,
         invalidateWorkoutAdvice,
+        readLibraryLifts:()=>exclusive(()=>controller.readLibraryLifts()),
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             invalidateFreestyleReviews();
             const current=await read();

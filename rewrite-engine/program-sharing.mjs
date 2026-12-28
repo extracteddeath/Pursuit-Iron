@@ -1,7 +1,7 @@
 import {AUTOMATIC_TOPOLOGIES,CUSTOM_DAY_INTENTS} from './automatic-topologies.mjs';
 import {convertLegacySharedWeek} from './legacy-program-share.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {validStrengthCurve} from './strength-intensity-curve.mjs';
 import {compilePercentagePrescription,validPercentagePrescription} from './percentage-prescription.mjs';
 import {compileTechnique} from './technique-policy.mjs';
@@ -208,7 +208,7 @@ async function projectSharedWeek(plan,weekId,title,context){
         const hash=await digest(bytes),code=prefix+bytesToBase64(bytes)+'.'+hash;
         const text=[title,'Week '+week.absoluteWeek+' · '+week.phase.replaceAll('_',' ')+' — saved week snapshot',
             ...sessions.flatMap((d,i)=>['',d.label||'Day '+(i+1),...d.exercises.map(e=>
-                EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'+
+                displayName(EXERCISES.find(x=>x.id===e.exerciseId))+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'+
                 ' · '+({double:'Double progression',dynamic:'Dynamic progression',linear:'Linear progression',ladder:'Rep ladder',e1rm:'Estimated 1RM progression'}[e.method])+
                 (e.loadingMode==='bodyweight'?' · Bodyweight':'')+
                 (e.repFlex?' · Flexible reps '+e.repFlex.min+'–'+e.repFlex.max:'')),

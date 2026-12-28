@@ -53,7 +53,7 @@ const SETUPS={
     skullcrusher:[['ezbar','bench'],['barbell','bench']],'pjr-pullover':[['ezbar','bench'],['barbell','bench']],'california-press':[['ezbar','bench'],['barbell','bench']],
     'ab-wheel':[['abwheel']],'wrist-roller':[['wristroller']],gripper:[['gripper']],'neck-harness':[['neckharness']],
     'single-leg-press':[['leg_press']],'leg-press-calf':[['leg_press']],
-    chest_supported_row:[['dumbbell','inclinebench']],incline_db_press:[['dumbbell','inclinebench']],incline_smith:[['smith','inclinebench']]
+    chest_supported_row:[['machinerow']],incline_db_press:[['dumbbell','inclinebench']],incline_smith:[['smith','inclinebench']]
 };
 // Every cable lift: station, the attachments that suit it (any one), and
 // anything else it needs. Two cables means a crossover or two columns.

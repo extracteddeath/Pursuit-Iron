@@ -20,7 +20,7 @@ import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMac
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
 import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
@@ -746,7 +746,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             experience:[...BUILDER_EXPERIENCE],volumeApproaches:[...BUILDER_VOLUME_APPROACHES],strengthStyles:[...BUILDER_STRENGTH_STYLES],
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
-        catalog:()=>EXERCISES,
+        // Names as screens show them (DISPLAY_NAMES); the data stays as saved plans hold it.
+        catalog:()=>EXERCISES.map(e=>DISPLAY_NAMES[e.id]?{...e,name:DISPLAY_NAMES[e.id]}:e),
         // Alternate display directory. Preserve the raw catalog for existing callers.
         exerciseDirectory:async(options={})=>{
             const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
@@ -924,7 +925,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         banLift:q=>banLiftOf(session,q??{}),
         // Every program with lifts still to come that are banned or that the
         // default gym can't do, by name, and a line saying so. Read-only.
-        programLiftFlags:async()=>programLiftFlags(session,await store.read(),bannedIds(await profileNow())),
+        programLiftFlags:async()=>programLiftFlags(session,bannedIds(await profileNow())),
         // A personal lift based on a catalog lift, which it moves and loads like.
         // It can be made during a workout and then added to it with addOptions.
         createCustomLift:async({name,baseExerciseId,notes=''}={})=>{

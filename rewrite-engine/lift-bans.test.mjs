@@ -33,7 +33,7 @@ test('a banned lift is left out of new programs, swapped out of the program bein
     // Ban it before the program is made: the preview and the program leave it out.
     const ban=await call('banLift',{exerciseId:'chest_supported_row'});
     assert.equal(ban.status,'lift_banned');
-    assert.deepEqual((await call('bannedLifts')).lifts,[{exerciseId:'chest_supported_row',name:'Chest-Supported Row'}]);
+    assert.deepEqual((await call('bannedLifts')).lifts,[{exerciseId:'chest_supported_row',name:'Chest-Supported Row (Machine)'}]);
     assert.ok(!names(await call('previewPlanFromDraft',ULPPL)).includes('chest_supported_row'),'the preview leaves it out');
     assert.equal((await call('banLift',{exerciseId:'chest_supported_row'})).status,'lift_banned','banning twice changes nothing');
     // Unban: it comes back, and the program is made with it.
@@ -43,7 +43,7 @@ test('a banned lift is left out of new programs, swapped out of the program bein
     // Ban it from the program: every block that can swap it does, and the rest say why.
     const out=await call('banLift',{exerciseId:'chest_supported_row',swap:true});
     assert.equal(out.status,'lift_banned');
-    assert.ok(out.swapped.length>0&&out.swapped.every(x=>x.from==='Chest-Supported Row'&&x.to&&x.to!=='Chest-Supported Row'),JSON.stringify(out.swapped));
+    assert.ok(out.swapped.length>0&&out.swapped.every(x=>x.from==='Chest-Supported Row (Machine)'&&x.to&&x.to!=='Chest-Supported Row (Machine)'),JSON.stringify(out.swapped));
     assert.ok(out.kept.every(x=>typeof x.why==='string'&&!/[A-Z_]{6,}/.test(x.why)),'reasons are in words: '+JSON.stringify(out.kept));
     const ed=await call('programEditor');
     const left=ed.days.flatMap(d=>d.rows).filter(r=>r.exerciseId==='chest_supported_row');
@@ -52,7 +52,7 @@ test('a banned lift is left out of new programs, swapped out of the program bein
     const flags=await call('programLiftFlags');
     const mine=flags.programs.find(p=>p.selected);
     assert.equal(mine.banned.length>0,out.kept.length>0);
-    if(out.kept.length)assert.match(mine.note,/Chest-Supported Row is banned/);
+    if(out.kept.length)assert.match(mine.note,/Chest-Supported Row \(Machine\) is banned/);
 });
 
 test('a swap picked while creating a program shows in the preview, is kept on Create, and reports one it can\'t keep',{timeout:1800000},async()=>{
@@ -71,7 +71,7 @@ test('a swap picked while creating a program shows in the preview, is kept on Cr
     const shown=await call('previewPlanFromDraft',draft);
     assert.equal(shown.status,'plan_preview_ready');
     assert.deepEqual(shown.liftSwaps.map(x=>x.kept),[true,false]);
-    assert.equal(shown.liftSwaps[0].from,'Chest-Supported Row');assert.equal(shown.liftSwaps[0].to,pick.name);
+    assert.equal(shown.liftSwaps[0].from,'Chest-Supported Row (Machine)');assert.equal(shown.liftSwaps[0].to,pick.name);
     assert.ok(shown.liftSwaps[1].why);
     assert.ok(shown.weeks[0].days[0].preview.some(x=>x.exerciseId===pick.exerciseId));
     assert.ok(!shown.weeks[0].days[0].preview.some(x=>x.exerciseId==='chest_supported_row'));

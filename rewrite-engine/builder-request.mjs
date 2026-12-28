@@ -13,7 +13,7 @@
 import {normalizeBuilderChoices,editBuilderTopology,describeBuilderConstructionFailure,describeBuilderReviewRefusal} from './browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {placeLifts,defaultLifts,fittingAnchors,LIFTS} from './main-lifts.mjs';
 import {GEAR_PRESETS,gearExclusions} from './gym-gear.mjs';
 
@@ -163,7 +163,7 @@ export function explainBuilderFailure(r,minutes=null){
     if(r?.reason==='ACTIVE_WORKOUT_LOCK')return 'Finish or end your workout first, then create the program.';
     const short=minutes!==null&&minutes<40?' Try fewer main lifts, another training day or a longer cap. Your cap stays at '+minutes+' min.':'';
     const info=describeBuilderConstructionFailure(r),cause=r?.detail,slot=cause?.detail;
-    if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (EXERCISES.find(e=>e.id===slot.exerciseId)?.name??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Strength lifts, available equipment and exclusions.'+short;
+    if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (displayName(EXERCISES.find(e=>e.id===slot.exerciseId))??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Strength lifts, available equipment and exclusions.'+short;
     if(info?.deficits?.length){const d=info.deficits[0];return 'Week '+info.week+' fell short on '+(MUSCLE_LABEL[d.id.split('.').pop()]??words(d.id))+': '+d.achieved+' of '+d.required+' sets in the closest attempt. '+
         (info.capacityClassification==='time_saturated_attempt'?'Review time per session.':'Review priorities, exercise exclusions or split.')+' Your draft is saved.'+short;}
     return (describeBuilderReviewRefusal(r)?.message??'Review your choices and try again.')+short;

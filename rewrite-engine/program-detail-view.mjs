@@ -10,12 +10,14 @@
 import {exerciseName,phaseTitle,METHODS,methodKey} from './today-view.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {muscleRows} from './muscle-rows.mjs';
+import {sessionWithOwnLifts,weekLedgersWithOwnLifts} from './own-lifts.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'ULPPL',pplul:'PPLUL'};
 export const PROGRAM_MUSCLES=Object.freeze([['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
     ['side_delts','Side delts'],['rear_delts','Rear delts'],['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],
-    ['calves','Calves'],['abs','Abs'],['traps','Traps'],['forearms','Forearms']]);
+    ['calves','Calves'],['core','Abs'],['traps','Traps'],['forearms','Forearms']]);
 const ROLE={primary_strength:'Main lifts',secondary_strength:'Secondary lifts'};
 export const READINESS_MODES=Object.freeze([['off','Off'],['advisory','Advice'],['review','Ask me']]);
 export const setsOf=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
@@ -32,7 +34,9 @@ export function doneByWeek(workouts){
 const bars=(list,cur)=>{const mx=Math.max(1,...list.map(x=>x.v));
     return list.map(x=>({text:x.label??String(x.v),value:x.v,height:x.v/mx,label:x.l,current:x.id===cur,future:!!x.future}));};
 
-export function programDetailView(screen,{done=new Map(),lift=0}={}){
+// catalog: where the lifter's own lifts are found, so the week's sets and
+// muscles count them as the workout does.
+export function programDetailView(screen,{done=new Map(),lift=0,catalog=EXERCISES}={}){
     const v=screen?.view,plan=v?.plan;
     if(!plan)return {status:'no_program'};
     const lib=screen.library?.find?.(p=>p.id===screen.selectedPlanId);
@@ -42,6 +46,7 @@ export function programDetailView(screen,{done=new Map(),lift=0}={}){
     const phases=[...new Set(block.map(w=>w.phase))].map(phaseTitle);
     const mode=MODES[v.mode?.mode]??(plan.continuous?'Auto Coach':blocks.length>1?'Fixed cycle':'Fixed program');
     const p=plan.preferences??{},nextBlock=blocks[bi+1];
+    const setsOf=w=>w.sessions.reduce((n,s)=>n+sessionWithOwnLifts(plan,w,s,catalog).exercises.reduce((m,e)=>m+e.sets,0),0);
     // Overview
     const wave=bars(block.map(w=>({id:w.id,v:setsOf(w),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id})),cur.id);
     const ex=block.flatMap(w=>w.sessions.flatMap(s=>s.exercises));
@@ -66,7 +71,7 @@ export function programDetailView(screen,{done=new Map(),lift=0}={}){
         return {id:w.id,v:top??(e?.sets??0),label:top!=null?top+'%':String(e?.sets??0),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id};}):[];
     const pct=main?.prescription?.percentageProtocol;
     // Muscles
-    const rows=muscleRows(cur.audit?.ledgers,PROGRAM_MUSCLES).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
+    const rows=muscleRows(weekLedgersWithOwnLifts(plan,cur,catalog),PROGRAM_MUSCLES).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
     const mx=Math.max(8,...rows.map(r=>r.dv+r.fv))*1.1;
     const prio=Object.entries(p.musclePriorities??{}).filter(([,x])=>x==='high').map(([k])=>PROGRAM_MUSCLES.find(m=>m[0]===k)?.[1]??k);
     // A planned recovery week the lifter may remove.

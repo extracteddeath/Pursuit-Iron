@@ -1233,6 +1233,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         undoEditorDraft:()=>editorDraft.undo(),
         discardEditorDraft:()=>editorDraft.discard(),
         rebaseEditorDraft:()=>editorDraft.rebase(),
+        editorDraftState:()=>({status:'editor_draft_state',open:editorDraft.open,changes:editorDraft.count}),
         // What the engine takes in place of one lift of the next workout, best first.
         // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
         swapOptions:async({slotId}={})=>{

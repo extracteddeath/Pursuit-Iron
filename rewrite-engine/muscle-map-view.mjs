@@ -14,7 +14,16 @@ const r1=n=>Math.round(n*10)/10;
 const setsText=n=>`${n} ${n===1?'set':'sets'}`;
 const KEYS=ORDER.filter(k=>BODY_ART.front.muscles[k]||BODY_ART.back.muscles[k]);
 export const MAP_LEVELS=Object.freeze({none:'No sets',low:'Under its range',ok:'In its range',high:'Over its range',some:'Trained'});
+// The week so far: each muscle against the program's sets for the days done.
+export const DONE_LEVELS=Object.freeze({none:'Not trained yet',low:'Behind the days done',ok:'On track',high:'Past its range',some:'Trained'});
 
+// Behind when more than half a set short of what the days done planned for it.
+function doneLevel(done,soFar,range){
+    if(range&&done>range.max+.01)return 'high';
+    if(soFar===null)return level(done,range);
+    if(done<soFar-.5)return 'low';
+    return done>0?'ok':soFar>0?'low':'none';
+}
 function level(sets,range){
     if(!(sets>0))return 'none';
     if(!range)return 'some';
@@ -47,6 +56,9 @@ export function catalogWithCustom(customExercises=[]){
 export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises=[]}={}){
     const catalog=catalogWithCustom(customExercises),index=plan?Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)):-1,week=plan?.weeks[index]??null;
     const planned=week?weekDose(week,catalog):{},titles=dayTitles(week);
+    // The days of this program done this week, as the program planned them.
+    const daysDone=plan?workouts.filter(w=>!w.freestyle&&w.planId===plan.id).map(w=>plan.weeks.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId)).filter(Boolean):[];
+    const soFarDose=week?weekDose({sessions:daysDone},catalog):null;
     const done=weekDose({sessions:workouts.map(w=>{const sets=new Map();
         for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'&&r.actual)sets.set(r.identity.exerciseId,(sets.get(r.identity.exerciseId)??0)+1);
         return {dayId:w.workoutId,exercises:[...sets].map(([exerciseId,n])=>({exerciseId,sets:n}))};})},catalog);
@@ -56,14 +68,16 @@ export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises
         return {key,label:LABEL[key],range:range?{min:range.min,max:range.max}:null,
             planned:week?{sets:plan1,level:level(plan1,range),text:setsText(plan1)+(range?` · range ${range.min}–${range.max}`:''),
                 lifts:(p?.lifts??[]).map(l=>liftRow(l,titles.get(l.dayId)??null))}:null,
-            done:{sets:done1,level:level(done1,range),text:week?`${done1} of ${setsText(plan1)}`:setsText(done1),lifts:perLift(d?.lifts??[])}};
+            done:{sets:done1,soFar:soFarDose?soFarDose[key]?.sets??0:null,level:doneLevel(done1,soFarDose?soFarDose[key]?.sets??0:null,range),
+                text:week?`${done1} of ${soFarDose[key]?.sets??0} so far · ${setsText(plan1)} this week`:setsText(done1)+(range?` · range ${range.min}–${range.max}`:''),
+                lifts:perLift(d?.lifts??[])}};
     });
     const regions=side=>Object.entries(BODY_ART[side].muscles).map(([key,paths])=>({key,paths}));
     return {status:'muscle_map_ready',hasPlan:!!week,week:week?index+1:null,
-        plannedLabel:week?`Planned · week ${index+1}`:null,doneLabel:'Done since Monday',phase:week?phaseTitle(week.phase):null,
+        plannedLabel:week?`Planned · week ${index+1}`:null,doneLabel:'Week so far',daysDone:daysDone.length,phase:week?phaseTitle(week.phase):null,
         width:BODY_SIZE.width,height:BODY_SIZE.height,
         figures:[['front','Front'],['back','Back']].map(([id,label])=>({id,label,outline:BODY_ART[id].outline,muscles:regions(id)})),
-        muscles,levels:Object.entries(MAP_LEVELS).map(([id,label])=>({id,label})),
+        muscles,levels:Object.entries(MAP_LEVELS).map(([id,label])=>({id,label})),doneLevels:Object.entries(DONE_LEVELS).map(([id,label])=>({id,label})),
         note:'A set counts in full for a lift\'s main muscle and in part for the muscles that help.'};
 }
 

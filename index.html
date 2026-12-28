@@ -39,6 +39,13 @@
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./modules/rewrite-training.css" />
     <link rel="stylesheet" href="./modules/workout-machine-switch.css" />
+    <!-- The app's design, loaded before its first frame so it never shows as plain text (Haiden, Dec 28). ui-next/mount.mjs adds these only when missing. -->
+    <link rel="preload" href="./ui-next/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./ui-next/fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./ui-next/fonts/roboto-flex.css" data-ui-next-kit="./fonts/roboto-flex.css" />
+    <link rel="stylesheet" href="./ui-next/fonts/android-fonts.css" data-ui-next-kit="./fonts/android-fonts.css" />
+    <link rel="stylesheet" href="./ui-next/kit.css" data-ui-next-kit="./kit.css" />
+    <link rel="stylesheet" href="./ui-next/palettes.css" data-ui-next-kit="./palettes.css" />
     <title>Pursuit Iron — Strength Coach</title>
   </head>
   <body>
@@ -46,14 +53,14 @@
     <script>
 window.__pursuitMounted=false;
 // The running release, stamped by scripts/finalize-release.mjs (build:'N'). Shown in You › Help and about.
-window.__pursuitRelease={build:'1176'};
+window.__pursuitRelease={build:'1177'};
 (function(){
   var softTimer=null,hardTimer=null;
   // Paint the last chosen theme before the app bundle parses. This cache contains presentation
   // tokens only; the authoritative theme still comes from wpb:v1 after normal storage recovery.
   try{var bt=JSON.parse(localStorage.getItem('wpb:boot-theme')||'null');if(bt&&bt.bg){var rs=document.documentElement.style;rs.setProperty('--boot-bg',bt.bg);rs.setProperty('--boot-fg',bt.text||'#F5F0E8');rs.setProperty('--boot-muted',bt.muted||bt.text||'#A29EA8');rs.setProperty('--boot-accent',bt.accent||bt.text||'#F5F0E8');rs.setProperty('--boot-on-accent',bt.onAccent||bt.bg);document.documentElement.style.colorScheme=bt.base==='light'?'light':'dark';}}catch(_){}
-  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1176'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
-  function bootHealth(ok){try{var k='wpb:boot-health',build='1176',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
+  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1177'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
+  function bootHealth(ok){try{var k='wpb:boot-health',build='1177',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
   bootHealth(false);
   function status(message,color){if(window.__pursuitMounted)return;var el=document.getElementById('pursuit-startup-status');if(!el)return;el.textContent=message;if(color)el.style.color=color;el.style.opacity='1';}
   function recoveryActions(){var host=document.getElementById('pursuit-startup');if(!host||host.querySelector('[data-boot-recovery]'))return;var wrap=document.createElement('div');wrap.setAttribute('data-boot-recovery','1');wrap.className='pursuit-boot-actions';var reload=document.createElement('button');reload.textContent='Reload';reload.className='pursuit-boot-button pursuit-boot-button--primary';reload.onclick=function(){location.reload();};var safe=document.createElement('button');safe.textContent='Safe start';safe.className='pursuit-boot-button pursuit-boot-button--secondary';safe.onclick=function(){try{sessionStorage.setItem('wpb:safe-start','1');}catch(_){}location.reload();};wrap.appendChild(reload);wrap.appendChild(safe);var inner=host.firstElementChild||host;inner.appendChild(wrap);}
@@ -82,33 +89,33 @@ window.__pursuitRelease={build:'1176'};
     <link rel="modulepreload" href="./vendor/react-dom-client.js">
     <link rel="modulepreload" href="./vendor/react-shared-V673FGIV.js">
     <link rel="modulepreload" href="./vendor/lucide-react.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-6BTUROIJ.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-ORCDH5VV.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-5LZXPUIP.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-XLVGMJRR.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-OGJTNZSR.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-FZBAAE4D.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-LLS6BNAG.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-UAEERS7T.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-XUGHLBYT.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-KMHDXMTS.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-Z5BC6OP3.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-3SU6WNSF.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-CCIEGGR7.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-OFUTWI2Z.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-JUKSYET2.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-HUMFEOQC.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-7VUAFB5D.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-X3POO3LD.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-DSD6MJ37.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-YUADNZ35.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-MYQKVMZJ.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-OLLIX4LN.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-RCC5DY2S.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-C27LKBVP.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-U6FQBGGF.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-6P7P7EEC.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-CQDB6DP5.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-HAWKZQP5.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-3NV6E6YU.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-QSIK7O3K.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-ONGMHV2R.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-ZOF4BUIK.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-NIDPIDBD.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-QULJGDW4.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-PPE36N46.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-TJF2OGWI.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-SWSHGZTX.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-TDWCRA6O.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-64UCSY4E.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-4XJXME22.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-7IBHTL7X.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-TOMZRURQ.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-4TM7QKUO.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-ONBO7SVO.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-KCQFLKH2.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-F5WY6TG4.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-FKBSBE62.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-OBUM3IO5.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-7TLNJEKL.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-WPLAAR25.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-PEQKPIYC.js">
     <!-- modulepreload:end -->
     <script type="module" src="./modules/bundle/main.js"></script>
     <script>

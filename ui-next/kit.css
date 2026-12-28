@@ -382,6 +382,12 @@
 .nx-wk .track b{display:block;width:100%;border-radius:10px 10px 4px 4px;min-height:4px}
 .nx-wk .track .plan{position:absolute;left:-3px;right:-3px;height:2px;border-radius:2px;background:var(--os);opacity:.55}
 .nx-wk .col .l{font-size:10px;color:var(--osv);white-space:nowrap}
+.nx-wk button.col{padding:0;background:none;border:0;color:inherit;cursor:pointer}
+.nx-wk button.col.on .l{color:var(--os);font-weight:700}
+.nx-wk button.col.on .track b{box-shadow:0 0 0 2px var(--os)}
+.nx-wk-pick{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-radius:14px;background:color-mix(in srgb,var(--sv,var(--sch)) 55%,transparent)}
+.nx-wk-pick .s{font-size:11px;color:var(--osv)}.nx-wk-pick .v{font-size:15px;font-weight:700}
+.nx-wk-pick .badge{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
 .nx-mus{display:flex;flex-direction:column;gap:8px}
 .nx-mus .row{display:grid;grid-template-columns:92px 1fr 28px;align-items:center;gap:8px;font-size:12px}
 .nx-mus .bar{display:flex;height:10px;border-radius:999px;background:var(--schh);overflow:hidden}
@@ -592,6 +598,17 @@
 .nx-body svg{width:100%;height:auto;display:block}
 .nx-body figcaption{font-size:12px;color:var(--osv)}
 .nx-body-key{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;font-size:12px;color:var(--osv)}
+.nx-body-key i.rng{background:color-mix(in srgb,var(--os) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--os) 45%,transparent)}
+.nx-body-key i.tick{width:3px;border-radius:2px;background:var(--os)}
+/* Muscle map rows: the bar in its level's color over the muscle's weekly range. */
+.nx-mmap{display:flex;flex-direction:column;gap:6px}
+.nx-mmap .row{display:grid;grid-template-columns:84px 1fr 76px;align-items:center;gap:8px;width:100%;min-height:34px;text-align:left;font-size:12px;color:var(--os)}
+.nx-mmap .bar{position:relative;height:12px;border-radius:999px;background:var(--schh)}
+.nx-mmap .bar b{position:absolute;left:0;top:2px;bottom:2px;border-radius:999px;min-width:2px}
+.nx-mmap .bar b[style*="width: 0"]{min-width:0}
+.nx-mmap .bar i.rng{position:absolute;top:0;bottom:0;border-radius:999px;background:color-mix(in srgb,var(--os) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--os) 45%,transparent)}
+.nx-mmap .bar i.tick{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--os)}
+.nx-mmap .t{text-align:right;font-size:12px;white-space:nowrap}
 .nx-body-key span{display:inline-flex;align-items:center;gap:6px}
 .nx-body-key i{width:10px;height:10px;border-radius:3px}
 .nx-mus button.row{width:100%;min-height:36px;text-align:left;grid-template-columns:92px 1fr 34px;color:var(--os)}

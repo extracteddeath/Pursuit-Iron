@@ -186,8 +186,8 @@ test('Today discloses exact missed-session and preferred recovery-gap signals wi
     assert.match(blocked.insight.d,/2 overdue sessions/);
     const flexible=todayModel({status:'training_screen_ready',view:{...view,canStart:true,calendar:{today:'2026-12-16',mode:'flexible',next:{date:null},missed:[],
         recoveryAdvisory:{reason:'SHORT_RECOVERY_INTERVAL',daysSincePrevious:0,preferredGapDays:1}}}});
-    assert.equal(flexible.state,'start');assert.equal(flexible.insight.t,'Short scheduled recovery interval.');
-    assert.match(flexible.insight.d,/0 days.*preferred gap 1 day/);
+    assert.equal(flexible.state,'start');assert.equal(flexible.insight.t,'A rest day comes first.');
+    assert.match(flexible.insight.d,/already trained today, and this one plans 1 day of rest first/);
     console.log('M3E_TODAY_SCHEDULE_ADVISORY',JSON.stringify({missed:2,flexibleGap:0,preferredGap:1,canStartPreserved:true}));
 });
 

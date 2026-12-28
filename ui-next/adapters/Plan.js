@@ -86,7 +86,9 @@ export class PlanAdapter extends Adapter{
                 dots:Array.from({length:n},(_,j)=>j<c?(on?'var(--op)':'var(--p)'):(on?'var(--veil2)':'var(--ov)')),pick:()=>this.setState({wk:i,open:null,sel:null})};});
         return {
             planName:lib?.name??plan.preferences?.name??'Program',
-            planSub:[SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(Boolean).join(' · '),
+            // What the name doesn't already say: a program named "Upper / Lower · 4 days" shows only its mode under it.
+            planSub:(()=>{const name=lib?.name??plan.preferences?.name??'Program';
+                return [SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(x=>x&&!name.includes(x)).join(' · ');})(),
             blockLbl:week?'Block '+blockN.get(week.blockId):'',
             menu:false,acts:[],openMenu:()=>this.setState({menu:true}),
             phase:week?phaseTitle(week.phase)+' · week '+week.weekInBlock+(week.status==='planned'&&!entries.some(e=>e.weekId===week.id)?' · draft':''):'',

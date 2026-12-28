@@ -2,6 +2,7 @@
 // the Material 3 Expressive badge shapes, the score ring and the wavy
 // progress bar, drawn as SVG so they follow the palette variables.
 import {createElement as h} from 'react';
+import {Icon} from '../kit.js';
 
 // Closed path for a shape in a size×size box. cookie9/cookie4: scalloped
 // circles; clover4: four rounded lobes; sunny: eight soft points; pill: a
@@ -41,9 +42,9 @@ export function Wavy({progress,height=12,label}){
 }
 // Grouped rows (outer corners 24, inner 6), Android's groupedCardShape.
 export function Group({children,label}){return h('div',{className:'nx-gr',role:'list','aria-label':label},children);}
-export function ActionRow({badge,title,sub,trail,onClick,danger}){
+export function ActionRow({badge,icon,title,sub,trail,onClick,danger}){
     return h('button',{type:'button',className:'nx-arow',role:'listitem',onClick},
-        h('span',{className:'bdg','data-danger':danger?'':undefined},badge),
+        h('span',{className:'bdg','data-danger':danger?'':undefined,'data-icon':icon?'':undefined},icon?h(Icon,{name:icon,size:20}):badge),
         h('span',{className:'b'},h('span',{className:'t'},title),sub&&h('span',{className:'s'},sub)),
         trail&&h('span',{className:'r'},trail),
         h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true',className:'chev'},h('path',{d:'M9 6l6 6-6 6'})));

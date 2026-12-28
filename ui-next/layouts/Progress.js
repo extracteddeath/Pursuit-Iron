@@ -10,6 +10,7 @@ import {MuscleMap,MuscleSheet} from './MuscleMap.js';
 const chev=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('path',{d:'M9 6l6 6-6 6'}));
 const medal=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
     h('circle',{cx:12,cy:15,r:5}),h('path',{d:'M8.5 10.5 6 3h4l2 5 2-5h4l-2.5 7.5'}));
+const flag=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},h('path',{d:'M5 21V4M5 4h11l-2 4 2 4H5'}));
 const KIND={e1rm:['sunny','var(--ambC)','var(--oAmbC)','e1RM'],weight:['sunny','var(--ambC)','var(--oAmbC)','Weight'],
     volume:['clover4','var(--sucC)','var(--oSucC)','Volume'],reps:['cookie9','var(--pc)','var(--p)','Reps']};
 
@@ -38,7 +39,14 @@ function Vault(v){
                     h('span',{className:'r1'},h('span',{className:'n'},p.n),h('span',{className:'d'},p.when)),
                     h('span',{className:'h'},p.head),p.detail&&h('span',{className:'s'},p.detail),
                     h('span',{className:'chip',style:{background:bg,color:fg}},label)));})):
-            h('div',{className:'nx-empty'},'No records yet. Finish a working set to add one.'));
+            h('div',{className:'nx-empty'},L.starts?.length?'No records yet. Beat a starting point below to set one.':'No records yet. Records come once a lift beats its first session.'),
+        L.starts?.length>0&&h('div',{className:'hd','data-starts':String(L.starts.length)},h('span',{className:'emph'},'Starting points'),h('span',{className:'s'},'Beat one to set a record')),
+        L.starts?.length>0&&h('div',{className:'nx-gr'},L.starts.map((p,i)=>h('button',{key:i,type:'button',className:'nx-pr','data-start':p.n,onClick:p.go},
+            h(Badge,{shape:'cookie9',size:44,bg:'var(--sch)',fg:'var(--osv)'},flag),
+            h('span',{className:'b'},
+                h('span',{className:'r1'},h('span',{className:'n'},p.n),h('span',{className:'d'},p.when)),
+                h('span',{className:'h'},p.head),p.detail&&h('span',{className:'s'},p.detail),
+                h('span',{className:'chip',style:{background:'var(--sch)',color:'var(--osv)'}},'First logged'))))));
 }
 function Trends(v){
     return h('section',{className:'nx-sec'},
@@ -50,7 +58,23 @@ function Trends(v){
             h('div',{className:'nx-empty'},'Trends show once a lift has two sessions.'),
         h('div',{className:'nx-foot-note'},'Tap a lift for its full e1RM history. Same top set with more reps or sets is progress, not a plateau. Deload and shortened weeks are excluded.'));
 }
+// A program's weeks, as Android draws them: a bar of sets done over each
+// week's planned line; tap a week for its numbers.
+function ProgramWeeks(v){
+    const P=v.layout.progWeeks,w=P.weeks[P.pick];
+    return h('section',{className:'nx-wk','data-program-weeks':String(P.weeks.length)},
+        h('div',{className:'hd'},h('span',{className:'emph'},'Working sets per week'),h('span',{className:'s'},'Tap a bar')),
+        h('div',{className:'nx-wk-pick'},h('div',null,h('div',{className:'s'},w.l+' · '+w.phase),h('div',{className:'v mono'},w.done+'/'+w.planned+' sets')),
+            h('span',{className:'badge',style:{background:P.badge[1],color:P.badge[2]}},P.badge[0])),
+        h('div',{className:'bars',role:'img','aria-label':'Working sets per week, done and planned'},P.weeks.map((x,i)=>h('button',{key:i,type:'button',className:'col'+(x.on?' on':''),onClick:x.pick,'aria-label':x.l+', '+x.done+' of '+x.planned+' sets'},
+            h('span',{className:'n mono'},x.future?'':x.done),
+            h('div',{className:'track'},h('i',{className:'plan','aria-hidden':'true','data-planned':String(x.planned),style:{bottom:x.ph}}),
+                h('b',{style:{height:x.dh,background:x.c}})),
+            h('span',{className:'l'},x.l)))),
+        h('div',{className:'nx-foot-note'},'Bars are sets done; the line is what the week plans.'));
+}
 function Weekly(v){
+    if(v.layout.progWeeks)return ProgramWeeks(v);
     const max=Math.max(1,...v.weeksV.map(w=>Math.max(w.v,w.planned??0)));
     return h('section',{className:'nx-wk'},
         h('div',{className:'hd'},h('span',{className:'emph'},'Working sets per week'),h('span',{className:'s'},v.volumeScope)),

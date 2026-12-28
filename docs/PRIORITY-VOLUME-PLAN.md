@@ -4,7 +4,7 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
-## Reproducible baseline
+## Reproducible baseline at be039250
 
 Use synthetic advanced high-volume Push/Pull/Legs with three days, 90 minutes per visit, chest, biceps and triceps prioritized, bodyweight and supersets disabled. Use four weeks of hypertrophy followed by four of mixed accumulation. Compare the flexible draft with daily 16:00 UTC availability starting 2026-12-28 for 56 days. These dates test the scheduler and are not user availability.
 
@@ -17,10 +17,23 @@ Use synthetic advanced high-volume Push/Pull/Legs with three days, 90 minutes pe
 
 Nine dedicated sets still leave a gap against the rounded direct preferences of 13–14. Do not present combined credit as direct fulfillment. The longest dated session is 5,395 seconds. The five-second margin is an estimate.
 
+## Phase 2 results for the dated, unpaired fixture
+
+| Weeks | Direct chest before and after | Combined chest before and after | Longest modeled session |
+|---|---|---|---|
+| 1–4 | 10 to 12 | 12.5 to 14.5 | 90 min |
+| 5–8 | 10 to 13 | 11.3 to 14.3 | 88 min 40 s |
+
+All five combined chest misses cleared. Each week retains nine dedicated curl sets, including two rope hammer sets. The separate builder branch’s curlShare at aa410801 counts those as two of nine under Biceps. It does not create a second target. Both volume reports were compared independently with the prior dated cycle.
+
+The proposal keeps the same exercises within each phase. It consolidates two squat variations into five Bulgarian split squat sets, exchanges one squat set for a leg extension, distributes extensions and reverse hypers between Push and Legs and splits cable flies over those days. The squat pattern remains above its preferred minimum. No changes to session caps, rest duration or credit weights. The first block has no time buffer on Legs.
+
+Require at least 48 hours from session end for chest, quads and glutes as well as biceps, retaining longer requirements. Recheck the actual executable plan and dates before saving. Keep the prior proposal if the extra exposure cannot pass. The direct preferences and independent Kotlin verification remain open.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.
-2. **Repair remaining chest gaps.** Investigate weeks 2, 3, 5, 6 and 7 first. Compare coordinated press, fly and triceps substitutions with transfers between existing exposure days. Require fewer chest misses, at least nine direct biceps sets in every dated week and zero losses against both volume reports. Keep the current candidate if none qualify.
+2. **Chest gaps resolved for the dated fixture.** Investigate weeks 2, 3, 5, 6 and 7 first. Compare coordinated press, fly and triceps substitutions with transfers between existing exposure days. Require fewer chest misses, at least nine direct biceps sets in every dated week and zero losses against both volume reports. Keep the current candidate if none qualify.
 3. **Improve flexible PPL and custom programs.** Search the existing exposure first. Test rows with less elbow flexion credit while preserving back work, then alternate curls and redistribution of isolation work. Respect the current ten-equivalent session limit. Never infer elapsed hours from day order. If dates are necessary, identify the specific spacing requirement and leave the draft unchanged until reviewed.
 4. **Cover powerbuilding and pair modes.** Repeat three-day PPL, four-day PPL and three-day Full Body across 12-week cycles. Compare strength and peak prescriptions exactly. Test no pairs, generated supersets, ordered sequences and manually locked pairs. Validate actual pair membership, transitions, unequal sets and revocation. Include the four-day side-delt deficit. Keep authored work protected.
 5. **Close verification gaps.** Compare the program audit and plan credit review separately, including the differing triceps credit of 17 versus 15.5 in week one. Document each weighting policy before changing either. Reproduce the six failing workflows from e1286885 on the parent and candidate where available. Cover shared feedback, physical gallery, ordinary reconstruction, catalog archive, high-volume topology and future renewal. Diagnose fixture drift versus behavioral changes before updating expected values. Run identical serialized fixtures through the web and independent Kotlin generators and record differences.

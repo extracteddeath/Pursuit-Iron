@@ -136,8 +136,10 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
             scheduled.draft?.recoverySchedule&&base.weeks.some(w=>w.missing>0)){
             const ceiling=scheduled.calendar.workload;
             const paired=draft.adv?.automaticPairing==='superset'&&draft.adv.allowSupersets===true;
-            for(const mode of paired?['ordinary','paired','third']:['ordinary','third']){
-                const third=mode==='third';
+            for(const mode of paired?['ordinary','paired','third']:['ordinary','third','chest']){
+                const third=mode==='third',chest=mode==='chest';
+                if(chest&&(draft.state.kind!==1||!base.focus.includes('chest')||!scheduled.draft.recoverySchedule.priorityTrial||
+                    scheduled.draft.recoverySchedule.thirdCurlDay))continue;
                 if(third&&scheduled.draft.recoverySchedule.pairedCurlTrial)break;
                 if(third&&(!scheduled.draft.recoverySchedule.priorityTrial||draft.state.exp!==2))break;
                 const trial=structuredClone(scheduled.draft),cal=trial.recoverySchedule;
@@ -145,12 +147,16 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
                 if(third)cal.thirdCurlDay=true;
                 if(mode==='paired')cal.pairedCurlTrial=true;
                 cal.input.byMuscle={...cal.input.byMuscle,biceps:Math.max(48,cal.input.byMuscle?.biceps??cal.input.minimumHours)};
+                if(chest){
+                    cal.chestTrial=true;
+                    for(const m of ['chest','quads','glutes'])cal.input.byMuscle[m]=Math.max(48,cal.input.byMuscle[m]??cal.input.minimumHours);
+                }
                 const r=await review(trial,{searchPriorityDates:true});
                 if(r.status==='operation_review'&&r.screen.workspaceRevision===first.screen.workspaceRevision){
-                    const next=describe(r.proposal.plan,base,blocked,true);
-                    if(!next.reason&&next.weeks.every((w,i)=>w.direct.biceps>report.weeks[i].direct.biceps)){
-                        const compare=inspectSchedule(next.loads,ceiling);
-                        const sameDates=inspectSchedule(next.loads,null,base.loads);
+                    const next=describe(r.proposal.plan,chest?report:base,blocked,true);
+                    if(!next.reason&&next.weeks.every((w,i)=>chest?w.direct.chest>report.weeks[i].direct.chest:w.direct.biceps>report.weeks[i].direct.biceps)){
+                        const compare=inspectSchedule(next.loads,chest?scheduled.calendar.workload:ceiling);
+                        const sameDates=inspectSchedule(next.loads,null,chest?report.loads:base.loads);
                         const fit=schedule(r.proposal.plan,trial,timeline=>sameDates(timeline)&&compare(timeline));
                         if(fit.calendar){scheduled=fit;report=next;}
                         else attempts.push({split,reason:fit.reason});

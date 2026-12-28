@@ -1165,6 +1165,19 @@ test('dated three-day PPL retains two biceps days across mixed accumulation with
     assert.equal(saved,undefined);
     assert.equal(r.mayAutoApply,false);
     assert.equal(r.draft.recoverySchedule.priorityTrial,true);
+    assert.equal(r.draft.recoverySchedule.chestTrial,true);
+    for(const muscle of ['chest','glutes','quads']){
+        const intervals=r.calendar.timeline.flatMap(d=>d.gaps.filter(g=>g.muscle===muscle));
+        assert.equal(intervals.length,15);
+        assert.ok(intervals.every(g=>g.hours>=48));
+    }
+    const audited=(await call('auditPlanFromDraft',r.draft)).result;
+    assert.deepEqual(audited.violations,[]);
+    const tampered=structuredClone(r.draft);
+    tampered.recoverySchedule.input.byMuscle.chest=18;
+    const held=await call('createPlanFromDraft',tampered);
+    assert.equal(held.saved,undefined);
+    assert.equal(held.result.reason,'CHEST_TRANSFER_UNAVAILABLE');
     assert.equal(r.calendar.timeline.length,24);
     assert.ok(r.calendar.timeline.every(d=>d.seconds<=5400&&d.gaps.every(g=>g.hours>=g.required)));
     const gaps=r.calendar.timeline.flatMap(d=>d.gaps.filter(g=>g.muscle==='biceps'));
@@ -1182,6 +1195,9 @@ test('dated three-day PPL retains two biceps days across mixed accumulation with
     for(const [i,w] of review.weeks.entries()){
         assert.equal(w.phase,i<4?'hypertrophy_accumulation':'mixed_accumulation');
         assert.equal(w.muscles.biceps.direct,9);
+        assert.equal(w.lifts.find(l=>l.exerciseId==='rope-hammer-curl')?.sets,2);
+        assert.equal(w.muscles.chest.direct,i<4?12:13);
+        assert.ok(audited.weeks[i].muscles.chest.sets>=audited.weeks[i].muscles.chest.range.target);
         assert.ok(w.sessionFit.every(d=>d.withinTime));
         for(const [m,v] of Object.entries(original.weeks[i].muscles)){
             const next=w.muscles[m];

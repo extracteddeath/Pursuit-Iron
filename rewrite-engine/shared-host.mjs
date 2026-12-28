@@ -695,6 +695,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(baseline.status!=='operation_review'||baseline.screen.workspaceRevision!==s.workspaceRevision)
                 return {status:'calendar_review_held',reason:'PRIORITY_BASELINE_REQUIRED'};
             n.input.timedPriority=true;
+            if(draft.recoverySchedule.chestTrial===true)n.input.chestTrial=true;
             if(draft.recoverySchedule.pairedCurlTrial===true){
                 if(q.automaticPairing!=='superset'||!q.allowSupersets||draft.recoverySchedule.thirdCurlDay)
                     return {status:'calendar_review_held',reason:'SUPERSETS_NOT_AUTHORIZED'};
@@ -713,6 +714,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(workspace.revision!==revision||revision!==s.workspaceRevision)return {status:'calendar_review_held',reason:'WORKSPACE_CHANGED'};
             if(timed&&(!(input.byMuscle?.biceps>=48)||!r.proposal.plan.weeks.every(w=>w.evidence?.timedTransfer&&(!n.input.pairedCurlTrial||w.evidence.pairedCurlGain)&&(!n.input.thirdCurlDay||w.evidence.thirdCurlDay))))
                 return {status:'calendar_review_held',reason:'PRIORITY_TRANSFER_UNAVAILABLE'};
+            if(n.input?.chestTrial&&(!['chest','quads','glutes'].every(m=>input.byMuscle?.[m]>=48)||
+                !r.proposal.plan.weeks.every(w=>w.evidence?.chestTransfer)))
+                return {status:'calendar_review_held',reason:'CHEST_TRANSFER_UNAVAILABLE'};
             const inspect=timed?priorityInspection(baseline.proposal.plan,r.proposal.plan):null;
             if(timed&&!inspect)return {status:'calendar_review_held',reason:'WORKLOAD_LIMIT'};
             const fit=fitCalendar(r.proposal.plan,input,recoveryClock(workspace,now()),timed&&searchPriorityDates?null:offsets,inspect);
@@ -774,7 +778,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const calendar=fitCalendar(plan,constraints,clock,null,inspect);
                 if(calendar.status!=='calendar_fit')return calendar;
                 return {calendar:{...calendar,spacingTrials},draft:{...draft,
-                    recoverySchedule:{input:constraints,offsets:calendar.offsets,revision:workspace.revision,...(trial?{priorityTrial:true,...(draft.recoverySchedule.pairedCurlTrial?{pairedCurlTrial:true}:{}),...(draft.recoverySchedule.thirdCurlDay?{thirdCurlDay:true}:{})}:{})}}};
+                    recoverySchedule:{input:constraints,offsets:calendar.offsets,revision:workspace.revision,...(trial?{priorityTrial:true,...(draft.recoverySchedule.chestTrial?{chestTrial:true}:{}),...(draft.recoverySchedule.pairedCurlTrial?{pairedCurlTrial:true}:{}),...(draft.recoverySchedule.thirdCurlDay?{thirdCurlDay:true}:{})}:{})}}};
             };
         }
         const result=await run({...request,blocked:[...avoid],schedule,observed});

@@ -2353,6 +2353,66 @@ function improveDirectCurls(input,base,options){
     }
     return base;
 }
+// Rebalance the whole block, never just the weeks with spare time. A
+// unilateral squat can carry the squat pattern while extensions preserve
+// quad volume. Split the hip and quad accessories with Push, then use the
+// released Legs time for a second chest visit. Requires a dated review.
+function addTimedChest(contract,base,defs){
+    const weeks=base.proposal.weeks,policies=contract.blocks.flatMap(b=>b.weeks);
+    const rows=[],evidence=[],needed=new Map();
+    for(const w of weeks){
+        const t=w.audit.ledgers.find(t=>t.id==='fractional.chest');
+        if(!w.evidence.timedTransfer||!t)return base;
+        needed.set(w.blockId,Math.max(needed.get(w.blockId)??0,Math.ceil((t.preferred-t.actual)/1000)));
+    }
+    for(const [i,w] of weeks.entries()){
+        const {days,visits}=policies[i],[push,,legs]=days;
+        const byId=new Map(visits.map(v=>[v.id,v])),counts=new Map(w.rows.map(r=>[r.optionId,r.sets]));
+        const selected=w.rows.map(r=>byId.get(r.optionId));
+        const get=(day,line)=>selected.find(v=>v?.dayId===day.id&&v.exclusiveGroup===line);
+        const fly=get(push,'chest_adduction'),squat=get(legs,'squat'),lunge=get(legs,'lunge');
+        const quad=get(legs,'knee_extension'),hip=get(legs,'hip_extension'),glute=get(legs,'hip_abduction');
+        const tri=get(push,'elbow_extension'),over=get(legs,'elbow_extension_overhead');
+        const editable=v=>v&&!v.requiredSets&&!v.balanceProtected&&!v.reviewedRestSeconds&&!v.exposure&&
+            !v.amplifier&&!v.percentage&&v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom;
+        if(![fly,squat,lunge,quad,hip,glute,tri,over].every(editable))return base;
+        const match=(day,id)=>visits.find(v=>v.dayId===day.id&&v.exerciseId===id&&editable(v));
+        const q=match(push,quad.exerciseId),h=match(push,hip.exerciseId);
+        const a=visits.filter(v=>v.dayId===push.id&&v.exclusiveGroup===fly.exclusiveGroup&&editable(v)&&
+            !defs.get(v.exerciseId).flags.barbell&&match(legs,v.exerciseId))
+            .sort((x,y)=>defs.get(x.exerciseId).fatigue.systemic-defs.get(y.exerciseId).fatigue.systemic)[0];
+        if(!a||!q||!h||!needed.get(w.blockId))return base;
+        const b=match(legs,a.exerciseId),gain=Math.max(b.minimumVisitSets,needed.get(w.blockId));
+        const kept=Math.max(a.minimumVisitSets,counts.get(fly.id)-2);
+        const shifted=counts.get(fly.id)-kept;
+        const spare=counts.get(squat.id)-(lunge.maximumSets-counts.get(lunge.id));
+        if(spare!==1||shifted<1||gain+shifted>b.maximumSets)return base;
+        const changes=new Map([[lunge.id,counts.get(squat.id)-spare],[quad.id,spare-q.minimumVisitSets],
+            [hip.id,1-h.minimumVisitSets],[glute.id,-1],[tri.id,-1],[over.id,1]]);
+        const trial=[...w.rows.filter(r=>r.optionId!==squat.id&&r.optionId!==fly.id)
+            .map(r=>({...r,sets:r.sets+(changes.get(r.optionId)??0)})),
+            {optionId:a.id,sets:kept},{optionId:b.id,sets:gain+shifted},
+            {optionId:q.id,sets:q.minimumVisitSets},{optionId:h.id,sets:h.minimumVisitSets}];
+        rows.push(trial);
+        evidence.push({gain,shifted,from:fly.id,to:b.id,consolidated:[squat.id,lunge.id]});
+    }
+    const built=reconstructPriorityCycle(contract,rows);
+    if(built.status!=='cycle_constructed_for_review')return base;
+    for(const [i,w] of built.proposal.weeks.entries()){
+        const before=weeks[i],ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+        for(const t of before.audit.ledgers){
+            const next=ledger.get(t.id);
+            // One squat set changes to an extension. The movement must still
+            // meet its preferred dose and every muscle keeps its full credit.
+            const floor=t.id==='pattern.squat'?Math.max(t.preferred,t.actual-1000):t.actual;
+            if(!next||next.preferred!==t.preferred||next.actual<floor||
+                (t.id==='direct.chest'&&next.actual<t.actual+1000*evidence[i].gain)||
+                (t.id==='fractional.chest'&&next.actual<t.preferred))return base;
+        }
+        w.evidence={...before.evidence,chestTransfer:evidence[i]};
+    }
+    return {...base,proposal:built.proposal};
+}
 // Generated pairs are compiled from the final prescriptions downstream.
 // Never count an assumed pairing discount when testing a proposed roster.
 function optimizePriorityCycle(input,base,options){
@@ -2383,6 +2443,9 @@ function optimizePriorityCycle(input,base,options){
         return Object.keys(ex.muscles).filter(m=>ex.muscles[m].credit===1&&
             ['high','primary','specialization'].includes(input.athlete.musclePriorities[m])).map(muscle=>({day:s.dayId,muscle}));
     })));
+    const chest=input.timedPriority&&input.chestTrial&&input.split==='ppl'&&input.days.length===3&&
+        ['high','primary','specialization'].includes(input.athlete.musclePriorities?.chest);
+    if(chest)extras.push({day:input.days[2].id,muscle:'chest'},{day:input.days[0].id,muscle:'glutes'});
     const compiled=compileAutomaticIntent({...input,[cycleTransfer]:input.timedPriority,[extraFocus]:extras,[extraCredit]:['chest']},{
         compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
         compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
@@ -2414,6 +2477,7 @@ function optimizePriorityCycle(input,base,options){
         return {...base,proposal:rebuilt.proposal};
     };
     const joint=attempt(changes);
+    if(joint&&chest)return addTimedChest(policy.contract,joint,defs);
     if(joint||changes.length===1)return joint??base;
     let best=base;
     const kept=[];

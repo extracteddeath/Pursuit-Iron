@@ -37,6 +37,24 @@ const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||(e.userOwned&&!(replac
 const sameScope=(a,b)=>identityFields.every(k=>a[k]===b[k]);
 const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadability-
     3*e.fatigue.systemic-2*e.setupCost);
+// How close a candidate is to the lift it replaces, for the order a lifter
+// sees (Haiden, Dec 28: a cross-body hammer curl listed brachialis curls last
+// and Hammer Curl fell off the list). The same region of the muscle (a
+// brachialis curl for a brachialis curl) counts most, then the same grip or
+// pattern, the same primary muscles, then shared equipment. Catalog quality
+// only breaks ties within a tier.
+const BRACHIALIS=/hammer|neutral|reverse|pronat|pinwheel|zottman|brachialis/;
+const region=e=>e.legacySubregion??(e.movementFamily==='elbow_flexion'&&BRACHIALIS.test(e.id+' '+(e.name??'').toLowerCase()+' '+(e.legacyPattern??''))?'brachialis':null);
+const primaries=e=>Object.entries(e.muscles??{}).filter(([,m])=>m.role==='primary').map(([k])=>k).sort().join(',');
+// The words that name the movement, not the gear or the stance it's done in.
+const GEAR_WORDS=new Set(['dumbbell','db','barbell','bb','cable','machine','band','bands','kettlebell','kb','ez','bar','smith','single','arm','one',
+    'two','leg','seated','standing','incline','decline','flat','lying','prone','supported','chest','the','with','and','grip','high','low','to']);
+const words=e=>new Set(String(e.name??e.id).toLowerCase().replace(/\brdl\b/g,'romanian deadlift').split(/[^a-z]+/).filter(w=>w.length>2&&!GEAR_WORDS.has(w)));
+export function closeness(source,ex){
+    const r=region(source),a=words(source),shared=[...words(ex)].filter(w=>a.has(w)).length;
+    return (r&&region(ex)===r?8:0)+(source.legacyPattern&&ex.legacyPattern===source.legacyPattern?4:0)+
+        (primaries(ex)===primaries(source)?2:0)+Math.min(2,shared)+((ex.equipment??[]).some(x=>(source.equipment??[]).includes(x))?1:0);
+}
 
 // This is a read-only ranking, not an automatic replacement or a claim
 // of measured hypertrophy. Catalog priors, actual performance, and
@@ -119,7 +137,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         if(!reason&&(dose.status!=='predecessor_ready'||baseline.predecessor.ledger.some((t,i)=>
             worked.has(t.id.slice(t.id.indexOf('.')+1))&&dose.predecessor.ledger[i].actual<t.actual)))reason='DOSE_LOSS';
         if(reason){rejected.push({exerciseId:ex.id,reason});continue;}
-        candidates.push({exerciseId:ex.id,catalogScore:score(ex),preservedWorkingSets:row.sets,
+        candidates.push({exerciseId:ex.id,catalogScore:score(ex),closeness:closeness(source,ex),preservedWorkingSets:row.sets,
             dose:dose.predecessor.ledger,history:{status:'no_exact_equipment_evidence',exposures:0},
             loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true,...(adaptation?{adaptation}: {})});
     }
@@ -161,7 +179,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const rank=c=>c.history.status==='discomfort_review'||c.reportedFeedback.preference.avoid>0?0:
         ['progressing','recent_progress'].includes(c.history.status)?2:1;
     const preference=c=>c.reportedFeedback.preference.prefer>=2&&c.reportedFeedback.preference.avoid===0?1:0;
-    candidates.sort((a,b)=>rank(b)-rank(a)||preference(b)-preference(a)||b.catalogScore-a.catalogScore||order(a.exerciseId,b.exerciseId));
+    candidates.sort((a,b)=>rank(b)-rank(a)||preference(b)-preference(a)||b.closeness-a.closeness||b.catalogScore-a.catalogScore||order(a.exerciseId,b.exerciseId));
     return {status:'swap_review_ready',policyVersion:'exercise-alternatives-v1',
         workspaceRevision:workspace.revision,planId,planRevision:plan.revision,weekId,dayId,slotId,
         sourceExerciseId:source.id,candidates,rejected,historyScope:'exact_equipment_recent_replay',

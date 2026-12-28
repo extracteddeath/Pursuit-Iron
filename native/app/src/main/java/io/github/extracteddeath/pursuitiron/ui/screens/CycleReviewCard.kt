@@ -51,13 +51,20 @@ import iron.shared.ReviewMuscle
 
 private fun fmt(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else "%.1f".format(x)
 
-/** [onSelect]: show another week (index) or Groups / Heads. [priorities]: muscle keys the lifter raised. */
+/**
+ * [onSelect]: show another week (index) or Groups / Heads. [priorities]: muscle keys the lifter raised.
+ * [slotOf]: the place in the first week a lift is swapped by (null when it can't be);
+ * with [onLift], a lift here is the one tapped to swap or ban (Haiden, Dec 28: one list, not two).
+ */
 @Composable
 internal fun CycleReviewCard(
     review: CycleReview,
     onSelect: (week: Int, byHead: Boolean) -> Unit,
     priorities: Set<String> = emptySet(),
     note: String? = null,
+    slotOf: (dayId: String, exerciseId: String) -> String? = { _, _ -> null },
+    swapped: Set<String> = emptySet(),
+    onLift: ((dayId: String, slotId: String, exerciseId: String, name: String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val sel = review.weeks.getOrNull(review.selected) ?: return
@@ -94,16 +101,27 @@ internal fun CycleReviewCard(
             }
         }
         Text("Week ${sel.week} · ${sel.phaseLabel} · ${sel.total} sets", style = MaterialTheme.typography.titleSmall)
-        Text("Tap a day for exercises, sets and reps.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        review.days.forEach { d ->
-            var shown by remember(review.selected, d.day) { mutableStateOf(false) }
-            Column(modifier = card.clickable { shown = !shown }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("builder_review_day_${d.day}")) {
-                Text("${d.day} · ${d.label}", style = MaterialTheme.typography.titleSmall)
-                Text("${d.lifts.size} lifts · ${d.sets} sets · ${kotlin.math.ceil(d.minutes).toInt()} min", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                if (shown) d.lifts.forEach { l ->
-                    HorizontalDivider(color = cs.outlineVariant, modifier = Modifier.padding(vertical = 6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(l.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (l.main) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        Text(if (onLift != null) "Tap a day for its lifts, then a lift to swap or ban it." else "Tap a day for exercises, sets and reps.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        review.days.forEachIndexed { di, d ->
+            var shown by remember(review.selected, d.day) { mutableStateOf(onLift != null && di == 0) }
+            Column(modifier = card.padding(vertical = 4.dp).testTag("builder_review_day_${d.day}")) {
+                Column(Modifier.fillMaxWidth().clickable { shown = !shown }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Text("${d.day} · ${d.label}", style = MaterialTheme.typography.titleSmall)
+                    Text("${d.lifts.size} lifts · ${d.sets} sets · ${kotlin.math.ceil(d.minutes).toInt()} min", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                if (shown) d.lifts.forEachIndexed { li, l ->
+                    HorizontalDivider(color = cs.outlineVariant, modifier = Modifier.padding(horizontal = 14.dp))
+                    val slot = if (onLift != null && l.exerciseId.isNotEmpty()) slotOf(d.dayId, l.exerciseId)?.takeUnless { it.startsWith("own:") } else null
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .then(if (slot != null) Modifier.clickable { onLift?.invoke(d.dayId, slot, l.exerciseId, l.name) } else Modifier)
+                            .padding(horizontal = 14.dp, vertical = 10.dp).testTag("builder_lift_${d.dayId}_$li"),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(l.name, style = MaterialTheme.typography.bodyMedium, fontWeight = if (l.main) FontWeight.SemiBold else FontWeight.Normal)
+                            if (l.exerciseId in swapped) Text("Your swap", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                        }
                         Text("${l.sets} × ${l.reps}" + (l.rir?.let { " · ${LocalEffortScale.current.text("RIR $it")}" } ?: ""), style = MaterialTheme.typography.labelLarge)
                     }
                 }

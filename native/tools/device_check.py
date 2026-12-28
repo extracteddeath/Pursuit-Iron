@@ -87,6 +87,17 @@ for i in range(12):
             adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
             expect('the program before it is created', r'Week 1 · \w+', r'\d+ lifts · \d+ sets · \d+ min')
+            # Build 1178: a lift in the week view is the one tapped to swap; there is no second list.
+            if find('Your lifts', wait=1):
+                problems.append('the review lists the lifts twice')
+            if tap('#builder_lift_d1_2', scroll=6, settle=3) and tap('#builder_swap_option_.*', wait=60, settle=2):
+                if find('You swapped', wait=90, scroll=6):
+                    shot('builder-swapped')
+                    expect('the swap on the review', r'You swapped .+ for .+')
+                else:
+                    problems.append('the swap did not show')
+            else:
+                problems.append('no lift to swap on the review')
         else:
             problems.append('no program on the last step')
 shot('today-building')

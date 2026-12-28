@@ -726,27 +726,62 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
     const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts};
     const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
+    // Read-only reviews of the same choices at the same workspace revision are
+    // the same program, so the preview and its cycle review build it once.
+    // Creating a program always reviews afresh.
+    const looked=new Map();
+    const lookedAt=(review,tag)=>async x=>{
+        const key=tag+JSON.stringify(withoutSwaps(x)),rev=(await session.read())?.workspaceRevision,hit=looked.get(key);
+        if(hit&&hit.rev===rev)return hit.r;
+        const r=await review(x);
+        if(r?.status==='operation_review'){if(looked.size>=4)looked.delete(looked.keys().next().value);looked.set(key,{rev,r});}
+        return r;
+    };
+    const lookDraft=lookedAt(x=>reviewDraft(x),'draft:'),lookChoices=lookedAt(x=>reviewChoices(x),'choices:');
     const profileNowOn=async on=>{const s=await on.read(),d=await on.readProfileDashboard({workspaceRevision:s?.workspaceRevision});return d?.status==='profile_dashboard_ready'?d.profile:null;};
+    // The scratch copy is kept for the same choices at the same workspace
+    // revision (Haiden, Dec 28: every swap rebuilt the whole cycle and replayed
+    // each earlier swap). A swap added on top is made on the copy alone; any
+    // other change builds it again. One at a time, so two calls never change
+    // the copy together.
+    let keptScratch=null,queue=Promise.resolve();
+    const one=f=>{const run=queue.then(f,f);queue=run.catch(()=>{});return run;};
+    const sameSwap=(a,b)=>a.dayId===b.dayId&&a.slotId===b.slotId&&a.exerciseId===b.exerciseId;
     const scratchPlan=async(x,review)=>{
+        const want=liftSwapsOf(x),key=(review===reviewDraft?'draft:':'choices:')+JSON.stringify(withoutSwaps(x)),rev=(await session.read())?.workspaceRevision;
+        if(keptScratch&&keptScratch.key===key&&keptScratch.rev===rev&&keptScratch.swaps.length<=want.length&&keptScratch.swaps.every((q,i)=>sameSwap(q,want[i]))){
+            const more=want.slice(keptScratch.swaps.length);
+            if(more.length){keptScratch.results=[...keptScratch.results,...await applyLiftSwaps(keptScratch.sc,more)];keptScratch.swaps=want;}
+            return {sc:keptScratch.sc,swaps:keptScratch.results};
+        }
+        keptScratch=null;
         const sc=await scratch(),r=await review(withoutSwaps(x),sc);
         if(r?.status!=='operation_review')return {r};
         const a=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
         if(a?.status!=='transaction_committed')return {r:a};
-        return {sc,swaps:await applyLiftSwaps(sc,liftSwapsOf(x))};
+        const results=await applyLiftSwaps(sc,want);
+        keptScratch={key,rev,sc,swaps:want,results};
+        return {sc,swaps:results};
     };
-    const previewWithSwaps=async(x,review)=>{
+    // The reviewed program with the swaps picked so far made in it, so the
+    // cycle review shows the lifts the program will have (Dec 28).
+    const withSwapsIn=(x,r,review)=>!liftSwapsOf(x).length||r?.status!=='operation_review'?r:one(async()=>{
+        const {sc}=await scratchPlan(x,review),plan=sc?(await sc.read())?.view?.plan:null;
+        return plan?{...r,proposal:{...r.proposal,plan}}:r;
+    });
+    const previewWithSwaps=(x,review)=>one(async()=>{
         const {sc,swaps,r}=await scratchPlan(x,review);
         if(!sc)return r;
         const sread=await sc.read();
         return {...planWeeks(sread,[],await ownLiftCatalogOf(sc,sread)),status:'plan_preview_ready',liftSwaps:swaps};
-    };
+    });
     // What can take a lift's place in the program being created: the same
     // choices as the program editor's swap, banned lifts left out.
-    const creationSwapOptions=async(x,review,where={})=>{
+    const creationSwapOptions=(x,review,where={})=>one(async()=>{
         const {sc,r}=await scratchPlan(x,review);
         if(!sc)return {status:'swap_options_unavailable',reason:r?.reason??r?.status??'BUILD_REFUSED',options:[]};
         return creationSwapOptionsOn(sc,where,bannedIds(await profileNow()));
-    };
+    });
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -1376,7 +1411,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // shape, or why it can't be built. Nothing is saved.
         previewPlanFromDraft:async draft=>{
             if(liftSwapsOf(draft).length)return previewWithSwaps(draft,reviewDraft);
-            const r=await reviewDraft(draft);
+            const r=await lookDraft(draft);
             if(r?.status!=='operation_review')return r;
             return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
         },
@@ -1734,9 +1769,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The cycle review screen for these choices (cycle-review.mjs): sets
         // each week, sets by muscle for one week against its range, the lifts
         // behind each number and the audit's notes. Both apps render it as is.
-        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await reviewChoices(choices),week,byHead),
+        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(choices,await lookChoices(choices),reviewChoices),week,byHead),
         // The same review for a builder draft (the Android builder's request).
-        cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await reviewDraft(draft),week,byHead),
+        cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week,byHead),
         // Read-only projections. Existing plan and historical ledgers are immutable.
         planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
         creditReviewFromChoices:async choices=>{
@@ -1773,7 +1808,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         },
         previewPlanFromChoices:async choices=>{
             if(liftSwapsOf(choices).length)return previewWithSwaps(choices,reviewChoices);
-            const r=await reviewChoices(choices);
+            const r=await lookChoices(choices);
             if(r?.status!=='operation_review')return r;
             const plan=r.proposal.plan;
             return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};

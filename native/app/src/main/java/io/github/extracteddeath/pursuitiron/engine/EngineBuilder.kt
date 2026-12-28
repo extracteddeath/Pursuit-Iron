@@ -31,6 +31,8 @@ sealed interface PreviewState {
     val raised: Set<String> = emptySet(), val note: String? = null,
     /** What became of the swaps picked on the preview. */
     val swaps: List<iron.shared.LiftSwapResult> = emptyList(),
+    /** A swap is being made: the program stays on screen meanwhile (Haiden, Dec 28). */
+    val updating: Boolean = false,
   ) : PreviewState
   data class None(val why: String) : PreviewState
 }

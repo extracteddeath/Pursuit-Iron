@@ -53,3 +53,18 @@ export function planWeeks(screen,workouts=[],catalog=EXERCISES){
                 preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x),slotId:x.slotId,exerciseId:x.exerciseId}))};
         })}))};
 }
+
+// planWeeks with the selected program's finished workouts, every page of
+// them, on one workspace revision: the read both apps' Plan and Progress use.
+export async function readPlanWeeks(session,screen,catalog=EXERCISES){
+    const planId=screen?.view?.plan?.id,workouts=[];
+    if(!planId)return planWeeks(screen);
+    for(let offset=0,more=true;more;offset+=50){
+        const page=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset,limit:50,filter:{planId}});
+        // A program with no finished workout yet has no history: nothing done.
+        if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
+        if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
+        workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
+    }
+    return planWeeks(screen,workouts,catalog);
+}

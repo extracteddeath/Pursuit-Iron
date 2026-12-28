@@ -43,7 +43,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {barbellLimitText,barbellLimitOptionText} from './barbell-limit-note.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
-import {planWeeks} from './plan-weeks.mjs';
+import {planWeeks,readPlanWeeks} from './plan-weeks.mjs';
 import {programDetailView,doneByWeek} from './program-detail-view.mjs';
 import {coachView,draftView} from './coach-view.mjs';
 import {strengthView,readStrengthSelected} from './strength-view.mjs';
@@ -832,18 +832,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // lifts behind them (muscle-map-view.mjs), as the web's Volume tab has it.
         muscleMap:async()=>{const screen=await session.read();return readMuscleMap(session,{workspaceRevision:screen?.workspaceRevision,screen,today:screen?.view?.calendar?.today??today??civil()});},
         // Every week of the selected program, with sets planned, done and per muscle.
-        planWeeks:async()=>{
-            const s=await session.read(),planId=s?.view?.plan?.id,workouts=[];
-            if(!planId)return planWeeks(s);
-            for(let offset=0,more=true;more;offset+=50){
-                const page=await session.readHistory({workspaceRevision:s.workspaceRevision,offset,limit:50,filter:{planId}});
-                // A program with no finished workout yet has no history: nothing done.
-                if(page?.reason==='HISTORY_PLAN_UNAVAILABLE')break;
-                if(page?.status!=='training_history_ready')return {status:'plan_weeks_unavailable',reason:page?.reason??'HISTORY_UNAVAILABLE',planId,weeks:[]};
-                workouts.push(...page.workouts);more=page.hasMore===true&&page.workouts.length>0;
-            }
-            return planWeeks(s,workouts,await ownLiftCatalogOf(session,s));
-        },
+        planWeeks:async()=>{const s=await session.read();return readPlanWeeks(session,s,s?.view?.plan?await ownLiftCatalogOf(session,s):undefined);},
         // The selected program's detail (Overview, Lifts, Muscles), as the web
         // Program detail screen shows it. lift: which main lift's weeks to show.
         programDetail:async({lift=0}={})=>{

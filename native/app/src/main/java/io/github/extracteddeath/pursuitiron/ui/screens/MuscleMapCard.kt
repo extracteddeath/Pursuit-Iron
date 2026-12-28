@@ -9,6 +9,7 @@ package io.github.extracteddeath.pursuitiron.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -69,17 +70,21 @@ import iron.shared.MuscleMap
 /** Sets as the engine rounds them: 7, or 6.8. */
 private fun sets(n: Double) = if (n % 1.0 == 0.0) "${n.toInt()}" else "$n"
 
+/** Where a muscle stands: none dark, under amber, in range green, over red; trained with no range of its own in the primary color. As the web. */
 @Composable
 private fun levelColor(level: String): Color {
     val scheme = MaterialTheme.colorScheme
+    val extended = LocalPursuitColors.current
     return when (level) {
-        "low" -> scheme.primary.copy(alpha = 0.38f).compositeOver(scheme.surfaceContainerHighest)
-        "some" -> scheme.primary.copy(alpha = 0.62f).compositeOver(scheme.surfaceContainerHighest)
-        "ok" -> scheme.primary
-        "high" -> LocalPursuitColors.current.amberAccent
+        "low" -> extended.amberAccent
+        "ok" -> extended.successAccent
+        "high" -> extended.dangerAccent
+        "some" -> scheme.primary.copy(alpha = 0.7f).compositeOver(scheme.surfaceContainerHighest)
         else -> scheme.surfaceContainerHighest
     }
 }
+
+private fun whole(n: Double) = "${kotlin.math.round(n).toInt()}"
 
 private fun path(d: String) = Path().apply {
     for (s in BodyPath.parse(d)) when (s.kind) {
@@ -96,6 +101,7 @@ private fun Figure(map: MuscleMap, figure: MapFigure, of: (MapMuscle) -> MapSets
     val regions = remember(figure) { figure.muscles.associate { r -> r.key to r.paths.map(::path) } }
     val shapes = remember(figure) { figure.muscles.associate { r -> r.key to r.paths.map(BodyPath::points) } }
     val body = MaterialTheme.colorScheme.surfaceContainerHigh
+    val gap = MaterialTheme.colorScheme.surface
     val colors = map.muscles.associate { it.key to levelColor(of(it).level) }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
@@ -110,7 +116,7 @@ private fun Figure(map: MuscleMap, figure: MapFigure, of: (MapMuscle) -> MapSets
         ) {
             scale(size.width / map.width, pivot = Offset.Zero) {
                 outline.forEach { drawPath(it, body) }
-                regions.forEach { (key, paths) -> paths.forEach { drawPath(it, colors[key] ?: body) } }
+                regions.forEach { (key, paths) -> paths.forEach { drawPath(it, colors[key] ?: body); drawPath(it, gap, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.6f)) } }
             }
         }
         Text(figure.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -127,8 +133,16 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     val done = showDone || !map.hasPlan
     fun of(m: MapMuscle) = if (done) m.done else m.planned ?: m.done
     val rows = map.muscles.filter { it.range != null || it.done.sets > 0 || (it.planned?.sets ?: 0.0) > 0 }
-    val top = rows.maxOfOrNull { of(it).sets }?.coerceAtLeast(1.0) ?: 1.0
+    val top = (rows.maxOfOrNull { maxOf(of(it).sets, it.range?.max ?: 0.0, it.done.soFar ?: 0.0) } ?: 1.0).coerceAtLeast(1.0) * 1.05
     val used = map.muscles.map { of(it).level }.toSet()
+    val levels = (if (done) map.doneLevels.ifEmpty { map.levels } else map.levels).filter { it.id in used }
+    val bandColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val bandEdge = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    val tickColor = MaterialTheme.colorScheme.onSurface
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val barColors = rows.associate { it.key to levelColor(of(it).level) }
+    fun right(m: MapMuscle): String = if (!done) m.range?.let { "${sets(m.planned?.sets ?: 0.0)} / ${whole(it.min)}–${whole(it.max)}" } ?: sets(m.planned?.sets ?: 0.0)
+        else m.done.soFar?.let { "${sets(m.done.sets)} / ${sets(it)}" } ?: sets(m.done.sets)
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -146,30 +160,52 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 map.figures.forEach { f -> Figure(map, f, ::of, { open = it }, Modifier.weight(1f, fill = false).widthIn(max = 190.dp)) }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                map.levels.filter { it.id in used }.forEach { l ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                levels.forEach { l ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(levelColor(l.id)))
                         Text(l.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(bandColor).border(1.dp, bandEdge, RoundedCornerShape(3.dp)))
+                    Text("Weekly range", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (done && map.hasPlan) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.width(3.dp).height(10.dp).clip(RoundedCornerShape(2.dp)).background(tickColor))
+                    Text("Planned for the days done", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Column {
                 rows.forEach { m ->
                     val s = of(m)
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).clickable { open = m.key }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable { open = m.key }
                             .semantics { contentDescription = "${m.label}, ${s.text}" }.testTag("muscle_map_row_${m.key}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(m.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(92.dp))
-                        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                            Box(Modifier.fillMaxWidth((s.sets / top).toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(levelColor(s.level)))
+                        Text(m.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(84.dp))
+                        Canvas(Modifier.weight(1f).height(12.dp)) {
+                            val w = size.width
+                            fun x(n: Double) = (n.coerceAtMost(top) / top).toFloat() * w
+                            drawRoundRect(trackColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                            m.range?.let { r ->
+                                val a = x(r.min); val b = x(r.max)
+                                drawRoundRect(bandColor, topLeft = Offset(a, 0f), size = androidx.compose.ui.geometry.Size(b - a, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                                drawRoundRect(bandEdge, topLeft = Offset(a, 0f), size = androidx.compose.ui.geometry.Size(b - a, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+                            }
+                            val inset = 2.dp.toPx()
+                            if (s.sets > 0) drawRoundRect(barColors[m.key] ?: trackColor, topLeft = Offset(0f, inset), size = androidx.compose.ui.geometry.Size(x(s.sets).coerceAtLeast(2.dp.toPx()), size.height - 2 * inset), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                            if (done) s.soFar?.takeIf { it > 0 }?.let { drawRoundRect(tickColor, topLeft = Offset(x(it) - 1.5.dp.toPx(), -3.dp.toPx()), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height + 6.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())) }
                         }
-                        Text(sets(s.sets), style = MonoStatSmall, modifier = Modifier.width(34.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        Text(right(m), style = MonoStatSmall, maxLines = 1, modifier = Modifier.width(76.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                     }
                 }
             }
+            if (done && map.hasPlan) Text(
+                if (map.daysDone > 0) "Each muscle against what your program had for the ${if (map.daysDone == 1) "day" else "${map.daysDone} days"} you’ve done this week." else "No day of your program done yet this week.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(map.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

@@ -20,5 +20,5 @@ export function consistencyModel(finishedAts,nowMs,weeks=10){
         cols.push(col);
     }
     return {weeks:cols,activeDays:active,sub:'Last '+weeks+' weeks · '+active+' active day'+(active===1?'':'s'),
-        badge:active?active+'d logged':'Start today',note:'Each square is one day, Monday to Sunday. Darker squares mean more workouts.'};
+        badge:active?active+'d logged':'Start today',note:'Each square is one day, Monday to Sunday. The stronger the color, the more workouts that day.'};
 }

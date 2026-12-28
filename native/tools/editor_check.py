@@ -39,6 +39,15 @@ def saved(what, pattern):
     expect(what, pattern)
 
 
+def save_draft(what='the review'):
+    """Edits wait in a draft until Review and Save (build 1176): saves them, so leaving asks nothing."""
+    if not find('#editor_review', wait=3):
+        return
+    need(tap('#editor_review', settle=3), 'no Review')
+    need(tap('#editor_review_save', scroll=3, settle=1), 'no Save on the review')
+    saved(what, r'· saved$')
+
+
 def muscles_and_equipment():
     need(tap('#editor_hit_.*', settle=2), 'no muscle to open')
     shot('editor-muscle')
@@ -60,7 +69,7 @@ def targets():
     need(press(r'^More Reps in reserve \(RIR\)$', settle=1), 'RIR does not move')
     shot('editor-targets-changed')
     need(tap('Save', settle=1), 'no Save')
-    saved('the save', r'updated · week')
+    saved('the save', r'updated · week.* · not saved yet')
     need(press(r'^Undo$', settle=1), 'no Undo')
     saved('the undo', r'^Undone$')
     shot('editor-undone')
@@ -131,6 +140,7 @@ def notice(name, dark):
 
 def message_bar():
     notice('dark', True)
+    save_draft()
     back()
     tap(TABS['you'])
     need(tap('#you_settings_icon_button', settle=3), 'no Settings')

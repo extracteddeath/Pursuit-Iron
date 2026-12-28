@@ -18,7 +18,7 @@ data class Consistency(
     val badge get() = if (activeDays > 0) "${activeDays}d logged" else "Start today"
 
     companion object {
-        const val NOTE = "Each square is one day, Monday to Sunday. Darker squares mean more workouts."
+        const val NOTE = "Each square is one day, Monday to Sunday. The stronger the color, the more workouts that day."
 
         fun of(history: List<CompletedWorkout>, today: LocalDate = LocalDate.now(), weeks: Int = 10): Consistency {
             val counts = history.groupingBy { it.epochDay }.eachCount()

@@ -140,22 +140,24 @@ export const liftSwapsOf=x=>Array.isArray(x?.liftSwaps)?x.liftSwaps.filter(q=>q&
 export const withoutSwaps=x=>{if(!x||typeof x!=='object'||!Object.hasOwn(x,'liftSwaps'))return x;const {liftSwaps,...rest}=x;return rest;};
 export async function applyLiftSwaps(sess,swaps){
     const out=[];
+    // The plan is read straight from the session, once per change: the
+    // editor's full view (history, gear, every row) isn't needed to find a lift.
     for(const q of swaps){
-        const first=await programEditorOf(sess,{});
-        if(first.status!=='program_editor_ready'){out.push({...q,from:null,to:null,kept:false,why:'The program can\'t change now.'});continue;}
-        const blocks=first.weeks.filter((w,i,all)=>w.status==='planned'&&all.findIndex(x=>x.blockId===w.blockId&&x.status==='planned')===i);
+        let s=await sess.read(),plan=s?.view?.plan;
+        if(!plan){out.push({...q,from:null,to:null,kept:false,why:'The program can\'t change now.'});continue;}
+        const blocks=plan.weeks.filter((w,i,all)=>w.status==='planned'&&all.findIndex(x=>x.blockId===w.blockId&&x.status==='planned')===i).map(w=>w.id);
         let from=null,made=0,why=null,original=null;
-        for(const w of blocks){
-            const ed=await programEditorOf(sess,{weekId:w.id}),day=ed.days?.find(d=>d.dayId===q.dayId);
-            const row=original===null?day?.rows.find(r=>r.slotId===q.slotId):day?.rows.find(r=>r.exerciseId===original&&!r.own);
+        for(const weekId of blocks){
+            const day=plan.weeks.find(w=>w.id===weekId)?.sessions.find(d=>d.dayId===q.dayId);
+            const row=original===null?day?.exercises.find(e=>e.slotId===q.slotId):day?.exercises.find(e=>e.exerciseId===original);
             if(!row){if(original===null){why='The program no longer has that lift on that day.';break;}continue;}
-            if(original===null){original=row.exerciseId;from=row.name;}
+            if(original===null){original=row.exerciseId;from=exerciseName(s,row.exerciseId);}
             if(row.exerciseId===q.exerciseId){made++;continue;}
-            const sw=await swapProgramLift(sess,{weekId:w.id,dayId:q.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
+            const sw=await swapProgramLift(sess,{weekId,dayId:q.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
             if(sw.status==='program_not_changed'){why=why??plain(sw.why);continue;}
-            made++;
+            made++;s=await sess.read();plan=s?.view?.plan??plan;
         }
-        out.push({dayId:q.dayId,slotId:q.slotId,exerciseId:q.exerciseId,from,to:original===null?null:exerciseName(await sess.read(),q.exerciseId),
+        out.push({dayId:q.dayId,slotId:q.slotId,exerciseId:q.exerciseId,from,to:original===null?null:exerciseName(s,q.exerciseId),
             kept:made>0,why:made>0?null:why??'The engine couldn\'t make this swap.'});
     }
     return out;

@@ -1246,6 +1246,8 @@ try{
     },shape);await page.waitForSelector('#actual-program-editor-mount [data-program-editor] [data-slot]');};
     const edClick=async q=>{await page.waitForSelector('#actual-program-editor-mount '+q);await page.click('#actual-program-editor-mount '+q);};
     const edWrites=n=>page.waitForFunction(n=>globalThis.__actualEditor.writes()===n,{timeout:90000},n);
+    // Changes wait in the editor's draft until Review → Save (Haiden, Dec 28: a review before saving).
+    const edSave=async n=>{await edClick('[data-review-open]');await edClick('[data-review-save]:not(:disabled)');await edWrites(n);};
     // Undo shows on the notice under the change it takes back.
     const edUndo=async n=>{await edClick('.nx-snack button');await edWrites(n);await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount .nx-snack')?.innerText.includes('Undone'));};
     const edRow=slot=>page.evaluate(async slot=>{const d=globalThis.__actualEditor,w=await d.store.read(),b=d.base.plans[0];
@@ -1264,7 +1266,7 @@ try{
                 const can=await page.evaluate(()=>{const on=l=>!!document.querySelector('#actual-program-editor-mount [aria-label="'+l+'"]:not(:disabled)');
                     return {easier:on('More Reps in reserve (RIR)'),harder:on('Less Reps in reserve (RIR)'),sets:on('More Sets')||on('Less Sets')};});
                 assert.deepEqual(can,{easier:true,harder:false,sets:false});
-                await edClick('[aria-label="More Reps in reserve (RIR)"]');await edClick('[data-save]:not(:disabled)');await edWrites(1);
+                await edClick('[aria-label="More Reps in reserve (RIR)"]');await edClick('[data-save]:not(:disabled)');await edSave(1);
                 const r=await edRow('upper:db_curl');assert.deepEqual(r.now.map(x=>x[1]),r.was.map((x,i)=>x[1]+(i===3?1:0)));assert.equal(r.audited,true);
                 await edUndo(2);assert.equal((await edRow('upper:db_curl')).same,true);
                 console.log('M3E_MOUNTED_PEAK_EFFORT',JSON.stringify({can,r}));continue;
@@ -1272,12 +1274,14 @@ try{
             // Effort and rest together: every week of the block, one commit.
             await edClick(curl+' .top');await edClick('[aria-label="More Reps in reserve (RIR)"]');await edClick('[aria-label="More Rest"]');
             assert.equal(await page.evaluate(()=>globalThis.__actualEditor.writes()),0);
-            await edClick('[data-save]:not(:disabled)');await edWrites(1);
+            await edClick('[data-save]:not(:disabled)');await page.waitForSelector('#actual-program-editor-mount [data-review-bar]');
+            assert.equal(await page.evaluate(()=>globalThis.__actualEditor.writes()),0,'nothing is saved before Review → Save');
+            await edSave(1);
             const saved=await edRow('upper:db_curl');
             assert.deepEqual(saved.now,saved.was.map(([s,rir,rest])=>[s,rir+1,rest+15]));assert.equal(saved.audited,true);assert.equal(saved.op,'edit_program_batch');
             await edUndo(2);assert.equal((await edRow('upper:db_curl')).same,true);
             // Another change made elsewhere: the notice's Undo refuses it, and nothing is lost.
-            await edClick(curl+' .top');await edClick('[aria-label="More Rest"]');await edClick('[data-save]:not(:disabled)');await edWrites(3);
+            await edClick(curl+' .top');await edClick('[aria-label="More Rest"]');await edClick('[data-save]:not(:disabled)');await edSave(3);
             await page.waitForSelector('#actual-program-editor-mount .nx-snack button');
             const external=await page.evaluate(async()=>{const d=globalThis.__actualEditor,s=d.open(),cur=await s.read();
                 const r=await s.reviewPlanSettings({workspaceRevision:cur.workspaceRevision,kind:'rename_program',programName:'Independent rename'});
@@ -1366,7 +1370,7 @@ try{
         // A change to rest saves for both weeks at once, with one Undo.
         await click('[data-slot="upper:db_curl"] .top');await click('[aria-label="More Rest"]:not(:disabled)');
         assert.equal(await page.evaluate(()=>globalThis.__premium.writes()),0);
-        await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__premium.writes()===1);
+        await click('[data-save]:not(:disabled)');await click('[data-review-open]');await click('[data-review-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__premium.writes()===1);
         await page.waitForSelector(host+' .nx-snack button');
         const saved=await page.evaluate(async()=>{
             const d=globalThis.__premium,w=await d.store.read();
@@ -1442,7 +1446,8 @@ try{
         await click('[data-slot="upper:extension"] .top');
         await click('[aria-label="More Sets"]:not(:disabled)');await click('[aria-label="More Rest"]:not(:disabled)');
         assert.equal(await page.evaluate(()=>globalThis.__specializationScenario.writes()),0);
-        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' .nx-snack button',{timeout:90000});
+        await click('[data-save]:not(:disabled)');await click('[data-review-open]');await click('[data-review-save]:not(:disabled)');
+        await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===1,{timeout:90000});await page.waitForSelector(host+' .nx-snack button',{timeout:90000});
         const saved=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),week=w.plans[0].weeks[0],row=week.sessions[0].exercises[0];
             return {sets:row.sets,rest:row.prescription.restSeconds,audit:week.audit.workingSets,seconds:week.audit.days[0].seconds,
                 expected:d.result.after.auditedPlannedSeconds,op:w.operationJournal.at(-1).operation,writes:d.writes()};});

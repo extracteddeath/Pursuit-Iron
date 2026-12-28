@@ -4,6 +4,7 @@
 // can be unit-tested against real engine output (fixtures/).
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {dayNumber,addCalendarDays} from './training-calendar.mjs';
+import {displayName} from './catalog-contract.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const PHASES={mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',
@@ -14,7 +15,7 @@ export const sessionTitle=s=>s?.label&&s.label!==s.dayId?s.label:(INTENTS[s?.int
 export function exerciseName(screen,id){
     // The engine lists the lifter's own lifts as {exerciseId,name}; older views as {entry}.
     const own=screen?.personalExerciseLibrary?.find?.(x=>x.entry?.id===id||x.exerciseId===id);
-    return own?.entry?.name??own?.name??EXERCISES.find(e=>e.id===id)?.name??words(id);
+    return own?.entry?.name??own?.name??displayName(EXERCISES.find(e=>e.id===id))??words(id);
 }
 export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.prescription.reps[0]===e.prescription.reps[1]?e.prescription.reps[0]:e.prescription.reps.join('–')):'reviewed');
 

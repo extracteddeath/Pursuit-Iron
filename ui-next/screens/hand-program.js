@@ -10,9 +10,10 @@ import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
 import {HAND_GOALS,HAND_LIMITS,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,reviewHandProgram,saveHandProgram} from '../../rewrite-engine/hand-program.mjs';
 import {addDay,addLift,clearHandDraft,copyDay,emptyHandDraft,handDraftStarted,keepHandDraft,moveDay,moveLift,readHandDraft,removeDay,removeLift,setLift} from '../models/hand-draft.mjs';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
+import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 
 const byId=new Map(EXERCISES.map(e=>[e.id,e])),L=HAND_LIMITS;
-const nameOf=id=>byId.get(id)?.name??id;
+const nameOf=id=>displayName(byId.get(id))??id;
 const range=([a,b])=>a===b?String(a):a+'–'+b;
 const fmtRest=s=>s<60?s+' s':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const HOW={double:'Add a rep each time. At the top of the range, add weight.',dynamic:'Like double progression, but each set moves up on its own.',

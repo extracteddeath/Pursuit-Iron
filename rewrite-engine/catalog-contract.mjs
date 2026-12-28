@@ -80,6 +80,17 @@ export function catalogDirectCredit(ex,muscle){
 // so saved plans keep their catalog fingerprint; a gym lists the gear to get them.
 export const GEAR_ONLY_EXERCISES=Object.freeze({'ab-wheel':['abwheel'],'wrist-roller':['wristroller'],gripper:['gripper'],'neck-harness':['neckharness'],
     'single-leg-press':['leg_press','legpress'],'leg-press-calf':['leg_press','legpress']});
+// Setups a catalog lift is done on now, where the saved catalog lists others.
+// Kept outside the data for the same reason. Chest-Supported Row is the row
+// machine (Haiden, Dec 27); Chest-Supported Dumbbell Row is the dumbbell one.
+export const SETUP_OVERRIDES=Object.freeze({chest_supported_row:Object.freeze([Object.freeze(['machinerow']),Object.freeze(['machine'])])});
+// Names shown for catalog lifts whose saved name can't change: a saved plan's
+// construction is fingerprinted with the catalog as it was, so the data keeps
+// its name and screens show this one.
+export const DISPLAY_NAMES=Object.freeze({
+    // Haiden, Dec 27: the machine row, beside Chest-Supported Dumbbell Row.
+    chest_supported_row:'Chest-Supported Row (Machine)'});
+export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
@@ -89,7 +100,7 @@ export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if((ex.id==='assisted-chinup'||ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;
     const alternatives=ex.equipmentAlternatives??[];
     if(!array(alternatives))return false;
-    return [ex.equipment,...alternatives].some(setup=>array(setup)&&setup.every(item=>
+    return (SETUP_OVERRIDES[ex.id]??[ex.equipment,...alternatives]).some(setup=>array(setup)&&setup.every(item=>
         item==='bodyweight'?allowBodyweight:equipment.has(item)));
 }
 const refused=(reason,detail)=>({status:'invalid_request',reason,detail,contract:null});

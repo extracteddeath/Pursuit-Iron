@@ -14,7 +14,7 @@ import {weekDose} from './program-audit.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
@@ -144,7 +144,7 @@ export async function programEditorOf(session,{weekId=null}={}){
     const days=week.sessions.map((d,i)=>{
         const mine=own(d),seconds=week.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds,limit=week.constructionLimits?.days?.find(x=>x.dayId===d.dayId)?.maximumSeconds;
         const rows=[...d.exercises.map((e,k)=>rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last})),
-            ...mine.map(({lift,row},k)=>({slotId:lift.slotId,exerciseId:lift.exerciseId,name:catalog.find(e=>e.id===lift.exerciseId)?.name??exerciseName(s,lift.exerciseId),
+            ...mine.map(({lift,row},k)=>({slotId:lift.slotId,exerciseId:lift.exerciseId,name:displayName(catalog.find(e=>e.id===lift.exerciseId))??exerciseName(s,lift.exerciseId),
                 n:d.exercises.length+k+1,pair:null,mainLift:false,muscle:mainMuscle(catalog.find(e=>e.id===lift.exerciseId)),
                 kind:catalog.find(e=>e.id===lift.exerciseId)?.flags?.compound?'compound':'isolation',last:last.get(lift.exerciseId)??null,bodyweight:false,
                 sets:row.sets,reps:[...row.prescription.reps],rir:row.prescription.rir,restSeconds:row.prescription.restSeconds,progression:null,yours:true,own:true,

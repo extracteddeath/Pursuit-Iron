@@ -2,7 +2,7 @@
 // through the training screen session: the web calls these directly, Android
 // through the shared host (ownLifts, ownLiftOptions, reviewOwnLift, saveOwnLift).
 import {ownLiftExerciseAllowed,ownLiftRow} from './own-lifts.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {exerciseName,sessionTitle} from './today-view.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {barbellLimitDayText,barbellLimitOptionText} from './barbell-limit-note.mjs';
@@ -27,7 +27,7 @@ export async function ownLiftsOf(session){
     const days=(next??plan.weeks.at(-1)).sessions.map((d,i)=>{
         const lifts=(plan.ownLifts??[]).filter(l=>l.dayId===d.dayId).map(l=>{
             const row=next&&ownLiftRow(plan,next,l,catalog);
-            return {slotId:l.slotId,exerciseId:l.exerciseId,name:catalog.find(e=>e.id===l.exerciseId)?.name??exerciseName(s,l.exerciseId),sets:l.sets,fromWeek:l.fromWeek,
+            return {slotId:l.slotId,exerciseId:l.exerciseId,name:displayName(catalog.find(e=>e.id===l.exerciseId))??exerciseName(s,l.exerciseId),sets:l.sets,fromWeek:l.fromWeek,
                 next:row?{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,restSeconds:row.prescription.restSeconds}:null};
         });
         return {dayId:d.dayId,day:i+1,label:sessionTitle(d),lifts};
@@ -75,7 +75,7 @@ export async function reviewOwnLiftOf(session,edit){
     const r=await review(session,edit),s=await session.read();
     if(r?.status!=='operation_review')return {status:'own_lift_refused',reason:r?.reason??r?.status??'REFUSED'};
     const d=r.proposal.diff[0],min=x=>x===null?null:Math.round(x/60);
-    const catalog=await catalogOf(session,s),name=catalog.find(e=>e.id===d.lift.exerciseId)?.name??exerciseName(s,d.lift.exerciseId);
+    const catalog=await catalogOf(session,s),name=displayName(catalog.find(e=>e.id===d.lift.exerciseId))??exerciseName(s,d.lift.exerciseId);
     const plan=s?.view?.plan,next=plan?.weeks.find(w=>w.status!=='completed');
     const over=d.action==='add'&&catalog.find(e=>e.id===d.lift.exerciseId)?.flags?.barbell?dayBarbell(plan,next,d.lift.dayId,catalog,d.lift.exerciseId):null;
     return {status:'own_lift_review',action:d.action,name,lift:d.lift,...(over?{barbellLimit:over,barbellLimitText:barbellLimitDayText(over)}:{}),

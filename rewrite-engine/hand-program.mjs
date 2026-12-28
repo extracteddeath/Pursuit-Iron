@@ -8,7 +8,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {encodeSharedCycle,WRITTEN_REPS} from './program-sharing.mjs';
 import {validateCatalogPairs} from './pair-policy.mjs';
-import {catalogExerciseEligible,GEAR_ONLY_EXERCISES} from './catalog-contract.mjs';
+import {catalogExerciseEligible,GEAR_ONLY_EXERCISES,displayName} from './catalog-contract.mjs';
 
 export const HAND_LIMITS=Object.freeze({days:7,lifts:16,sets:10,weeks:16,rir:5,rest:600,name:80,label:40});
 export const HAND_GOALS=Object.freeze([['size','Size'],['strength','Strength'],['both','Size and strength']]);
@@ -76,8 +76,8 @@ export function reviewHandProgram(draft){
                 const next=d.lifts[j+1];
                 if(!next)say(ex.name+' has nothing after it to superset with.',i,j);
                 else if(next.withNext)say(where+': supersets are two exercises.',i,j);
-                else if(next.sets!==l.sets||l.sets<2)say(ex.name+' and '+(byId.get(next.exerciseId)?.name??'the next one')+' need the same number of sets, 2 or more, to superset.',i,j);
-                else if(byId.has(next.exerciseId)){const why=pairProblem(l,next);if(why)say(ex.name+' and '+byId.get(next.exerciseId).name+' can\'t be a superset: '+why+'.',i,j);}
+                else if(next.sets!==l.sets||l.sets<2)say(ex.name+' and '+(displayName(byId.get(next.exerciseId))??'the next one')+' need the same number of sets, 2 or more, to superset.',i,j);
+                else if(byId.has(next.exerciseId)){const why=pairProblem(l,next);if(why)say(ex.name+' and '+displayName(byId.get(next.exerciseId))+' can\'t be a superset: '+why+'.',i,j);}
             }
         });
     });

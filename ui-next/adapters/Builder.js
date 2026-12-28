@@ -20,6 +20,7 @@ import {gearChoice} from '../models/gear.mjs';
 import {cycleReview} from '../../rewrite-engine/cycle-review.mjs';
 import {Sheet} from '../kit.js';
 import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from '../../rewrite-engine/lift-bans-host.mjs';
+import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 
 const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
     ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
@@ -140,7 +141,7 @@ function overview(plan){
    if(i&&w.blockId===plan.weeks[i-1].blockId&&w.phase===plan.weeks[i-1].phase&&!(w.phase==='peak'&&i===plan.weeks.length-1))return [];
    const lifts=w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription?.role==='primary_strength').map(e=>{
       const p=e.prescription,sets=p.strengthScheme?.rows;
-      const name=EXERCISES.find(x=>x.id===e.exerciseId)?.name??e.exerciseId;
+      const name=displayName(EXERCISES.find(x=>x.id===e.exerciseId))??e.exerciseId;
       return name+' · '+(sets?'top '+sets[0].reps[0]+(sets[0].reps[0]===1?' rep, ':' reps, ')+(sets.length-1)+' × '+sets[1].reps[0]+' back-off':e.sets+' × '+[...new Set(p.reps??[])].join('–'))+' · RIR '+(sets?.[0]?.rir??p.rir);
    }));
    return [h('div',{key:i,style:{display:'grid',gap:4,paddingTop:10}},h('strong',null,'Week '+(i+1)+' · '+words(w.phase)),...lifts.map((l,j)=>h('span',{key:j},l)))];

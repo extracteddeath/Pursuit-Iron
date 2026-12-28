@@ -21,10 +21,12 @@ test('every item in the list is something a lift uses',()=>{
 test('a full gym leaves nothing out',()=>assert.deepEqual(G.gearExclusions(G.ALL_GEAR),[]));
 test('a home gym gets no machine, cable, trap bar, EZ-bar or incline lifts',()=>{
     const gear=G.GEAR_PRESETS.home,list=new Set(G.coarseEquipment(gear)),out=new Set(G.gearExclusions(gear));
-    for(const id of ['trap-bar-deadlift','ez-curl','landmine-press','incline_db_press','chest_supported_row','decline-bench','preacher_curl'])assert.ok(out.has(id),id);
+    for(const id of ['trap-bar-deadlift','ez-curl','landmine-press','incline_db_press','decline-bench','preacher_curl'])assert.ok(out.has(id),id);
     const left=EXERCISES.filter(e=>catalogExerciseEligible(e,list,true,out));
     assert.ok(left.every(e=>G.gearAllows(e,gear)));
     for(const id of ['barbell_bench','back_squat','hip_thrust','skullcrusher'])assert.ok(left.includes(byId(id)),id);
+    // Chest-Supported Row is the machine row (Haiden, Dec 27): a home gym has none.
+    assert.ok(!left.includes(byId('chest_supported_row')));
 });
 test('one machine means that machine only',()=>{
     const gear=[...G.GEAR_PRESETS.home,'legcurl'],out=new Set(G.gearExclusions(gear));

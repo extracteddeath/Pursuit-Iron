@@ -635,6 +635,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return createBrowserTrainingController({read:async()=>structuredClone(w),
                 compareAndSwap:async(expected,next)=>{if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;}});
         },
+        // Each program in the library (archived ones left out) with the lift ids
+        // of its weeks still to come, the lifter's own lifts included. Read-only;
+        // screens flag banned lifts and lifts the gym can't do from it.
+        async readLibraryLifts(){
+            const w=await store.read();
+            return {status:'library_lifts_ready',workspaceRevision:w.revision,programs:(w.plans??[]).filter(p=>!p.archived).map(p=>({planId:p.id,name:p.preferences?.name??'Program',
+                lifts:[...new Set((p.weeks??[]).filter(x=>x.status!=='completed').flatMap(x=>(x.sessions??[]).flatMap(d=>[...d.exercises.map(e=>e.exerciseId),
+                    ...(p.ownLifts??[]).filter(l=>l.dayId===d.dayId&&x.absoluteWeek>=l.fromWeek).map(l=>l.exerciseId)])))]}))};
+        },
         async readFreestyleDashboard(){
             const w=await store.read(),r=readFreestyleRoutines(w);
             if(r.status!=='freestyle_routines_ready')return r;

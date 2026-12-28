@@ -86,6 +86,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         invalidateStartReview,
         invalidatePlanSettingsReview,
         invalidateWorkoutAdvice,
+        readLibraryLifts:()=>exclusive(()=>controller.readLibraryLifts()),
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             invalidateFreestyleReviews();
             const current=await read();

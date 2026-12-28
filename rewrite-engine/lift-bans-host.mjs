@@ -98,24 +98,15 @@ export async function swapBannedLift(session,exerciseId,bans){
 }
 
 // Each program in the library: its lifts still to come that are banned, and
-// those the default gym can't do. Read-only. workspace is the saved workspace.
-export async function programLiftFlags(session,workspace,bans){
-    const s=await session.read(),gym=await defaultGymGear(session,s),banned=new Set(bans);
-    const programs=(workspace?.plans??[]).filter(p=>!p.archived).map(p=>{
-        const flag=new Map();
-        for(const w of p.weeks??[]){
-            if(w.status==='completed')continue;
-            for(const d of w.sessions??[])for(const e of [...d.exercises,...(p.ownLifts??[]).filter(l=>l.dayId===d.dayId&&w.absoluteWeek>=l.fromWeek)]){
-                const id=e.exerciseId,ex=byId.get(id);
-                if(flag.has(id))continue;
-                if(banned.has(id))flag.set(id,{exerciseId:id,name:exerciseName(s,id),why:'banned'});
-                else if(gym&&ex&&!gearAllows(ex,gym.gear))flag.set(id,{exerciseId:id,name:exerciseName(s,id),why:'not_in_gym'});
-            }
-        }
-        const lifts=[...flag.values()];
-        return {planId:p.id,name:p.preferences?.name??'Program',selected:p.id===s.selectedPlanId,
-            banned:lifts.filter(x=>x.why==='banned'),notInGym:lifts.filter(x=>x.why==='not_in_gym'),
-            note:flagNote(lifts,gym?.label)};
+// those the default gym can't do. Read-only.
+export async function programLiftFlags(session,bans){
+    const s=await session.read(),gym=await defaultGymGear(session,s),banned=new Set(bans??await bannedIdsOf(session));
+    const lib=await session.readLibraryLifts();
+    if(lib?.status!=='library_lifts_ready')return {status:'program_lift_flags_unavailable',programs:[]};
+    const programs=lib.programs.map(p=>{
+        const lifts=p.lifts.flatMap(id=>{const ex=byId.get(id);
+            return banned.has(id)?[{exerciseId:id,name:exerciseName(s,id),why:'banned'}]:gym&&ex&&!gearAllows(ex,gym.gear)?[{exerciseId:id,name:exerciseName(s,id),why:'not_in_gym'}]:[];});
+        return {planId:p.planId,name:p.name,selected:p.planId===s.selectedPlanId,banned:lifts.filter(x=>x.why==='banned'),notInGym:lifts.filter(x=>x.why==='not_in_gym'),note:flagNote(lifts,gym?.label)};
     });
     return {status:'program_lift_flags_ready',gym:gym?.label??null,programs};
 }

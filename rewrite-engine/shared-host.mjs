@@ -925,7 +925,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         banLift:q=>banLiftOf(session,q??{}),
         // Every program with lifts still to come that are banned or that the
         // default gym can't do, by name, and a line saying so. Read-only.
-        programLiftFlags:async()=>programLiftFlags(session,await store.read(),bannedIds(await profileNow())),
+        programLiftFlags:async()=>programLiftFlags(session,bannedIds(await profileNow())),
         // A personal lift based on a catalog lift, which it moves and loads like.
         // It can be made during a workout and then added to it with addOptions.
         createCustomLift:async({name,baseExerciseId,notes=''}={})=>{

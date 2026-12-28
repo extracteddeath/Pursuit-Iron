@@ -664,7 +664,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                         novelRows:rows.filter(r=>!identityMatches(currentOptions.get(r.optionId)))},completed);
             }
             if(policy.weekly&&!source&&!historical&&!protectedBaseline&&block.phase==='hypertrophy_accumulation')
-                result=reallocateWeek(contract,result,input.catalog,policy.weekly);
+                result=reallocateWeek(contract,result,input.catalog,policy.weekly,
+                    index>0&&!completed.at(-1)?.historicalSource?completed.at(-1)?.evidence?.weeklyReallocation:undefined);
             const sets=result.proposal.audit.workingSets;
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,

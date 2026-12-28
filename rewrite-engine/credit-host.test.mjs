@@ -690,7 +690,27 @@ test('generated ULPPL trial keeps all four weeks within the available time and p
     const arm={...row,target:'direct.biceps',history:[12,12,12,12]};
     arm.frequency=frequencyDecision(arm,history.map(h=>({...h,setsByDay:[5,7]})),
         {recovery:'adequate',availableTime:true,discomfort:'none'},false);
-    const held=await frequencyOptions({draft:short,target:arm.target,schedule,splits:['pplul']},
+    const shortReview={draft:short,target:arm.target,schedule,splits:['pplul']};
+    const fit=await frequencyOptions(shortReview,{...evidence,rows:[arm]},review,optimizeDraftWeek);
+    assert.equal(fit.status,'frequency_proposal',JSON.stringify(fit.attempts));
+    assert.equal(fit.split,'ulppl');
+    assert.deepEqual(fit.attempts,[]);
+    assert.deepEqual(fit.alternatives,[]);
+    assert.equal(fit.calendar.timeline.length,20);
+    assert.ok(fit.calendar.timeline.every(d=>d.seconds<=4500&&d.gaps.every(g=>g.hours>=g.required)));
+    assert.deepEqual(fit.summary.weeklySets,[130,136,140,148]);
+    const old=weeks(await review(short)),next=weeks(await review(fit.draft));
+    for(const [i,w] of next.entries()){
+        assert.equal(w.sessionFit.reduce((n,d)=>n+d.workingSets,0),fit.summary.weeklySets[i]);
+        const direct=w.lifts.filter(l=>reviewExerciseCredit(l.exerciseId).proposed.biceps===1);
+        assert.deepEqual(['d1','d4'].map(day=>direct.filter(l=>l.dayId===day).reduce((n,l)=>n+l.sets,0)),[6,6]);
+        assert.ok(direct.every(l=>l.sets<=5));
+        for(const [m,x] of Object.entries(old[i].muscles))
+            assert.equal(w.muscles[m]?.direct??0,x.direct,m);
+    }
+    // Protecting the displaced pullover must still force review of the
+    // alternative and a hold if neither roster can be verified.
+    const held=await frequencyOptions({...shortReview,blocked:['lats']},
         {...evidence,rows:[arm]},review,optimizeDraftWeek);
     assert.equal(held.reason,'NO_VERIFIED_FREQUENCY_FIT');
     assert.deepEqual(held.attempts.map(a=>a.split),['ulppl','pplul']);
@@ -712,6 +732,24 @@ test('a capped curl can share its day with a second lift without dropping displa
     assert.deepEqual(result.evidence.weeklyReallocation.map(e=>e.step),[0,0,0]);
     assert.deepEqual(result.proposal.audit.ledgers.map(x=>x.actual),[12000,7000]);
     assert.deepEqual(rows.map(x=>x.sets),[5,2,3,4,3,2]);
+    // The following week inherited the new identity but generated a
+    // different count. Rebuild only when the prior edit accounts for it.
+    const generated=structuredClone(result);
+    generated.proposal.rows[1].sets=3;
+    generated.proposal.audit=auditConstructedWeek(contract,generated.proposal.rows);
+    assert.equal(generated.proposal.audit.status,'pass');
+    delete generated.evidence;
+    const replay=prior=>reallocateWeek(contract,generated,contract.options.map(o=>EXERCISE_MAP.get(o.exerciseId)),policy,prior);
+    const prior=result.evidence.weeklyReallocation;
+    assert.equal(replay(prior),generated);
+    contract.options[6].retained=true;
+    assert.equal(replay(undefined),generated);
+    assert.equal(replay([{...prior[0],exerciseId:'machine-curl'}]),generated);
+    assert.deepEqual(replay(prior).proposal.rows,result.proposal.rows);
+    policy.seconds={B:result.proposal.audit.days[1].seconds-1};
+    assert.equal(replay(prior),generated);
+    delete policy.seconds;
+    contract.options[6].retained=false;
     policy.blocked=['forearms'];
     assert.equal(run().evidence,undefined);
     policy.blocked=[];
@@ -729,4 +767,39 @@ test('a capped curl can share its day with a second lift without dropping displa
     contract.options[1].retained=false;
     contract.days[1].maximumSeconds=result.proposal.audit.days[1].seconds-1;
     assert.equal(run().evidence,undefined);
+});
+
+test('three coordinated replacements must jointly fit grip, setup time and direct floors',()=>{
+    const {run,contract,policy,rows}=exchangeFixture([
+        ['A','neutral_pulldown','lats',2,2],
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['A','machine-curl','biceps',2,2],
+        ['B','machine-curl','biceps',4,4],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['C','neutral_pulldown','lats',2,2],
+        ['A','bent-db-pullover','lats',0,2],
+        ['A','rope-hammer-curl','biceps',0,2],
+        ['A','machine-ext','triceps',2,2],
+        ['B','machine-ext','triceps',4,4],
+        ['A','cable_triceps','triceps',0,2]
+    ],{side_delts:8,lats:4,biceps:8,triceps:6});
+    const original=structuredClone(rows);
+    contract.days[0].maximumSeconds=1140;
+    contract.options[7].setupSeconds=30;
+    contract.options[11].setupSeconds=10;
+    const r=run();
+    assert.deepEqual(r.evidence?.weeklyReallocation.map(x=>x.step),[0,0,0]);
+    assert.deepEqual(r.proposal.audit.ledgers.map(x=>x.actual),[8000,4000,8000,6000]);
+    assert.equal(r.proposal.audit.days[0].seconds,1140);
+    assert.equal(r.proposal.audit.workingSets,26);
+    contract.options[11].setupSeconds++;
+    assert.equal(run().evidence,undefined);
+    contract.options[11].setupSeconds--;
+    policy.blocked=['triceps'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.options[9].balanceProtected=true;
+    assert.equal(run().evidence,undefined);
+    assert.deepEqual(rows,original);
 });

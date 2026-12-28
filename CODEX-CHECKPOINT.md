@@ -2,6 +2,14 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Coordinated replacements and week reconstruction
+
+See §1L. A bounded three-lift search can recover a direct deficit when two supporting changes are both necessary. Recheck substitutions inherited within the block against each week's own audited set counts. Keep prior identity, history, recovery and time protections.
+
+31/31 local credit-host and Arnold rehearsal checks passed. Generated 75-minute ULPPL now keeps its split, moves two pullovers to day four and distributes biceps 6+6 throughout 130/136/140/148-set weeks. All 20 sessions fit (max 4,495 seconds, minimum gap margin 4.82 hours above the test's 18-hour requirement). A disposable shared-host save and reopen reproduced all four credit reports. Blocking lat changes held the trial. Plateau evidence is simulated. Independent native, mounted release and production acceptance remain open.
+
+Base 2fbba43b passed focused contracts and bundle. Gallery, mounted Arnold peak and full mounted cycles failed. Keep separate release branches unchanged.
+
 ## Capped visits and alternative split ranking
 
 See §1L. The frequency review checks all supplied alternatives after a completed block if the original split fails. Rank passing plans by target peak then recovery margin. Preserve weekly set totals, direct coverage and the observed four-week minimum for non-target muscles.

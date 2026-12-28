@@ -2,11 +2,37 @@ import {auditConstructedWeek} from './construct-week.mjs';
 import {movementProfile} from './substitution-purpose.mjs';
 
 // Evaluate linked changes atomically. Only a fully audited roster can be issued.
-export function reallocateWeek(contract,result,catalog,policy){
+export function reallocateWeek(contract,result,catalog,policy,previous){
     if(!policy||result.status!=='constructed_for_review'||contract.pairs?.length)return result;
     const options=new Map(contract.options.map(o=>[o.id,o])),defs=new Map(catalog.map(e=>[e.id,e]));
-    const rows=result.proposal.rows.map(r=>({...r}));
-    if(JSON.stringify(rows.map(r=>[r.optionId,r.sets]).sort())!==JSON.stringify(policy.roster))return result;
+    const original=result;
+    let rows=result.proposal.rows.map(r=>({...r}));
+    const carry=new Map();
+    if(JSON.stringify(rows.map(r=>[r.optionId,r.sets]).sort())!==JSON.stringify(policy.roster)){
+        // Only an exchange issued earlier in this very block may explain
+        // a changed roster. Never import the previous week's set counts.
+        if(!Array.isArray(previous)||!previous.some(m=>m.replacement)||rows.length!==policy.roster.length)return result;
+        const generated=new Map(rows.map(r=>[r.optionId,r.sets]));
+        for(const m of previous)if(m.replacement){
+            const a=options.get(m.from),b=options.get(m.to);
+            if(!a||!b||a.dayId!==b.dayId||b.exerciseId!==m.exerciseId||!b.retained||
+                generated.has(m.from)||!generated.has(m.to)||!Array.isArray(m.addedExposure)||m.addedExposure.length)return result;
+            carry.set(m.from,m.to);
+        }
+        const baseline=[];
+        for(const [id,sets] of policy.roster){
+            const o=options.get(id),to=carry.get(id)??id;
+            if(!o||!generated.has(to))return result;
+            if(generated.get(to)!==sets&&(o.balanceProtected||o.requiredSets||o.extensionSeconds||
+                o.pairedGroup||o.barbell||defs.get(o.exerciseId)?.custom))return result;
+            generated.delete(to);
+            baseline.push({optionId:id,sets});
+        }
+        const audit=auditConstructedWeek(contract,baseline);
+        if(audit.status!=='pass')return result;
+        rows=baseline;
+        result={...result,proposal:{...result.proposal,rows:baseline,audit}};
+    }
     const describe=row=>{
         const o=options.get(row.optionId),ex=defs.get(o?.exerciseId);
         if(!ex||o.requiredSets||o.balanceProtected||o.extensionSeconds||ex.custom)return null;
@@ -20,7 +46,7 @@ export function reallocateWeek(contract,result,catalog,policy){
     const stress=new Map(contract.days.map(d=>[d.id,axes.map(()=>0)]));
     for(const row of rows){
         const o=options.get(row.optionId),f=defs.get(o?.exerciseId)?.fatigue;
-        if(!f||axes.some(k=>!Number.isFinite(f[k])))return result;
+        if(!f||axes.some(k=>!Number.isFinite(f[k])))return original;
         const day=stress.get(o.dayId);
         axes.forEach((k,i)=>day[i]+=row.sets*f[k]);
     }
@@ -40,7 +66,7 @@ export function reallocateWeek(contract,result,catalog,policy){
     const duplicate=e=>entries.some(x=>x!==e&&x.pattern===e.pattern&&x.ex.legacySubregion===e.ex.legacySubregion);
     const sameMuscle=(a,b)=>a.direct.length===b.direct.length&&a.direct.every(k=>b.direct.includes(k));
     const compound=e=>!!(e.ex.flags?.compound||e.o.compound);
-    const replaceable=e=>!e.o.barbell&&!e.o.pairedGroup&&!e.o.retained&&!e.o.balanceOnly&&
+    const replaceable=e=>!e.o.barbell&&!e.o.pairedGroup&&(!e.o.retained||carry.size>0)&&!e.o.balanceOnly&&
         !e.o.fillOnly&&movementProfile(e.ex.id).dose==='reps';
     const dayIds=contract.days.map(d=>d.id);
     const dayOf=e=>e.o.dayId;
@@ -81,6 +107,10 @@ export function reallocateWeek(contract,result,catalog,policy){
         let best=null;
         function consider(pairs,score,replace=false,transfers=[]){
             if(best&&best.score>=score)return;
+            // A carried trial can adjust counts but cannot change a single
+            // retained identity or introduce an unrelated substitution.
+            if(carry.size&&(!replace||pairs.length!==carry.size||
+                pairs.some(([a,b])=>carry.get(a.o.id)!==b.o.id)))return;
             const delta=new Map(),total=axes.map(()=>0);
             const changes=[...pairs.map(([a,b])=>[a,b,replace?a.row.sets:1,replace]),...transfers];
             for(const [a,b,count] of changes){
@@ -280,6 +310,21 @@ export function reallocateWeek(contract,result,catalog,policy){
                 if(--budget<0)break search;
                 if(trade[0]!==helper[0])compose([trade,helper]);
             }
+            // Two helpers may be needed together, e.g. one frees grip
+            // capacity and the other pays for the additional setup time.
+            // Consider the whole transaction before accepting any change.
+            if(!best&&useful.length){
+                let remaining=4096;
+                triples:for(let j=1;j<trades.length;j++)for(let i=0;i<j;i++){
+                    const a=trades[i],b=trades[j];
+                    if(--remaining<0)break triples;
+                    if(a[0]===b[0]||a[1].pattern===b[1].pattern)continue;
+                    for(const target of useful){
+                        if(--remaining<0)break triples;
+                        if(target[0]!==a[0]&&target[0]!==b[0])compose([target,a,b]);
+                    }
+                }
+            }
         }
         if(!best)break;
 
@@ -292,6 +337,11 @@ export function reallocateWeek(contract,result,catalog,policy){
         best.trial.forEach((r,i)=>Object.assign(rows[i],r));
         if(best.replace)break;
     }
-    if(!moves.length)return result;
+    if(!moves.length)return original;
+    if(carry.size){
+        const byId=new Map(rows.map(r=>[r.optionId,r]));
+        rows=original.proposal.rows.map(r=>byId.get(r.optionId));
+        if(rows.some(r=>!r))return original;
+    }
     return {...result,proposal:{...result.proposal,rows,audit},evidence:{...result.evidence,weeklyReallocation:moves}};
 }

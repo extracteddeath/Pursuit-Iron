@@ -2,11 +2,11 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
-## Linked set moves and exercise replacement
+## Whole-week exercise composition
 
-[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). New hypertrophy drafts can trade two sets across up to three days atomically, then try one redundant isolation replacement when no set trade works. Review shows both lift identities. Recovery checks include direct ledger regions and catalog secondary work. Keep pairing, history and protected slots outside the exchange.
+[§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). New hypertrophy drafts can trade two sets across up to three days atomically, then consider one or two coordinated replacements, compound and isolation tradeoffs and extra exposures on eligible existing days. Preview shows both identities, exercise types and added exposure muscles. Recheck adjacent sessions across weeks. Existing-priority minimum requests can retry the reviewed baseline. Recovery checks include direct ledger regions and catalog secondary work. Keep pairing, history and protected slots outside the exchange.
 
-102/102 across nine local Node suites. Controlled cases verify a three-day transfer, rollback at one second over budget, a replacement and refusal without matching evidence. Five-priority ULPPL at 75 minutes still reached 12 direct lat sets after save and reopen. Pull's biceps cap blocked a linked wrist-curl exchange. Biceps stayed at 12 of 14. Adding traps to the four-priority original still returned NO_SAFE_WEEKLY_EXCHANGE. A bounded search miss cannot establish infeasibility. Real Builder end-to-end replacement, UI, independent native and full repository gates remain open.
+105/105 across nine local Node suites. Controlled cases include a two-swap grip constraint, a reverse compound trade, a new exposure with cross-week refusal, a three-day transfer, rollback at one second over budget and refusal without matching evidence. Five-priority ULPPL at 75 minutes still reached 12 direct lat sets after save and reopen. Pull's biceps cap blocked a linked wrist-curl exchange. Biceps stayed at 12 of 14. Adding traps to the four-priority original still returned NO_SAFE_WEEKLY_EXCHANGE. A bounded search miss cannot establish infeasibility. Real Builder end-to-end replacement, UI, independent native and full repository gates remain open.
 
 ## Adaptive weekly evidence and nine-exercise sessions
 

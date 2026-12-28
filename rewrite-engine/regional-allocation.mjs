@@ -56,11 +56,14 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
     }
  }
  const attempts=[];
- let retry=null;
+ // An explicit minimum may itself prevent construction. For an existing
+ // priority, the original reviewed week is still a valid search seed.
+ let retry=!trial.minutes&&!trial.rotate&&!Object.keys(focus).length&&
+    Object.keys(minimum).length&&add.every(m=>draft.state.mus?.[m]===1)?{draft,before:a}:null;
  const added=add.some(m=>draft.state.mus?.[m]!==1);
- for(const mode of (added?['all','priority','surplus','weekly']:['preference','all'])){
+ for(const mode of (added?['all','priority','surplus','weekly']:['preference','all','weekly'])){
     if(mode==='weekly'&&!retry)break;
-    const protectAll=mode==='all'||!added;
+    const protectAll=mode==='all'||(!added&&mode!=='weekly');
     const floors=a.weeks.map(w=>{
         const f={...minimum};
         for(const [m,v] of Object.entries(w.muscles)){
@@ -175,6 +178,7 @@ function weeklyDraft(draft,before,reserve,blocked){
 function safeChanges(before,after,blocked,priorities,plan){
     if(after.weeks.length!==before.weeks.length)return null;
     const edits=[];
+    const ordered=plan.weeks.flatMap(w=>w.sessions);
     for(const [i,w] of before.weeks.entries()){
         const v=after.weeks[i];
         if(v.unknown.length||v.lifts.length!==w.lifts.length||v.sessionFit.some(d=>d.withinTime!==true))return null;
@@ -185,9 +189,18 @@ function safeChanges(before,after,blocked,priorities,plan){
                 const swap=plan.weeks[i].evidence?.weeklyReallocation?.find(x=>x.replacement&&x.from===e.slotId);
                 const added=swap&&v.lifts.find(x=>x.slotId===swap.to&&x.exerciseId===swap.exerciseId&&x.dayId===e.dayId);
                 if(!added||w.lifts.some(x=>x.slotId===swap.to))return null;
+                const session=plan.weeks[i].sessions.find(d=>d.dayId===added.dayId);
+                const index=ordered.indexOf(session);
+                if(index<0)return null;
+                for(const muscle of swap.addedExposure){
+                    for(const neighbor of [ordered[index-1],ordered[index+1]]){
+                        if(neighbor?.exercises.some(x=>(reviewExerciseCredit(x.exerciseId)?.proposed[muscle]??0)>=.5))return null;
+                    }
+                }
                 net+=added.sets-e.sets;
                 edits.push({week:w.weekNumber,dayId:e.dayId,exerciseId:e.exerciseId,
-                    replacementExerciseId:added.exerciseId,from:e.sets,to:added.sets});
+                    replacementExerciseId:added.exerciseId,from:e.sets,to:added.sets,step:swap.step,
+                    fromCompound:swap.fromCompound,toCompound:swap.toCompound,addedExposure:swap.addedExposure});
                 continue;
             }
             if(e.sets!==next.sets){

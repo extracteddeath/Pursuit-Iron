@@ -377,6 +377,105 @@ test('review discloses a verified swap and holds unexplained roster changes',asy
     const proposal=await optimizeDraftWeek({draft:{}},review);
     assert.equal(proposal.status,'weekly_optimization_proposal');
     assert.equal(proposal.edits[0].replacementExerciseId,'bent-db-pullover');
+    const draft={state:{mus:{lats:1},len:60}};
+    const recovered=await prioritize({draft,minimum:{lats:4}},d=>
+        d===draft||d.adv?.allocation?.weekly?review(d):{status:'operation_unresolved'});
+    assert.equal(recovered.redistributed,true);
+    assert.equal(recovered.edits[0].replacementExerciseId,'bent-db-pullover');
     delete result.evidence;
     assert.equal((await optimizeDraftWeek({draft:{}},review)).reason,'NO_SAFE_WEEKLY_EXCHANGE');
+});
+
+test('two replacements can release grip capacity while retaining the compound and all direct floors',()=>{
+    const {run,contract,policy,rows}=exchangeFixture([
+        ['A','neutral_pulldown','lats',2,2],
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['A','machine-curl','biceps',2,2],
+        ['B','machine-curl','biceps',4,4],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['C','neutral_pulldown','lats',2,2],
+        ['A','bent-db-pullover','lats',0,2],
+        ['A','rope-hammer-curl','biceps',0,2]
+    ],{side_delts:8,lats:4,biceps:8});
+    const r=run();
+    assert.deepEqual(r.proposal.rows.slice(0,2).map(x=>x.optionId),['s7','s8']);
+    assert.equal(r.proposal.audit.workingSets,20);
+    const changes=r.evidence.weeklyReallocation;
+    assert.deepEqual(changes.map(x=>x.step),[0,0]);
+    assert.ok(changes.some(x=>x.fromCompound&&!x.toCompound));
+    assert.equal(rows[0].optionId,'s0');
+    policy.blocked=['chest'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.options[0].requiredSets=2;
+    assert.equal(run().evidence,undefined);
+    contract.options[0].requiredSets=0;
+    contract.days[0].maximumSeconds=r.proposal.audit.days[0].seconds;
+    contract.options[7].setupSeconds++;
+    assert.equal(run().evidence,undefined);
+});
+
+test('a new direct exposure requires a gap on both sides and room in the recovery ledger',async()=>{
+    const {run,contract,policy,rows}=exchangeFixture([
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['C','neutral_pulldown','lats',2,2],
+        ['D','reverse-wrist-curl','forearms',2,2],
+        ['A','bent-db-pullover','lats',0,2]
+    ],{side_delts:8,lats:4,forearms:2});
+    const move=run().evidence.weeklyReallocation[0];
+    assert.deepEqual(move.addedExposure,['lats']);
+    const r=run();
+    let previous='reverse-wrist-curl';
+    const review=draft=>{
+        const changed=draft.adv?.allocation?.weekly;
+        const selected=changed?r.proposal.rows:rows;
+        const sessions=contract.days.map(({id})=>({dayId:id,exercises:selected.flatMap(row=>{
+            const o=contract.options.find(x=>x.id===row.optionId);
+            return o.dayId===id?[{slotId:o.id,exerciseId:o.exerciseId,sets:row.sets}]:[];
+        })}));
+        const week={phase:'hypertrophy_accumulation',weekInBlock:2,sessions,
+            audit:auditConstructedWeek(contract,selected),evidence:changed?r.evidence:{}};
+        const first={phase:week.phase,weekInBlock:1,sessions:[{dayId:'D',exercises:[
+            {slotId:'previous',exerciseId:previous,sets:2}]}],
+            audit:{days:[{dayId:'D',seconds:300}],ledgers:[{id:'direct.lats',min:0}]}};
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{weeks:[first,week],preferences:{minutes:60}}}};
+    };
+    const preview=await optimizeDraftWeek({draft:{}},review);
+    assert.deepEqual(preview.edits[0].addedExposure,['lats']);
+    previous='neutral_pulldown';
+    assert.equal((await optimizeDraftWeek({draft:{}},review)).reason,'NO_SAFE_WEEKLY_EXCHANGE');
+    const [a,b,c,d]=contract.days;
+    contract.days=[a,c,b,d];
+    assert.equal(run().evidence,undefined);
+    contract.days=[a,b,d,c];
+    assert.equal(run().evidence,undefined);
+    contract.days=[a,b,c,d];
+    policy.blocked=['lats'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.targets.push({id:'window.recovery',min:0,max:3000,preferred:0,weight:1});
+    for(const i of [3,5])contract.options[i].credits['window.recovery']=1000;
+    assert.equal(run().evidence,undefined);
+});
+
+test('a compound can replace an isolation only with spare joint capacity and available secondary muscles',()=>{
+    const {run,contract,policy}=exchangeFixture([
+        ['A','machine-lat-raise','side_delts',2,2],
+        ['A','cable-y-raise','side_delts',4,4],
+        ['A','bent-db-pullover','lats',2,2],
+        ['B','machine-lat-raise','side_delts',4,4],
+        ['B','machine-curl','biceps',4,4],
+        ['A','neutral_pulldown','lats',0,2]
+    ],{side_delts:8,lats:4,biceps:4});
+    const swap=run().evidence.weeklyReallocation[0];
+    assert.equal(swap.fromCompound,false);
+    assert.equal(swap.toCompound,true);
+    policy.blocked=['biceps'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    contract.options[5].balanceOnly=true;
+    assert.equal(run().evidence,undefined);
 });

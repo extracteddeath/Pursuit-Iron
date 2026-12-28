@@ -39,8 +39,37 @@ export function reallocateWeek(contract,result,catalog,policy){
         !Object.keys(e.ex.muscles).some(m=>blocked.has('direct.'+m));
     const duplicate=e=>entries.some(x=>x!==e&&x.pattern===e.pattern&&x.ex.legacySubregion===e.ex.legacySubregion);
     const sameMuscle=(a,b)=>a.direct.length===b.direct.length&&a.direct.every(k=>b.direct.includes(k));
-    const isolation=e=>!e.ex.flags?.compound&&!e.o.compound&&!e.o.barbell&&!e.o.pairedGroup&&
-        !e.o.retained&&!e.o.balanceOnly&&!e.o.fillOnly&&(e.direct.length===1||e.direct.length===2&&e.direct.includes('direct.back'))&&movementProfile(e.ex.id).dose==='reps';
+    const compound=e=>!!(e.ex.flags?.compound||e.o.compound);
+    const replaceable=e=>!e.o.barbell&&!e.o.pairedGroup&&!e.o.retained&&!e.o.balanceOnly&&
+        !e.o.fillOnly&&movementProfile(e.ex.id).dose==='reps';
+    const dayIds=contract.days.map(d=>d.id);
+    const dayOf=e=>e.o.dayId;
+    const directOn=(day,k)=>rows.some(r=>{
+        const o=options.get(r.optionId);
+        return o.dayId===day&&o.credits[k]===1000;
+    });
+    const addedExposure=e=>e.direct.filter(k=>!directOn(dayOf(e),k));
+    // The contract provides ordered sessions, not elapsed hours. Require an
+    // intervening session on both sides, including the wrap to the next week.
+    function spaced(pairs){
+        for(const [,to] of pairs){
+            const day=dayOf(to),i=dayIds.indexOf(day);
+            for(const k of addedExposure(to)){
+                if(!dayIds.some(d=>directOn(d,k))||dayIds.length<4)return false;
+                for(const offset of [-1,1]){
+                    const near=dayIds[(i+offset+dayIds.length)%dayIds.length];
+                    const involves=e=>dayOf(e)===near&&(e.direct.includes(k)||
+                        (e.ex.muscles[k.slice(7)]?.credit??0)>=.5);
+                    if(directOn(near,k)||pairs.some(([,x])=>involves(x))||
+                        rows.some(r=>{
+                            const o=options.get(r.optionId);
+                            return o.dayId===near&&(defs.get(o.exerciseId).muscles[k.slice(7)]?.credit??0)>=.5;
+                        }))return false;
+                }
+            }
+        }
+        return true;
+    }
     let audit=result.proposal.audit;
     for(let step=0;step<6;step++){
         const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual/1000]));
@@ -101,30 +130,68 @@ export function reallocateWeek(contract,result,catalog,policy){
                 }
             }
         }
-        // Last resort. A repeated isolation can fund an unfilled target on
-        // an existing exposure day. Never transfer its load or history.
-        if(!best){
+        // Score complete rosters. A neutral swap can release setup time or
+        // joint capacity for a second swap that cannot pass by itself.
+        if(!best&&goals.some(t=>actual.get(t.key)<t.desired)){
             const alternatives=contract.options.filter(o=>!rows.some(r=>options.get(r.optionId).exerciseId===o.exerciseId))
-                .map(o=>describe({optionId:o.id,sets:0})).filter(e=>e&&isolation(e)&&canTake(e)&&gain(e)>0);
+                .map(o=>describe({optionId:o.id,sets:0})).filter(e=>e&&replaceable(e)&&canTake(e)&&
+                    !entries.some(x=>x.pattern===e.pattern));
+            const trades=[];
             for(const from of entries){
-                const n=from.row.sets;
-                if(!isolation(from)||!duplicate(from)||!spare(from,n)||from.direct.some(k=>locked.has(k.slice(7))||blocked.has(k))||
-                    !entries.some(e=>e!==from&&e.o.dayId===from.o.dayId&&sameMuscle(e,from)))continue;
+                if(!replaceable(from)||!duplicate(from)||
+                    from.direct.some(k=>locked.has(k.slice(7))||blocked.has(k)))continue;
                 for(const to of alternatives){
-                    if(to.o.dayId!==from.o.dayId||n<to.o.minimumVisitSets||n>to.o.maximumSets||
-                        !goals.some(t=>to.direct.includes(t.key)&&t.desired-actual.get(t.key)>=n)||
-                        !entries.some(e=>e.o.dayId===to.o.dayId&&sameMuscle(e,to))||
-                        entries.some(e=>e.pattern===to.pattern||e.ex.id===to.ex.id))continue;
-                    consider([[from,to]],gain(to)*n*100,true);
+                    if(dayOf(to)!==dayOf(from)||from.row.sets<to.o.minimumVisitSets||
+                        from.row.sets>to.o.maximumSets)continue;
+                    trades.push([from,to]);
                 }
+            }
+            function compose(pairs){
+                const removed=new Set(pairs.map(([a])=>a));
+                const added=pairs.map(([,b])=>b);
+                if(removed.size!==pairs.length||new Set(added.map(e=>e.pattern)).size!==pairs.length)return;
+                const change=new Map();
+                for(const [a,b] of pairs){
+                    if(!entries.some(e=>!removed.has(e)&&e.pattern===a.pattern))return;
+                    for(const k of a.direct){
+                        if(![...entries,...added].some(e=>!removed.has(e)&&dayOf(e)===dayOf(a)&&e.direct.includes(k)))return;
+                        change.set(k,(change.get(k)??0)-a.row.sets);
+                    }
+                    for(const k of b.direct)change.set(k,(change.get(k)??0)+a.row.sets);
+                }
+                let benefit=0;
+                for(const [k,n] of change){
+                    const g=goals.find(t=>t.key===k);
+                    if(!g||actual.get(k)+n<g.keep)return;
+                    if(n>0){
+                        if(n>g.desired-actual.get(k))return;
+                        benefit+=n*g.weight;
+                    }
+                }
+                if(!benefit||!spaced(pairs))return;
+                const penalty=pairs.reduce((sum,[a,b])=>sum+10+Number(compound(a)!==compound(b))+
+                    2*addedExposure(b).length,0);
+                consider(pairs,benefit*100-penalty,true);
+            }
+            const useful=trades.filter(([a,b])=>b.direct.some(k=>!a.direct.includes(k)&&
+                goals.some(t=>t.key===k&&actual.get(k)<t.desired)));
+            for(const trade of useful)compose([trade]);
+            // Round-robin across deficit-closing choices before expanding
+            // deeper into supporting substitutions.
+            let budget=2048;
+            search:for(const helper of trades)for(const trade of useful){
+                if(--budget<0)break search;
+                if(trade[0]!==helper[0])compose([trade,helper]);
             }
         }
         if(!best)break;
-        best.trial.forEach((r,i)=>Object.assign(rows[i],r));
+
         for(const [id,d] of best.delta)d.forEach((n,i)=>stress.get(id)[i]+=n);
         audit=best.check;
         for(const [a,b] of best.pairs)moves.push({from:a.o.id,to:b.o.id,step,
-            ...(best.replace?{replacement:true,exerciseId:b.ex.id}:{})});
+            ...(best.replace?{replacement:true,exerciseId:b.ex.id,
+                fromCompound:compound(a),toCompound:compound(b),addedExposure:addedExposure(b).map(k=>k.slice(7))}:{})});
+        best.trial.forEach((r,i)=>Object.assign(rows[i],r));
         if(best.replace)break;
     }
     if(!moves.length)return result;

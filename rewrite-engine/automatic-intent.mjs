@@ -718,6 +718,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // Keep reviewed candidates available even if catalog ranking would prune them.
             const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
             const retained=rows.filter(keep),kept=[...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length))];
+            for(const r of rows)if(!kept.includes(r)&&input[extraCredit]?.some(m=>{
+                const ex=byId.get(r.exerciseId);
+                return ex&&!ex.flags.compound&&ex.muscles[m]?.credit===.25;
+            }))kept.push(r);
             optional.push(...kept);for(const r of kept)shortlisted.add(r);
             // The session-range fill also sees the best of each paired line
             // the shortlist left out; nothing earlier may choose them.
@@ -1795,6 +1799,189 @@ export function reviewTrapAllocation(reference,candidate,emphasis){
     }
     return gain>0?{accepted:true,gain}:reject('NO_GAIN');
 }
+// Search existing isolation slots only. A minor credit can complement direct
+// training, never replace it or authorize a new primary exposure.
+function exchangePriorityWork(policy,base,defs,focus){
+    const weeks=base.proposal.weeks,block=policy.blocks[0];
+    const axes=['systemic','axial','lowerBack','shoulder','elbow','knee','grip'];
+    const visits=block.weeks.map(w=>new Map(w.visits.map(v=>[v.id,v])));
+    const loads=ws=>ws.flatMap(w=>w.sessions.map(s=>axes.map(k=>s.exercises.reduce((n,e)=>
+        n+e.sets*(defs.get(e.exerciseId)?.fatigue?.[k]??NaN),0))));
+    const reference=loads(weeks);
+    if(reference.some(a=>a.some(n=>!Number.isFinite(n))))return base;
+    const direct=ex=>Object.keys(ex.muscles).filter(k=>ex.muscles[k].credit===1).sort().join(',');
+    const mutable=v=>v&&v.role==='hypertrophy_isolation'&&!v.requiredSets&&!v.balanceProtected&&
+        !v.reviewedRestSeconds&&!v.exposure&&!v.percentage&&!v.pairedGroup&&!v.amplifier&&
+        v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom;
+    const slots=[];
+    for(const r of weeks[0].rows){
+        const old=visits[0].get(r.optionId);
+        if(!mutable(old)||!visits.every(m=>mutable(m.get(old.id))))continue;
+        const ex=defs.get(old.exerciseId);
+        if(!['elbow_extension','elbow_flexion'].includes(ex?.movementFamily))continue;
+        const counts=weeks.map(w=>w.rows.find(a=>a.optionId===old.id)?.sets);
+        if(!counts.every(Number.isInteger))continue;
+        const choices=[old];
+        for(const v of visits[0].values()){
+            if(v.id===old.id||v.dayId!==old.dayId||!mutable(v)||v.exclusiveGroup!==old.exclusiveGroup||
+                v.restSeconds!==old.restSeconds||v.loadingMode!==old.loadingMode)continue;
+            const alt=defs.get(v.exerciseId);
+            if(!alt?.fatigue||!ex.fatigue||alt.flags.barbell||alt.flags.compound||alt.movementFamily!==ex.movementFamily||
+                direct(alt)!==direct(ex)||Object.entries(ex.muscles).some(([m,c])=>(alt.muscles[m]?.credit??0)<c.credit)||
+                Object.entries(alt.muscles).some(([m,c])=>c.credit>=.5&&!ex.muscles[m]))continue;
+            const helps=focus.some(m=>(alt.muscles[m]?.credit??0)>(ex.muscles[m]?.credit??0));
+            if(!helps&&!axes.some(k=>alt.fatigue[k]<ex.fatigue[k]))continue;
+            if(visits.every(m=>mutable(m.get(v.id)))&&!choices.some(c=>{
+                const e=defs.get(c.exerciseId);
+                return JSON.stringify(e.muscles)===JSON.stringify(alt.muscles)&&
+                    axes.every(k=>e.fatigue[k]===alt.fatigue[k])&&c.activeSeconds===v.activeSeconds;
+            }))choices.push(v);
+        }
+        slots.push({old,counts,choices,primary:direct(ex)});
+    }
+    const useful=slots.some(s=>s.choices.some(v=>focus.some(m=>
+        (defs.get(v.exerciseId).muscles[m]?.credit??0)>(defs.get(s.old.exerciseId).muscles[m]?.credit??0))));
+    if(!useful||slots.length>9)return base;
+    // Transfer sets into a complementary movement only where later weeks
+    // already have room for that dose. Keep each week's total work fixed.
+    const trials=[];
+    function enumerate(chosen){
+        if(trials.length>=256)return;
+        if(chosen.length<slots.length){
+            for(const v of slots[chosen.length].choices)enumerate([...chosen,v]);
+            return;
+        }
+        const changes=chosen.filter((v,i)=>v!==slots[i].old).length;
+        if(!changes)return;
+        const credit=(v,m)=>defs.get(v.exerciseId).muscles[m]?.credit??0;
+        const evaluate=counts=>{
+            let gain=0;
+            for(const [i,w] of weeks.entries())for(const m of focus){
+                const t=w.audit.ledgers.find(t=>t.id==='fractional.'+m);
+                if(!t||t.actual>=t.preferred)continue;
+                const delta=chosen.reduce((n,v,j)=>n+credit(v,m)*counts[j][i]-credit(slots[j].old,m)*slots[j].counts[i],0);
+                gain+=Math.min(delta,(t.preferred-t.actual)/1000);
+            }
+            if(gain>0)trials.push({chosen,counts,gain,changes});
+        };
+        const original=slots.map(s=>s.counts);
+        evaluate(original);
+        const counts=original.map(a=>a.slice());
+        for(const [j,v] of chosen.entries())for(const [k,from] of chosen.entries()){
+            if(v.dayId===from.dayId||slots[j].primary!==slots[k].primary||!focus.some(m=>credit(v,m)>credit(from,m)))continue;
+            let moved=false;
+            for(let i=weeks.length-2;i>=0;i--){
+                const n=Math.min(counts[j][i+1]-counts[j][i],counts[k][i]-from.minimumVisitSets,2);
+                if(n>0){counts[j][i]+=n;counts[k][i]-=n;moved=true;}
+            }
+            if(moved)evaluate(counts.map(a=>a.slice()));
+        }
+    }
+    enumerate([]);
+    trials.sort((a,b)=>b.gain-a.gain||a.changes-b.changes);
+    const index=new Map(slots.map((s,j)=>[s.old.id,j]));
+    for(const {chosen,counts} of trials.slice(0,96)){
+        const rows=weeks.map((w,i)=>w.rows.map(r=>{
+            const j=index.get(r.optionId);
+            return j===undefined?r:{optionId:chosen[j].id,sets:counts[j][i]};
+        }));
+        const built=reconstructPriorityBlock(policy,rows);
+        if(built.status!=='cycle_constructed_for_review')continue;
+        const next=built.proposal.weeks;
+        if(!next.every((w,i)=>{
+            const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            return weeks[i].audit.ledgers.every(t=>ledger.get(t.id)?.actual>=t.actual&&ledger.get(t.id).preferred===t.preferred)&&
+                (!i||next[i-1].audit.ledgers.every(t=>ledger.get(t.id)?.actual>=t.actual));
+        }))continue;
+        const after=loads(next);
+        // Compare peak session, peak consecutive pair (including the weekly
+        // wrap) and total for every catalog fatigue axis.
+        const safe=weeks.every((w,i)=>axes.every((_,k)=>[1,2,3].every(size=>{
+            const peak=a=>Math.max(...[0,1,2].map(d=>{
+                let n=0;
+                for(let j=0;j<size;j++)n+=a[(3*i+(size===3?0:d)+j)%a.length][k];
+                return n;
+            }));
+            return peak(after)<=peak(reference);
+        })));
+        if(!safe)continue;
+        for(const [i,w] of next.entries())w.evidence.priorityExchanges=slots.flatMap(({old,counts:before},j)=>
+            old.id===chosen[j].id&&before[i]===counts[j][i]?[]:[{from:old.id,to:chosen[j].id,before:before[i],after:counts[j][i]}]);
+        return {...base,proposal:built.proposal};
+    }
+    return base;
+}
+// Timed review only. The host must recheck all proposed dates against the
+// recovery clock before returning this candidate or accepting its draft.
+function timedPullTransfer(policy,base,defs){
+    const weeks=base.proposal.weeks,block=policy.blocks[0];
+    const [push,pull,legs]=block.weeks[0].days.map(d=>d.id);
+    const options=block.weeks[0].visits.filter(v=>!v.requiredSets&&!v.balanceProtected&&!v.reviewedRestSeconds&&
+        !v.amplifier&&!v.exposure&&!v.percentage&&v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom);
+    const present=new Set(weeks[0].rows.map(r=>r.optionId));
+    if(!weeks.every(w=>w.rows.length===present.size&&w.rows.every(r=>present.has(r.optionId))))return base;
+    const old=options.filter(v=>present.has(v.id));
+    const credit=(v,m)=>defs.get(v.exerciseId).muscles[m]?.credit??0;
+    const family=v=>defs.get(v.exerciseId).movementFamily;
+    const fatigue=v=>defs.get(v.exerciseId).fatigue;
+    const find=(day,line)=>old.find(v=>v.dayId===day&&v.exclusiveGroup===line);
+    const curl=find(pull,'elbow_flexion'),hip=find(legs,'hip_extension');
+    const legCurl=find(legs,'knee_flexion'),pullCurl=find(pull,'knee_flexion');
+    const row=old.find(v=>v.dayId===pull&&family(v)==='horizontal_pull'&&credit(v,'biceps')===.25);
+    if(!curl||!hip||!row||!legCurl||!pullCurl||old.some(v=>v.dayId===legs&&credit(v,'biceps')>=.5))return base;
+    const alternatives=(from,day=from.dayId)=>options.filter(v=>v.dayId===day&&!present.has(v.id)&&
+        v.exclusiveGroup===from.exclusiveGroup&&family(v)===family(from)&&!defs.get(v.exerciseId).flags.barbell&&
+        Object.keys(defs.get(from.exerciseId).muscles).every(m=>credit(v,m)>=credit(from,m)));
+    const fast=alternatives(hip).filter(v=>v.restSeconds<hip.restSeconds&&v.setupSeconds<=hip.setupSeconds);
+    const rows=alternatives(row).filter(v=>credit(v,'biceps')===.5);
+    const curls=alternatives(curl,legs).filter(v=>fatigue(v)?.elbow===1&&fatigue(v)?.systemic===1&&v.exerciseId!==curl.exerciseId);
+    // Offset the additional elbow work and the shoulder load of overhead
+    // extensions with lower-cost alternatives from the same movement lines.
+    const relief=new Map();
+    for(const v of old){
+        if((v.dayId===push&&v.exclusiveGroup==='elbow_extension_overhead')||
+            (v.dayId===pull&&credit(v,'rear_delts')===1)){
+            const cheaper=alternatives(v).find(o=>fatigue(o)?.systemic<fatigue(v)?.systemic);
+            if(cheaper)relief.set(v.id,cheaper.id);
+        }
+    }
+    const desired=Math.max(...weeks.map(w=>{
+        const t=w.audit.ledgers.find(t=>t.id==='fractional.biceps');
+        return t?Math.ceil((t.preferred-t.actual)/1000):0;
+    }));
+    for(const lift of fast)for(const better of rows)for(const extra of curls){
+        for(let n=Math.min(desired,extra.maximumSets);n>=extra.minimumVisitSets;n--)for(const shift of [0,1,2]){
+            const moves=new Map([...relief,[hip.id,lift.id],[row.id,better.id]]);
+            const trial=weeks.map(w=>{
+                const count=w.rows.find(r=>r.optionId===row.id)?.sets;
+                const released=Math.floor(count*(credit(better,'biceps')-credit(row,'biceps')));
+                return [...w.rows.map(r=>({optionId:moves.get(r.optionId)??r.optionId,
+                    sets:r.sets+(r.optionId===curl.id?-released:r.optionId===legCurl.id?-shift:r.optionId===pullCurl.id?shift:0)})),
+                    {optionId:extra.id,sets:n}];
+            });
+            const built=reconstructPriorityBlock(policy,trial);
+            if(built.status!=='cycle_constructed_for_review')continue;
+            if(!built.proposal.weeks.every((w,i)=>{
+                const actual=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+                return weeks[i].audit.ledgers.every(t=>actual.get(t.id)?.actual>=t.actual&&actual.get(t.id).preferred===t.preferred)&&
+                    actual.get('direct.biceps').actual>weeks[i].audit.ledgers.find(t=>t.id==='direct.biceps').actual;
+            }))continue;
+            for(const [i,w] of built.proposal.weeks.entries()){
+                const previous=weeks[i].evidence.priorityExchanges??[];
+                w.evidence.priorityExchanges=weeks[i].rows.flatMap((r,j)=>{
+                    const prior=previous.find(p=>p.to===r.optionId);
+                    const from=prior?.from??r.optionId,before=prior?.before??r.sets;
+                    const {optionId:to,sets:after}=trial[i][j];
+                    return from===to&&before===after?[]:[{from,to,before,after}];
+                });
+                w.evidence.timedTransfer={from:pull,to:legs,optionId:extra.id,sets:n,hamstringSetsMoved:shift};
+            }
+            return {...base,proposal:built.proposal};
+        }
+    }
+    return base;
+}
+const extraCredit=Symbol('complementary isolation');
 const extraFocus=Symbol('supplemental isolation');
 function priorityBlock(input,base,options){
     const phase=input?.phases?.[0];
@@ -1806,7 +1993,7 @@ function priorityBlock(input,base,options){
     const weeks=base.proposal.weeks;
     const defs=new Map(input.catalog.map(e=>[e.id,e]));
     const lifts=weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>({day:s.dayId,id:e.exerciseId}))));
-    const goals=[];
+    const goals=[],focus=[];
     for(const [muscle,priority] of Object.entries(input.athlete.musclePriorities??{})){
         if(!['high','primary','specialization'].includes(priority))continue;
         const gaps=weeks.map(w=>{
@@ -1814,6 +2001,7 @@ function priorityBlock(input,base,options){
             return t?Math.round((t.preferred-t.actual)/100)/10:0;
         });
         if(Math.max(...gaps)<1)continue;
+        focus.push(muscle);
         const home=new Set(lifts.filter(l=>(defs.get(l.id)?.muscles[muscle]?.credit??0)>=.5).map(l=>l.day));
         if(!home.size)continue;
         for(const [i,d] of input.days.entries()){
@@ -1832,8 +2020,12 @@ function priorityBlock(input,base,options){
             goals.push({muscle,day:d.id,gaps,alreadyDirect});
         }
     }
-    if(!goals.length)return base;
-    const compiled=compileAutomaticIntent({...input,[extraFocus]:goals},{
+    const exchange=input.days.length===3&&['ppl','custom'].includes(input.split)&&focus.length&&
+        !phase.anchors?.length&&!phase.automaticTechniques&&!phase.directSessionCaps;
+    if(!goals.length&&!exchange)return base;
+    const timed=exchange&&input.split==='ppl'&&input.timedPriority===true&&focus.includes('biceps');
+    const extras=timed?[...goals,{day:input.days[2].id,muscle:'biceps'}]:goals;
+    const compiled=compileAutomaticIntent({...input,[extraFocus]:extras,[extraCredit]:exchange?focus:[]},{
         compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
         compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
         focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
@@ -1885,7 +2077,8 @@ function priorityBlock(input,base,options){
             priorityExposure:{optionId:v.id,doses}},
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     }
-    return base;
+    const exchanged=exchange?exchangePriorityWork(policy.contract,base,defs,focus):base;
+    return timed?timedPullTransfer(policy.contract,exchanged,defs):exchanged;
 }
 export function planAutomaticCycle(input,options={}){
     if(input?.trapEmphasis===undefined)return priorityBlock(input,planWithSessionFallbacks(input,options),options);

@@ -976,7 +976,9 @@ test('tight three-day blocks preserve the original work and report any remaining
             allowBodyweight:false,allowSupersets:false}});
         const {result}=JSON.parse(await host.call('auditPlanFromChoices',JSON.stringify(q.choices)));
         assert.equal(result.weeks.length,4);
-        assert.ok(result.violations.every(v=>v.rule==='WEEK_FOCUS_BELOW_TARGET'));
+        assert.deepEqual(result.violations.map(v=>[v.rule,v.muscle,v.week]),split==='custom'?[]:
+            [1,2].map(i=>['WEEK_FOCUS_BELOW_TARGET','biceps',i]));
+        assert.equal(result.weeks[0].muscles.chest.sets,split==='custom'?13:12.5);
         for(const [i,w] of result.weeks.entries()){
             assert.ok(w.total>=totals[i]&&w.days.every(d=>d.minutes<=90));
             assert.ok(w.muscles.chest.direct>=10&&w.muscles.biceps.direct>=6);
@@ -986,4 +988,51 @@ test('tight three-day blocks preserve the original work and report any remaining
             }
         }
     }
+});
+
+test('dated PPL coordinates row, hip extension, curls and time, and rechecks recovery before saving',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'timed-'+(++id),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:28},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:90}))};
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft,availability});
+    assert.equal(saved,undefined);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.draft.recoverySchedule.priorityTrial,true);
+    assert.equal(r.calendar.timeline.length,12);
+    assert.ok(r.calendar.timeline.every(d=>d.seconds<=5400&&d.gaps.every(g=>g.hours>=g.required)));
+    const gaps=r.calendar.timeline.flatMap(d=>d.gaps.filter(g=>g.muscle==='biceps'));
+    assert.ok(gaps.length===7&&gaps.every(g=>g.hours>=48));
+    const original=(await call('auditPlanFromDraft',draft)).result;
+    const proposed=(await call('auditPlanFromDraft',r.draft)).result;
+    assert.deepEqual(proposed.violations,[]);
+    for(const [i,w] of proposed.weeks.entries()){
+        assert.equal(w.muscles.biceps.direct,8);
+        assert.equal(w.muscles.biceps.directDays,2);
+        assert.equal(w.muscles.biceps.sets,13);
+        for(const [m,v] of Object.entries(original.weeks[i].muscles)){
+            assert.ok(w.muscles[m].direct>=v.direct&&w.muscles[m].sets>=v.sets,m);
+        }
+    }
+    const cramped=structuredClone(r.draft);
+    cramped.recoverySchedule.offsets={d1:0,d2:2,d3:3};
+    const held=await call('createPlanFromDraft',cramped);
+    assert.equal(held.saved,undefined);
+    assert.equal(held.result.reason,'RECOVERY_HOURS_SHORT');
+    const blocked=await call('reviewProgramOptions',{draft,availability,blocked:['biceps']});
+    assert.equal(blocked.result.draft.recoverySchedule.priorityTrial,undefined);
+    const narrow=structuredClone(availability);
+    narrow.windows=narrow.windows.filter((_,i)=>[0,2,3].includes(i%7));
+    const fallback=(await call('reviewProgramOptions',{draft,availability:narrow})).result;
+    assert.equal(fallback.draft.recoverySchedule.priorityTrial,undefined);
+    assert.ok(fallback.attempts.some(a=>a.reason==='RECOVERY_HOURS_SHORT'));
+    const accepted=await call('createPlanFromDraft',r.draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:accepted.saved});
+    assert.equal((await call('schedule')).result.fixed,true);
+    assert.equal((await call('planCreditReview')).result.weeks[0].muscles.biceps.direct,8);
 });

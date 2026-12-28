@@ -1,4 +1,4 @@
-import {programOptions} from './program-options.mjs';
+import {programOptions,priorityInspection} from './program-options.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
 import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
 import {adaptiveWeek} from './observed-volume.mjs';
@@ -683,11 +683,19 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const share=r.proposal.transition?.coverageSharePermille;
         return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
-    const reviewDraft=async draft=>{
+    const reviewDraft=async (draft,{searchPriorityDates=false}={})=>{
         if(draft?.recoverySchedule&&(!draft.recoverySchedule.input||!draft.recoverySchedule.offsets))return {status:"calendar_review_held",reason:"INVALID_RECOVERY_CALENDAR"};
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;
         const q=checked.choices,n=checked.normalized,s=await session.read();
+        const timed=draft.recoverySchedule?.priorityTrial===true;
+        let baseline;
+        if(timed){
+            baseline=await reviewDraft({...draft,recoverySchedule:undefined});
+            if(baseline.status!=='operation_review'||baseline.screen.workspaceRevision!==s.workspaceRevision)
+                return {status:'calendar_review_held',reason:'PRIORITY_BASELINE_REQUIRED'};
+            n.input.timedPriority=true;
+        }
         const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
@@ -697,7 +705,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const {input,offsets,revision}=draft.recoverySchedule;
             const workspace=await store.read();
             if(workspace.revision!==revision||revision!==s.workspaceRevision)return {status:'calendar_review_held',reason:'WORKSPACE_CHANGED'};
-            const fit=fitCalendar(r.proposal.plan,input,recoveryClock(workspace,now()),offsets);
+            if(timed&&(!(input.byMuscle?.biceps>=48)||!r.proposal.plan.weeks.every(w=>w.evidence?.timedTransfer)))
+                return {status:'calendar_review_held',reason:'PRIORITY_TRANSFER_UNAVAILABLE'};
+            const inspect=timed?priorityInspection(baseline.proposal.plan,r.proposal.plan):null;
+            if(timed&&!inspect)return {status:'calendar_review_held',reason:'WORKLOAD_LIMIT'};
+            const fit=fitCalendar(r.proposal.plan,input,recoveryClock(workspace,now()),timed&&searchPriorityDates?null:offsets,inspect);
             if(fit.status!=='calendar_fit')return fit;
         }
         return {...r,screen:s};
@@ -751,9 +763,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 spacingTrials.push({muscle,prior,hours});
             }
             schedule=(plan,draft,inspect)=>{
-                const calendar=fitCalendar(plan,input,clock,null,inspect);
+                const trial=draft.recoverySchedule?.priorityTrial===true;
+                const constraints=trial?draft.recoverySchedule.input:input;
+                const calendar=fitCalendar(plan,constraints,clock,null,inspect);
                 if(calendar.status!=='calendar_fit')return calendar;
-                return {calendar:{...calendar,spacingTrials},draft:{...draft,recoverySchedule:{input,offsets:calendar.offsets,revision:workspace.revision}}};
+                return {calendar:{...calendar,spacingTrials},draft:{...draft,
+                    recoverySchedule:{input:constraints,offsets:calendar.offsets,revision:workspace.revision,...(trial?{priorityTrial:true}:{})}}};
             };
         }
         const result=await run({...request,blocked:[...avoid],schedule,observed});
@@ -1739,8 +1754,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         reviewAdaptiveWeek:readAdaptive,
         reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
         reviewProgramOptions:request=>withRecovery(request,q=>programOptions(q,reviewDraft)),
-        reviewWeeklyOptimization:request=>withRecovery(request,q=>q.draft?.state?.kind===1&&q.schedule
-            ?programOptions(q,reviewDraft):optimizeDraftWeek(q,reviewDraft)),
+        reviewWeeklyOptimization:request=>withRecovery(request,async q=>{
+            if(q.draft?.state?.kind===1&&q.schedule)return programOptions(q,reviewDraft);
+            if(q.schedule&&q.draft?.state?.split==='ppl'&&q.draft.state.days===3&&q.draft.adv?.volumeApproach==='high_volume'){
+                const priority=await programOptions({...q,splits:[]},reviewDraft);
+                if(priority.draft?.recoverySchedule?.priorityTrial)return priority;
+            }
+            return optimizeDraftWeek(q,reviewDraft);
+        }),
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
             // Time-dependent default main lifts belong to the original draft.
@@ -1762,6 +1783,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         creditReviewFromDraft:async draft=>{
             const r=await reviewDraft(draft);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
+        },
+        auditPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
         },
         auditPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);

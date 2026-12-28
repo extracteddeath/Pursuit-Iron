@@ -44,7 +44,7 @@ function anchors(w){
         .map(e=>JSON.stringify([e.exerciseId,e.sets,e.prescription]))).sort().join('\n');
 }
 
-function describe(plan,reference,blocked){
+function describe(plan,reference,blocked,priorityTransfer=false){
     const credits=reviewPlanCredits(plan),loads=[],weeks=[];
     const fail=(reason,week,muscle)=>({reason,week,muscle});
     if(credits.status!=='credit_review_ready'||!credits.weeks.length)return fail('CREDITS_REQUIRED');
@@ -58,7 +58,7 @@ function describe(plan,reference,blocked){
         if(old&&(w.phase!==old.phase||w.weekInBlock!==old.weekInBlock||w.sessionFit.length!==old.days))
             return fail('PHASE_CHANGED',n);
         if(old&&main!==old.main)return fail('MAIN_LIFT_CHANGED',n);
-        if(old&&sets!==old.sets)return fail('WEEKLY_VOLUME_CHANGED',n);
+        if(old&&(priorityTransfer?sets<old.sets:sets!==old.sets))return fail('WEEKLY_VOLUME_CHANGED',n);
         const stress=blank();
         for(const s of source.sessions){
             const day=blank();
@@ -87,6 +87,15 @@ function describe(plan,reference,blocked){
     return {weeks,loads,focus};
 }
 
+// Recheck the reviewed draft on save as well as during the calendar search.
+export function priorityInspection(original,plan){
+    const base=describe(original,null,[]);
+    if(base.reason)return null;
+    const next=describe(plan,base,[],true);
+    if(next.reason||!next.weeks.every((w,i)=>w.direct.biceps>base.weeks[i].direct.biceps))return null;
+    return inspectSchedule(next.loads,null,base.loads);
+}
+
 export async function programOptions({draft,splits=[],schedule,blocked=[],observed},review){
     const attempts=[],fits=[];
     const hold=reason=>({status:'program_review_held',reason,attempts,mayAutoApply:false});
@@ -112,10 +121,29 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
         const plan=built.proposal.plan;
         if(plan.preferences.split!==split||plan.preferences.minutes!==draft.state.len)
             return hold('DRAFT_MISMATCH');
-        const report=changed?describe(plan,base,blocked):base;
+        let report=changed?describe(plan,base,blocked):base;
         if(report.reason){attempts.push({split,...report});continue;}
-        const scheduled=schedule(plan,candidate,inspectSchedule(report.loads,limit,changed?base.loads:null));
+        let scheduled=schedule(plan,candidate,inspectSchedule(report.loads,limit,changed?base.loads:null));
         if(!scheduled.calendar){attempts.push({split,reason:scheduled.reason,detail:scheduled.detail});continue;}
+        // A third-day curl changes frequency. Only a dated, independently
+        // reviewed draft can establish the rest interval and rolling workload.
+        if(!changed&&split==='ppl'&&draft.state.days===3&&!blocked.length&&base.focus.includes('biceps')&&
+            scheduled.draft?.recoverySchedule&&base.weeks.some(w=>w.missing>0)){
+            const trial=structuredClone(scheduled.draft),cal=trial.recoverySchedule;
+            cal.priorityTrial=true;
+            cal.input.byMuscle={...cal.input.byMuscle,biceps:Math.max(48,cal.input.byMuscle?.biceps??cal.input.minimumHours)};
+            const r=await review(trial,{searchPriorityDates:true});
+            if(r.status==='operation_review'&&r.screen.workspaceRevision===first.screen.workspaceRevision){
+                const next=describe(r.proposal.plan,base,blocked,true);
+                if(!next.reason&&next.weeks.every((w,i)=>w.direct.biceps>base.weeks[i].direct.biceps)){
+                    const compare=inspectSchedule(next.loads,scheduled.calendar.workload);
+                    const sameDates=inspectSchedule(next.loads,null,base.loads);
+                    const fit=schedule(r.proposal.plan,trial,timeline=>sameDates(timeline)&&compare(timeline));
+                    if(fit.calendar){scheduled=fit;report=next;}
+                    else attempts.push({split,reason:fit.reason});
+                }else attempts.push({split,reason:next.reason??'NO_PRIORITY_GAIN'});
+            }else attempts.push({split,reason:r.reason??'PRIORITY_REVIEW_HELD'});
+        }
         const {calendar}=scheduled;
         if(!changed)limit=calendar.workload;
         const weeks=report.weeks.map(({phase,weekInBlock,sets,days,direct,missing})=>({

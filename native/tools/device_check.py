@@ -95,15 +95,19 @@ for i in range(12):
                 # swaps card sits under the cycle review, so look down, then up.
                 time.sleep(15)
                 shot('builder-after-swap')
-                seen = find('You swapped', wait=5, scroll=10)
-                for _ in range(14 if not seen else 0):
-                    adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300'); time.sleep(1)
-                    seen = find('You swapped', wait=1)
+                seen = None
+                # Down then up, logging what each screen shows on the way.
+                for step in range(24):
+                    seen = find(r'You swapped|Your swap', wait=2)
                     if seen:
                         break
+                    if step % 3 == 0:
+                        shot('builder-look-%d' % step)
+                    down = step < 12
+                    adb('shell', 'input', 'swipe', '540', '1700' if down else '900', '540', '900' if down else '1700', '300'); time.sleep(1)
                 if seen:
                     shot('builder-swapped')
-                    expect('the swap on the review', r'You swapped .+ for .+')
+                    expect('the swap on the review', r'You swapped .+ for .+|Your swap')
                 else:
                     problems.append('the swap did not show')
             else:

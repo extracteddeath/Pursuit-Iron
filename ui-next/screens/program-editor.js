@@ -7,6 +7,7 @@
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Snackbar,Icon} from '../kit.js';
 import {programEditorOf,programSwapOptions,swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets} from '../../rewrite-engine/program-editor-host.mjs';
+import {flagEditorRows,bannedIdsOf,banLiftOf} from '../../rewrite-engine/lift-bans-host.mjs';
 import {saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
 import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
@@ -67,7 +68,7 @@ function Rows({rows,busy,onOpen,onSwap,onProgression,onMore,onMove}){
                     onPointerDown:e=>{e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);setDrag({from:i,to:i});}},drags?grip:h('span',{className:'num'},r.pair??r.n)),
                 h('div',{className:'body'},
                     h('button',{type:'button',className:'top','aria-label':'Change '+r.name,onClick:()=>onOpen(r)},
-                        h('span',{className:'l'},h('span',{className:'n'},r.name,r.mainLift&&h('i',null,'Main lift'),r.own&&h('i',null,'Yours')),
+                        h('span',{className:'l'},h('span',{className:'n'},r.name,r.mainLift&&h('i',null,'Main lift'),r.own&&h('i',null,'Yours'),r.banned&&h('i',{'data-banned':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Banned'),r.notInGym&&h('i',{'data-not-in-gym':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Not in your gym')),
                             h('span',{className:'m'},[r.muscle,r.kind].filter(Boolean).join(' · '),last&&h(Fragment,null,' · last ',h('b',null,last)))),
                         h('span',{className:'r'},h('span',{className:'dose num'},r.sets+' × '+range(r.reps)),h('span',{className:'e num'},'RIR '+r.rir+' · '+fmt(r.restSeconds)))),
                     h('div',{className:'acts'},
@@ -131,7 +132,8 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const session=useMemo(()=>patient(host),[host]);
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
-    useEffect(()=>{let live=true;programEditorOf(session,{weekId}).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[weekId,screen.workspaceRevision,screen.selectedPlanId]);
+    // Each lift says when it's banned or needs gear the gym doesn't have (Dec 27).
+    useEffect(()=>{let live=true;programEditorOf(session,{weekId}).then(async x=>flagEditorRows(session,x,await bannedIdsOf(session).catch(()=>[]))).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[weekId,screen.workspaceRevision,screen.selectedPlanId]);
     // The note sits over the lifts, so it comes into view when there is one.
     const note=useRef(null);useEffect(()=>{if(err)note.current?.scrollIntoView?.({block:'center'});},[err]);
     const day=v?.days?.find(d=>d.dayId===dayId)??v?.days?.find(d=>d.next)??v?.days?.[0];
@@ -183,6 +185,12 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             r.progression&&item('Progression',r.progression.label,()=>setSheet({kind:'progression',r})),
             !r.own&&!v.locked&&item('Pair with another lift',null,()=>setSheet({kind:'pair',first:r.slotId})),
             onLift&&item('History, charts and records',null,()=>onLift(r.exerciseId)),
+            !r.banned&&item('Ban '+r.name,'Swaps it out of this program where it can, and leaves it out of new ones',()=>void run(async()=>{
+                const x=await banLiftOf(session,{exerciseId:r.exerciseId,swap:true});
+                if(x.status!=='lift_banned')return {status:'program_not_changed',why:r.name+' couldn\'t be banned.'};
+                const to=[...new Set((x.swapped??[]).map(q=>q.to))];
+                return {status:'program_changed',label:r.name+' banned'+(to.length?' · swapped for '+to.join(' and '):''),kept:x.kept};
+            }),{'data-ban':''}),
             r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await saveOwnLiftOf(session,{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
         sheet?.kind==='own'&&h(OwnLiftSheet,{session,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:async label=>{setSheet(null);setSaid({text:label});await onRefresh?.();}}),

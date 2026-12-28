@@ -18,6 +18,9 @@ import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilde
 import {builderSplitChoices,builderLiftChoices,builderDayLabel,recommendedSplit as recommend} from '../../rewrite-engine/builder-guide.mjs';
 import {gearChoice} from '../models/gear.mjs';
 import {cycleReview} from '../../rewrite-engine/cycle-review.mjs';
+import {Sheet} from '../kit.js';
+import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from '../../rewrite-engine/lift-bans-host.mjs';
+import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 
 const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
     ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
@@ -138,7 +141,7 @@ function overview(plan){
    if(i&&w.blockId===plan.weeks[i-1].blockId&&w.phase===plan.weeks[i-1].phase&&!(w.phase==='peak'&&i===plan.weeks.length-1))return [];
    const lifts=w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription?.role==='primary_strength').map(e=>{
       const p=e.prescription,sets=p.strengthScheme?.rows;
-      const name=EXERCISES.find(x=>x.id===e.exerciseId)?.name??e.exerciseId;
+      const name=displayName(EXERCISES.find(x=>x.id===e.exerciseId))??e.exerciseId;
       return name+' · '+(sets?'top '+sets[0].reps[0]+(sets[0].reps[0]===1?' rep, ':' reps, ')+(sets.length-1)+' × '+sets[1].reps[0]+' back-off':e.sets+' × '+[...new Set(p.reps??[])].join('–'))+' · RIR '+(sets?.[0]?.rir??p.rir);
    }));
    return [h('div',{key:i,style:{display:'grid',gap:4,paddingTop:10}},h('strong',null,'Week '+(i+1)+' · '+words(w.phase)),...lifts.map((l,j)=>h('span',{key:j},l)))];
@@ -174,6 +177,31 @@ function suggestion(a,ranked){
  best.id!==current?.id&&h('button',{style:{...rowStyle,background:'var(--sch)'},onClick:()=>a.edit({split:best.id,splitPicked:true})},'Use '+best.name),
  current?.issue&&h('button',{style:{...rowStyle,background:'var(--sch)'},onClick:()=>a.ctx.go('BuilderEquipment')},'Review equipment'));
 }
+// The review step's lifts (Haiden, Dec 27): each day of the program's first
+// week, where a lift can be swapped for one the engine offers or banned. A
+// swap is made when the program is created; a ban leaves the lift out of this
+// program and every new one. A swap the program can't keep says why.
+function liftsCard(a,plan,results){
+ const week=plan?.weeks?.[0];if(!week)return null;
+ const mine=new Set(results.filter(r=>r.kept).map(r=>r.exerciseId)),pick=a.state.pick;
+ return h('section',{style:{display:'grid',gap:8},'data-builder-lifts':''},
+  h('strong',{style:{fontSize:16}},'Your lifts'),h('small',null,'Tap a lift to swap it or ban it.'),
+  ...results.map((r,i)=>h('div',{key:'s'+i,style:{...rowStyle,gridTemplateColumns:'1fr auto',alignItems:'center'},'data-builder-swap':String(i)},
+   h('small',{style:{color:r.kept?'var(--os)':'var(--er, #b3261e)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??'a lift')+' can\'t be kept. '+(r.why??'')),
+   h('button',{style:{color:'var(--p)',background:'none',fontSize:14},onClick:()=>a.unswap(i)},r.kept?'Undo':'Remove'))),
+  ...week.sessions.map(d=>h('div',{key:d.dayId,style:{...rowStyle,gap:2}},h('strong',null,sessionTitleOf(d)),
+   ...d.exercises.map(e=>h('button',{key:e.slotId,'data-builder-lift':e.slotId,style:{display:'flex',justifyContent:'space-between',gap:10,padding:'10px 0',background:'none',color:'var(--os)',textAlign:'left',fontSize:15,borderTop:'1px solid var(--olv, transparent)'},
+     onClick:()=>a.openLift({dayId:d.dayId,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(a.screen,e.exerciseId)})},
+     h('span',null,exerciseName(a.screen,e.exerciseId),mine.has(e.exerciseId)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('small',null,doseText(e)))))),
+  pick&&h(Sheet,{title:pick.name,label:'Swap or ban '+pick.name,onClose:()=>a.setState({pick:null,options:null})},
+   h('div',{style:{display:'grid',gap:6,padding:'0 4px 16px'}},
+    h('small',null,'Swap it for'),
+    a.state.options===null?h('small',{role:'status'},'Finding lifts…'):!a.state.options.length?h('small',null,'Nothing can take its place in this program.'):
+     a.state.options.slice(0,8).map(o=>h('button',{key:o.exerciseId,'data-builder-swap-option':o.exerciseId,style:{...rowStyle,gridTemplateColumns:'1fr auto'},onClick:()=>a.swapTo(pick,o.exerciseId)},h('span',null,o.name),h('small',null,o.muscle??''))),
+    h('button',{'data-builder-ban':'',style:{...rowStyle,background:'var(--sch)',textAlign:'center',fontWeight:600},onClick:()=>a.ban(pick)},'Ban '+pick.name),
+    h('small',null,'A banned lift is left out of this program and every new one. You can bring it back in Advanced settings.'))));
+}
+const sessionTitleOf=d=>d.label&&d.label!==d.dayId?d.label:({upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',full:'Full Body'}[d.intent]??'Day');
 export class BuilderAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
@@ -233,9 +261,32 @@ export class BuilderAdapter extends Adapter{
     // The shared engine's request for this draft (rewrite-engine/builder-request.mjs),
     // so the Android builder builds exactly the same program from the same choices.
     choices(){return builderRequest({...builderDraft,state:this.state});}
+    // The draft as it is reviewed: banned lifts left out (main lifts named here stay).
+    draftWithBans(bans){
+        let d=withoutSwaps({...builderDraft,state:this.state});
+        if(!bans.length)return d;
+        const first=reviewBuilderRequest(d);
+        if(first.status!=='builder_request_ready')return d;
+        return {...d,adv:{...(d.adv??{}),excludedExerciseIds:withBans(d.adv?.excludedExerciseIds??[],bans,(first.choices.anchors??[]).map(x=>x.exerciseId))}};
+    }
+    // A copy of the program with the swaps made, on a scratch session.
+    async scratchBuild(n,q){
+        const sc=await this.session.scratch(),s=await sc.read();
+        const r=await sc.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+        if(r?.status!=='operation_review')return null;
+        const a=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status!=='transaction_committed')return null;
+        const results=await applyLiftSwaps(sc,liftSwapsOf(builderDraft));
+        return {sc,results,plan:(await sc.read()).view?.plan??null};
+    }
     async review(){
         if(!this.alive)return;const generation=++this.reviewGeneration;
-        const checked=reviewBuilderRequest({...builderDraft,state:this.state});
+        this.scratchCopy=null;
+        const prof=await this.session.readProfileDashboard({workspaceRevision:this.screen.workspaceRevision}).catch(()=>null);
+        this.bans=bannedIds(prof?.status==='profile_dashboard_ready'?prof.profile:null);
+        if(!this.alive||generation!==this.reviewGeneration)return;
+        const checked=reviewBuilderRequest(this.draftWithBans(this.bans));
         if(checked.status!=='builder_request_ready'){this.setState({review:null,msg:checked.message});return;}
         const q=checked.choices,n=checked.normalized;
         this.setState({review:'pending',msg:''});
@@ -245,12 +296,47 @@ export class BuilderAdapter extends Adapter{
         if(r?.status!=='operation_review'){this.setState({review:null,msg:explainBuilderFailure(r,q.minutes)});return;}
         const problem=builderProposalProblem(q,r);
         if(problem){this.setState({review:null,msg:problem.message});return;}
-        this.setState({review:r});
+        this.built={n,q};
+        const swaps=liftSwapsOf(builderDraft);
+        const copy=swaps.length?await this.scratchBuild(n,q).catch(()=>null):null;
+        if(!this.alive||generation!==this.reviewGeneration)return;
+        this.scratchCopy=copy;
+        this.setState({review:r,shown:copy?.plan??r.proposal.plan,swapResults:copy?.results??[]});
+    }
+    // The review step's lifts: what can take one's place, a swap, a ban.
+    async openLift(pick){
+        this.setState({pick,options:null});
+        const generation=this.reviewGeneration;
+        if(!this.scratchCopy&&this.built)this.scratchCopy=await this.scratchBuild(this.built.n,this.built.q).catch(()=>null);
+        const o=this.scratchCopy?await creationSwapOptionsOn(this.scratchCopy.sc,{dayId:pick.dayId,slotId:pick.slotId},this.bans??[]).catch(()=>null):null;
+        if(!this.alive||generation!==this.reviewGeneration||this.state.pick!==pick)return;
+        this.setState({options:o?.status==='swap_options_ready'?o.options:[]});
+    }
+    swapTo(pick,exerciseId){
+        builderDraft.liftSwaps=[...liftSwapsOf(builderDraft),{dayId:pick.dayId,slotId:pick.slotId,exerciseId}];
+        this.setState({pick:null,options:null});void this.review();
+    }
+    unswap(i){
+        const list=liftSwapsOf(builderDraft).filter((_,k)=>k!==i);
+        builderDraft.liftSwaps=list;void this.review();
+    }
+    async ban(pick){
+        this.setState({pick:null,options:null});
+        const r=await this.run(()=>banLiftOf(this.session,{exerciseId:pick.exerciseId}));
+        if(!this.alive)return;
+        if(r?.status!=='lift_banned'){this.setState({msg:pick.name+' couldn\'t be banned.'});return;}
+        // A swap to the banned lift no longer applies.
+        builderDraft.liftSwaps=liftSwapsOf(builderDraft).filter(x=>x.exerciseId!==pick.exerciseId);
+        this.setState({note:pick.name+' is banned. This program and new ones leave it out.'});
+        void this.review();
     }
     async create(){
         const rv=this.state.review;if(!rv||rv==='pending')return;
         const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
         if(!['transaction_committed','transaction_already_applied'].includes(r?.status)){this.setState({review:null,msg:'Not created · '+words(r?.reason??r?.status)});return;}
+        // The swaps picked on the review step, made in the new program.
+        const swaps=liftSwapsOf(builderDraft);
+        if(swaps.length&&r.status==='transaction_committed')await this.run(()=>applyLiftSwaps(this.session,swaps)).catch(()=>null);
         if(!this.alive)return;
         resetBuilderDraft();
         this.ctx.go('Plan');
@@ -269,7 +355,7 @@ export class BuilderAdapter extends Adapter{
             step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:rv.proposal.plan,screen:this.screen,priorities:S.mus,
                 constrained:rv.proposal.transition?.constrainedSessionReview??(rv.proposal.transition?.coverageSharePermille?{coverageSharePermille:rv.proposal.transition.coverageSharePermille}:null)}):null,
-            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),overview(rv?.proposal?.plan)):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
+            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),S.note&&h('div',{role:'status',style:rowStyle},S.note),overview(rv?.proposal?.plan),rv&&liftsCard(this,S.shown??rv.proposal.plan,S.swapResults??[])):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
             jump:n=>{this.returning=true;this.edit({step:n});},
             links:step===5?h('div',{style:{display:'grid',gap:6}},...[[0,['Fixed program','Cycle','Auto Coach'][S.kind]],[1,['Hypertrophy','Strength','Powerbuilding'][S.goal]+' · '+['New','Intermediate','Advanced'][S.exp]],[3,publicSplitName(S.split)],[4,Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>(v===1?'+ ':'− ')+LABEL[k]).join(', ')||'Muscle priorities']].map(([n,t])=>h('button',{key:n,onClick:()=>{this.returning=true;this.edit({step:n})},style:{display:'flex',gap:10,justifyContent:'space-between',background:'var(--scl)',padding:13,borderRadius:16,color:'var(--os)',textAlign:'left',fontSize:15}},t,h('span',{style:{color:'var(--p)'}},'Edit')))):null,
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,

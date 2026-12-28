@@ -497,8 +497,10 @@ test('a registered host gym gives barbell, dumbbell and cable lifts target loads
         const q=(await host.call('previewWorkout')).result.exercises;
         return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i,q),reps:15,rir:2}))}))})).result;
     };
-    // Day 1's first dumbbell lift: 51 lb isn't a dumbbell this gym has.
-    const d1=await log((i,q)=>i===q.findIndex(x=>x.slotId==='d1:chest_supported_row')?51:50);
+    // Day 1's first dumbbell or cable lift: 51 lb is a load neither the dumbbells nor the cable stack make.
+    // (Chest-Supported Row is the machine row since Dec 27, so day 1 may hold no dumbbell lift; the lift is found by its gear.)
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js'),db=x=>x.slotId.startsWith('d1:')&&EXERCISES.find(e=>e.id===x.slotId.slice(3))?.equipment.some(g=>g==='dumbbell'||g==='cable');
+    const d1=await log((i,q)=>i===q.findIndex(db)?51:50);
     assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
     assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
     assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
@@ -736,7 +738,8 @@ test('a lift whose method changed before its first set still finds its weight in
         assert.equal(p.status,'preview_ready',JSON.stringify(p));
         const row=p.exercises.find(x=>x.slotId===first.slotId);
         assert.ok(row.sets.every(s=>s.load===null),JSON.stringify(row.sets));assert.equal(row.method,to.id);
-        let r=await ask('recordWorkout',{exercises:p.exercises.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??40,reps:y.reps,rir:2}))}))});
+        // 50 lb, not 40: the first lift is now the barbell bench (Chest-Supported Row left this dumbbell-only gym on Dec 27), and 40 lb is under the 45 lb bar.
+        let r=await ask('recordWorkout',{exercises:p.exercises.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??50,reps:y.reps,rir:2}))}))});
         assert.equal(r.status,'workout_recorded',JSON.stringify(r));assert.deepEqual(r.refused,[]);
         if(!gym)continue;
         // Its next visit is issued from what was done.
@@ -744,9 +747,9 @@ test('a lift whose method changed before its first set still finds its weight in
         for(let i=0;i<4&&!again;i++){
             const q=(await ask('previewWorkout')).exercises;
             again=q.find(x=>x.slotId===first.slotId);
-            if(!again)r=await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??40,reps:y.reps,rir:2}))}))});
+            if(!again)r=await ask('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(y=>({load:y.load??50,reps:y.reps,rir:2}))}))});
         }
-        assert.ok(again&&again.sets.every(s=>s.load===40),JSON.stringify(again));
+        assert.ok(again&&again.sets.every(s=>s.load===50),JSON.stringify(again));
         console.log('SHARED_OWNED_FIRST_EXPOSURE',JSON.stringify({gym,method:to.id,next:again.sets.map(s=>s.load)}));
     }
 });
@@ -969,7 +972,8 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     let w=await ask('startWorkout',{});
     assert.equal(w.clock.rest,null,'no rest before the first set');
     // A lift this gym has weights saved for: an added set is checked against them.
-    const lift=w.exercises.find(e=>e.exerciseId==='chest_supported_row'&&e.sets.some(x=>x.kind==='working'));
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const lift=w.exercises.find(e=>EXERCISES.find(x=>x.id===(e.exerciseId??e.slotId.split(':')[1]))?.equipment.some(k=>k==='dumbbell'||k==='cable')&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -996,7 +1000,9 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     await ask('registerHostGym',HOME_GYM);
-    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,equipment:HOME_GYM.equipment,
+    // No machines: this gym's machines have no weight stock, so their lifts start with no load, and coaching needs two loaded lifts.
+    // (Chest-Supported Row is the machine row since Dec 27; it used to be the second loaded lift here.)
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,equipment:HOME_GYM.equipment.filter(k=>k!=='machine'),
         liveAdjustmentEnabled:true,adaptiveRestEnabled:true})).status,'transaction_committed');
     const logAll=async(w,reps,rir)=>{
         for(const e of w.exercises)for(const x of e.sets){
@@ -1064,7 +1070,8 @@ test('the live logger keeps a lift\'s pinned note and the workout\'s note',{time
 test('a missed bodyweight set holds bodyweight, and the next workouts start',{timeout:1200000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
-    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:60,
+    // 75 minutes: since Chest-Supported Row became the machine row (Dec 27) this dumbbell gym's 60-minute days hold no plank.
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:75,
         equipment:['barbell','bench','rack','dumbbell','pullup_bar'],phases:[{phase:'hypertrophy_accumulation',weeks:3}]})).status,'transaction_committed');
     // A plank short of its reps at no reserve, once before the target's
     // effort changes (week 1) and once before it stays the same (week 2).
@@ -1140,7 +1147,7 @@ test('an extra set on a full day is logged as extra work, and the program is unc
     // The home gym registers no machine station, so a machine lift's weight is
     // found in the workout and has no stock to repeat an extra set from.
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('machine');
+    const machineOnly=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.some(k=>k==='machine'||k.startsWith('machine'));
     for(const e of w.exercises.filter(e=>e.sets.some(x=>x.kind==='working')&&!machineOnly(e))){
         const first=e.sets.find(x=>x.kind==='working');
         for(const l of [50,45]){const r=await ask('logSet',{rowId:first.rowId,load:l,reps:8,rir:2});if(r.status==='workout_ready'){w=r;load=l;break;}}

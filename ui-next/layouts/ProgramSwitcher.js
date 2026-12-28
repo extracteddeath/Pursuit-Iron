@@ -1,15 +1,19 @@
 // Your programs: tap one to switch to it; the menu beside it archives or
 // deletes it. Laid out like the Android app's ProgramSwitcherSheet. Drawn over
 // the Plan tab (adapters/Plan.js overlay).
-import {createElement as h,Fragment,useState} from 'react';
+import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Sheet,Button,OutlineButton,Note} from '../kit.js';
 import {programRows,removeProgram,restoreProgram,switchProgram,undoProgramChange} from '../models/programs.mjs';
+import {programLiftFlags} from '../../rewrite-engine/lift-bans-host.mjs';
 
 const dots=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':'true'},[5,12,19].map(y=>h('circle',{key:y,cx:12,cy:y,r:2})));
 
 export function ProgramSwitcher({session,screen,go,refresh,onClose}){
     const [busy,setBusy]=useState(null),[open,setOpen]=useState(null),[ask,setAsk]=useState(null),[msg,setMsg]=useState(null),[old,setOld]=useState(false);
     const {saved,archived,locked}=programRows(screen),next=saved.find(p=>!p.current);
+    // Each program says which lifts still to come are banned or need gear the gym doesn't have (Dec 27).
+    const [flags,setFlags]=useState({});
+    useEffect(()=>{let live=true;programLiftFlags(session).then(r=>{if(live)setFlags(Object.fromEntries((r.programs??[]).filter(p=>p.note).map(p=>[p.planId,p.note])));}).catch(()=>{});return ()=>{live=false;};},[screen.workspaceRevision]);
     const act=async(id,run,done)=>{
         if(busy)return;setBusy(id);setMsg(null);
         const r=await run().catch(()=>({ok:false,text:'Something went wrong. Nothing was changed.'}));
@@ -20,7 +24,7 @@ export function ProgramSwitcher({session,screen,go,refresh,onClose}){
     const row=p=>h('div',{key:p.id,className:'nx-prog','data-current':p.current?'':undefined,'data-program':p.id},
         h('div',{className:'r'},
             h('button',{type:'button',className:'go',disabled:!!busy||locked&&!p.current||p.archived,onClick:()=>pick(p),'aria-current':p.current?'true':undefined},
-                h('span',{className:'n'},p.name),h('span',{className:'s'},busy===p.id?'Working…':(p.current?'Current · ':'')+p.sub)),
+                h('span',{className:'n'},p.name),h('span',{className:'s'},busy===p.id?'Working…':(p.current?'Current · ':'')+p.sub),flags[p.id]&&h('span',{className:'s','data-program-flags':p.id,style:{color:'var(--e)'}},flags[p.id])),
             h('button',{type:'button',className:'m','aria-label':'Options for '+p.name,'aria-expanded':open===p.id?'true':'false',disabled:!!busy||locked,onClick:()=>{setOpen(open===p.id?null:p.id);setAsk(null);}},dots)),
         open===p.id&&(ask?h('div',{className:'q'},
             h('span',null,(ask==='delete'?'Delete '+p.name+'? Your workouts stay in History.':'Archive '+p.name+'? You can restore it any time.')+(p.current&&next?' You\'ll switch to '+next.name+'.':'')),

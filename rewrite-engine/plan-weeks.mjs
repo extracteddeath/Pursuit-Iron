@@ -48,6 +48,6 @@ export function planWeeks(screen,workouts=[],catalog=EXERCISES){
                 secs=Number.isFinite(audited)?audited+s.exercises.slice(engine.exercises.length).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
             return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,
                 done:e?.status==='completed',next:w.id===next?.weekId&&s.dayId===next?.session?.dayId,date:e?.completedOn??e?.date??null,
-                preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};
+                preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x),slotId:x.slotId,exerciseId:x.exerciseId}))};
         })}))};
 }

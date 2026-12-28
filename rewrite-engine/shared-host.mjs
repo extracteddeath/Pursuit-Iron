@@ -65,6 +65,7 @@ import {loggerClockValues} from './logger-clock-view.mjs';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {noteLastsOf} from './lift-notes-view.mjs';
 import {createEditorDraft} from './editor-draft.mjs';
+import {sessionWithWeekSwap} from './week-swaps.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -84,6 +85,7 @@ export function todayView(screen,readiness=null){
     const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
     const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
     const days=(week?.sessions??[]).map(s=>{
+        s=sessionWithWeekSwap(plan,week,s,EXERCISES);
         const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
         const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),

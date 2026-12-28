@@ -5,6 +5,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName} from './catalog-contract.mjs';
+import {sessionWithWeekSwap} from './week-swaps.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const PHASES={mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',
@@ -112,7 +113,8 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     const blockWeeks=plan.weeks.filter(w=>w.blockId===week?.blockId).length;
     const audited=exactTodayOutlook(screen,outlook);
     const seconds=outlook===undefined?week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds:audited?.session.auditedPlannedSeconds;
-    const exercises=next.session.exercises;
+    // A saved swap for this day of a week under way (week-swaps.mjs) is the lift that will be done.
+    const exercises=sessionWithWeekSwap(plan,week,next.session,EXERCISES).exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
     // A plan's completed-week status cannot establish actual comparable
     // history, especially after skipped sets or an equipment change. The
@@ -152,6 +154,6 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
         primary:'Start workout',outlook:audited,outlookView:outlookView(audited),
-        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

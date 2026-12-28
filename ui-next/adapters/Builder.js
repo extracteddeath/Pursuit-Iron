@@ -88,7 +88,7 @@ function rulesSummary(a){
 // week as bars (peak and deload marked, tap one to see it), that week's days,
 // and sets by muscle against its range with the lifts behind each number.
 const TONE={low:'var(--err)',high:'var(--err)',ok:'var(--p)',none:'var(--osv)'};
-export function WeekReview({plan,screen,priorities,constrained}){
+export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapped=null}){
  const [index,select]=useState(0),[byHead,setByHead]=useState(false),[open,setOpen]=useState(null);
  const v=cycleReview(plan,EXERCISES,{week:index,byHead,constrained}),w=plan.weeks[v.selected]??plan.weeks[0],sel=v.weeks[v.selected];
  const A={...ADV_DEFAULTS,...builderDraft.adv};
@@ -107,13 +107,21 @@ export function WeekReview({plan,screen,priorities,constrained}){
      background:x.index===v.selected?'var(--p)':x.taper||x.deload?'var(--ol)':'var(--osv)',opacity:x.index===v.selected?1:.75}}),
    h('small',{style:{fontWeight:x.index===v.selected?700:400,color:x.index===v.selected?'var(--os)':'var(--osv)'}},x.taper?'P':x.deload?'D':String(x.week))))),
  h('strong',null,'Week '+sel.week+' · '+sel.phaseLabel+' · '+sel.total+' sets'),
- h('small',null,'Tap a day for exercises, sets and reps.'),
- ...w.sessions.map((s,i)=>h('details',{key:v.selected+':'+s.dayId,style:card},
+ h('small',null,onLift?'Tap a day for its lifts, then a lift to swap or ban it.':'Tap a day for exercises, sets and reps.'),
+ ...w.sessions.map((s,i)=>{
+ // A swap is named by the lift's place in the first week (Haiden, Dec 28: one
+ // list to see and edit, not a second one further down).
+ const first=plan.weeks[0]?.sessions.find(d=>d.dayId===s.dayId),secs=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
+ return h('details',{key:v.selected+':'+s.dayId,style:card,open:!!onLift&&i===0||undefined},
  h('summary',{style:{cursor:'pointer',padding:'14px 0'}},h('strong',null,(i+1)+' · '+builderDayLabel(s.intent)),
- h('span',{style:{display:'block',marginLeft:18,color:'var(--osv)'}},s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets · '+Math.ceil(w.audit.days.find(d=>d.dayId===s.dayId).seconds/60)+' min')),
- ...s.exercises.map((e,j)=>h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},
- h('span',null,exerciseName(screen,e.exerciseId??e.identity?.exerciseId)),
- h('strong',{style:{textAlign:'right',minWidth:78}},doseText(e)))))),
+ h('span',{style:{display:'block',marginLeft:18,color:'var(--osv)'}},s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets'+(secs?' · '+Math.ceil(secs/60)+' min':''))),
+ ...s.exercises.map((e,j)=>{
+  const id=e.exerciseId??e.identity?.exerciseId,at=onLift&&first?.exercises.find(x=>x.exerciseId===id),name=exerciseName(screen,id);
+  const body=[h('span',{key:'n'},name,swapped?.has(id)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('strong',{key:'d',style:{textAlign:'right',minWidth:78}},doseText(e))];
+  return at?h('button',{key:j,'data-builder-lift':at.slotId,'data-builder-day':s.dayId,onClick:()=>onLift({dayId:s.dayId,slotId:at.slotId,exerciseId:id,name}),
+    style:{...line,width:'100%',borderTop:'1px solid var(--ov)',padding:'6px 0',background:'none',color:'var(--os)',textAlign:'left',fontSize:14}},...body):
+   h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},...body);
+ }));}),
  ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'),
  h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:12}},
  h('h3',{style:{margin:0}},'Sets by muscle'),
@@ -177,27 +185,21 @@ function suggestion(a,ranked){
  best.id!==current?.id&&h('button',{style:{...rowStyle,background:'var(--sch)'},onClick:()=>a.edit({split:best.id,splitPicked:true})},'Use '+best.name),
  current?.issue&&h('button',{style:{...rowStyle,background:'var(--sch)'},onClick:()=>a.ctx.go('BuilderEquipment')},'Review equipment'));
 }
-// The review step's lifts (Haiden, Dec 27): each day of the program's first
-// week, where a lift can be swapped for one the engine offers or banned. A
-// swap is made when the program is created; a ban leaves the lift out of this
-// program and every new one. A swap the program can't keep says why.
-function liftsCard(a,plan,results){
- const week=plan?.weeks?.[0];if(!week)return null;
- const mine=new Set(results.filter(r=>r.kept).map(r=>r.exerciseId)),pick=a.state.pick;
+// The review step's swaps and bans (Haiden, Dec 27). The lifts themselves are
+// tapped in the week view above (Dec 28: one list, not two). A swap is made
+// when the program is created; a ban leaves the lift out of this program and
+// every new one. A swap the program can't keep says why.
+function liftsCard(a,results){
+ const pick=a.state.pick;
  return h('section',{style:{display:'grid',gap:8},'data-builder-lifts':''},
-  h('strong',{style:{fontSize:16}},'Your lifts'),h('small',null,'Tap a lift to swap it or ban it.'),
   ...results.map((r,i)=>h('div',{key:'s'+i,style:{...rowStyle,gridTemplateColumns:'1fr auto',alignItems:'center'},'data-builder-swap':String(i)},
    h('small',{style:{color:r.kept?'var(--os)':'var(--er, #b3261e)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??'a lift')+' can\'t be kept. '+(r.why??'')),
    h('button',{style:{color:'var(--p)',background:'none',fontSize:14},onClick:()=>a.unswap(i)},r.kept?'Undo':'Remove'))),
-  ...week.sessions.map(d=>h('div',{key:d.dayId,style:{...rowStyle,gap:2}},h('strong',null,sessionTitleOf(d)),
-   ...d.exercises.map(e=>h('button',{key:e.slotId,'data-builder-lift':e.slotId,style:{display:'flex',justifyContent:'space-between',gap:10,padding:'10px 0',background:'none',color:'var(--os)',textAlign:'left',fontSize:15,borderTop:'1px solid var(--olv, transparent)'},
-     onClick:()=>a.openLift({dayId:d.dayId,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(a.screen,e.exerciseId)})},
-     h('span',null,exerciseName(a.screen,e.exerciseId),mine.has(e.exerciseId)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('small',null,doseText(e)))))),
   pick&&h(Sheet,{title:pick.name,label:'Swap or ban '+pick.name,onClose:()=>a.setState({pick:null,options:null})},
    h('div',{style:{display:'grid',gap:6,padding:'0 4px 16px'}},
-    h('small',null,'Swap it for'),
+    h('small',null,'Swap it for · closest first'),
     a.state.options===null?h('small',{role:'status'},'Finding lifts…'):!a.state.options.length?h('small',null,'Nothing can take its place in this program.'):
-     a.state.options.slice(0,8).map(o=>h('button',{key:o.exerciseId,'data-builder-swap-option':o.exerciseId,style:{...rowStyle,gridTemplateColumns:'1fr auto'},onClick:()=>a.swapTo(pick,o.exerciseId)},h('span',null,o.name),h('small',null,o.muscle??''))),
+     a.state.options.map(o=>h('button',{key:o.exerciseId,'data-builder-swap-option':o.exerciseId,style:{...rowStyle,gridTemplateColumns:'1fr auto'},onClick:()=>a.swapTo(pick,o.exerciseId)},h('span',null,o.name),h('small',null,o.muscle??''))),
     h('button',{'data-builder-ban':'',style:{...rowStyle,background:'var(--sch)',textAlign:'center',fontWeight:600},onClick:()=>a.ban(pick)},'Ban '+pick.name),
     h('small',null,'A banned lift is left out of this program and every new one. You can bring it back in Advanced settings.'))));
 }
@@ -312,9 +314,20 @@ export class BuilderAdapter extends Adapter{
         if(!this.alive||generation!==this.reviewGeneration||this.state.pick!==pick)return;
         this.setState({options:o?.status==='swap_options_ready'?o.options:[]});
     }
-    swapTo(pick,exerciseId){
-        builderDraft.liftSwaps=[...liftSwapsOf(builderDraft),{dayId:pick.dayId,slotId:pick.slotId,exerciseId}];
-        this.setState({pick:null,options:null});void this.review();
+    // A swap is made on the copy already built, not by building the whole
+    // cycle again (Haiden, Dec 28: every swap reloaded everything).
+    async swapTo(pick,exerciseId){
+        const q={dayId:pick.dayId,slotId:pick.slotId,exerciseId};
+        builderDraft.liftSwaps=[...liftSwapsOf(builderDraft),q];
+        this.setState({pick:null,options:null});
+        const copy=this.scratchCopy,generation=this.reviewGeneration;
+        if(!copy||!this.state.review||this.state.review==='pending'){void this.review();return;}
+        this.setState({note:'Swapping '+pick.name+'…'});
+        const done=await this.run(()=>applyLiftSwaps(copy.sc,[q]),{refresh:false}).catch(()=>null);
+        if(!this.alive||generation!==this.reviewGeneration||this.scratchCopy!==copy)return;
+        if(!done){void this.review();return;}
+        copy.results=[...copy.results,...done];
+        this.setState({note:'',shown:(await copy.sc.read()).view?.plan??this.state.shown,swapResults:copy.results});
     }
     unswap(i){
         const list=liftSwapsOf(builderDraft).filter((_,k)=>k!==i);
@@ -353,9 +366,10 @@ export class BuilderAdapter extends Adapter{
         return {
             start:step===0?startOptions(this):null,fit:[2,3,4].includes(step)?suggestion(this,ranked):null,
             step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
-            weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:rv.proposal.plan,screen:this.screen,priorities:S.mus,
+            weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:S.shown??rv.proposal.plan,screen:this.screen,priorities:S.mus,
+                onLift:p=>void this.openLift(p),swapped:new Set((S.swapResults??[]).filter(r=>r.kept).map(r=>r.exerciseId)),
                 constrained:rv.proposal.transition?.constrainedSessionReview??(rv.proposal.transition?.coverageSharePermille?{coverageSharePermille:rv.proposal.transition.coverageSharePermille}:null)}):null,
-            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),S.note&&h('div',{role:'status',style:rowStyle},S.note),overview(rv?.proposal?.plan),rv&&liftsCard(this,S.shown??rv.proposal.plan,S.swapResults??[])):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
+            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),S.note&&h('div',{role:'status',style:rowStyle},S.note),overview(rv?.proposal?.plan),rv&&liftsCard(this,S.swapResults??[])):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
             jump:n=>{this.returning=true;this.edit({step:n});},
             links:step===5?h('div',{style:{display:'grid',gap:6}},...[[0,['Fixed program','Cycle','Auto Coach'][S.kind]],[1,['Hypertrophy','Strength','Powerbuilding'][S.goal]+' · '+['New','Intermediate','Advanced'][S.exp]],[3,publicSplitName(S.split)],[4,Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>(v===1?'+ ':'− ')+LABEL[k]).join(', ')||'Muscle priorities']].map(([n,t])=>h('button',{key:n,onClick:()=>{this.returning=true;this.edit({step:n})},style:{display:'flex',gap:10,justifyContent:'space-between',background:'var(--scl)',padding:13,borderRadius:16,color:'var(--os)',textAlign:'left',fontSize:15}},t,h('span',{style:{color:'var(--p)'}},'Edit')))):null,
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,

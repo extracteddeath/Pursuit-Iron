@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-FZBAAE4D.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-WPLAAR25.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-BKT4GPLS.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-QRTQWHWA.js"
   },
   "inputs": {
     "files": 541,
-    "aggregate": "a4b9155fa04513c3994c575ac6be648ae9f6ba82793579eb2090c950c9f6aa32"
+    "aggregate": "0e01952b3efc9551caa37ccff972cbd1b3b368cb64cfe19732fd47ccdcdcfab9"
   },
   "inputList": [
     "modules/app-storage-ownership.js",

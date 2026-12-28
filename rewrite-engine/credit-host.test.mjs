@@ -1,3 +1,4 @@
+import {brachialisCurl,curlShare} from './curl-bias.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSharedEngine} from './shared-host.mjs';
@@ -1202,6 +1203,34 @@ test('dated three-day PPL retains two biceps days across mixed accumulation with
         for(const [m,v] of Object.entries(original.weeks[i].muscles)){
             const next=w.muscles[m];
             assert.ok(next.direct>=v.direct&&next.direct+next.secondary>=v.direct+v.secondary,m);
+        }
+    }
+});
+
+test('flexible PPL and custom grow dedicated curls while retaining both grip styles and session caps',async()=>{
+    const catalog=[...EXERCISE_MAP.values()];
+    assert.ok(brachialisCurl(EXERCISE_MAP.get('reverse-curl')));
+    assert.ok(!brachialisCurl(EXERCISE_MAP.get('preacher_curl')));
+    assert.equal(curlShare([{exerciseId:'neutral_pulldown',sets:3}],catalog),null);
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'flexible-'+(++id)});
+    for(const [split,len,minimum,biased] of [['ppl',75,9,5],['custom',90,13,4]]){
+        const draft={state:{kind:0,goal:0,exp:2,split,days:4,len,mus:{chest:1,biceps:1,triceps:1}},
+            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        const call=async name=>JSON.parse(await host.call(name,JSON.stringify(draft))).result;
+        const audit=await call('auditPlanFromDraft');
+        assert.deepEqual(audit.violations,[]);
+        const credits=await call('creditReviewFromDraft');
+        assert.equal(credits.weeks.length,4);
+        for(const w of credits.weeks){
+            const share=curlShare(w.lifts,catalog);
+            assert.equal(share.of,w.muscles.biceps.direct);
+            assert.ok(share.of>=minimum&&share.sets>=biased&&share.of-share.sets>=minimum-biased);
+            assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=len*60));
+            if(split==='ppl'){
+                const days=w.lifts.filter(l=>EXERCISE_MAP.get(l.exerciseId).movementFamily==='elbow_flexion').map(l=>l.dayId);
+                assert.deepEqual([...new Set(days)],['d2','d4']);
+            }
         }
     }
 });

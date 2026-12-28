@@ -1,3 +1,4 @@
+import {brachialisCurl,isCurl} from './curl-bias.mjs';
 import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
@@ -2198,6 +2199,13 @@ function priorityBlock(input,base,options){
 // the direct curl target. Start from the fully reviewed ordinary block,
 // including any priority transfers. Never reduce another muscle's work.
 function improveDirectCurls(input,base,options){
+    // Preserve the previously achievable allocation as the fatigue and
+    // volume baseline. A wider search must also improve on that plan.
+    const ordinary=allocateDirectCurls(input,base,options,false);
+    if(!['ppl','custom'].includes(input?.split))return ordinary;
+    return allocateDirectCurls(input,ordinary,options,true);
+}
+function allocateDirectCurls(input,base,options,flexible){
     if(base.status!=='cycle_constructed_for_review'||input.timedPriority||input.athlete?.experience!=='advanced'||
         !['high','primary','specialization'].includes(input.athlete.musclePriorities?.biceps)||
         input.visitBalance!=='session_budget_v1'||input.phases.length!==1||input.phases[0]?.pairs?.length||
@@ -2212,11 +2220,21 @@ function improveDirectCurls(input,base,options){
     });
     if(!gaps.some(n=>n>0))return base;
     const defs=new Map(input.catalog.map(e=>[e.id,e]));
-    const curl=e=>defs.get(e.exerciseId)?.movementFamily==='elbow_flexion'&&defs.get(e.exerciseId).muscles.biceps?.credit===1;
-    // Keep frequency identical in every week. A separate dated review
-    // governs any new exposure, including the three-day pull-to-legs trial.
+    const curl=e=>isCurl(defs.get(e.exerciseId))&&defs.get(e.exerciseId).muscles.biceps?.credit===1;
+    const biased=v=>brachialisCurl(defs.get(v.exerciseId));
+    // Flexible calendars need an intervening session on both sides of
+    // new work, including the weekly wrap. Adjacent exposures still need
+    // dated review, even if the current week happens to have spare time.
     const homes=input.days.filter(d=>weeks.every(w=>w.sessions.find(s=>s.dayId===d.id)?.exercises.some(curl)));
     if(!homes.length)return base;
+    if(flexible&&input.days.length>=4){
+        const n=input.days.length;
+        for(const [i,d] of input.days.entries()){
+            const near=[-1,0,1].map(k=>input.days[(i+k+n)%n].id);
+            if(!weeks.some(w=>w.sessions.some(s=>near.includes(s.dayId)&&s.exercises.some(e=>
+                defs.get(e.exerciseId)?.muscles.biceps?.credit>=.5))))homes.push(d);
+        }
+    }
     const compiled=compileAutomaticIntent({...input,[extraFocus]:homes.map(d=>({day:d.id,muscle:'biceps'})),
         [extraCredit]:['chest']},{compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
         compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
@@ -2230,7 +2248,7 @@ function improveDirectCurls(input,base,options){
     const roster=new Set(weeks[0].rows.map(r=>r.optionId));
     if(!weeks.every(w=>w.rows.length===roster.size&&w.rows.every(r=>roster.has(r.optionId)&&visits.has(r.optionId))))return base;
     const mutable=v=>!v.requiredSets&&!v.balanceProtected&&!v.reviewedRestSeconds&&!v.exposure&&!v.percentage&&
-        !v.amplifier&&!v.pairedGroup&&v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom;
+        !v.amplifier&&(flexible||!v.pairedGroup)&&v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom;
     const available=[...visits.values()].filter(v=>mutable(v)&&block.weeks.every(w=>{
         const later=w.visits.find(a=>a.id===v.id);
         return later&&mutable(later)&&later.exerciseId===v.exerciseId;
@@ -2243,7 +2261,7 @@ function improveDirectCurls(input,base,options){
     // Lower-cost variants must retain the movement, all existing credits
     // and every rest interval for the same prescription role.
     for(const v of current){
-        const alt=available.filter(a=>a.dayId===v.dayId&&!roster.has(a.id)&&a.exclusiveGroup===v.exclusiveGroup&&
+        const alt=available.filter(a=>a.dayId===v.dayId&&!roster.has(a.id)&&a.pairedGroup===v.pairedGroup&&a.exclusiveGroup===v.exclusiveGroup&&
             defs.get(a.exerciseId).movementFamily===defs.get(v.exerciseId).movementFamily&&
             !defs.get(a.exerciseId).flags.barbell&&a.loadingMode===v.loadingMode&&
             (a.role===v.role?a.restSeconds===v.restSeconds:v.role==='hypertrophy_compound'&&a.role==='hypertrophy_isolation')&&
@@ -2274,6 +2292,15 @@ function improveDirectCurls(input,base,options){
         }));
     };
     if(!relief.size)return base;
+    // Both grips count fully toward a single target. Preserve existing
+    // work in each style and prefer complementary curls for equal gains.
+    const mix=rs=>rs.reduce((a,r)=>{
+        const v=visits.get(r.optionId);
+        if(curl(v))a[Number(biased(v))]+=r.sets;
+        return a;
+    },[0,0]);
+    const priorMix=weeks.map(w=>mix(w.rows));
+    const preservesMix=shares=>shares.every((pair,i)=>pair.every((n,k)=>n>=priorMix[i][k]));
     const trials=[],seen=new Set();
     for(const v of available.filter(curl)){
         if(!homes.some(d=>d.id===v.dayId)||!fatigue(v))continue;
@@ -2312,12 +2339,16 @@ function improveDirectCurls(input,base,options){
                 if(seen.has(key))continue;
                 seen.add(key);
                 if(!safe(rows))continue;
-                trials.push({rows,gains,amount,adding,score:gains.reduce((a,b)=>a+b,0)});
+                const shares=rows.map(mix);
+                if(flexible&&!preservesMix(shares))continue;
+                const variety=flexible?shares.reduce((n,pair)=>n+Math.min(...pair),0):0;
+                trials.push({rows,gains,amount,adding,variety,score:gains.reduce((a,b)=>a+b,0)});
             }
         }
     }
-    trials.sort((a,b)=>b.score-a.score||a.adding-b.adding||a.amount-b.amount);
+    trials.sort((a,b)=>b.score-a.score||b.variety-a.variety||a.adding-b.adding||a.amount-b.amount);
     function checked(rows,gains){
+        if(flexible&&!preservesMix(rows.map(mix)))return null;
         const built=reconstructPriorityBlock(policy.contract,rows);
         if(built.status!=='cycle_constructed_for_review')return null;
         if(!built.proposal.weeks.every((w,i)=>{

@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Phase 3 flexible curl selection
+
+See [priority volume plan](docs/PRIORITY-VOLUME-PLAN.md). Shared curl-bias.mjs from aa410801 guides selection in the existing advanced priority search. Four-day PPL at 75 minutes improved from six to nine dedicated sets. Four-day custom at 90, 105 and 120 minutes improved from eleven to thirteen. Three-day flexible cases held their baseline. Keep the separate dated review for adjacent exposures. Native parity and remote CI remain open.
+
 ## Phase 2 dated chest work
 
 See [priority volume plan](docs/PRIORITY-VOLUME-PLAN.md). Six focused checks passed locally. All five chest misses cleared across eight unpaired weeks. The cold reopen kept nine direct curls with two rope hammer sets. A separate 96-hour chest trial retained the prior nine-curl proposal. The first four Legs sessions use all 90 minutes. The synthetic 18-hour general minimum permits consecutive Push and Pull dates. No assumptions about user availability. Independent Kotlin and broader CI acceptance remain open.

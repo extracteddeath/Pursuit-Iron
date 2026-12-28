@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
-import {draftEffect} from './editor-draft.mjs';
+import {draftEffect,groupedEffect} from './editor-draft.mjs';
 
 const ULPPL={state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:75,mus:{}},adv:{equipment:'full'}};
 
@@ -23,6 +23,10 @@ test('the effect lists only the weeks, muscles and days a change moves',()=>{
     assert.deepEqual(x.muscles,[{id:'chest',name:'Chest',before:8,after:11}]);
     assert.deepEqual(x.days,[{dayId:'d1',title:'Upper',removed:['Row'],added:['Machine Row'],reordered:false,setsBefore:10,setsAfter:13,minutesBefore:50,minutesAfter:50}]);
     assert.equal(draftEffect([w(8,['Bench','Row'],10)],[w(8,['Row','Bench'],10)])[0].days[0].reordered,true);
+    const e=(week,b,a)=>({week,muscles:[{id:'chest',name:'Chest',before:b,after:a}],days:[]});
+    const g=groupedEffect([e(1,8,9),e(2,8,9),e(3,9,10),e(4,9,11)],1);
+    assert.deepEqual(g.map(x=>x.weeks),[[1],[2,3],[4]],'the week under way stands alone; the same change in a row groups');
+    assert.deepEqual([g[0].underWay,g[1].muscles[0].change],[true,1]);
 });
 
 test('a draft changes nothing until Save, is reviewed, can undo, and saves every change in order',{timeout:1800000},async()=>{
@@ -44,7 +48,7 @@ test('a draft changes nothing until Save, is reviewed, can undo, and saves every
     let review=await call('reviewEditorDraft');
     assert.equal(review.status,'editor_draft_review');
     assert.deepEqual(review.changes.map(c=>c.label),[rows[0].name+' → '+pick.name]);
-    const first=review.effect.find(w=>w.id===saved.weekId);
+    const first=review.effect.find(w=>w.weeks.includes(saved.week));
     assert.ok(first,'the edited week is in the review');
     const d1=first.days.find(d=>d.dayId===day.dayId);
     assert.deepEqual([d1.removed,d1.added],[[rows[0].name],[pick.name]]);

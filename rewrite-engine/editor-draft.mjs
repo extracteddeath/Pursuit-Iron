@@ -65,7 +65,22 @@ export function draftEffect(before,after){
     }
     return out;
 }
-
+// Weeks in a row that change the same way (the same lifts in and out, the
+// same change in sets and minutes), as one entry: weeks [2,3,4], with the first
+// week's numbers and each change as a difference. The week under way stands alone.
+export function groupedEffect(effect,underWay=null){
+    const shape=w=>JSON.stringify([w.muscles.map(m=>[m.id,r1(m.after-m.before)]),
+        w.days.map(d=>[d.dayId,d.removed,d.added,d.reordered,d.setsAfter-d.setsBefore,(d.minutesAfter??0)-(d.minutesBefore??0)])]);
+    const out=[];
+    for(const w of effect){
+        const last=out.at(-1),alone=w.week===underWay;
+        if(last&&!alone&&!last.underWay&&last.shape===shape(w)&&last.weeks.at(-1)===w.week-1){last.weeks.push(w.week);continue;}
+        out.push({weeks:[w.week],underWay:alone,shape:shape(w),
+            muscles:w.muscles.map(m=>({...m,change:r1(m.after-m.before)})),
+            days:w.days.map(d=>({...d,setsChange:d.setsAfter-d.setsBefore,minutesChange:d.minutesBefore==null||d.minutesAfter==null?null:d.minutesAfter-d.minutesBefore}))});
+    }
+    return out.map(({shape,...g})=>g);
+}
 export function createEditorDraft(session){
     let copy=null,steps=[];
     const fresh=async list=>{
@@ -106,7 +121,7 @@ export function createEditorDraft(session){
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
             const [b,a]=[await weeksOf(session),await weeksOf(copy)],ed=await programEditorOf(copy,{});
             return {status:'editor_draft_review',changes:steps.map(({label,weeks,kept})=>({label,weeks,kept})),
-                underWay:ed?.underWay??null,startsWeek:ed?.week??null,effect:draftEffect(b.weeks,a.weeks)};
+                underWay:ed?.underWay??null,startsWeek:ed?.week??null,effect:groupedEffect(draftEffect(b.weeks,a.weeks),ed?.underWay??null)};
         },
         async save(){
             if(!copy)return {status:'program_not_changed',reason:'EDITOR_DRAFT_REQUIRED',why:'Open the editor again.'};

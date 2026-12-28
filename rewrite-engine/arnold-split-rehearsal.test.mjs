@@ -479,6 +479,9 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             assert.equal(changed.status,'adaptive_week_ready');
             const traps=changed.rows.find(x=>x.target===f.target);
             assert.equal(traps.delta,-1);
+            assert.equal(traps.frequency.action,'review_spacing');
+            assert.ok(traps.frequency.history.at(-1).directDays>0);
+            assert.equal(traps.frequency.history.at(-1).setsByDay.reduce((a,b)=>a+b,0),traps.history.at(-1));
             assert.equal(traps.reason,'REPEATED_MISSES_AND_POOR_RECOVERY');
             assert.ok(changed.rows.filter(x=>x!==traps).every(x=>x.delta===0));
             assert.equal(adaptiveWeek({...testInput,feedback:[]}).rows.find(x=>x.target===f.target).delta,0);
@@ -516,6 +519,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             const add=adaptiveWeek(trial);
             assert.equal(add.rows.find(x=>x.target===stalled.target).delta,1,add.experiment?.reason);
             assert.equal(add.rotation.action,'keep');
+            assert.ok(add.rows.every(x=>x.frequency.action==='hold'));
             assert.ok(adaptiveWeek({...trial,lowReadiness:true}).rows.every(x=>x.delta===0));
             assert.equal(rotation.rows.find(x=>x.target==='direct.chest').reason,'KEEP_PRODUCTIVE_DOSE');
             assert.equal(add.experiment.requiresConstructionAudit,true);

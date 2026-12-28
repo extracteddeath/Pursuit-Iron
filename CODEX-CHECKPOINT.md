@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Personalized frequency review
+
+[§1L frequency trials](docs/ENGINE_PROGRAMMING_SPEC.md#personalized-recovery-and-frequency-trials). reviewAdaptiveWeek adds frequency by direct target. reviewFrequencyOptions tests the current finite hypertrophy draft first and considers supplied alternative splits only at a completed block. Review only. Never assume an untested frequency is optimal.
+
+110/110 across nine local suites. Replayed Arnold misses with poor recovery triggered spacing review. Controlled tests covered an eight-set rebalance and refusal of a split that lost chest work. Split selection used a simulated review adapter. Real end-to-end split change, UI, independent Kotlin and full CI acceptance remain open.
+
 ## Training frequency and elapsed recovery
 
 [§1L calendar review](docs/ENGINE_PROGRAMMING_SPEC.md#recovery-hours-and-calendar-optimization). Supply availability to the three shared review operations. Check logged finishes, explicit zoned windows, direct and secondary exposure days, recurring weekday patterns and cross-week hours. Unequal windows can move sets between existing occurrences. Recheck before creating the strict dated plan. Preserve session order. Live time-of-day enforcement, UI and independent Kotlin acceptance remain open.

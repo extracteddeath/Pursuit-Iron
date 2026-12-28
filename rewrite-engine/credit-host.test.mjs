@@ -554,3 +554,45 @@ test('calendar review persists selected weekdays, rejects stale availability and
     assert.deepEqual(schedule.upcoming.map(x=>x.date),result.calendar.timeline.slice(0,8).map(x=>x.start.slice(0,10)));
     assert.equal((await call('planCreditReview')).result.weeks[3].muscles.lats.direct,12);
 });
+
+import {frequencyDecision,frequencyOptions} from './frequency-review.mjs';
+test('frequency trials separate distribution, recovery, progress and sparse history',()=>{
+    const row={history:[8,8,8,8],weeks:4,trend:'plateau',action:'hold',reason:'REVIEW_STABLE_PLATEAU'};
+    const feedback={recovery:'adequate',discomfort:'none',availableTime:true};
+    const history=Array.from({length:4},()=>({directDays:2,setsByDay:[4,4],shortestGapHours:37}));
+    assert.equal(frequencyDecision(row,history,feedback,false).proposedDays,3);
+    assert.equal(frequencyDecision({...row,weeks:3},history,feedback,false).action,'hold');
+    assert.equal(frequencyDecision({...row,trend:'progress'},history,feedback,false).action,'keep');
+    assert.equal(frequencyDecision(row,history,feedback,true).action,'hold');
+    history.at(-1).setsByDay=[5,3];
+    assert.equal(frequencyDecision(row,history,feedback,false).action,'rebalance');
+    const miss=frequencyDecision({...row,repeatedMiss:true},history,{...feedback,recovery:'poor'},false);
+    assert.equal(miss.action,'review_spacing');
+    assert.ok(miss.trialGapHours>37);
+    const {run,policy}=exchangeFixture([['A','machine-curl','biceps',5,5],['B','machine-curl','biceps',3,5]],{biceps:8});
+    policy.balance='biceps';
+    assert.deepEqual(run().proposal.rows.map(x=>x.sets),[4,4]);
+    policy.blocked=['biceps'];
+    assert.equal(run().evidence,undefined);
+});
+
+test('compare approved splits only after the current split fails, never at another muscle’s expense',async()=>{
+    const target='direct.biceps',draft={state:{kind:0,goal:0,split:'current'}};
+    const row={target,action:'hold',history:[8],frequency:{action:'spread',proposedDays:3,history:[{setsByDay:[4,4]}]}};
+    const evidence={status:'adaptive_week_ready',workspaceRevision:1,blockComplete:true,split:'current',rows:[row]};
+    const review=async ({state:{split}})=>{
+        const doses=split==='current'?[4,4,0]:[3,3,2];
+        const sessions=doses.map((sets,i)=>({dayId:'d'+i,exercises:[
+            {slotId:'chest'+i,exerciseId:'db-bench',sets:split==='loss'?2:3},
+            ...(sets?[{slotId:'arm'+i,exerciseId:'machine-curl',sets}]:[])]}));
+        const audit={days:sessions.map(s=>({dayId:s.dayId,seconds:1800})),ledgers:[{id:target,min:6000}]};
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{preferences:{minutes:45},weeks:[{sessions,audit}]}}};
+    };
+    const run=()=>frequencyOptions({target,draft,splits:['loss','fit'],schedule:()=>{}},evidence,review,
+        async ({draft})=>({draft,calendar:{}}));
+    const result=await run();
+    assert.equal(result.split,'fit');
+    assert.deepEqual(result.attempts.map(x=>x.split),['current','loss']);
+    evidence.blockComplete=false;
+    assert.equal((await run()).reason,'NO_VERIFIED_FREQUENCY_FIT');
+});

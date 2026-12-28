@@ -1,3 +1,4 @@
+import {frequencyHistory,frequencyDecision} from './frequency-review.mjs';
 import {acceptedBelowRange} from './rep-flex.mjs';
 import {regions} from './regional-allocation.mjs';
 import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
@@ -535,9 +536,14 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
                 Object.assign(row,{action:'add_review',delta:1,reason:'AUDIT_ONE_SET_TRIAL'});
         }
     }
+    const frequency=frequencyHistory(evidence,plan,workspace);
+    for(const row of rows){
+        const history=frequency.map(w=>w[row.target.slice(7)]??{directDays:0,secondaryOnlyDays:0,setsByDay:[],shortestGapHours:null});
+        row.frequency=frequencyDecision(row,history,reports.get(row.target),lowReadiness||stale||requested.length>0);
+    }
     const focus=new Set(plan.preferences?.focus??[]);
     const rotation=rotationDecision({rows,feedback,focus,blockComplete,constrained:constrained||requested.length>0});
-    return {status:'adaptive_week_ready',planId,planRevision:plan.revision,workspaceRevision:workspace.revision,
+    return {status:'adaptive_week_ready',split:plan.preferences?.split,planId,planRevision:plan.revision,workspaceRevision:workspace.revision,
         weekId:exit.id,weekIds:evidence.weeks.map(w=>w.weekId),blockComplete,lowReadiness,stale,rows,rotation,
         experiment,mayAutoApply:false};
 }

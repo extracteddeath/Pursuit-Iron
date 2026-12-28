@@ -1,3 +1,4 @@
+import {frequencyOptions} from './frequency-review.mjs';
 import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
 import {adaptiveWeek} from './observed-volume.mjs';
 import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-allocation.mjs';
@@ -716,8 +717,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
         if(feelOf(check)==='beat_up')return hold('LOW_READINESS');
         const avoid=new Set(blocked);
+        let observed;
         if(screen.view?.plan||feedback.length){
             const evidence=await readAdaptive({feedback});
+            observed=evidence;
             if(evidence.status!=='adaptive_week_ready'&&(feedback.length||
                 screen.view?.plan?.weeks?.some(w=>w.status==='completed')||evidence.status==='adaptive_review_stale'))
                 return hold(evidence.reason??'RECOVERY_UNAVAILABLE');
@@ -732,17 +735,27 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(request.draft?.recoverySchedule)return hold('REVIEW_ORIGINAL_DRAFT');
             const workspace=await store.read();
             if(workspace.revision!==screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
-            const clock=recoveryClock(workspace,now()),input=request.availability;
+            const clock=recoveryClock(workspace,now()),input=structuredClone(request.availability);
             if(clock.status!=='clock_ready')return hold(clock.reason);
             if(Object.keys(input?.byMuscle??{}).some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))
                 return hold('INVALID_RECOVERY_MUSCLE');
+            const spacingTrials=[];
+            for(const row of observed?.rows??[]){
+                const hours=row.frequency?.trialGapHours,muscle=row.target.slice(7);
+                if(!input||!hours||hours>168||!Number.isFinite(input.minimumHours)||
+                    input.byMuscle!==undefined&&(typeof input.byMuscle!=='object'||!input.byMuscle||Array.isArray(input.byMuscle)))continue;
+                const prior=input.byMuscle?.[muscle]??input.minimumHours;
+                if(!Number.isFinite(prior)||prior<=0||prior>=hours)continue;
+                input.byMuscle={...input.byMuscle,[muscle]:hours};
+                spacingTrials.push({muscle,prior,hours});
+            }
             schedule=(plan,draft)=>{
                 const calendar=fitCalendar(plan,input,clock);
                 if(calendar.status!=='calendar_fit')return calendar;
-                return {calendar,draft:{...draft,recoverySchedule:{input,offsets:calendar.offsets,revision:workspace.revision}}};
+                return {calendar:{...calendar,spacingTrials},draft:{...draft,recoverySchedule:{input,offsets:calendar.offsets,revision:workspace.revision}}};
             };
         }
-        const result=await run({...request,blocked:[...avoid],schedule});
+        const result=await run({...request,blocked:[...avoid],schedule,observed});
         return (await session.read()).workspaceRevision===screen.workspaceRevision?result:hold('WORKSPACE_CHANGED');
     };
     const helpers={
@@ -1723,6 +1736,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
         reviewAdaptiveWeek:readAdaptive,
+        reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
         reviewWeeklyOptimization:request=>withRecovery(request,q=>optimizeDraftWeek(q,reviewDraft)),
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};

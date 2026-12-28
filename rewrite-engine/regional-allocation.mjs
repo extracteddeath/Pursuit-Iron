@@ -17,6 +17,7 @@ const known=m=>Object.hasOwn(regions,m);
 const validMin=x=>record(x)&&Object.entries(x).every(([m,n])=>(known(m)||['lats','upper_back'].includes(m))&&Number.isSafeInteger(n)&&n>=0&&n<=100);
 export const validAllocation=x=>record(x)&&record(x.focus)&&Object.entries(x.focus).every(([m,k])=>known(m)&&regions[m].includes(k))&&
  Array.isArray(x.floors)&&x.floors.length>0&&x.floors.length<=52&&x.floors.every(validMin)&&(x.weekly===undefined||record(x.weekly)&&Array.isArray(x.weekly.reserve)&&
+ (x.weekly.balance===undefined||known(x.weekly.balance)||['lats','upper_back'].includes(x.weekly.balance))&&
  (x.weekly.budgets===undefined||Array.isArray(x.weekly.budgets)&&x.weekly.budgets.length===x.floors.length&&
     x.weekly.budgets.every(row=>record(row)&&Object.entries(row).every(([k,v])=>/^d[1-6]$/.test(k)&&Number.isSafeInteger(v)&&v>0&&v<=86400)))&&
  Array.isArray(x.weekly.roster)&&x.weekly.roster.length===x.floors.length&&
@@ -175,10 +176,10 @@ export async function priorityOptions(request,review){
  return result;
 }
 
-function weeklyDraft(draft,before,reserve,blocked,budgets){
+function weeklyDraft(draft,before,reserve,blocked,budgets,balance){
     const roster=before.weeks.map(w=>w.lifts.map(e=>[e.slotId,e.sets]).sort());
     const allocation=draft.adv?.allocation??{focus:{},floors:before.weeks.map(()=>({}))};
-    return {...draft,adv:{...draft.adv,allocation:{...allocation,weekly:{roster,reserve,blocked,...(budgets?{budgets}:{})}}}};
+    return {...draft,adv:{...draft.adv,allocation:{...allocation,weekly:{roster,reserve,blocked,...(balance?{balance}:{}),...(budgets?{budgets}:{})}}}};
 }
 
 // Reject incidental roster changes or lost targets from a different fallback.
@@ -226,7 +227,7 @@ function safeChanges(before,after,blocked,priorities,plan){
     return edits.length?edits:null;
 }
 
-export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=null}={},review){
+export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=null,balance=null}={},review){
     if(schedule){
         const baseline=await review(draft);
         if(baseline?.status!=='operation_review')return baseline;
@@ -240,7 +241,7 @@ export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=
         // scheduled, retry without the conflicting increase before holding.
         for(let attempt=0;attempt<2;attempt++){
             let plan;
-            const result=await optimizeDraftWeek({draft,blocked,budgets:conflict?.detail?.budgets??fallback.detail?.budgets},async d=>{
+            const result=await optimizeDraftWeek({draft,blocked,balance,budgets:conflict?.detail?.budgets??fallback.detail?.budgets},async d=>{
                 if(d===draft)return baseline;
                 const r=await review(d);
                 plan=r?.proposal?.plan;
@@ -272,8 +273,8 @@ export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=
     if(a.status!=='credit_review_ready'||a.weeks.some(w=>w.unknown.length||!w.hasDirectFloors))return hold('INCOMPLETE_BASELINE');
     const gaps=r=>r.weeks.map(w=>w.directTargets.filter(t=>t.additionalWholeSets>0));
     const before=gaps(a);
-    if(!budgets&&!before.flat().length)return hold('TARGETS_ALREADY_MET');
-    const proposal=weeklyDraft(draft,a,a.weeks.map(()=>({})),blocked,budgets);
+    if(!balance&&!budgets&&!before.flat().length)return hold('TARGETS_ALREADY_MET');
+    const proposal=weeklyDraft(draft,a,a.weeks.map(()=>({})),blocked,budgets,balance);
     const r=await review(proposal);
     if(r?.status!=='operation_review')return r;
     if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
@@ -284,7 +285,7 @@ export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=
     if(!edits)return hold('NO_SAFE_WEEKLY_EXCHANGE');
     const after=gaps(b);
     const missing=rows=>rows.flat().reduce((n,t)=>n+t.additionalWholeSets,0);
-    if(missing(after)>missing(before)||!budgets&&missing(after)===missing(before))return hold('NO_DIRECT_IMPROVEMENT');
+    if(missing(after)>missing(before)||!balance&&!budgets&&missing(after)===missing(before))return hold('NO_DIRECT_IMPROVEMENT');
     return {status:'weekly_optimization_proposal',draft:proposal,edits,comparison,before,after,
         timing:b.weeks.map(w=>w.sessionFit),blocked,mayAutoApply:false};
 }

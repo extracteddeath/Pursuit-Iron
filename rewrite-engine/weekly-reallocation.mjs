@@ -118,8 +118,25 @@ export function reallocateWeek(contract,result,catalog,policy){
                 consider([[from,to]],1e6+Math.min(overflow(day),from.o.activeSeconds+from.o.restSeconds));
             }
         }
+        if(policy.balance){
+            const key='direct.'+policy.balance;
+            const counts=new Map(dayIds.map(id=>[id,0]));
+            for(const r of rows){
+                const o=options.get(r.optionId);
+                if(o.credits[key]===1000)counts.set(o.dayId,counts.get(o.dayId)+r.sets);
+            }
+            for(const from of entries){
+                if(!canGive(from)||!from.direct.includes(key))continue;
+                for(const to of entries){
+                    const gap=counts.get(dayOf(from))-counts.get(dayOf(to));
+                    if(gap>=2&&canTake(to)&&sameMuscle(from,to))
+                        consider([[from,to]],100*gap+Number(from.ex.id===to.ex.id));
+                }
+            }
+            if(!best)break;
+        }
         const donors=entries.filter(e=>canGive(e)&&spare(e,1));
-        const targets=entries.filter(e=>canTake(e)&&gain(e)>0);
+        const targets=policy.balance?[]:entries.filter(e=>canTake(e)&&gain(e)>0);
         for(const to of targets)for(const from of donors){
             if(from.direct.some(k=>to.direct.includes(k)))continue;
             consider([[from,to]],gain(to)*100+(from.o.dayId===to.o.dayId?15:0)+(duplicate(from)?10:0)+

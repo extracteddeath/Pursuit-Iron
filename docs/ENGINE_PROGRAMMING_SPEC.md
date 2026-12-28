@@ -1184,6 +1184,21 @@ These are planner constraints. Meeting them does not establish physiological rec
 
 In the synthetic spring-forward check, two 09:00 starts on consecutive dates left 22 hours after a one-hour session. A 23-hour test requirement moved the second workout to the following date. In the four-week 75-minute five-day test, seven available dates per week and an illustrative 18-hour constraint selected Monday, Wednesday, Friday, Saturday and Sunday. Those hours and dates are fixture inputs, not athlete defaults.
 
+### Personalized recovery and frequency trials
+
+reviewAdaptiveWeek returns a frequency review per direct muscle. Reconcile finished workouts against their receipts before counting performed sets. Group by local date where recorded and by workout when dates are unavailable. Count a day with direct work once. Count substantial secondary work separately on days without direct work. For each direct exposure, measure the time from the preceding involved workout's finish to the current issuance, including intervening secondary load. Report the shortest observed interval per training week. This cannot establish an individual's optimal frequency or a causal recovery threshold.
+
+| Observed pattern | Review |
+| --- | --- |
+| Progress on matched work | Keep the productive frequency. |
+| Sparse or inconsistent evidence, stale history, low readiness, discomfort or simultaneous volume trial | Hold frequency changes. Resolve the limiting issue first. |
+| Repeated misses or regression with current poor recovery and no pain | Review spacing and the existing dose reduction decision. With two usable weekly shortest gaps, test a gap one minute beyond the longer of those two, solely to require a strictly longer interval at minute resolution. Never shorten the requested minimum. Report spacingTrials with the old and proposed limits. |
+| At least four matched plateau weeks with stable direct volume and frequency, adequate recovery, no pain and confirmed capacity | First distribute work more evenly if the busiest day exceeds the rounded-up mean. Otherwise consider one extra exposure if each day can receive at least two sets. Keep the weekly dose unchanged. |
+
+These are conservative trial rules. A change is a review proposal, never automatic. Reassess actual performance, recovery and adherence at the next clean boundary. Do not label an untested frequency superior.
+
+Call reviewFrequencyOptions with target (for example direct.biceps), current finite hypertrophy draft, availability, revision-matched feedback and up to five acceptable alternative split IDs in splits. Try the current split first. For a five-set and three-set distribution, test four and four while retaining the direct credit and checking fatigue, time and recovery. Consider other splits only after block completion. Preserve training-day count, duration budget, phases and weekly target-muscle dose. Protect every other muscle's direct work and reject higher total working sets. Do not automatically remap protected lifts or explicit regional preferences. Require a lower peak dose and the proposed number of exposures in the exit week. Review the attempts and calendar before submitting a returned draft. If none qualify, keep the current plan. Split comparison uses the supplied draft as the baseline and cannot infer a missing alternative.
+
 ### Nine exercises and time fit
 
 A nine-exercise session is acceptable when the work serves the program and fits its timing, recovery and equipment constraints. Nine is neither a quota nor a universal maximum. Preserve explicit exercise limits, split rules, phase requirements, warm-ups, transitions, rest and pairing permissions. Do not shorten rest or insert techniques just to fit. Evaluate every week including peak accumulation.

@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Dated three-day PPL across two building phases
+
+See [priority volume implementation plan](docs/PRIORITY-VOLUME-PLAN.md). The eight-week unpaired synthetic case improved from six to nine direct biceps sets each week. Six focused checks passed locally, including save and cold reopen. Five chest misses remain. Review credit comparison and the six failed checks on e1286885 before broader acceptance. No native sign-off.
+
 ## Paired and multiphase priority volume
 
 See §1L. Local credit-host and Arnold tests passed 43/43. At 90 minutes, dated three-day PPL with approved supersets reached nine direct curl sets on two days instead of eight. Without dates the three-day case still has six. Four-day PPL with ordered sequences reached 12–13 direct sets across eight building weeks. The 36 powerbuilding weeks retained their previous prescriptions and existing gaps. Independent native verification remains open.

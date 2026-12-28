@@ -75,6 +75,11 @@ function describe(plan,reference,blocked,priorityTransfer=false){
         if(old){
             for(const [m,count] of Object.entries(old.direct))if((direct[m]??0)<count)
                 return fail('DIRECT_VOLUME_LOSS',n,m);
+            if(priorityTransfer)for(const [m,v] of Object.entries(old.muscles)){
+                const next=w.muscles[m];
+                if(!next||Math.round((next.direct+next.secondary)*1000)<Math.round((v.direct+v.secondary)*1000))
+                    return fail('CREDIT_VOLUME_LOSS',n,m);
+            }
             for(const m of blocked)if((direct[m]??0)>(old.direct[m]??0)||
                 (w.muscles[m]?.secondary??0)>(old.muscles[m]?.secondary??0))return fail('RECOVERY_CONSTRAINT',n,m);
             if(above(stress,old.stress))return fail('WEEKLY_WORKLOAD_INCREASE',n);

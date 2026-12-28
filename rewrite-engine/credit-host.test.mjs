@@ -1151,3 +1151,41 @@ test('verified PPL supersets fit nine dedicated sets in two exposures and requir
     host=await createSharedEngine({...config,raw:saved.saved});
     assert.ok((await call('planCreditReview')).result.weeks.every(w=>w.muscles.biceps.direct===9&&w.sessionFit.every(d=>d.withinTime)));
 });
+
+test('dated three-day PPL retains two biceps days across mixed accumulation without paired timing',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'cycle-curls-'+(++id),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:1,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:56},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:90}))};
+    const {result:r,saved}=await call('reviewProgramOptions',{draft,availability});
+    assert.equal(saved,undefined);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.draft.recoverySchedule.priorityTrial,true);
+    assert.equal(r.calendar.timeline.length,24);
+    assert.ok(r.calendar.timeline.every(d=>d.seconds<=5400&&d.gaps.every(g=>g.hours>=g.required)));
+    const gaps=r.calendar.timeline.flatMap(d=>d.gaps.filter(g=>g.muscle==='biceps'));
+    assert.equal(gaps.length,15);
+    assert.ok(gaps.every(g=>g.hours>=48));
+    const baseline=await createSharedEngine(config);
+    const plain=JSON.parse(await baseline.call('createPlanFromDraft',JSON.stringify(draft)));
+    assert.equal(plain.result.status,'transaction_committed');
+    const original=JSON.parse(await baseline.call('planCreditReview','{}')).result;
+    const result=await call('createPlanFromDraft',r.draft);
+    assert.equal(result.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:result.saved});
+    const review=(await call('planCreditReview')).result;
+    assert.equal(review.weeks.length,8);
+    for(const [i,w] of review.weeks.entries()){
+        assert.equal(w.phase,i<4?'hypertrophy_accumulation':'mixed_accumulation');
+        assert.equal(w.muscles.biceps.direct,9);
+        assert.ok(w.sessionFit.every(d=>d.withinTime));
+        for(const [m,v] of Object.entries(original.weeks[i].muscles)){
+            const next=w.muscles[m];
+            assert.ok(next.direct>=v.direct&&next.direct+next.secondary>=v.direct+v.secondary,m);
+        }
+    }
+});

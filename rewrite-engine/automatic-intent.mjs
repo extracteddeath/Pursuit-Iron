@@ -725,7 +725,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             }))kept.push(r);
             if(input.thirdCurlDay===true&&input[extraFocus]&&rows[0]?.exclusiveGroup==='elbow_flexion')
                 for(const v of rows)if(!kept.includes(v)&&byId.get(v.exerciseId)?.fatigue?.elbow===1)kept.push(v);
-            if((input.thirdCurlDay||input.pairedCurlTrial)&&input[extraFocus]&&rows[0]?.exclusiveGroup==='incline_press')
+            if((input.thirdCurlDay||input.pairedCurlTrial||input[cycleTransfer])&&input[extraFocus]&&rows[0]?.exclusiveGroup==='incline_press')
                 for(const v of rows)if(!kept.includes(v)&&byId.get(v.exerciseId)?.fatigue?.elbow===0)kept.push(v);
             optional.push(...kept);for(const r of kept)shortlisted.add(r);
             // The session-range fill also sees the best of each paired line
@@ -1918,7 +1918,7 @@ function exchangePriorityWork(policy,base,defs,focus){
 }
 // Timed review only. The host must recheck all proposed dates against the
 // recovery clock before returning this candidate or accepting its draft.
-function timedPullTransfer(policy,base,defs){
+function timedPullTransfer(policy,base,defs,cycle){
     const weeks=base.proposal.weeks,block=policy.blocks[0];
     const [push,pull,legs]=block.weeks[0].days.map(d=>d.id);
     const options=block.weeks[0].visits.filter(v=>!v.requiredSets&&!v.balanceProtected&&!v.reviewedRestSeconds&&
@@ -1933,7 +1933,7 @@ function timedPullTransfer(policy,base,defs){
     const curl=find(pull,'elbow_flexion'),hip=find(legs,'hip_extension');
     const legCurl=find(legs,'knee_flexion'),pullCurl=find(pull,'knee_flexion');
     const row=old.find(v=>v.dayId===pull&&family(v)==='horizontal_pull'&&credit(v,'biceps')===.25);
-    if(!curl||!hip||!row||!legCurl||!pullCurl||old.some(v=>v.dayId===legs&&credit(v,'biceps')>=.5))return base;
+    if(!curl||!hip||!row||old.some(v=>v.dayId===legs&&credit(v,'biceps')>=.5))return base;
     const alternatives=(from,day=from.dayId)=>options.filter(v=>v.dayId===day&&!present.has(v.id)&&
         v.exclusiveGroup===from.exclusiveGroup&&family(v)===family(from)&&!defs.get(v.exerciseId).flags.barbell&&
         Object.keys(defs.get(from.exerciseId).muscles).every(m=>credit(v,m)>=credit(from,m)));
@@ -1950,20 +1950,38 @@ function timedPullTransfer(policy,base,defs){
             if(cheaper)relief.set(v.id,cheaper.id);
         }
     }
+    if(cycle){
+        const press=find(push,'incline_press');
+        const alt=press&&alternatives(press).find(v=>v.role===press.role&&fatigue(v).elbow<fatigue(press).elbow);
+        if(alt)relief.set(press.id,alt.id);
+    }
+    const visits=new Map(block.weeks[0].visits.map(v=>[v.id,v]));
+    // Reject a costly combination here so the search can try a smaller
+    // dose before the host checks elapsed recovery and rolling workload.
+    const cost=(rows,k)=>rows.reduce((n,r)=>n+r.sets*(defs.get(visits.get(r.optionId)?.exerciseId)?.fatigue?.[k]??NaN),0);
+    const shifts=legCurl&&pullCurl?[0,1,2]:[0];
     const desired=Math.max(...weeks.map(w=>{
         const t=w.audit.ledgers.find(t=>t.id==='fractional.biceps');
         return t?Math.ceil((t.preferred-t.actual)/1000):0;
     }));
     for(const lift of fast)for(const better of rows)for(const extra of curls){
-        for(let n=Math.min(desired,extra.maximumSets);n>=extra.minimumVisitSets;n--)for(const shift of [0,1,2]){
+        for(let n=Math.min(desired,extra.maximumSets);n>=extra.minimumVisitSets;n--)for(const shift of shifts){
             const moves=new Map([...relief,[hip.id,lift.id],[row.id,better.id]]);
+            if(cycle){
+                const lighter=alternatives(curl).find(v=>v.exerciseId!==extra.exerciseId&&v.role===curl.role&&
+                    fatigue(v).systemic<fatigue(curl).systemic&&fatigue(v).elbow<fatigue(curl).elbow);
+                if(lighter)moves.set(curl.id,lighter.id);
+            }
             const trial=weeks.map(w=>{
                 const count=w.rows.find(r=>r.optionId===row.id)?.sets;
-                const released=Math.floor(count*(credit(better,'biceps')-credit(row,'biceps')));
+                // A partial increase in row credit can cross the session cap.
+                const delta=count*(credit(better,'biceps')-credit(row,'biceps'));
+                const released=cycle?Math.ceil(delta):Math.floor(delta);
                 return [...w.rows.map(r=>({optionId:moves.get(r.optionId)??r.optionId,
-                    sets:r.sets+(r.optionId===curl.id?-released:r.optionId===legCurl.id?-shift:r.optionId===pullCurl.id?shift:0)})),
+                    sets:r.sets+(r.optionId===curl.id?-released:r.optionId===legCurl?.id?-shift:r.optionId===pullCurl?.id?shift:0)})),
                     {optionId:extra.id,sets:n}];
             });
+            if(cycle&&trial.some((rs,i)=>Object.keys(fatigue(extra)).some(k=>!(cost(rs,k)<=cost(weeks[i].rows,k)))))continue;
             const built=reconstructPriorityBlock(policy,trial);
             if(built.status!=='cycle_constructed_for_review')continue;
             if(!built.proposal.weeks.every((w,i)=>{
@@ -2072,6 +2090,7 @@ function thirdCurlDay(contract,base,defs){
     return base;
 }
 const extraCredit=Symbol('complementary isolation');
+const cycleTransfer=Symbol('timed building cycle');
 const extraFocus=Symbol('supplemental isolation');
 function priorityBlock(input,base,options){
     const phase=input?.phases?.[0];
@@ -2170,7 +2189,7 @@ function priorityBlock(input,base,options){
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     }
     const exchanged=exchange?exchangePriorityWork(policy.contract,base,defs,focus):base;
-    const transfer=timed?timedPullTransfer(policy.contract,exchanged,defs):exchanged;
+    const transfer=timed?timedPullTransfer(policy.contract,exchanged,defs,input[cycleTransfer]):exchanged;
     if(timed&&input.pairedCurlTrial&&input.allowSupersets&&input.athlete.experience==='advanced')
         return pairedCurlTransfer(policy.contract,transfer,defs);
     return third?thirdCurlDay(policy.contract,transfer,defs):transfer;
@@ -2350,7 +2369,7 @@ function optimizePriorityCycle(input,base,options){
         if(!['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)||p.weeklyVolumeRamp==='flat')continue;
         const weeks=original.slice(start,offset);
         if(weeks.length!==p.weeks||weeks.some(w=>w.blockId!==p.id||w.phase!==p.phase))return base;
-        const local={...base,proposal:{weeks}},scope={...input,phases:[p]};
+        const local={...base,proposal:{weeks}},scope={...input,[cycleTransfer]:input.timedPriority,phases:[p]};
         const next=improveDirectCurls(scope,priorityBlock(scope,local,options),options);
         if(next!==local)changes.push({start,weeks:next.proposal.weeks});
     }
@@ -2364,7 +2383,7 @@ function optimizePriorityCycle(input,base,options){
         return Object.keys(ex.muscles).filter(m=>ex.muscles[m].credit===1&&
             ['high','primary','specialization'].includes(input.athlete.musclePriorities[m])).map(muscle=>({day:s.dayId,muscle}));
     })));
-    const compiled=compileAutomaticIntent({...input,[extraFocus]:extras,[extraCredit]:['chest']},{
+    const compiled=compileAutomaticIntent({...input,[cycleTransfer]:input.timedPriority,[extraFocus]:extras,[extraCredit]:['chest']},{
         compactPullDoseFallback:!!base.assumptions?.compactPullDosePolicy,
         compactRearDeltFallback:!!(base.assumptions?.compactPullDosePolicy||base.assumptions?.compactShoulderPlacement),
         focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});

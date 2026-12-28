@@ -1,0 +1,34 @@
+# Priority volume implementation plan
+
+## Goal
+
+Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
+
+## Reproducible baseline
+
+Use synthetic advanced high-volume Push/Pull/Legs with three days, 90 minutes per visit, chest, biceps and triceps prioritized, bodyweight and supersets disabled. Use four weeks of hypertrophy followed by four of mixed accumulation. Compare the flexible draft with daily 16:00 UTC availability starting 2026-12-28 for 56 days. These dates test the scheduler and are not user availability.
+
+| Measure | Flexible draft | Dated proposal |
+|---|---:|---:|
+| Direct biceps sets per week | 6 | 9 |
+| Biceps days per week | 1 | 2 |
+| Weeks below the program audit’s combined biceps target | 3 | 0 |
+| Weeks below the program audit’s combined chest target | 5 | 5 |
+
+Nine dedicated sets still leave a gap against the rounded direct preferences of 13–14. Do not present combined credit as direct fulfillment. The longest dated session is 5,395 seconds. The five-second margin is an estimate.
+
+## Work in order
+
+1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.
+2. **Repair remaining chest gaps.** Investigate weeks 2, 3, 5, 6 and 7 first. Compare coordinated press, fly and triceps substitutions with transfers between existing exposure days. Require fewer chest misses, at least nine direct biceps sets in every dated week and zero losses against both volume reports. Keep the current candidate if none qualify.
+3. **Improve flexible PPL and custom programs.** Search the existing exposure first. Test rows with less elbow flexion credit while preserving back work, then alternate curls and redistribution of isolation work. Respect the current ten-equivalent session limit. Never infer elapsed hours from day order. If dates are necessary, identify the specific spacing requirement and leave the draft unchanged until reviewed.
+4. **Cover powerbuilding and pair modes.** Repeat three-day PPL, four-day PPL and three-day Full Body across 12-week cycles. Compare strength and peak prescriptions exactly. Test no pairs, generated supersets, ordered sequences and manually locked pairs. Validate actual pair membership, transitions, unequal sets and revocation. Include the four-day side-delt deficit. Keep authored work protected.
+5. **Close verification gaps.** Compare the program audit and plan credit review separately, including the differing triceps credit of 17 versus 15.5 in week one. Document each weighting policy before changing either. Reproduce the six failing workflows from e1286885 on the parent and candidate where available. Cover shared feedback, physical gallery, ordinary reconstruction, catalog archive, high-volume topology and future renewal. Diagnose fixture drift versus behavioral changes before updating expected values. Run identical serialized fixtures through the web and independent Kotlin generators and record differences.
+
+## Acceptance rules for every change
+
+- Compare each muscle in each week against the reviewed starting plan. Preserve direct, combined and regional credit, required lifts, progression, equipment exclusions and authored choices.
+- Compare session seconds against the actual cap, including setup, work, transitions and rest. Never assume pair savings. Count exercises only where an explicit limit applies.
+- Reject increases in modeled weekly workload or rolling 72-hour and 168-hour peaks for dated transfers. Verify recovery across week and phase boundaries, including logged training. Hold stale or low-readiness requests.
+- Try the existing split first. Only compare approved alternatives after bounded same-split trials. Show residual gaps and require a reviewed decision for schedule changes. No automatic increase in session length.
+- Record the exact revision, fixture, before and after volumes, peak workload, longest session, failed checks and save/reopen result. Keep production and UI changes outside this work.

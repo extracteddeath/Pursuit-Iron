@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-6BTUROIJ.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-ONGMHV2R.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-3WE6Q2Q5.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-IQMZIPJK.js"
   },
   "inputs": {
-    "files": 540,
-    "aggregate": "bc488345e45db740a0f0e7640701908464df6af9e4d7fd6de523060ccaf3f562"
+    "files": 541,
+    "aggregate": "c44d5b34e477db9905200545cc7c4e8d7b7ab4f5c80b88798f39b3c024494a5f"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -278,6 +278,7 @@
     "rewrite-engine/shared-strength.mjs",
     "rewrite-engine/short-session.mjs",
     "rewrite-engine/staged-legacy-calibration.mjs",
+    "rewrite-engine/starting-points.mjs",
     "rewrite-engine/strength-club.mjs",
     "rewrite-engine/strength-evidence.mjs",
     "rewrite-engine/strength-intensity-curve.mjs",

@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1176-r1de38215c040f75b",
-  "uiMilestone": "Build 1176 · Review program edits before saving; a swap changes this week's days not done yet"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1177-r38a75cbb1fd58d9e",
+  "uiMilestone": "Build 1177 · Progress: muscle map colored by range with a redrawn body, the week so far, program weeks chart, starting points"
 }

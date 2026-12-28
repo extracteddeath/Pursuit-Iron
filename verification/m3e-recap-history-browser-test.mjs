@@ -899,13 +899,13 @@ try{
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount [data-route="Progress"]'),{timeout:30000});
     await page.waitForSelector('#dose-cycle-mount [role="tab"]',{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
-    await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
+    await page.waitForFunction(()=>!!document.querySelector('#dose-cycle-mount [data-program-weeks]'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
     console.log('M3E_STRICT_PROGRESS_PHONE_MOUNTED');
     await page.setViewport({width:1024,height:900,isMobile:true,hasTouch:true});
     await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('#dose-cycle-mount [role="tablist"][data-wide="true"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
-    await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
+    await page.waitForFunction(()=>!!document.querySelector('#dose-cycle-mount [data-program-weeks]'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
     // Dedicated tablet Volume is separate from its overview chart.
     // It must expose the same selected-program data, never prototype copy,
@@ -916,13 +916,16 @@ try{
         // B1117: Progress follows the Android layout; a planned marker is the
         // bar's .plan tick, placed at the dated target's share of the chart.
         const markerNodes=[...host.querySelectorAll('.nx-wk .track .plan[data-planned]')];
-        return {scope:text.includes('Selected program · logged vs dated plan'),note:text.includes('Skipped sessions retain planned dose.'),
+        const weeks=host.querySelector('[data-program-weeks]')?.dataset.programWeeks,planned=markerNodes.map(x=>Number(x.dataset.planned));
+        // Build 1177: with a program the chart is its weeks, as on Android: sets
+        // done over each week's planned line (Haiden, Dec 28).
+        return {scope:!!host.querySelector('[data-program-weeks]'),note:text.includes('Bars are sets done; the line is what the week plans.'),
             obsolete:text.includes('Week 5 is in progress'),markers:markerNodes.length,
-            markerBottoms:markerNodes.map(x=>parseFloat(x.style.bottom)),
+            markerBottoms:markerNodes.map(x=>parseFloat(x.style.bottom)),weeks,planned,
             volumeSelected:[...host.querySelectorAll('[role="tab"]')].find(x=>x.textContent==='Volume')?.getAttribute('aria-selected')};
     });
     assert.equal(tablet.scope,true);assert.equal(tablet.note,true);assert.equal(tablet.obsolete,false);
-    assert.equal(tablet.volumeSelected,'true');assert.equal(tablet.markers,3);
+    assert.equal(tablet.volumeSelected,'true');assert.equal(tablet.markers,3);assert.equal(tablet.weeks,'3');
     assert.ok(Math.abs(tablet.markerBottoms[0]-tablet.markerBottoms[1])<0.1);
     assert.ok(Math.abs(tablet.markerBottoms[2]*2-tablet.markerBottoms[0])<0.1);
     console.log('M3E_STRICT_PROGRESS_TABLET_MARKERS',JSON.stringify(tablet));

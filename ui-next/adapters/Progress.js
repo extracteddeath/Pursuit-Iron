@@ -11,6 +11,9 @@ import {strengthClubValues} from '../models/strength-values.mjs';
 import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
 import {readWeeklyVolume} from '../../rewrite-engine/weekly-volume.mjs';
 import {readMuscleMap} from '../../rewrite-engine/muscle-map-view.mjs';
+import {readPlanWeeks} from '../../rewrite-engine/plan-weeks.mjs';
+import {catalogOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {startingPoints} from '../../rewrite-engine/starting-points.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -31,7 +34,7 @@ export class ProgressAdapter extends Adapter{
         const generation=this.loadGeneration=(this.loadGeneration??0)+1;
         const current=()=>generation===this.loadGeneration;
         const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
-        const [hist,perf,str,prof,volume,map]=await Promise.all([
+        const [hist,perf,str,prof,volume,map,pw]=await Promise.all([
             this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),
             this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev})),
@@ -39,10 +42,12 @@ export class ProgressAdapter extends Adapter{
             this.fetch(async(rev,screen)=>{
                 return readWeeklyVolume(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current});
             }),
-            this.fetch(async(rev,screen)=>readMuscleMap(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current}))]);
+            this.fetch(async(rev,screen)=>readMuscleMap(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current})),
+            // The program's weeks, planned and done, as Android's chart draws them.
+            this.fetch(async(rev,screen)=>screen.view?.plan?readPlanWeeks(this.session,screen,await catalogOf(this.session,screen)):null)]);
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
-            str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null,map};
+            str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null,map,pw:pw?.status==='plan_weeks_ready'&&pw.weeks.length?pw:null};
         this.loading=false;this.forceUpdate();
     }
     // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
@@ -110,7 +115,9 @@ export class ProgressAdapter extends Adapter{
         // The chart compares the selected program to its own current dated
         // schedule, or shows all logged sets when there is no selected plan.
         const plan=s.view?.plan,volume=this.d.volume?.workspaceRevision===s.workspaceRevision&&this.d.volume.planId===(plan?.id??null)?this.d.volume:null;
-        const dose=volume?.rows??[],mx=Math.max(1,...dose.flatMap(w=>[w.actual,w.planned??0]))*1.1;
+        // From the first week with anything logged or planned, never seven empty weeks first.
+        const rows0=volume?.rows??[],first=rows0.findIndex(w=>w.actual>0||w.planned>0||w.extraActual>0);
+        const dose=first<0?rows0.slice(-1):rows0.slice(first),mx=Math.max(1,...dose.flatMap(w=>[w.actual,w.planned??0]))*1.1;
         const weeksV=dose.map((w,i)=>({v:w.actual,l:new Date(w.date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}),
             h:(w.actual/mx*72).toFixed(1)+'%',ph:(Math.max(0,w.planned??0)/mx*0.72*(this.ctx.wide?140:120)).toFixed(2)+'px',
             phFull:(Math.max(0,w.planned??0)/mx*0.72*220).toFixed(2)+'px',
@@ -129,7 +136,20 @@ export class ProgressAdapter extends Adapter{
         const bw=weights.at(-1),bw0=weights[0];
         const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
         const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));
-        const layout={muscle:{map:this.d.map,mode:st.mapMode,setMode:k=>this.setState({mapMode:k}),open:st.muscle??null,onOpen:k=>this.setState({muscle:k}),
+        // The program's weeks: sets planned and done, the week under way picked.
+        const pw=this.d.pw?.planId===(plan?.id??null)?this.d.pw:null,cur=pw?Math.max(0,pw.weeks.findIndex(w=>w.current)):0;
+        const pick=Math.min(Math.max(0,st.pwPick??cur),Math.max(0,(pw?.weeks.length??1)-1));
+        const pwMax=pw?Math.max(1,...pw.weeks.map(w=>Math.max(w.planned,w.done))):1;
+        const progWeeks=pw?{max:pwMax,current:cur,pick,weeks:pw.weeks.map((w,i)=>({l:'W'+w.week,phase:w.phase,planned:w.planned,done:w.done,on:i===pick,future:i>cur,
+                pick:()=>this.setState({pwPick:i}),ph:(w.planned/pwMax*100).toFixed(1)+'%',dh:(w.done/pwMax*100).toFixed(1)+'%',
+                c:i>cur?'var(--schh)':w.done>=w.planned&&w.planned>0?'var(--suc)':i===cur?'var(--p)':'var(--amb)'})),
+            badge:(()=>{const w=pw.weeks[pick];if(pick>cur)return ['planned','var(--sch)','var(--osv)'];const d=w.done-w.planned;
+                return [d===0?'on plan':d>0?'+'+d+' vs plan':d+' vs plan',d>=0?'var(--sucC)':'var(--ambC)',d>=0?'var(--oSucC)':'var(--oAmbC)'];})()}:null;
+        // First logged sets of lifts with no record yet: where each one starts.
+        const recorded=new Set([...groups.values()].map(g=>g.ex).filter(Boolean));
+        const starts=(hist?.hasMore===false?startingPoints(workouts,{recorded}):[]).map(x=>({n:exerciseName(s,x.exerciseId),head:x.head,detail:x.detail,
+            when:x.at?new Date(x.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',go:()=>this.ctx.go('LiftDetail',{exerciseId:x.exerciseId})}));
+        const layout={progWeeks,starts,muscle:{map:this.d.map,mode:st.mapMode,setMode:k=>this.setState({mapMode:k}),open:st.muscle??null,onOpen:k=>this.setState({muscle:k}),
                 onLift:id=>this.ctx.go('LiftDetail',{exerciseId:id})},
             vault,prChips,vaultCount:allGroups.length,tab,setTab:k=>this.setState({tab:k}),
             standards:()=>this.ctx.go('StrengthStandards'),logWeight:()=>this.ctx.go('Body'),

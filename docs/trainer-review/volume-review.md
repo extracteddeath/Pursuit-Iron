@@ -110,3 +110,24 @@ Keeping the other days fixed, we replaced each pull visit in turn with two Kelso
 **Quantified review option.** Keep Push and Legs intact. For the five Pull targets above, enumerate every admitted option at exactly 4/4/2/2/2 sets (3 × 6 × 3 × 6 × 3 = 972 combinations). Audit every row list with the unchanged contract. Of these, 108 preserved every other weekly direct total and passed all checks apart from day time or visits. The shortest among those took **42:25**. One such Pull day is chest-supported row ×4, close pulldown ×4, cable wrist curl ×2, cable curl ×2 and Kelso shrug ×2. Existing direct training days are preserved. The 40-minute audit explicitly refused both TIME:d2 and VISITS:d2. Permission for a fifth exercise alone leaves a 145-second overrun. A longer Pull day and a fifth visit are two choices to present for review; this pass did not approve either. No fatigue budget or individual recovery observation was available.
 
 **Reproduction.** Reuse the previous probe with `node --input-type=module - ppl 3 --reviewed-release`, duration 40 and week index 0. From the captured contract, filter d2 options by `credits['direct.' + muscle] === 1000` and by the stated set bounds. Take the Cartesian product, retain the original d1/d3 rows, and call `auditConstructedWeek` for each. Compare each direct ledger and the day IDs that supplied it. Rank only candidates whose remaining issues are contained in TIME:d2 and VISITS:d2. This result covers the frozen contract and bounded substitutions. A newly reviewed schedule or wider exercise-placement policy needs its own construction and recovery checks.
+
+
+### Ordered pairing and direct biceps priority across phases
+
+Synthetic shared Builder probe at `6ed867ea910fb944859fa677ce40ce050f996d1e`. The paired eight-week cycle was accepted and saved in memory. Week 1 Push contained four persisted `ordered_sequence` groups, including pec-deck → machine-ext. A dated proposal scheduled all 24 sessions but its PPL priority-transfer attempt returned `PRIORITY_TRANSFER_UNAVAILABLE`. The accepted calendar contained seven biceps gaps (166.51–167.27 hours rounded, required 18 hours), with no priority trial flag. The matched four-week paired block had 12 sessions, three biceps gaps and no priority trial flag. These are planned intervals. No workout or recovery outcome was observed.
+
+| Week | Direct biceps sets | Secondary biceps set equivalents | Direct chest / triceps | Longest session |
+| --- | ---: | ---: | ---: | ---: |
+| Hypertrophy 1 | 6 | 4 | 10 / 14 | 84:15 |
+| Hypertrophy 2 | 6 | 4 | 10 / 14 | 87:20 |
+| Hypertrophy 3 | 6 | 4 | 10 / 14 | 89:25 |
+| Hypertrophy 4 | 6 | 4 | 10 / 14 | 89:35 |
+| Strength 1–2, each | 6 | 3.75 | 8 / 7 | 63:40 |
+| Peak 1 | 4 | 3 | 5 / 5 | 43:45 |
+| Peak 2 | 3 | 2.5 | 3 / 3 | 36:25 |
+
+The four hypertrophy rows matched across both paired drafts. The unpaired eight-week control matched every displayed dose and all session times. The source guards explain the scope: `priorityBlock` in `rewrite-engine/automatic-intent.mjs` returns its baseline for pairing permission or multiple phases. The host requires transfer evidence in every week for a timed priority trial. This probe identifies a missing reviewed hypertrophy opportunity when pairing is selected. It establishes neither room for extra sets nor a defect in the Peak taper.
+
+**Replication.** From the repo root run `node --input-type=module`, import `createSharedEngine` from `./rewrite-engine/shared-host.mjs`, and initialize with today 2026-12-27 and now at midnight UTC. Call `creditReviewFromDraft` and `reviewWeeklyOptimization({draft,availability,splits:[]})` through the JSON host. Use state `{kind:1,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}}`, blocks hypertrophy_accumulation × 4, strength_accumulation × 2, peak × 2, and adv `{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:true,automaticPairing:'ordered_sequence'}`. Provide 56 daily 90-minute windows starting 2026-12-28 at UTC hour `10+2*(i%7)`, zero-based, with anchorDate 2026-12-28 and minimumHours 18. For the single block use kind 0, omit blocks and provide 28 windows. For the cycle control use allowSupersets false and automaticPairing none. Inspect `weeks[].muscles`, `sessionFit`, calendar gaps and attempts. For actual groups inspect the synthetic `createPlanFromDraft` saved workspace.
+
+**Owner acceptance.** Review a phase-scoped candidate preserving actual pair IDs/order, the 5,400-second ceiling, all other weekly direct totals and direct days, main prescriptions and rolling workload. Require dated evidence for an extra curl day across boundaries. Permit the agreed Strength and Peak doses to remain unchanged. Return the binding constraint when no candidate qualifies. Native execution, cold reopen and physiological outcomes remain unverified here.

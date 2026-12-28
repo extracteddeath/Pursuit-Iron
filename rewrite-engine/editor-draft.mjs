@@ -6,6 +6,8 @@
 //   apply(method,args)  one change on the copy, as the editor makes it
 //   undo()              takes the last change back (the copy is rebuilt from
 //                       the saved program with the other changes made again)
+//   rebase()            the copy rebuilt the same way after a change made outside
+//                       the draft
 //   review()            each change, the weeks it covers, what it does to each
 //                       week's sets per muscle and to each day's lifts and time
 //   save()              the changes made again on a second copy of the
@@ -91,6 +93,14 @@ export function createEditorDraft(session){
             const keep=steps.slice(0,-1),{sc,failed}=await fresh(keep);
             if(failed)return {status:'plan_change_not_undone',reason:'DRAFT_REBUILD_REFUSED'};
             copy=sc;steps=keep;return {status:'plan_change_undone',changes:steps.length};
+        },
+        // The copy made again from the saved program as it is now, with the
+        // draft's changes; for a change made outside the draft (a progression).
+        async rebase(){
+            if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
+            const {sc,failed}=await fresh(steps);
+            if(failed)return {status:'editor_draft_conflict',failed:failed.label};
+            copy=sc;return {status:'editor_draft_open',changes:steps.length};
         },
         async review(){
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};

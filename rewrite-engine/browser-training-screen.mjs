@@ -25,10 +25,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
     // The next workout's saved week swap (week-swaps.mjs) as a substitution choice, if any.
     let startFromWeekSwap=false;
-    const plannedExercises=()=>screen.view.nextSession.session.exercises;
+    // The workout as planned, for a saved swap that no longer fits: the view
+    // shows the swap, so its slot goes back to the plan's own row.
+    const plannedExercises=()=>{const n=screen.view.nextSession,q=weekSwapFor(screen.view.plan,n.weekId,n.session.dayId);
+        const row=q&&screen.view.plan.weeks.find(w=>w.id===n.weekId)?.sessions.find(s=>s.dayId===n.session.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+        return n.session.exercises.map(e=>row&&e.slotId===q.slotId?row:e);};
     function savedWeekSwap(){
         const plan=screen?.view?.plan,n=screen?.view?.nextSession,q=n?weekSwapFor(plan,n.weekId,n.session?.dayId):null;
-        return q&&liveWeekSwaps(plan).includes(q)&&plannedExercises().some(e=>e.slotId===q.slotId)?{slotId:q.slotId,exerciseId:q.exerciseId}:undefined;
+        return q&&liveWeekSwaps(plan).includes(q)&&n.session.exercises.some(e=>e.slotId===q.slotId)?{slotId:q.slotId,exerciseId:q.exerciseId}:undefined;
     }
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;

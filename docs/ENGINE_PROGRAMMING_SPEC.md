@@ -1184,6 +1184,12 @@ These are planner constraints. Meeting them does not establish physiological rec
 
 In the synthetic spring-forward check, two 09:00 starts on consecutive dates left 22 hours after a one-hour session. A 23-hour test requirement moved the second workout to the following date. In the four-week 75-minute five-day test, seven available dates per week and an illustrative 18-hour constraint selected Monday, Wednesday, Friday, Saturday and Sunday. Those hours and dates are fixture inputs, not athlete defaults.
 
+### Builder pattern reservations and time audits
+
+A compound reserved by Full Body Patterns occupies its movement family and, when present, its specific line within that family. Exclude that line from the optional shortlist before sorting candidates. Retain distinct eligible alternatives. Never rely on a duplicate-identity refusal followed by fallback construction to select the program.
+
+Recompute each day's effective cap using the tightest applicable limit from the selected duration, explicit audit limits and that week's construction limits. Use the same cap for focus-work headroom. Require exactly one positive integer duration in seconds per session. Flag missing or ambiguous evidence as DAY_TIMING_UNVERIFIED and a measured excess as DAY_OVER_TIME. Compare seconds before rounding for display.
+
 ### Whole-program calendar review
 
 For finite programs and cycles, call reviewProgramOptions with the builder draft, availability and up to five acceptable split IDs. A cycle with availability also takes this path through reviewWeeklyOptimization. This review compares complete constructions. The fixed-program weekly exchange path remains available separately. Never silently extend a session or accept a draft.

@@ -125,7 +125,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
     const prefs=plan?.preferences??{},weeks=plan?.weeks??[],violations=[];
     const v=(rule,detail)=>violations.push({rule,...detail});
     const byId=new Map(catalog.map(e=>[e.id,e]));
-    const dayLimits=new Map((limits??weeks[0]?.constructionLimits?.days??[]).map(d=>[d.dayId,d]));
+    const requested=Number.isSafeInteger(prefs.minutes)&&prefs.minutes>0?prefs.minutes*60:Infinity;
     let lastBuilding=null;
     // A pattern the plan's gym has no lift for (a vertical pull with only
     // dumbbells and a bench) is not a missing pattern (Dec 27 sweep).
@@ -134,14 +134,27 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         catalogExerciseEligible(x,gear,prefs.allowBodyweight!==false,excluded)));return inGym.get(need);};
     const summary=weeks.map((w,wi)=>{
         const week=wi+1,dose=weekDose(w,catalog),days=[];
+        // A later block can change the available time on the same day ID.
+        const dayLimits=new Map();
+        for(const {dayId} of w.sessions??[]){
+            const caps=[requested];
+            for(const source of [limits,w.constructionLimits?.days]){
+                const cap=source?.find(d=>d.dayId===dayId)?.maximumSeconds;
+                if(cap!==undefined)caps.push(cap);
+            }
+            const maximumSeconds=Math.min(...caps);
+            if(Number.isSafeInteger(maximumSeconds)&&maximumSeconds>0)dayLimits.set(dayId,{maximumSeconds});
+        }
         for(const s of w.sessions??[]){
-            const lim=dayLimits.get(s.dayId),seconds=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds??null;
+            const lim=dayLimits.get(s.dayId),timing=w.audit?.days?.filter(d=>d.dayId===s.dayId);
+            const seconds=timing?.length===1&&Number.isSafeInteger(timing[0].seconds)&&timing[0].seconds>0?timing[0].seconds:null;
             const sets=s.exercises.reduce((n,e)=>n+e.sets,0);
             days.push({dayId:s.dayId,intent:s.intent,sets,minutes:seconds==null?null:Math.ceil(seconds/60),
                 lifts:s.exercises.map(e=>({exerciseId:e.exerciseId,name:byId.get(e.exerciseId)?.name??e.exerciseId,sets:e.sets,
                     reps:e.prescription?.reps??null,rir:e.prescription?.rir??null,role:e.prescription?.role??null}))});
             // D1 time
-            if(lim&&seconds!=null&&seconds>lim.maximumSeconds)v('DAY_OVER_TIME',{week,dayId:s.dayId,minutes:Math.ceil(seconds/60),cap:lim.maximumSeconds/60});
+            if(!lim||seconds===null)v('DAY_TIMING_UNVERIFIED',{week,dayId:s.dayId});
+            else if(seconds>lim.maximumSeconds)v('DAY_OVER_TIME',{week,dayId:s.dayId,minutes:Math.ceil(seconds/60),cap:lim.maximumSeconds/60});
             // D2 one lift once, at most two of one movement pattern
             const ids=s.exercises.map(e=>e.exerciseId);
             for(const id of new Set(ids))if(ids.filter(x=>x===id).length>1)v('DAY_REPEATED_LIFT',{week,dayId:s.dayId,exerciseId:id});
@@ -264,7 +277,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         if(b.total<a.total)v('BLOCK_TOTAL_DROPS',{week:b.week,from:a.total,to:b.total});
     }
     // Cycle: strength below hypertrophy, peak and recovery lowest.
-    const blocks=[];for(const s of summary){const last=blocks.at(-1);if(last?.blockId===s.blockId)last.weeks.push(s);else blocks.push({blockId:s.blockId,phase:s.phase,weeks:[s]});}
+    const blocks=[];for(const s of summary){const last=blocks.at(-1);if(last&&last.blockId===s.blockId&&last.phase===s.phase)last.weeks.push(s);else blocks.push({blockId:s.blockId,phase:s.phase,weeks:[s]});}
     const mean=b=>b.weeks.reduce((n,w)=>n+w.total,0)/b.weeks.length;
     for(let i=1;i<blocks.length;i++){
         const a=blocks[i-1],b=blocks[i];
@@ -277,7 +290,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
 // day valid (time, lifts, patterns, per-session dose), each week at its
 // minimums with direct arm and delt work, each block steady. Tests check
 // these in place of pinned set counts.
-export const CORE_RULES=Object.freeze(['DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
+export const CORE_RULES=Object.freeze(['DAY_TIMING_UNVERIFIED','DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
     'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
 export function coreViolations(plan,catalog,options){
     return auditProgram(plan,catalog,options).violations.filter(v=>CORE_RULES.includes(v.rule));

@@ -663,6 +663,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 if(!row)return fail('FULL_BODY_PATTERN_UNAVAILABLE',{dayId:day.id,pattern});
                 if(droppedSecond.has(row.id))continue;
                 exact.set(row.id,row);anchorGroups.add(JSON.stringify([day.id,family(byId.get(row.exerciseId),day)]));
+                if(row.pairedGroup)anchorLines.add(JSON.stringify([day.id,row.pairedGroup]));
             }
         }
     }

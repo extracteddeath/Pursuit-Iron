@@ -2,6 +2,14 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Builder quality sweep and reserved compound fix
+
+See §1L. A Full Body Patterns reservation now occupies its paired movement line before optional shortlisting. Previously the same slot could appear twice and DUPLICATE_IDENTITY sent construction through the fallback. The independent time audit now uses each week's tightest cap and flags absent or ambiguous durations.
+
+Reproduce with reviewBuilderRequest then auditPlanFromChoices over BUILDER_SPLITS and all frequencies. Fixed hypertrophy request, advanced, 90 minutes, high_volume, chest/biceps/triceps high, no bodyweight or supersets, blockWeeks 4. Named methods retain their own lengths. Across 51 combinations and 202 weeks the base 689196aa had 37 core and 31 full passes. After correction 41 core and 34 full passed, with 95 core findings versus 131. Only the two-to-five-day Full Body Patterns reports changed. Two-day push/pull balance remains flagged. Intermediate 60-minute standard gym balanced Full Body Patterns with the same priorities passed 4/5 core and 2/5 full. Three-day side delts 5.8 versus 6.
+
+Next investigate 21 focus misses across PHAT, PPL, PPLA, Bro and custom. Separate true regressions from planned week-four 5/3/1 deloads and alternating upper/lower differences before changing any gates. Base gallery CI failed. Bundle and focused contracts passed. No release.
+
 ## Whole-program calendar comparison
 
 See §1L. reviewProgramOptions compares generated fixed drafts or complete cycles at the same cap. Cycle requests through reviewWeeklyOptimization with availability use it too. Review only. Preserve weekly direct work, anchors, taper day IDs, logged intervals and per-axis workload across phase boundaries. The 72/168-hour rolling costs are comparative planning estimates.

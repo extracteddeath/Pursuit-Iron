@@ -897,3 +897,44 @@ test('six-week powerbuilding calendar compares full constructions and restores t
         for(const m of ['chest','biceps'])assert.equal(w.muscles[m]?.direct??0,summary.focusSets[m]);
     }
 });
+
+import {auditProgram,CORE_RULES} from './program-audit.mjs';
+import {BUILDER_SPLITS} from './browser-builder-choices.mjs';
+
+test('reserved Full Body Patterns lifts stay unique under high-volume session construction',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'patterns-'+(++id)});
+    for(const days of BUILDER_SPLITS.full_body_patterns){
+        const draft={state:{kind:0,goal:0,exp:2,split:'full_body_patterns',days,len:90,
+            mus:{chest:1,biceps:1,triceps:1}},adv:{blockWeeks:4,volumeApproach:'high_volume',
+            allowBodyweight:false,allowSupersets:false}};
+        const q=reviewBuilderRequest(draft);
+        assert.equal(q.status,'builder_request_ready');
+        const {result,saved}=JSON.parse(await host.call('auditPlanFromChoices',JSON.stringify(q.choices)));
+        assert.equal(saved,undefined);
+        assert.equal(result.weeks.length,4);
+        assert.deepEqual(result.violations.filter(v=>CORE_RULES.includes(v.rule)),[],String(days));
+        for(const w of result.weeks){
+            assert.equal(w.days.length,days);
+            for(const d of w.days){
+                assert.ok(d.minutes>0&&d.minutes<=90);
+                assert.equal(new Set(d.lifts.map(e=>e.exerciseId)).size,d.lifts.length);
+            }
+        }
+    }
+});
+
+test('time audit uses each week and the tightest applicable cap and requires unique timing',()=>{
+    const limit=maximumSeconds=>({dayId:'d1',maximumSeconds});
+    const week=(cap,seconds)=>({phase:'peak',constructionLimits:{days:[limit(cap)]},
+        sessions:[{dayId:'d1',exercises:[{exerciseId:'machine-curl',sets:2}]}],
+        audit:{days:[{dayId:'d1',seconds}]}});
+    const plan={preferences:{minutes:75},weeks:[week(3000,3000),week(4800,4500),week(2700,2701),week(5000,4501)]};
+    const timing=limits=>auditProgram(plan,[EXERCISE_MAP.get('machine-curl')],{limits}).violations
+        .filter(x=>['DAY_OVER_TIME','DAY_TIMING_UNVERIFIED'].includes(x.rule)).map(x=>[x.week,x.rule]);
+    assert.deepEqual(timing(),[[3,'DAY_OVER_TIME'],[4,'DAY_OVER_TIME']]);
+    plan.weeks[0].audit.days=[];
+    plan.weeks[2].audit.days.push({dayId:'d1',seconds:2400});
+    assert.deepEqual(timing([limit(3600)]),[[1,'DAY_TIMING_UNVERIFIED'],[2,'DAY_OVER_TIME'],
+        [3,'DAY_TIMING_UNVERIFIED'],[4,'DAY_OVER_TIME']]);
+});

@@ -10,10 +10,11 @@ import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
 import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
 import {muscleRows} from '../models/muscle-rows.mjs';
+import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog,ownLiftSeconds} from '../../rewrite-engine/own-lifts.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
-const MUS=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves']];
+const MUS=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
 export class PlanAdapter extends Adapter{
@@ -53,12 +54,14 @@ export class PlanAdapter extends Adapter{
         const entryOf=(w,d)=>entries.find(e=>e.weekId===w.id&&e.dayId===d);
         const nextIdx=(week?.sessions??[]).findIndex(ses=>v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId);
         const selIdx=st.sel??Math.max(0,nextIdx);
-        const days=(week?.sessions??[]).map((ses,i)=>{
+        // Days and weekly sets count the lifter's own lifts, as the workout does.
+        const cat=screenOwnLiftCatalog(s),withOwn=x=>week?sessionWithOwnLifts(plan,week,x,cat):x;
+        const days=(week?.sessions??[]).map((engineSes,i)=>{const ses=withOwn(engineSes);
             const e=entryOf(week,ses.dayId),done=e?.status==='completed';
             const isNext=v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId;
             const date=e?.completedOn??e?.date??null;
             const d=date?new Date(date+'T12:00:00Z'):null;
-            const secs=week.audit?.days?.find(x=>x.dayId===ses.dayId)?.seconds;
+            const audited=week.audit?.days?.find(x=>x.dayId===ses.dayId)?.seconds,secs=Number.isFinite(audited)?audited+ses.exercises.slice(engineSes.exercises.length).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
             const sets=ses.exercises.reduce((n,x)=>n+x.sets,0);
             const draft=week.status==='planned'&&!e;
             const stLabel=done?'Done':isNext?(v.activeWorkout?'In progress':date===today?'Today':'Next'):draft?'Draft':'Planned';
@@ -74,7 +77,7 @@ export class PlanAdapter extends Adapter{
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
-        const rows=muscleRows(week?.audit?.ledgers,MUS);
+        const rows=muscleRows(week?weekLedgersWithOwnLifts(plan,week,cat):[],MUS);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
         const sel=days[selIdx]??days[0];

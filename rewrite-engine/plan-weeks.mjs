@@ -5,10 +5,12 @@
 // the performed working sets in completed workouts of that plan week.
 import {phaseTitle,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 import {muscleRows} from './muscle-rows.mjs';
+import {sessionWithOwnLifts,weekLedgersWithOwnLifts,ownLiftSeconds} from './own-lifts.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const MUSCLES=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
     ['front_delts','Front delts'],['side_delts','Side delts'],['rear_delts','Rear delts'],['biceps','Biceps'],['triceps','Triceps'],
-    ['forearms','Forearms'],['traps','Traps'],['calves','Calves'],['abs','Abs'],['core','Core'],['adductors','Adductors'],['abductors','Abductors']];
+    ['forearms','Forearms'],['traps','Traps'],['calves','Calves'],['core','Abs'],['adductors','Adductors'],['abductors','Abductors']];
 const setsOf=s=>s.exercises.reduce((n,x)=>n+x.sets,0);
 
 // The program's blocks over its weeks, in order: number, title (its phase; a
@@ -24,7 +26,9 @@ export function planBlocks(weeks,currentId=null){
     return out;
 }
 
-export function planWeeks(screen,workouts=[]){
+// catalog: what own lifts are found in (the catalog and the lifter's lifts made
+// from it); the plain catalog when the host gives none.
+export function planWeeks(screen,workouts=[],catalog=EXERCISES){
     const v=screen?.view,plan=v?.plan;
     if(screen?.status!=='training_screen_ready'||!plan)return {status:'plan_weeks_unavailable',planId:null,weeks:[]};
     const entries=plan.calendar?.entries??[],next=v.nextSession,done=new Map();
@@ -36,10 +40,12 @@ export function planWeeks(screen,workouts=[]){
     const blockOf=i=>blocks.find(b=>i+1>=b.fromWeek&&i+1<=b.toWeek);
     return {status:'plan_weeks_ready',planId:plan.id,blocks,weeks:plan.weeks.map((w,i)=>({
         week:i+1,id:w.id,phase:phaseTitle(w.phase),blockId:w.blockId??null,block:blockOf(i).n,blockTitle:blockOf(i).title,current:w.id===current,
-        planned:w.sessions.reduce((n,s)=>n+setsOf(s),0),done:done.get(w.id)??0,
-        muscles:muscleRows(w.audit?.ledgers,MUSCLES).map(r=>({id:r.k,name:r.m,direct:r.dv,credited:r.fv,minimum:r.mev})),
-        days:w.sessions.map(s=>{
-            const e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),secs=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
+        planned:w.sessions.reduce((n,s)=>n+setsOf(sessionWithOwnLifts(plan,w,s,catalog)),0),done:done.get(w.id)??0,
+        muscles:muscleRows(weekLedgersWithOwnLifts(plan,w,catalog),MUSCLES).map(r=>({id:r.k,name:r.m,direct:r.dv,credited:r.fv,minimum:r.mev})),
+        days:w.sessions.map(engine=>{
+            // The day as it is issued: the engine's rows, then the lifter's own lifts.
+            const s=sessionWithOwnLifts(plan,w,engine,catalog),e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),audited=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds,
+                secs=Number.isFinite(audited)?audited+s.exercises.slice(engine.exercises.length).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
             return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,
                 done:e?.status==='completed',next:w.id===next?.weekId&&s.dayId===next?.session?.dayId,date:e?.completedOn??e?.date??null,
                 preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};

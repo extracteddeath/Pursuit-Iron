@@ -136,6 +136,8 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
      h('div',{style:{position:'absolute',left:0,top:2,bottom:2,width:Math.min(100,m.sets/v.scale*100)+'%',background:TONE[m.status],borderRadius:9}}),
      m.range&&h('div',{style:{position:'absolute',left:'calc('+m.range.target/v.scale*100+'% - 1px)',top:-3,bottom:-3,width:2,background:'var(--os)'}})),
    h('strong',{style:{textAlign:'right',color:m.status==='low'||m.status==='high'?'var(--err)':'var(--os)'}},m.sets)),
+ // Under Biceps: how many of its curl sets are brachialis curls (Dec 28).
+ m.share&&h('small',{'data-curl-share':'',style:{display:'block',margin:'-4px 0 6px',color:'var(--osv)'}},m.share.label+': '+m.share.sets+' of '+m.share.of+' curl sets'),
  open===m.key&&h('div',{style:{display:'grid',gap:2,padding:'0 0 10px 8px',color:'var(--osv)'}},
    m.range&&h('small',null,'Range '+m.range.min+'–'+m.range.max+' sets · target '+m.range.target+(m.status==='low'?' · below range':m.status==='high'?' · above range':'')),
    m.heads&&h('small',null,m.heads.map(x=>x.label+' '+x.sets).join(' · ')),

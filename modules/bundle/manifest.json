@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-BKT4GPLS.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-QRTQWHWA.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-6FY2XA2R.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-S7YL7EGG.js"
   },
   "inputs": {
-    "files": 541,
-    "aggregate": "0e01952b3efc9551caa37ccff972cbd1b3b368cb64cfe19732fd47ccdcdcfab9"
+    "files": 542,
+    "aggregate": "0a1cebd41a5820ba652d32fbfca7ffcc41a3c983115afd475cf2032948bd290d"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -156,6 +156,7 @@
     "rewrite-engine/continuous-renewal.mjs",
     "rewrite-engine/csv-data-export.mjs",
     "rewrite-engine/csv-history-import.mjs",
+    "rewrite-engine/curl-bias.mjs",
     "rewrite-engine/custom-exercise-catalog.mjs",
     "rewrite-engine/custom-lift.mjs",
     "rewrite-engine/cycle-review.mjs",

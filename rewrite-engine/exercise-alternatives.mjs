@@ -5,6 +5,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
 import {deferredStockCompatible,resolveLoadInventory} from './load-inventory.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
+import {muscleRegion} from './curl-bias.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
@@ -43,8 +44,7 @@ const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadabi
 // brachialis curl for a brachialis curl) counts most, then the same grip or
 // pattern, the same primary muscles, then shared equipment. Catalog quality
 // only breaks ties within a tier.
-const BRACHIALIS=/hammer|neutral|reverse|pronat|pinwheel|zottman|brachialis/;
-const region=e=>e.legacySubregion??(e.movementFamily==='elbow_flexion'&&BRACHIALIS.test(e.id+' '+(e.name??'').toLowerCase()+' '+(e.legacyPattern??''))?'brachialis':null);
+const region=muscleRegion;
 const primaries=e=>Object.entries(e.muscles??{}).filter(([,m])=>m.role==='primary').map(([k])=>k).sort().join(',');
 // The words that name the movement, not the gear or the stance it's done in.
 const GEAR_WORDS=new Set(['dumbbell','db','barbell','bb','cable','machine','band','bands','kettlebell','kb','ez','bar','smith','single','arm','one',

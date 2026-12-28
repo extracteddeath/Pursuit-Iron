@@ -3,10 +3,12 @@
 // Build a program by hand, or change anything in the one you have: the web's
 // screen (ui-next/screens/hand-program.js). The engine checks the draft, times
 // each day and saves it (iron/shared/SharedHandProgram.kt).
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -368,7 +370,8 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
 @Composable
 internal fun HandSheetFrame(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A sheet is its own window, so the app's test ids are switched on here too.
+        Column(modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall)
             content()
         }

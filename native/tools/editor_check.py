@@ -44,7 +44,7 @@ def save_draft(what='the review'):
     if not find('#editor_review', wait=3):
         return
     need(tap('#editor_review', settle=3), 'no Review')
-    need(tap('#editor_review_save', settle=1), 'no Save on the review')
+    need(tap('#editor_review_save', scroll=3, settle=1), 'no Save on the review')
     saved(what, r'· saved$')
 
 

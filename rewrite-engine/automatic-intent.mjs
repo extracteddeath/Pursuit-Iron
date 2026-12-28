@@ -1,5 +1,6 @@
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
+import {brachialisCurl} from './curl-bias.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
@@ -228,6 +229,7 @@ function matching(ex,intent,lowerTriceps){
     return direct.some(m=>allowed.includes(m))||
         (lowerTriceps&&['lower','legs'].includes(intent)&&!ex.flags?.compound&&direct.includes('triceps'));
 }
+const CURL_TURN=15;
 function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
@@ -336,6 +338,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         ex.movementFamily==='horizontal_pull'&&wants('back')?(ex.legacyPart==='lats'&&ex.muscles.back?.credit===1?'lat_biased_horizontal_pull':'upper_back_row'):
         ex.movementFamily==='squat'&&wants('quads')?(ex.legacyPattern==='lunge'?'unilateral_squat':'bilateral_squat'):null;
     const pairedGroup=(ex,day)=>coached&&day&&day.maximumSeconds>3600?longCompound(ex):null;
+    // Biceps and brachialis (Haiden, Dec 28): every second day that trains
+    // biceps ranks brachialis curls (hammer, reverse, neutral grip) first, so
+    // a week with more than one curl day holds both kinds.
+    const bicepsDays=days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('biceps')).map(d=>d.id);
+    const curlTurn=(ex,day)=>day&&bicepsDays.indexOf(day.id)%2===1&&brachialisCurl(ex)?CURL_TURN:0;
     // A focused small muscle on a day of more than an hour may take two
     // distinct variants (a curl and a hammer curl, a pushdown and an
     // overhead extension, a shrug and a Kelso shrug, wrist flexion and
@@ -540,7 +547,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),

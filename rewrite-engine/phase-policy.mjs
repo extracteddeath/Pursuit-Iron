@@ -154,7 +154,7 @@ export function compileCyclePolicy(input){
                 for(const t of targets){t.min=0;t.preferred=0;delete t.basePreferred;}
             }
             weeks.push({days:weekDays,visits:weekVisits,
-                ...(phase.weekly?{weekly:{...phase.weekly,roster:phase.weekly.roster[index],reserve:phase.weekly.reserve[index]}}:{}),...(primer?{terminalPrimer:true}:{}),
+                ...(phase.weekly?{weekly:{...phase.weekly,...(phase.weekly.budgets?{seconds:phase.weekly.budgets[index]}:{}),roster:phase.weekly.roster[index],reserve:phase.weekly.reserve[index]}}:{}),...(primer?{terminalPrimer:true}:{}),
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
                 ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),

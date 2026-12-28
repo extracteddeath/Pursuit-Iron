@@ -1,3 +1,4 @@
+import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
 import {adaptiveWeek} from './observed-volume.mjs';
 import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
@@ -681,6 +682,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
     const reviewDraft=async draft=>{
+        if(draft?.recoverySchedule&&(!draft.recoverySchedule.input||!draft.recoverySchedule.offsets))return {status:"calendar_review_held",reason:"INVALID_RECOVERY_CALENDAR"};
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;
         const q=checked.choices,n=checked.normalized,s=await session.read();
@@ -689,6 +691,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
         const problem=builderProposalProblem(q,r);
         if(problem)return {status:'builder_request_refused',...problem};
+        if(draft.recoverySchedule){
+            const {input,offsets,revision}=draft.recoverySchedule;
+            const workspace=await store.read();
+            if(workspace.revision!==revision||revision!==s.workspaceRevision)return {status:'calendar_review_held',reason:'WORKSPACE_CHANGED'};
+            const fit=fitCalendar(r.proposal.plan,input,recoveryClock(workspace,now()),offsets);
+            if(fit.status!=='calendar_fit')return fit;
+        }
         return {...r,screen:s};
     };
     // Plain helpers the native screens need besides the session.
@@ -718,7 +727,22 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         }
         for(const f of feedback)if(f.recovery==='poor'||f.discomfort==='pain')avoid.add(f.target.slice(7));
         if([...avoid].some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))return hold('INVALID_RECOVERY_CONSTRAINT');
-        const result=await run({...request,blocked:[...avoid]});
+        let schedule=null;
+        if(request?.availability!==undefined){
+            if(request.draft?.recoverySchedule)return hold('REVIEW_ORIGINAL_DRAFT');
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
+            const clock=recoveryClock(workspace,now()),input=request.availability;
+            if(clock.status!=='clock_ready')return hold(clock.reason);
+            if(Object.keys(input?.byMuscle??{}).some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))
+                return hold('INVALID_RECOVERY_MUSCLE');
+            schedule=(plan,draft)=>{
+                const calendar=fitCalendar(plan,input,clock);
+                if(calendar.status!=='calendar_fit')return calendar;
+                return {calendar,draft:{...draft,recoverySchedule:{input,offsets:calendar.offsets,revision:workspace.revision}}};
+            };
+        }
+        const result=await run({...request,blocked:[...avoid],schedule});
         return (await session.read()).workspaceRevision===screen.workspaceRevision?result:hold('WORKSPACE_CHANGED');
     };
     const helpers={
@@ -1708,7 +1732,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 return {status:'priority_review_required',reason:'PRIORITY_LIFT_PROTECTED'};
             return withRecovery(request,q=>priorityOptions({...q,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft));
         },
-        reviewPriorityChange:request=>withRecovery(request,q=>prioritize(q,reviewDraft,{blocked:q.blocked})),
+        reviewPriorityChange:request=>withRecovery(request,q=>prioritize(q,reviewDraft,{blocked:q.blocked,schedule:q.schedule})),
         compareDraftCredits:async({before,after}={})=>{
             const a=await reviewDraft(before);
             if(a?.status!=='operation_review')return a;

@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Training frequency and elapsed recovery
+
+[§1L calendar review](docs/ENGINE_PROGRAMMING_SPEC.md#recovery-hours-and-calendar-optimization). Supply availability to the three shared review operations. Check logged finishes, explicit zoned windows, direct and secondary exposure days, recurring weekday patterns and cross-week hours. Unequal windows can move sets between existing occurrences. Recheck before creating the strict dated plan. Preserve session order. Live time-of-day enforcement, UI and independent Kotlin acceptance remain open.
+
+108/108 across nine local suites including workout replay, daylight-saving transition, equal-volume redistribution, 20 scheduled sessions at 75 minutes, expired start refusal and cold reopen. The synthetic 18-hour case retained 12 direct lat sets. Biceps stayed at 12 of 14. No personal schedule was assumed.
+
 ## Whole-week exercise composition
 
 [§1L](docs/ENGINE_PROGRAMMING_SPEC.md#weekly-set-redistribution-before-longer-sessions). New hypertrophy drafts can trade two sets across up to three days atomically, then consider one or two coordinated replacements, compound and isolation tradeoffs and extra exposures on eligible existing days. Preview shows both identities, exercise types and added exposure muscles. Recheck adjacent sessions across weeks. Existing-priority minimum requests can retry the reviewed baseline. Recovery checks include direct ledger regions and catalog secondary work. Keep pairing, history and protected slots outside the exchange.

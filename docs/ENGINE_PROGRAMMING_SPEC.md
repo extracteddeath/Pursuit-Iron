@@ -1163,6 +1163,27 @@ Controlled checks also covered a full 480-second day C in the three-day exchange
 
 In a controlled 20-set week, exchanging two neutral-grip pulldown sets for two dumbbell pullover sets freed grip capacity for two rope hammer curl sets in place of repeated lateral raises. Biceps rose from six to eight direct sets. Lats stayed at four, side delts retained eight and another pulldown remained. Blocking secondary chest work, requiring the original pulldown or adding one second above the day limit rejected the pair. A separate four-session example accepted a new lat exposure on A opposite C and refused it when the preceding week ended with lat work.
 
+### Recovery hours and calendar optimization
+
+For a finite draft with a stable split, reviewWeeklyOptimization, reviewPriorityChange and reviewPriorityOptions accept optional availability. Without it, preserve the ordinary ordered-session checks. A date alone cannot establish elapsed hours. Keep the existing exposure spacing and joint limits in force even when a clock is present.
+
+| Field | Meaning |
+| --- | --- |
+| anchorDate | Local ISO date for offset zero of week one |
+| windows | One entry per available civil date across the whole block. Supply start with a UTC offset or Z, integer minutes and optional dayIds restricting eligible sessions. Omitted dates are unavailable. |
+| minimumHours | Explicit recovery policy in hours, greater than zero and at most 168 |
+| byMuscle | Optional per-muscle overrides in the same range. Use ledger keys such as biceps and lats. |
+
+These are planner constraints. Meeting them does not establish physiological recovery. Check-ins, history, performance, pain and existing window budgets still apply.
+
+1. Replay recent finished workouts from the local workspace. Only performed work starts a clock. Use the workout finish as a conservative end for each exercised muscle. Refuse unverifiable recent snapshots, future finish times and an active workout. Distinguish logged from planned intervals. No prior observation means no measured interval.
+2. Enumerate increasing offsets in a seven-day pattern. Preserve day identities and split order, including strength anchors. Move training and rest dates inside supplied availability. Keep the same weekdays throughout the reviewed block. Check each occurrence independently using its absolute start, audited duration including setup and rest, and the tighter of the original time cap and that date's window.
+3. For each direct or substantial secondary exposure (credit at least 0.5), subtract the last finish from this start in elapsed milliseconds. Test the configured hours without rounding, including between weeks and across daylight-saving changes. Among feasible patterns for a roster, maximize the smallest recovery margin. Break ties by earliest pattern. Count each muscle once per session, reporting directDays and secondaryOnlyDays separately.
+4. Try the weekly volume exchanges and eligible replacements before asking for more time. If the roster overflows the available dates, feed the least total overrun pattern back into construction. Move a set of an existing exercise to a longer eligible session already containing it, even if weekly targets are met. Preserve identity, weekly volume and all fatigue limits. Check the complete calendar again. A rejected increase can trigger a retry without the conflicting muscle. A calendar-only proposal keeps unresolved gaps visible. A failed bounded search cannot establish infeasibility.
+5. Review the timeline, intervals, frequency, edits and residual gaps. Pass the reviewed draft unchanged to createPlanFromDraft. Recheck the workspace revision, history, dates and exact windows before acceptance. The strict calendar persists selected dates. Times and interval evidence are review inputs and estimates. They do not schedule alarms or enforce live workout start times. Review again after availability or execution changes.
+
+In the synthetic spring-forward check, two 09:00 starts on consecutive dates left 22 hours after a one-hour session. A 23-hour test requirement moved the second workout to the following date. In the four-week 75-minute five-day test, seven available dates per week and an illustrative 18-hour constraint selected Monday, Wednesday, Friday, Saturday and Sunday. Those hours and dates are fixture inputs, not athlete defaults.
+
 ### Nine exercises and time fit
 
 A nine-exercise session is acceptable when the work serves the program and fits its timing, recovery and equipment constraints. Nine is neither a quota nor a universal maximum. Preserve explicit exercise limits, split rules, phase requirements, warm-ups, transitions, rest and pairing permissions. Do not shorten rest or insert techniques just to fit. Evaluate every week including peak accumulation.

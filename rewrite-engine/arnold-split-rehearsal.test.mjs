@@ -1,3 +1,4 @@
+import {recoveryClock} from './timed-calendar.mjs';
 import {adaptiveWeek,muscleDecision} from './observed-volume.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -149,6 +150,9 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
             if(row.kind==='working')workingSets++;}
         act('finish');const finished=w.finishedWorkouts.at(-1),replayed=restoreWorkout(JSON.parse(JSON.stringify(finished))),derived=workoutReceipts(finished);
         assert.equal(replayed.status,'session_ready');assert.deepEqual(replayed.state,finished);assert.equal(derived.status,'receipts_ready');
+        const clock=recoveryClock(w,finished.finishedAt);
+        assert.equal(clock.status,"clock_ready");
+        assert.ok([...clock.ends.values()].includes(finished.finishedAt));
         assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);
         assert.deepEqual(w.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[]);assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId!==finished.workoutId),predecessor.coachingReceipts??[]);
         receiptCount+=derived.receipts.length;actualDays.push({dayId:day.dayId,intent:intents[i],workingSets:active.rows.filter(r=>r.kind==='working').length,receipts:derived.receipts.length});

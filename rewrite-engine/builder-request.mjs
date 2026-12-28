@@ -73,6 +73,8 @@ export function builderRequest(draft){
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
         equipment:builderDraftEquipment(draft),
         musclePriorities:builderMusclePriorities(S.mus,effectiveBuilderLifts(draft)),
+        ...(draft.recoverySchedule?{scheduleMode:'strict',scheduleAnchor:draft.recoverySchedule.input.anchorDate,
+            scheduleOffsets:draft.recoverySchedule.offsets}:{}),
         ...(A.allocation!==undefined?{allocation:A.allocation}:{}),
         ...(A.trapEmphasis!==undefined?{trapEmphasis:A.trapEmphasis}:{}),
         spreadSessions:A.spreadSessions,forearmsOnLower:A.forearmsOnLower,allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,

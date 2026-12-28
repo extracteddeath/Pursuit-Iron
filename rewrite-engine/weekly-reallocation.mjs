@@ -76,6 +76,8 @@ export function reallocateWeek(contract,result,catalog,policy){
         const gain=e=>goals.filter(t=>e.direct.includes(t.key)&&actual.get(t.key)<t.desired)
             .reduce((n,t)=>n+t.weight,0);
         const spare=(e,n)=>e.direct.every(k=>goals.some(t=>t.key===k&&actual.get(k)-n>=t.keep));
+        const overflow=d=>Math.max(0,d.seconds-(policy.seconds?.[d.dayId]??Infinity));
+        const over=audit.days.filter(d=>overflow(d)>0);
         let best=null;
         function consider(pairs,score,replace=false){
             if(best&&best.score>=score)return;
@@ -102,8 +104,19 @@ export function reallocateWeek(contract,result,catalog,policy){
                 }
             }
             const check=auditConstructedWeek(contract,trial);
-            if(check.status==='pass'&&goals.every(t=>check.ledgers.find(l=>l.id===t.key)?.actual>=1000*t.keep))
+            if(check.status!=='pass')return;
+            if(policy.seconds&&check.days.some(d=>overflow(d)>overflow(audit.days.find(x=>x.dayId===d.dayId))))return;
+            if(goals.every(t=>check.ledgers.find(l=>l.id===t.key)?.actual>=1000*t.keep))
                 best={score,pairs,check,delta,trial,replace};
+        }
+        // A short availability window can require moving work even when
+        // every weekly target is met. Keep the same exercise and history.
+        for(const day of over)for(const from of entries){
+            if(from.o.dayId!==day.dayId||!canGive(from))continue;
+            for(const to of entries){
+                if(to.ex.id!==from.ex.id||dayOf(to)===day.dayId||!canTake(to)||!sameMuscle(from,to))continue;
+                consider([[from,to]],1e6+Math.min(overflow(day),from.o.activeSeconds+from.o.restSeconds));
+            }
         }
         const donors=entries.filter(e=>canGive(e)&&spare(e,1));
         const targets=entries.filter(e=>canTake(e)&&gain(e)>0);

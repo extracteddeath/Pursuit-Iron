@@ -479,3 +479,78 @@ test('a compound can replace an isolation only with spare joint capacity and ava
     contract.options[5].balanceOnly=true;
     assert.equal(run().evidence,undefined);
 });
+
+import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
+test('offset-aware end-to-start hours include history, spring clock change, time caps and fixed days',()=>{
+    const day=dayId=>({dayId,exercises:[{exerciseId:'machine-curl'}]});
+    const plan={preferences:{minutes:60},weeks:[{sessions:[day('d1'),day('d2')],
+        audit:{days:['d1','d2'].map(dayId=>({dayId,seconds:3600}))}}]};
+    const clock=recoveryClock({},Date.parse('2027-03-12T05:00Z'));
+    const input={anchorDate:'2027-03-13',minimumHours:12,byMuscle:{biceps:23},
+        windows:['2027-03-13T09:00-05:00','2027-03-14T09:00-04:00','2027-03-15T09:00-04:00']
+            .map(start=>({start,minutes:60}))};
+    const fixed={d1:0,d2:1};
+    const refused=fitCalendar(plan,input,clock,fixed);
+    assert.equal(refused.detail.hours,22);
+    assert.equal(refused.reason,'RECOVERY_HOURS_SHORT');
+    const shifted=fitCalendar(plan,input,clock);
+    assert.deepEqual(shifted.offsets,{d1:0,d2:2});
+    assert.equal(shifted.timeline[1].gaps[0].hours,46);
+    assert.deepEqual(shifted.frequency[0].biceps,{directDays:2,secondaryOnlyDays:0});
+    const indirect=structuredClone(plan);
+    indirect.weeks[0].sessions[0].exercises[0].exerciseId='neutral_pulldown';
+    assert.deepEqual(fitCalendar(indirect,input,clock).frequency[0].biceps,{directDays:1,secondaryOnlyDays:1});
+    assert.equal(fitCalendar(indirect,input,clock,fixed).detail.muscle,'biceps');
+    input.windows[2].minutes=59;
+    assert.equal(fitCalendar(plan,input,clock).status,'calendar_review_held');
+    input.windows[2].minutes=60;
+    input.windows[1].dayIds=['d1'];
+    clock.ends.set('biceps',Date.parse('2027-03-12T16:00Z'));
+    const logged=fitCalendar(plan,input,clock);
+    assert.deepEqual(logged.offsets,{d1:1,d2:2});
+    assert.equal(logged.timeline[0].gaps[0].source,'logged');
+    input.windows[1].start='2027-03-14T09:00';
+    assert.equal(fitCalendar(plan,input,clock).reason,'INVALID_AVAILABILITY');
+});
+
+test('an uneven window can move a set to the same lift on a longer day at unchanged weekly volume',()=>{
+    const {run,policy,rows}=exchangeFixture([
+        ['A','machine-curl','biceps',4,5],
+        ['B','machine-curl','biceps',2,5]
+    ],{biceps:6});
+    policy.seconds={A:300,B:300};
+    assert.deepEqual(run().proposal.rows.map(r=>r.sets),[3,3]);
+    policy.seconds.B=299;
+    assert.equal(run().evidence,undefined);
+    assert.deepEqual(rows.map(r=>r.sets),[4,2]);
+});
+
+test('calendar review persists selected weekdays, rejects stale availability and retains 75 minute volume gains',async()=>{
+    let n=0,now=Date.parse('2026-12-27T00:00Z');
+    const config={today:'2026-12-27',newId:()=>'calendar-'+(++n),now:()=>now};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ulppl',days:5,len:75,
+        mus:{chest:1,biceps:1,triceps:1,forearms:1,traps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',barbellCap:1,allowBodyweight:false,allowSupersets:false}};
+    const availability={anchorDate:'2026-12-28',minimumHours:18,windows:Array.from({length:28},(_,i)=>({
+        start:new Date(Date.UTC(2026,11,28+i,16)).toISOString().slice(0,16)+'Z',minutes:75}))};
+    const response=await call('reviewWeeklyOptimization',{draft,availability});
+    assert.equal(response.saved,undefined);
+    const result=response.result;
+    assert.equal(result.status,'weekly_optimization_proposal');
+    assert.equal(result.calendar.timeline.length,20);
+    assert.ok(result.calendar.timeline.every(d=>d.seconds<=4500&&d.gaps.every(g=>g.hours>=g.required)));
+    now=Date.parse(result.calendar.timeline[0].start)+1;
+    const stale=await call('createPlanFromDraft',result.draft);
+    assert.equal(stale.result.status,'calendar_review_held');
+    assert.equal(stale.saved,undefined);
+    now=Date.parse('2026-12-27T00:00Z');
+    const saved=await call('createPlanFromDraft',result.draft);
+    assert.equal(saved.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:saved.saved});
+    const schedule=(await call('schedule')).result;
+    assert.equal(schedule.fixed,true);
+    assert.deepEqual(schedule.upcoming.map(x=>x.date),result.calendar.timeline.slice(0,8).map(x=>x.start.slice(0,10)));
+    assert.equal((await call('planCreditReview')).result.weeks[3].muscles.lats.direct,12);
+});

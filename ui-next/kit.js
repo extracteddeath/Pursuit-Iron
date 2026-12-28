@@ -20,6 +20,12 @@ const ICONS={
     plan:(s,sw)=>svg(s,[h('rect',{key:1,x:4,y:5,width:16,height:15,rx:3}),h('path',{key:2,d:'M4 10h16M9 3v4M15 3v4'})],{sw}),
     progress:(s,sw)=>svg(s,p('M4 19l5-6 4 3 7-9'),{sw}),library:(s,sw)=>svg(s,p('M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12'),{sw}),
     you:(s,sw)=>svg(s,[h('circle',{key:1,cx:12,cy:8,r:4}),h('path',{key:2,d:'M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'})],{sw}),
+    // You's rows, as Android's (History, FitnessCenter, MonitorWeight, Healing, Calculate, Settings).
+    history:(s,sw)=>svg(s,p('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3'),{sw:sw??2}),
+    scale:(s,sw)=>svg(s,[h('rect',{key:1,x:4,y:4,width:16,height:16,rx:4}),h('path',{key:2,d:'M8.5 9.5a5 5 0 0 1 7 0L13 12M12 12l-1.5-2.5'})],{sw:sw??2}),
+    injury:(s,sw)=>svg(s,[h('rect',{key:1,x:2.5,y:8,width:19,height:8,rx:4,transform:'rotate(-45 12 12)'}),h('path',{key:2,d:'M10 12h.01M12 10h.01M14 12h.01M12 14h.01'})],{sw:sw??2}),
+    tools:(s,sw)=>svg(s,[h('rect',{key:1,x:5,y:3,width:14,height:18,rx:3}),h('path',{key:2,d:'M8.5 7h7M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h3.5'})],{sw:sw??2}),
+    settings:(s,sw)=>svg(s,[h('circle',{key:1,cx:12,cy:12,r:3}),h('path',{key:2,d:'M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1'})],{sw:sw??2}),
 };
 export function Icon({name,size=20,sw}){return (ICONS[name]??ICONS.info)(size,sw);}
 

@@ -75,12 +75,12 @@ export class YouAdapter extends Adapter{
                 tiles:[{v:num(target),l:'workouts milestone'},{v:weeksText(Y.bestStreakWeeks),l:'longest streak'},
                     {v:bestE?num(bestE.value):'—',l:bestE?'best e1RM · '+bestE.lift:'best e1RM'}]},
             rows:[
-                {badge:'WH',t:'Workout history',s:n?num(n)+' workouts'+(last?' · last '+last:''):'No workouts yet',trail:'Open',go:go('HistoryList')},
-                {badge:'GY',t:'Gyms and equipment',s:gym?gym.label+' active':'Set up your gym',trail:'Configure',go:go('Gyms')},
-                {badge:'BW',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
-                {badge:'IJ',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},
-                {badge:'TL',t:'Tools',s:'Plates, 1RM and RIR load calculators',trail:'Open',go:go('Tools')},
-                {badge:'ST',t:'All settings',s:'Theme ('+readTheme().name+'), units, timer, coach',trail:'Open',go:go('Settings')}]
+                {badge:'WH',icon:'history',t:'Workout history',s:n?num(n)+' workouts'+(last?' · last '+last:''):'No workouts yet',trail:'Open',go:go('HistoryList')},
+                {badge:'GY',icon:'lift',t:'Gyms and equipment',s:gym?gym.label+' active':'Set up your gym',trail:'Configure',go:go('Gyms')},
+                {badge:'BW',icon:'scale',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
+                {badge:'IJ',icon:'injury',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},
+                {badge:'TL',icon:'tools',t:'Tools',s:'Plates, 1RM and RIR load calculators',trail:'Open',go:go('Tools')},
+                {badge:'ST',icon:'settings',t:'All settings',s:'Theme ('+readTheme().name+'), units, timer, coach',trail:'Open',go:go('Settings')}]
                 // Not "No workouts yet" before the answer is known.
                 .map(r=>this.loading&&!['TL','ST'].includes(r.badge)?{...r,s:'…'}:r)};
         return {

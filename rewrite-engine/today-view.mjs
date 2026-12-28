@@ -6,6 +6,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName} from './catalog-contract.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {LABEL} from './cycle-review.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const PHASES={mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',
@@ -62,7 +63,7 @@ export function outlookView(o){
     const entries=Object.entries(o.session.directMilliSets??{}).map(([id,n])=>[id.replace(/^direct\./,''),n/1000]).filter(([,n])=>n>0);
     const regions=entries.some(([k])=>['lats','upper_back','lower_back'].includes(k));
     const muscles=entries.filter(([k])=>!(regions&&k==='back')).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
-        .map(([key,sets])=>({key,name:key.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase()),sets,text:sets+(sets===1?' set':' sets')}));
+        .map(([key,sets])=>({key,name:LABEL[key]??key.replace(/_/g,' ').replace(/^\w/,c=>c.toUpperCase()),sets,text:sets+(sets===1?' set':' sets')}));
     return {title:'Today\'s plan',week:parts.join(' · '),minutes:Math.ceil(o.session.auditedPlannedSeconds/60),
         time:'About '+Math.ceil(o.session.auditedPlannedSeconds/60)+' min',muscles,
         next:o.nextPlannedBlock?'Next block: '+phaseTitle(o.nextPlannedBlock.phase)+' from week '+o.nextPlannedBlock.absoluteWeek:null};
@@ -127,7 +128,8 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     const schedulingInsight=missed.length?{t:'Schedule review needed.',
         d:missed.length+' overdue '+(missed.length===1?'session':'sessions')+'. Review dates or skip explicitly in your program.'}:
         advisory?.reason==='SHORT_RECOVERY_INTERVAL'&&Number.isSafeInteger(advisory.daysSincePrevious)&&Number.isSafeInteger(advisory.preferredGapDays)?
-            {t:'Short scheduled recovery interval.',d:advisory.daysSincePrevious+' '+(advisory.daysSincePrevious===1?'day':'days')+' since the previous program session; preferred gap '+advisory.preferredGapDays+' '+(advisory.preferredGapDays===1?'day':'days')+'. Review your options before starting.'}:null;
+            {t:'A rest day comes first.',d:(advisory.daysSincePrevious===0?'You already trained today':'Your last workout was '+advisory.daysSincePrevious+' '+(advisory.daysSincePrevious===1?'day':'days')+' ago')+
+                ', and this one plans '+advisory.preferredGapDays+' '+(advisory.preferredGapDays===1?'day':'days')+' of rest first. You can still start now.'}:null;
     const evidence=readiness?.status==='today_readiness_ready'&&readiness.workspaceRevision===screen.workspaceRevision&&
         readiness.planId===screen.selectedPlanId&&readiness.planRevision===view.planRevision&&
         readiness.sessionId===view.calendar?.next?.id&&readiness.today===view.calendar?.today?readiness.review:null;

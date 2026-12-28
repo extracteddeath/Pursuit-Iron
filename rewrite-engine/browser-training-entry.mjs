@@ -38,7 +38,9 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
         applyPresentationTheme(readPresentationTheme(storage),{storage});
         // B1126: the new design is the only UI. If its screens cannot load,
         // startup reports the problem and offers Try again; nothing is written.
-        const {nextElement}=await import('../ui-next/mount.mjs');
+        const {nextElement,ensureKitStyles}=await import('../ui-next/mount.mjs');
+        // The design applies before the first frame, never plain text first.
+        await ensureKitStyles();
         return {...route,status:'rewrite_screen_ready',session,initial,
             element:nextElement({session,initial,builderDraftScope:route.builderDraftScope,storage})};
     }catch(error){

@@ -28,6 +28,6 @@ export function render(v){
                 h('div',{className:'hd'},h('span',{className:'emph'},'Next milestone'),h('span',{className:'s'},L.mile?.count)),
                 h(Wavy,{progress:L.mile?.progress??0,label:'Workouts toward the next milestone'}),
                 h('div',{className:'tiles'},(L.mile?.tiles??[]).map(t=>h('div',{key:t.l},h('div',{className:'v emph'},t.v),h('div',{className:'l'},t.l)))))),
-            h(Group,{label:'You'},(L.rows??[]).map(r=>h(ActionRow,{key:r.t,badge:r.badge,title:r.t,sub:r.s,trail:r.trail,onClick:r.go,danger:r.danger}))),
+            h(Group,{label:'You'},(L.rows??[]).map(r=>h(ActionRow,{key:r.t,badge:r.badge,icon:r.icon,title:r.t,sub:r.s,trail:r.trail,onClick:r.go,danger:r.danger}))),
             v.deadOn&&h('div',{className:'nx-note','data-tone':'pc'},h('div',{className:'body'},v.deadMsg))));
 }

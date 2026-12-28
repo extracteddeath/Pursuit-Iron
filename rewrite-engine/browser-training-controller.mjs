@@ -627,6 +627,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        // A controller over an in-memory copy of the workspace as it is now:
+        // a program can be built and changed there to show what it would be,
+        // and nothing reaches the saved workspace (lift swaps while creating).
+        async scratchController(){
+            let w=await store.read();
+            return createBrowserTrainingController({read:async()=>structuredClone(w),
+                compareAndSwap:async(expected,next)=>{if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;}});
+        },
         async readFreestyleDashboard(){
             const w=await store.read(),r=readFreestyleRoutines(w);
             if(r.status!=='freestyle_routines_ready')return r;

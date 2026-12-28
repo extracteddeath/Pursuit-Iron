@@ -91,7 +91,17 @@ for i in range(12):
             if find('Your lifts', wait=1):
                 problems.append('the review lists the lifts twice')
             if tap('#builder_lift_d1_2', scroll=6, settle=3) and tap('#builder_swap_option_.*', wait=60, settle=2):
-                if find('You swapped', wait=90, scroll=6):
+                # The engine makes the swap on the program already built; the
+                # swaps card sits under the cycle review, so look down, then up.
+                time.sleep(15)
+                shot('builder-after-swap')
+                seen = find('You swapped', wait=5, scroll=10)
+                for _ in range(14 if not seen else 0):
+                    adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300'); time.sleep(1)
+                    seen = find('You swapped', wait=1)
+                    if seen:
+                        break
+                if seen:
                     shot('builder-swapped')
                     expect('the swap on the review', r'You swapped .+ for .+')
                 else:

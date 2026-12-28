@@ -85,11 +85,13 @@ android {
     applicationId = "io.github.extracteddeath.pursuitiron"
     minSdk = 26
     targetSdk = 37
-    // An app file's number is its CI run's, so each file is newer than the last
-    // and Android installs it over the one before. Other builds stay at 1.
+    // An app file's number grows from file to file, so Android installs each one
+    // over the one before. A file for a release is numbered from the Pursuit Iron
+    // build (1176 is 117600) and named for it (4.0.0.1176); one made without a
+    // build number keeps its CI run's (0.1.317). Other builds stay at 1.
     val build = System.getenv("PI_APP_BUILD")?.toIntOrNull()
     versionCode = build ?: 1
-    versionName = "0.1.${build ?: 0}"
+    versionName = System.getenv("PI_APP_VERSION_NAME") ?: "0.1.${build ?: 0}"
   }
 
   // Release builds are signed with the Play upload key when CI provides it.

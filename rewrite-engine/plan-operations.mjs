@@ -1697,7 +1697,7 @@ async function reviewProgramBatch(workspace,request,source){
     const deferred=q.filter(x=>x.operation==='edit_program_prescription').map(x=>source.weeks.findIndex(w=>w.id===x.prescriptionEdit.weekId));
     if(deferred.length){
         const edited=working.plans.find(p=>p.id===source.id),first=Math.min(...deferred);
-        const proof=await exactPrescriptionReconstruction(working,working.revision,edited,first,saved.construction);
+        const proof=await exactPrescriptionReconstruction(working,working.revision,edited,first,saved.construction,source);
         if(proof)return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index:q.findIndex(x=>x.prescriptionEdit?.weekId===source.weeks[first].id),
             weekId:source.weeks[first].id,reason:'PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',detail:proof});
     }
@@ -2318,20 +2318,38 @@ const DEFERRED_EXACT_RECONSTRUCTION=new WeakSet();
 // refusal detail. With the rows reserved, a reconstruction that only adds
 // rows (time the edit freed) still keeps the athlete's edit exactly: the
 // added rows are not taken, and nothing reserved changed or was removed.
-async function exactPrescriptionReconstruction(candidate,workspaceRevision,next,index,construction){
-    const exact=structuredClone(next);
+// The suffix rebuilt with every row held in place, as the solver sees it now.
+async function lockedSuffixRebuild(candidate,workspaceRevision,plan,index,construction){
+    const exact=structuredClone(plan);
     for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
-    const replayProof=await exactAutomaticEffortReplay(next,construction);
-    if(replayProof)return null;
-    const preflight=await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
+    return reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
         {operation:'optimize',expectedWorkspaceRevision:workspaceRevision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
             targetPolicyVersion:exact.policyVersion,construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
             retentionMode:'constructive',recordConstructionRecipe:true});
+}
+// How a rebuild came out, without the ids and revisions that differ between
+// two copies of one plan.
+const rebuildShape=r=>JSON.stringify({status:r.status,reason:r.reason??null,block:r.detail?.detail?.blockId??null,week:r.detail?.detail?.absoluteWeek??null,
+    why:r.detail?.detail?.result?.reason??r.detail?.reason??null,diff:r.proposal?.diff?.map(d=>[d.proposedSets-d.previousSets,d.removed?.length??0,d.changed?.length??0])??null});
+// source: the plan before the edit. A program the solver can no longer rebuild
+// as saved (built by an earlier engine, Dec 28: an Android program from build
+// 317 refused every target edit, "the rest of the cycle couldn't stay as
+// planned") is held to its own baseline: the edit passes when the rebuild with
+// it comes out exactly as the rebuild without it, so the edit itself changes
+// nothing else. The edited week's own dose and time audit still applies.
+async function exactPrescriptionReconstruction(candidate,workspaceRevision,next,index,construction,source=null){
+    const replayProof=await exactAutomaticEffortReplay(next,construction);
+    if(replayProof)return null;
+    const preflight=await lockedSuffixRebuild(candidate,workspaceRevision,next,index,construction);
     if(preflight.status==='operation_unchanged')return null;
     const diff=preflight.proposal?.diff;
     if(preflight.status==='operation_review'&&Array.isArray(diff)&&diff.length&&diff.every(d=>Array.isArray(d.removed)&&!d.removed.length&&
         Array.isArray(d.changed)&&!d.changed.length&&d.proposedSets>=d.previousSets&&
         (!d.amplifiers||!d.amplifiers.removed?.length&&!d.amplifiers.added?.length)))return null;
+    if(source){
+        const baseline=await lockedSuffixRebuild({...candidate,plans:candidate.plans.map(p=>p.id===source.id?source:p)},workspaceRevision,source,index,construction);
+        if(baseline.status!=='operation_unchanged'&&rebuildShape(baseline)===rebuildShape(preflight))return null;
+    }
     return {status:preflight.status,reason:preflight.reason??null,detail:preflight.detail??null,
         diff:diff?.map(d=>({weekId:d.weekId,previousSets:d.previousSets,proposedSets:d.proposedSets}))??null};
 }
@@ -2426,7 +2444,7 @@ async function reviewProgramPrescription(workspace,request,source){
     }
     // A batch proves the whole edited suffix once, after its last step.
     if(!DEFERRED_EXACT_RECONSTRUCTION.has(request)){
-        const preflight=await exactPrescriptionReconstruction(candidate,workspace.revision,next,index,saved.construction);
+        const preflight=await exactPrescriptionReconstruction(candidate,workspace.revision,next,index,saved.construction,source);
         if(preflight)return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',preflight);
     }
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,

@@ -1,4 +1,5 @@
-import {recoveryClock} from './timed-calendar.mjs';
+import {recoveryClock,fitCalendar} from './timed-calendar.mjs';
+import {frequencyOptions} from './frequency-review.mjs';
 import {adaptiveWeek,muscleDecision} from './observed-volume.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -515,6 +516,44 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             assert.equal(rotation.rotation?.action,'review_rotation');
             assert.equal(rotation.rotation.rotate[0],'chest');
             assert.equal(rotation.rotation.add[0],'traps');
+            // The decision and recovery clock come from replay, not a
+            // hand-written plateau. Control only the alternative rosters.
+            const optionsClock=recoveryClock(repeat,ready.asOf);
+            const startDay=Math.ceil(ready.asOf/86400000)+2;
+            const windows=Array.from({length:28},(_,i)=>({
+                start:new Date((startDay+i)*86400000).toISOString().slice(0,16)+'Z',minutes:75}));
+            const availability={anchorDate:windows[0].start.slice(0,10),windows,minimumHours:18};
+            const review=async({state:{split}})=>{
+                const second=split==='close'?1:2;
+                const lift=(exerciseId,sets,slotId=exerciseId)=>({exerciseId,sets,slotId});
+                const days=[[lift('machine-shrug',split==='arnold'?5:3),lift('db-bench',4)],
+                    [lift('chest_supported_row',5),lift('neutral_pulldown',6)],
+                    [lift('pec-deck',split==='loss'?2:3)]];
+                if(split!=='arnold')days[second].push(lift('machine-shrug',2,'extra'));
+                const sessions=days.map((exercises,i)=>({dayId:'d'+i,exercises}));
+                const audit={days:sessions.map(s=>({dayId:s.dayId,seconds:3600})),
+                    ledgers:[{id:'direct.traps',min:5000}]};
+                const plan={preferences:{split,minutes:75},weeks:p.weeks.map(()=>({sessions,audit}))};
+                return {status:'operation_review',screen:{workspaceRevision:repeat.revision},proposal:{plan}};
+            };
+            const request={draft:{state:{split:'arnold',kind:0,goal:0}},target:stalled.target,
+                splits:['close','spaced'],schedule:()=>{}};
+            const compare=async evidence=>frequencyOptions(request,evidence,review,async({draft})=>{
+                const plan=(await review(draft)).proposal.plan;
+                const calendar=fitCalendar(plan,availability,optionsClock,{d0:0,d1:1,d2:3});
+                return calendar.status==='calendar_fit'?{calendar,draft}:calendar;
+            });
+            const proposed=await compare(rotation);
+            assert.equal(proposed.split,'spaced',JSON.stringify(proposed.attempts));
+            assert.deepEqual(proposed.summary.setsByDay,[3,2]);
+            assert.deepEqual(proposed.source.weekIds,p.weeks.map(w=>w.id));
+            assert.equal(proposed.alternatives[0].split,'close');
+            assert.ok(proposed.calendar.timeline[0].gaps.some(g=>g.source==='logged'&&g.muscle==='traps'));
+            assert.equal(proposed.mayAutoApply,false);
+            availability.byMuscle={traps:96};
+            assert.equal((await compare(rotation)).reason,'NO_VERIFIED_FREQUENCY_FIT');
+            assert.equal((await compare(adaptiveWeek({...ready,feedback:[{...stalled,recovery:'poor'}]}))).status,
+                'frequency_review_held');
             const trial={...ready,feedback:[{...stalled,wantsDoseExperiment:true}]};
             const add=adaptiveWeek(trial);
             assert.equal(add.rows.find(x=>x.target===stalled.target).delta,1,add.experiment?.reason);

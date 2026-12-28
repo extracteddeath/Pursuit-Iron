@@ -564,6 +564,9 @@ test('frequency trials separate distribution, recovery, progress and sparse hist
     assert.equal(frequencyDecision({...row,weeks:3},history,feedback,false).action,'hold');
     assert.equal(frequencyDecision({...row,trend:'progress'},history,feedback,false).action,'keep');
     assert.equal(frequencyDecision(row,history,feedback,true).action,'hold');
+    history[0].setsByDay=[3,3];
+    assert.equal(frequencyDecision(row,history,feedback,false).action,'hold');
+    history[0].setsByDay=[4,4];
     history.at(-1).setsByDay=[5,3];
     assert.equal(frequencyDecision(row,history,feedback,false).action,'rebalance');
     const miss=frequencyDecision({...row,repeatedMiss:true},history,{...feedback,recovery:'poor'},false);
@@ -593,6 +596,17 @@ test('compare approved splits only after the current split fails, never at anoth
     const result=await run();
     assert.equal(result.split,'fit');
     assert.deepEqual(result.attempts.map(x=>x.split),['current','loss']);
+    evidence.stale=true;
+    assert.equal((await run()).reason,'RECOVERY_FIRST');
+    evidence.stale=false;
+    evidence.workspaceRevision++;
+    assert.equal((await run()).reason,'WORKSPACE_CHANGED');
+    evidence.workspaceRevision--;
+    // A new draft could itself be below what the athlete has sustained.
+    evidence.rows.push({target:'direct.chest',action:'hold',frequency:{action:'keep',
+        history:Array.from({length:4},()=>({setsByDay:[5,5]}))}});
+    assert.equal((await run()).attempts.at(-1).reason,'OBSERVED_VOLUME_LOSS');
+    evidence.rows.pop();
     evidence.blockComplete=false;
     assert.equal((await run()).reason,'NO_VERIFIED_FREQUENCY_FIT');
 });
@@ -676,9 +690,43 @@ test('generated ULPPL trial keeps all four weeks within the available time and p
     const arm={...row,target:'direct.biceps',history:[12,12,12,12]};
     arm.frequency=frequencyDecision(arm,history.map(h=>({...h,setsByDay:[5,7]})),
         {recovery:'adequate',availableTime:true,discomfort:'none'},false);
-    const held=await frequencyOptions({draft:short,target:arm.target,schedule},
+    const held=await frequencyOptions({draft:short,target:arm.target,schedule,splits:['pplul']},
         {...evidence,rows:[arm]},review,optimizeDraftWeek);
     assert.equal(held.reason,'NO_VERIFIED_FREQUENCY_FIT');
-    assert.deepEqual(held.attempts,[{split:'ulppl',reason:'DISTRIBUTION_OR_COVERAGE'}]);
+    assert.deepEqual(held.attempts.map(a=>a.split),['ulppl','pplul']);
+    assert.equal(held.attempts[0].reason,'DISTRIBUTION_OR_COVERAGE');
     assert.deepEqual(await store.read(),before);
+});
+
+test('a capped curl can share its day with a second lift without dropping displaced work',()=>{
+    const {run,policy,contract,rows}=exchangeFixture([
+        ['A','machine-curl','biceps',5,5],['A','cable-wrist-curl','forearms',2,5],
+        ['A','reverse-wrist-curl','forearms',3,5],['B','hammer','biceps',4,5],
+        ['B','cross-hammer','biceps',3,5],['B','cable-wrist-curl','forearms',2,5],
+        ['A','preacher_curl','biceps',0,5]
+    ],{biceps:12,forearms:7});
+    policy.balance='biceps';
+    const result=run();
+    assert.deepEqual(result.proposal.rows.map(r=>[r.optionId,r.sets]),
+        [['s0',4],['s6',2],['s2',3],['s3',3],['s4',3],['s5',4]]);
+    assert.deepEqual(result.evidence.weeklyReallocation.map(e=>e.step),[0,0,0]);
+    assert.deepEqual(result.proposal.audit.ledgers.map(x=>x.actual),[12000,7000]);
+    assert.deepEqual(rows.map(x=>x.sets),[5,2,3,4,3,2]);
+    policy.blocked=['forearms'];
+    assert.equal(run().evidence,undefined);
+    policy.blocked=[];
+    policy.regional=['biceps'];
+    assert.equal(run().evidence,undefined);
+    policy.regional=[];
+    // With the lower original grip peak this exchange would overload day B.
+    rows[2].sets=2;
+    policy.roster[2][1]=2;
+    assert.equal(run().evidence,undefined);
+    rows[2].sets=3;
+    policy.roster[2][1]=3;
+    contract.options[1].retained=true;
+    assert.equal(run().evidence,undefined);
+    contract.options[1].retained=false;
+    contract.days[1].maximumSeconds=result.proposal.audit.days[1].seconds-1;
+    assert.equal(run().evidence,undefined);
 });

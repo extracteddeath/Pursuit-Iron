@@ -79,15 +79,16 @@ export function reallocateWeek(contract,result,catalog,policy){
         const overflow=d=>Math.max(0,d.seconds-(policy.seconds?.[d.dayId]??Infinity));
         const over=audit.days.filter(d=>overflow(d)>0);
         let best=null;
-        function consider(pairs,score,replace=false){
+        function consider(pairs,score,replace=false,transfers=[]){
             if(best&&best.score>=score)return;
             const delta=new Map(),total=axes.map(()=>0);
-            for(const [a,b] of pairs){
+            const changes=[...pairs.map(([a,b])=>[a,b,replace?a.row.sets:1,replace]),...transfers];
+            for(const [a,b,count] of changes){
                 for(const [e,n] of [[a,-1],[b,1]]){
                     if(!delta.has(e.o.dayId))delta.set(e.o.dayId,axes.map(()=>0));
                     const day=delta.get(e.o.dayId);
                     axes.forEach((k,i)=>{
-                        const change=n*e.ex.fatigue[k]*(replace?a.row.sets:1);
+                        const change=n*e.ex.fatigue[k]*count;
                         day[i]+=change;
                         total[i]+=change;
                     });
@@ -96,18 +97,18 @@ export function reallocateWeek(contract,result,catalog,policy){
             if(total[0]>0||total[1]>0)return;
             for(const [id,d] of delta)if(d.some((n,i)=>!Number.isFinite(n)||stress.get(id)[i]+n>limits[i]))return;
             const trial=rows.map(r=>({...r}));
-            for(const [a,b] of pairs){
-                if(replace)trial[rows.indexOf(a.row)].optionId=b.o.id;
+            for(const [a,b,count,swap] of changes){
+                if(swap)trial[rows.indexOf(a.row)].optionId=b.o.id;
                 else {
-                    trial[rows.indexOf(a.row)].sets--;
-                    trial[rows.indexOf(b.row)].sets++;
+                    trial[rows.indexOf(a.row)].sets-=count;
+                    trial[rows.indexOf(b.row)].sets+=count;
                 }
             }
             const check=auditConstructedWeek(contract,trial);
             if(check.status!=='pass')return;
             if(policy.seconds&&check.days.some(d=>overflow(d)>overflow(audit.days.find(x=>x.dayId===d.dayId))))return;
             if(goals.every(t=>check.ledgers.find(l=>l.id===t.key)?.actual>=1000*t.keep))
-                best={score,pairs,check,delta,trial,replace};
+                best={score,pairs,check,delta,trial,replace,transfers};
         }
         // A short availability window can require moving work even when
         // every weekly target is met. Keep the same exercise and history.
@@ -153,6 +154,47 @@ export function reallocateWeek(contract,result,catalog,policy){
                                 if(dayOf(into)!==dayOf(from)||!sameMuscle(out,into)||out.row.sets<=into.row.sets)continue;
                                 if(--budget<0)break exchanges;
                                 consider([[from,to],[out,into]],100*gap+Number(from.ex.id===to.ex.id));
+                            }
+                        }
+                    }
+                }
+            }
+            // A second lift can share a capped visit, or open a new day.
+            // Keep another exposure to the displaced muscle on that day.
+            // The new lift takes N sets. Restore N sets of the displaced
+            // exercise elsewhere and remove N sets of the target in total.
+            if(!best&&!locked.has(policy.balance)){
+                const unused=contract.options.filter(o=>o.credits[key]===1000&&
+                    !rows.some(r=>options.get(r.optionId).exerciseId===o.exerciseId))
+                    .map(o=>describe({optionId:o.id,sets:0}))
+                    .filter(e=>e&&replaceable(e)&&canTake(e));
+                let budget=512;
+                search:for(const from of entries){
+                    if(!from.direct.includes(key)||!canGive(from)||!replaceable(from))continue;
+                    for(const next of unused){
+                        const day=dayOf(next),gap=counts.get(dayOf(from))-counts.get(day);
+                        if(gap<2||!sameMuscle(from,next)||entries.some(e=>dayOf(e)===day&&e.pattern===next.pattern))continue;
+                        const local=entries.filter(e=>dayOf(e)===day&&e.direct.includes(key));
+                        if(counts.get(day)&&(!local.length||local.some(e=>e.row.sets<e.o.maximumSets)))continue;
+                        for(const out of entries){
+                            const n=out.row.sets;
+                            if(dayOf(out)!==day||!replaceable(out)||out.direct.includes(key)||
+                                n<Math.max(2,next.o.minimumVisitSets)||n>next.o.maximumSets||
+                                out.direct.some(k=>blocked.has(k)||locked.has(k.slice(7))||
+                                    !entries.some(e=>e!==out&&dayOf(e)===day&&e.direct.includes(k))))continue;
+                            for(const into of entries){
+                                if(dayOf(into)===day||!replaceable(into)||!canTake(into)||into.ex.id!==out.ex.id||
+                                    !sameMuscle(out,into)||into.row.sets+n>into.o.maximumSets)continue;
+                                if(--budget<0)break search;
+                                if(!spaced([[out,next]]))continue;
+                                const move=Math.min(n,Math.floor(gap/2),from.row.sets-from.o.minimumVisitSets);
+                                const rest=n-move;
+                                const trim=local.find(e=>canGive(e)&&replaceable(e)&&sameMuscle(e,next)&&
+                                    e.row.sets-rest>=e.o.minimumVisitSets);
+                                if(rest&&!trim)continue;
+                                const transfers=[[from,into,move]];
+                                if(rest)transfers.push([trim,into,rest]);
+                                consider([[out,next]],100*move*(gap-move)-rest,true,transfers);
                             }
                         }
                     }
@@ -246,6 +288,7 @@ export function reallocateWeek(contract,result,catalog,policy){
         for(const [a,b] of best.pairs)moves.push({from:a.o.id,to:b.o.id,step,
             ...(best.replace?{replacement:true,exerciseId:b.ex.id,
                 fromCompound:compound(a),toCompound:compound(b),addedExposure:addedExposure(b).map(k=>k.slice(7))}:{})});
+        for(const [a,b,sets] of best.transfers)moves.push({from:a.o.id,to:b.o.id,sets,step});
         best.trial.forEach((r,i)=>Object.assign(rows[i],r));
         if(best.replace)break;
     }

@@ -51,7 +51,8 @@ export function frequencyDecision(row,history,feedback,limited){
     if(row.trend==='progress')return result('keep','PRODUCTIVE_FREQUENCY');
     if(row.reason!=='REVIEW_STABLE_PLATEAU'||row.action!=='hold'||row.weeks<4||
         feedback?.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||
-        history.slice(-4).some(h=>h.directDays!==days))return result('hold','NO_MATCHED_TRIAL');
+        history.length<4||history.slice(-4).some((h,i)=>h.directDays!==days||
+            h.setsByDay.reduce((a,b)=>a+b,0)!==row.history.at(i-4)))return result('hold','NO_MATCHED_TRIAL');
     const sets=row.history.at(-1),peak=Math.max(...current.setsByDay);
     if(peak>Math.ceil(sets/days))return result('rebalance','CONCENTRATED_DOSE');
     if(sets>=2*(days+1))return result('spread','MATCHED_PLATEAU',days+1);
@@ -66,7 +67,7 @@ export function distributionFits(base,candidate,muscle,row,blocked){
         a.weeks.length!==b.weeks.length)return false;
     for(const [i,w] of b.weeks.entries()){
         const old=a.weeks[i];
-        if(w.lifts.reduce((n,x)=>n+x.sets,0)>old.lifts.reduce((n,x)=>n+x.sets,0)||
+        if(w.lifts.reduce((n,x)=>n+x.sets,0)!==old.lifts.reduce((n,x)=>n+x.sets,0)||
             w.muscles[muscle]?.direct!==old.muscles[muscle]?.direct||
             w.phase!==old.phase||w.unknown.length||old.unknown.length||!w.hasDirectFloors||
             w.sessionFit.some(d=>!d.withinTime)||w.sessionFit.length!==old.sessionFit.length)return false;
@@ -77,18 +78,42 @@ export function distributionFits(base,candidate,muscle,row,blocked){
         for(const m of blocked)if((w.muscles[m]?.direct??0)>(old.muscles[m]?.direct??0)||
             (w.muscles[m]?.secondary??0)>(old.muscles[m]?.secondary??0))return false;
     }
-    const exit=b.weeks.at(-1),days=new Map();
-    for(const lift of exit.lifts)if(reviewExerciseCredit(lift.exerciseId)?.proposed[muscle]===1)
-        days.set(lift.dayId,(days.get(lift.dayId)??0)+lift.sets);
+    const exit=b.weeks.at(-1),days=directDays(exit,muscle);
     const count=row.history.at(-1);
     return exit.muscles[muscle]?.direct===count&&days.size===row.frequency.proposedDays&&
         Math.min(...days.values())>=2&&Math.max(...days.values())<Math.max(...row.frequency.history.at(-1).setsByDay);
+}
+
+function directDays(exit,muscle){
+    const days=new Map();
+    for(const lift of exit.lifts)if(reviewExerciseCredit(lift.exerciseId)?.proposed[muscle]===1)
+        days.set(lift.dayId,(days.get(lift.dayId)??0)+lift.sets);
+    return days;
+}
+
+// Keep a fresh draft from quietly redefining an athlete's completed dose.
+// Use the same credit model as plan review for each historical direct set.
+function trialSummary(plan,muscle,evidence,calendar){
+    const weeks=reviewPlanCredits(plan).weeks,exit=weeks.at(-1);
+    for(const r of evidence.rows){
+        if(r.target==='direct.'+muscle)continue;
+        const performed=r.frequency?.history?.slice(-4);
+        if(performed?.length!==4)continue;
+        const floor=Math.min(...performed.map(h=>h.setsByDay.reduce((a,b)=>a+b,0)));
+        if(weeks.some(w=>(w.muscles[r.target.slice(7)]?.direct??0)<floor))return null;
+    }
+    const setsByDay=[...directDays(exit,muscle).values()];
+    const margins=(calendar.timeline??[]).flatMap(d=>d.gaps.filter(g=>g.muscle===muscle)
+        .map(g=>g.hours-g.required));
+    return {setsByDay,peak:Math.max(...setsByDay),minimumSpareHours:margins.length?Math.min(...margins):null,
+        weeklySets:weeks.map(w=>w.lifts.reduce((n,l)=>n+l.sets,0))};
 }
 
 export async function frequencyOptions(request,evidence,review,optimize){
     const {draft,target,splits=[],schedule,blocked=[]}=request;
     const hold=reason=>({status:'frequency_review_held',reason,mayAutoApply:false});
     if(evidence?.status!=='adaptive_week_ready')return hold('MATCHED_HISTORY_REQUIRED');
+    if(evidence.stale||evidence.lowReadiness)return hold('RECOVERY_FIRST');
     const row=evidence.rows.find(x=>x.target===target);
     if(!row||!['rebalance','spread'].includes(row.frequency.action))return hold(row?.frequency.reason??'UNKNOWN_TARGET');
     if(blocked.includes(target.slice(7))||evidence.rows.some(x=>x.action!=='hold'||x.repeatedMiss||
@@ -97,7 +122,8 @@ export async function frequencyOptions(request,evidence,review,optimize){
         !Array.isArray(splits)||splits.length>5||splits.some(x=>typeof x!=='string'))return hold('FINITE_DRAFT_AND_AVAILABILITY_REQUIRED');
     const base=await review(draft);
     if(base.status!=='operation_review')return hold('BASELINE_REQUIRED');
-    const muscle=target.slice(7),attempts=[];
+    if(base.screen.workspaceRevision!==evidence.workspaceRevision)return hold('WORKSPACE_CHANGED');
+    const muscle=target.slice(7),attempts=[],fits=[];
     for(const split of new Set([draft.state.split,...(evidence.blockComplete?splits:[])])){
         const changed=split!==draft.state.split;
         if(changed&&(draft.lifts&&Object.values(draft.lifts).some(l=>l?.on)||draft.adv?.allocation?.weekly||draft.adv?.trapEmphasis||Object.keys(draft.adv?.allocation?.focus??{}).length)){
@@ -105,14 +131,30 @@ export async function frequencyOptions(request,evidence,review,optimize){
         }
         const candidate=changed?{...draft,state:{...draft.state,split}}:draft;
         const result=await optimize({draft:candidate,schedule,blocked,balance:muscle},review);
+        if(result.reason==='WORKSPACE_CHANGED')return hold('WORKSPACE_CHANGED');
         if(!result.calendar){attempts.push({split,reason:result.reason??result.status});continue;}
         const checked=await review(result.draft);
-        if(checked.status!=='operation_review'||checked.screen.workspaceRevision!==evidence.workspaceRevision||
-            !distributionFits(base.proposal.plan,checked.proposal.plan,muscle,row,blocked)){
+        if(checked.status==='operation_review'&&checked.screen.workspaceRevision!==evidence.workspaceRevision)
+            return hold('WORKSPACE_CHANGED');
+        const plan=checked.proposal?.plan;
+        if(checked.status!=='operation_review'||!plan||
+            (plan.preferences?.split!=null&&plan.preferences.split!==split)||
+            plan.preferences?.minutes!==base.proposal.plan.preferences?.minutes||
+            !distributionFits(base.proposal.plan,plan,muscle,row,blocked)){
             attempts.push({split,reason:'DISTRIBUTION_OR_COVERAGE'});continue;
         }
-        return {status:'frequency_proposal',target,split,changed,attempts,frequency:row.frequency,
-            draft:result.draft,calendar:result.calendar,mayAutoApply:false};
+        const summary=trialSummary(plan,muscle,evidence,result.calendar);
+        if(!summary){attempts.push({split,reason:'OBSERVED_VOLUME_LOSS'});continue;}
+        fits.push({split,changed,summary,draft:result.draft,calendar:result.calendar,edits:result.edits??[]});
+        if(!changed)break;
     }
-    return {...hold('NO_VERIFIED_FREQUENCY_FIT'),attempts};
+    if(!fits.length)return {...hold('NO_VERIFIED_FREQUENCY_FIT'),attempts};
+    // Stable sort preserves the athlete's preference order for equal trials.
+    fits.sort((a,b)=>a.summary.peak-b.summary.peak||
+        (b.summary.minimumSpareHours??-1)-(a.summary.minimumSpareHours??-1));
+    const [best,...others]=fits;
+    return {status:'frequency_proposal',target,...best,attempts,frequency:row.frequency,
+        alternatives:others.map(({split,summary})=>({split,summary})),
+        source:{planId:evidence.planId,weekIds:evidence.weekIds,workspaceRevision:evidence.workspaceRevision},
+        mayAutoApply:false};
 }

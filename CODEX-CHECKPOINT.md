@@ -2,6 +2,12 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Capped visits and alternative split ranking
+
+See §1L. The frequency review checks all supplied alternatives after a completed block if the original split fails. Rank passing plans by target peak then recovery margin. Preserve weekly set totals, direct coverage and the observed four-week minimum for non-target muscles.
+
+30/30 local credit-host and Arnold rehearsal tests. A controlled capped-curl exchange reached 6+6 while retaining seven forearm sets. A four-week controlled replay of a finished Arnold session drove split ranking with fixture rosters and real elapsed-time checks. The generated 75-minute ULPPL and PPLUL trials both held. A positive end-to-end generated alternative with independent completed sessions, UI and native parity remain open. Base 015e39ea gallery run 52208024364 failed. Focused contracts and shared bundle passed. Keep release branches separate.
+
 ## Two-way frequency adjustments
 
 Same-split frequency review can now exchange two sets when neither day can accept an extra set alone. See §1L. The helper lift must already exist on both days. Existing approval and recovery checks remain in force.

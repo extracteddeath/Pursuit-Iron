@@ -71,6 +71,11 @@ function contribution(ex,target){
     if(kind==='direct')return credit===1000?1000:0;
     return null;
 }
+// What one working set of ex adds to an audit ledger (thousandths of a set), or
+// 0. Screens use it to count the lifter's own lifts beside the engine's audit.
+export function catalogLedgerContribution(ex,target){
+    return ex?.muscles&&typeof target==='string'?contribution(ex,target)??0:0;
+}
 export function catalogDirectCredit(ex,muscle){
     if(!ex?.muscles||typeof muscle!=='string')return 0;
     return contribution(ex,'direct.'+muscle)??0;

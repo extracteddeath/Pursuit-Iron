@@ -36,6 +36,8 @@ data class TodayDay(
   val next: Boolean,
   val date: String?,
   val preview: List<Pair<String, String>>,
+  /** Each preview row's slot and lift ids, in the same order (plan weeks only). */
+  val slots: List<Pair<String, String>> = emptyList(),
 )
 
 data class TodayProgram(

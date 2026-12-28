@@ -29,6 +29,8 @@ sealed interface PreviewState {
   data class Ready(
     val weeks: iron.shared.PlanWeeks, val review: iron.shared.CycleReview? = null,
     val raised: Set<String> = emptySet(), val note: String? = null,
+    /** What became of the swaps picked on the preview. */
+    val swaps: List<iron.shared.LiftSwapResult> = emptyList(),
   ) : PreviewState
   data class None(val why: String) : PreviewState
 }
@@ -187,6 +189,7 @@ object EngineBuilder {
       allowSupersets = c.allowSupersets,
       options = options(draft),
       lifts = c.mainLifts?.mapValues { (_, x) -> BuilderLift(x.on, x.importance, x.perWeek, x.variant) },
+      liftSwaps = draft.liftSwaps.map { iron.shared.LiftSwap(it.dayId, it.slotId, it.exerciseId) },
     )
   }
 }

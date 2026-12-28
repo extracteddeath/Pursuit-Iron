@@ -47,6 +47,7 @@ data class PlanWeeks(val planId: String?, val weeks: List<PlanWeek>) {
               dayId = it.str("dayId") ?: "", title = it.str("title") ?: "", lifts = it.int("lifts") ?: 0, sets = it.int("sets") ?: 0,
               minutes = it.int("minutes"), done = it.bool("done"), next = it.bool("next"), date = it.str("date"),
               preview = it.arr("preview").map { p -> p.obj().let { o -> (o.str("name") ?: "") to (o.str("dose") ?: "") } },
+              slots = it.arr("preview").map { p -> p.obj().let { o -> (o.str("slotId") ?: "") to (o.str("exerciseId") ?: "") } },
             )
           } },
           blockId = w.str("blockId"),

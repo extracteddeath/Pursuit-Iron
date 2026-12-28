@@ -141,6 +141,8 @@ fun ProgramEditorScreen(
     onLoadProgression: (String) -> Unit,
     onChangeProgression: (ProgressionChange) -> Unit,
     onRemoveOwnLift: suspend (EditorLift) -> EditorChange,
+    /** Bans the lift: it is swapped out of this program where the engine can, and left out of new ones. */
+    onBanLift: (EditorLift) -> Unit = {},
     onNotice: (String) -> Unit,
     onOpenLift: (String) -> Unit,
     onChangeAnything: () -> Unit,
@@ -287,6 +289,7 @@ fun ProgramEditorScreen(
                 lift.progression?.let { p -> Triple("Progression", p.label, { onLoadProgression(lift.slotId); sheet = EditorSheet.Progression(lift) }) },
                 if (!lift.own && v.locked == null) Triple("Pair with another lift", "", { sheet = EditorSheet.Pair(lift.slotId) }) else null,
                 Triple("History, charts and records", "", { sheet = null; onOpenLift(lift.exerciseId) }),
+                if (!lift.banned) Triple("Ban ${lift.name}", "Swaps it out of this program where it can, and leaves it out of new ones", { sheet = null; onBanLift(lift) }) else null,
                 when {
                     lift.own -> Triple("Remove", "You added this lift yourself", { run { onRemoveOwnLift(lift) } })
                     v.locked != null -> null
@@ -394,6 +397,8 @@ private fun LiftRow(
                             Text(r.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             if (r.mainLift) Badge("Main lift")
                             if (r.own) Badge("Yours")
+                            if (r.banned) Badge("Banned", warn = true)
+                            if (r.notInGym) Badge("Not in your gym", warn = true)
                         }
                         Text(buildAnnotatedString {
                             append(listOfNotNull(r.muscle, r.kind.ifEmpty { null }).joinToString(" · "))
@@ -421,8 +426,8 @@ private fun LiftRow(
 }
 
 @Composable
-private fun Badge(text: String) = Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+private fun Badge(text: String, warn: Boolean = false) = Surface(color = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
 }
 
 /** One line until opened; then what the plan has to work with, in the groups a gym is set up with. */

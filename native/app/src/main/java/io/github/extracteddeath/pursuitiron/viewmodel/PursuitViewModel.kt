@@ -7,6 +7,10 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import iron.shared.banLift
+import iron.shared.bannedLifts
+import iron.shared.programLiftFlags
+import iron.shared.creationSwapOptions
 import iron.shared.swapOptions
 import iron.shared.liftRecords
 import iron.shared.injuries
@@ -109,6 +113,7 @@ import iron.shared.trainToday
 
 
 import io.github.extracteddeath.pursuitiron.model.ProgramSplit
+import io.github.extracteddeath.pursuitiron.model.DraftLiftSwap
 import io.github.extracteddeath.pursuitiron.model.ProgramOperations
 
 import io.github.extracteddeath.pursuitiron.data.BackupException
@@ -606,6 +611,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // Every week of the engine's program, for Plan, Progress and Coach. Read
     // again whenever Today changes: a new program, a recorded workout.
+    // Each program's lifts still to come that are banned or need gear the gym lacks, from the engine.
+    private val _programFlags = MutableStateFlow<List<iron.shared.ProgramFlags>>(emptyList())
+    val programFlags: StateFlow<List<iron.shared.ProgramFlags>> = _programFlags.asStateFlow()
+    private var bansSynced = false
     private val _engineWeeks = MutableStateFlow<iron.shared.PlanWeeks?>(null)
     val engineWeeks: StateFlow<iron.shared.PlanWeeks?> = _engineWeeks.asStateFlow()
 
@@ -658,6 +667,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             if (today != null) _engineYou.value = runCatching { engine().youStats() }.getOrNull()
             _sessionPreview.value = if (today?.program == null) null else runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull()
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
+            if (today != null) syncBans()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
             _uiState.update { it.withCoachMode(it.engineCoach(_engineCoach.value)) }
             if (today?.program != null) followReviews()
@@ -781,7 +791,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             reviewRequest = asked?.first
             _planPreview.value = when (result) {
                 is iron.shared.PlanPreview.Ready -> io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready(
-                    result.weeks, review, request.muscles.filterValues { it }.keys, forearmNote(request),
+                    result.weeks, review, request.muscles.filterValues { it }.keys, forearmNote(request), result.swaps,
                 )
                 is iron.shared.PlanPreview.Refused -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None(result.message)
                 null -> io.github.extracteddeath.pursuitiron.engine.PreviewState.None("The engine couldn't build this program.")
@@ -2310,21 +2320,93 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     // Plan & Program Editor
     fun selectWeek(week: Int) = _uiState.update { it.copy(selectedWeek = week) }
     fun selectPlanDay(dayId: String) = _uiState.update { it.copy(selectedPlanDayId = dayId) }
-    /** Leaves a lift out of every program the engine builds from now on, as the web's Exclude exercises. */
+    /** Leaves a lift out of every program the engine builds from now on, as the web's Exclude exercises. The engine keeps the list, shared with the web. */
     fun excludeExercise(id: String) {
         val prev = _uiState.value.bannedExerciseIds
         if (id in prev) return
         _uiState.update { it.copy(bannedExerciseIds = prev + id) }
         val name = ExerciseCatalog.findByIdOrName(id, id)?.name ?: id
-        postNotice("$name is left out of new programs", "Undo") { _uiState.update { it.copy(bannedExerciseIds = prev) } }
+        postNotice("$name is banned from new programs", "Undo") { unbanExercise(id) }
+        viewModelScope.launch(Dispatchers.Default) { engineBan(id, true); refreshAfterBan() }
     }
 
     fun unbanExercise(banKey: String) {
-        _uiState.update { s ->
-            s.copy(bannedExerciseIds = s.bannedExerciseIds - banKey)
-        }
+        _uiState.update { s -> s.copy(bannedExerciseIds = s.bannedExerciseIds - banKey) }
         val display = ExerciseCatalog.findByIdOrName(banKey, banKey)?.name ?: banKey
         postNotice("$display can be in new programs again")
+        viewModelScope.launch(Dispatchers.Default) { engineBan(banKey, false); refreshAfterBan() }
+    }
+
+    private suspend fun engineBan(id: String, banned: Boolean, swap: Boolean = false): iron.shared.BanResult? {
+        val engineId = ExerciseCatalog.findByIdOrName(id)?.id ?: id
+        return runCatching { engine().banLift(engineId, banned, swap) }.getOrNull()
+    }
+
+    /** The engine's ban list is the one both apps keep. Bans made here before it existed move into it once. */
+    private suspend fun syncBans() {
+        runCatching {
+            val e = engine()
+            if (!bansSynced) {
+                val have = e.bannedLifts().map { it.exerciseId }.toSet()
+                _uiState.value.bannedExerciseIds.mapNotNull { ExerciseCatalog.findByIdOrName(it)?.id }.filter { it !in have }.forEach { e.banLift(it) }
+                bansSynced = true
+            }
+            val ids = e.bannedLifts().map { it.exerciseId }.toSet()
+            _uiState.update { it.copy(bannedExerciseIds = ids) }
+            _programFlags.value = e.programLiftFlags()
+        }
+    }
+
+    private suspend fun refreshAfterBan() {
+        syncBans()
+        if (_uiState.value.activeOverlay == ActiveOverlay.ProgramBuilder) previewBuilder()
+        _engineWeeks.value = runCatching { engine().planWeeks() }.getOrNull() ?: _engineWeeks.value
+    }
+
+    /** What can take a lift's place in the program the builder's preview shows; banned lifts left out. */
+    suspend fun previewSwapOptions(dayId: String, slotId: String): List<iron.shared.CreationSwapOption> = withContext(Dispatchers.Default) {
+        runCatching {
+            val state = _uiState.value
+            val request = io.github.extracteddeath.pursuitiron.engine.EngineBuilder.request(state.builderDraft, state.userProfile.experience) ?: return@runCatching emptyList()
+            val engine = engineWithGym(state)
+            engine.creationSwapOptions(fitted(engine, request, state), dayId, slotId)
+        }.getOrDefault(emptyList())
+    }
+
+    /** Swaps a lift on the builder's preview; the program is made with it. */
+    fun swapOnPreview(dayId: String, slotId: String, exerciseId: String) {
+        _uiState.update { s -> s.copy(builderDraft = s.builderDraft.copy(liftSwaps = s.builderDraft.liftSwaps + DraftLiftSwap(dayId, slotId, exerciseId))) }
+        previewBuilder()
+    }
+
+    /** Takes back one swap made on the preview. */
+    fun undoPreviewSwap(index: Int) {
+        _uiState.update { s -> s.copy(builderDraft = s.builderDraft.copy(liftSwaps = s.builderDraft.liftSwaps.filterIndexed { i, _ -> i != index })) }
+        previewBuilder()
+    }
+
+    /** Bans a lift from the builder's preview: this program and every new one leave it out. */
+    fun banOnPreview(exerciseId: String, name: String) {
+        _uiState.update { it.copy(bannedExerciseIds = it.bannedExerciseIds + exerciseId) }
+        postNotice("$name is banned. This program and new ones leave it out", "Undo") { unbanExercise(exerciseId) }
+        viewModelScope.launch(Dispatchers.Default) { engineBan(exerciseId, true); refreshAfterBan() }
+    }
+
+    /** Bans a lift from the program editor and swaps it out of this program wherever the engine can. */
+    fun banInProgram(exerciseId: String, name: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.Default) {
+            val r = engineBan(exerciseId, true, swap = true)
+            refreshAfterBan()
+            programChanged()
+            val text = when {
+                r == null -> "$name couldn't be banned"
+                r.swapped.isEmpty() && r.kept.isEmpty() -> "$name is banned from new programs"
+                r.kept.isEmpty() -> "$name is banned and swapped for ${r.swapped.map { it.to }.distinct().joinToString(" and ")}"
+                r.swapped.isEmpty() -> "$name is banned. It stays in this program: ${r.kept.first().why}"
+                else -> "$name is banned and swapped for ${r.swapped.map { it.to }.distinct().joinToString(" and ")}. It stays in ${r.kept.size} ${if (r.kept.size == 1) "place" else "places"}: ${r.kept.first().why}"
+            }
+            withContext(Dispatchers.Main) { postNotice(text); onDone() }
+        }
     }
 
     // Gyms & Plate Inventory

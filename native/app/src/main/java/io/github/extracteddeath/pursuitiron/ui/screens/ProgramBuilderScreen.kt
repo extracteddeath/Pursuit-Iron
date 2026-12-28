@@ -136,6 +136,11 @@ fun ProgramBuilderScreen(
     /** Leaves a lift out of every program the engine builds, or brings it back. */
     onExclude: (String) -> Unit = {},
     onInclude: (String) -> Unit = {},
+    /** The preview's lifts: what can take one's place, swapping it, taking a swap back and banning it. */
+    loadSwapOptions: suspend (String, String) -> List<iron.shared.CreationSwapOption> = { _, _ -> emptyList() },
+    onSwapLift: (String, String, String) -> Unit = { _, _, _ -> },
+    onUndoSwap: (Int) -> Unit = {},
+    onBanLift: (String, String) -> Unit = { _, _ -> },
     /** The engine's split ranking and main lifts for the draft, or null before the first answer. */
     guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
     onGuide: () -> Unit,
@@ -809,6 +814,7 @@ fun ProgramBuilderScreen(
                                         val review = enginePreview.review
                                         if (review != null) CycleReviewCard(review, onReviewWeek, enginePreview.raised, enginePreview.note)
                                         else EnginePreviewCard(enginePreview.weeks)
+                                        BuilderLiftsCard(enginePreview.weeks, enginePreview.swaps, loadSwapOptions, onSwapLift, onUndoSwap, onBanLift)
                                     }
                                     // The engine's reason, as the web's builder shows it; no phone-made example in its place.
                                     is PreviewState.None -> PreviewNote("The engine can't build this program. ${enginePreview.why}")

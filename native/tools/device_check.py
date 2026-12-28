@@ -98,7 +98,7 @@ for i in range(12):
                 seen = None
                 # Down then up, logging what each screen shows on the way.
                 for step in range(24):
-                    seen = find(r'You swapped|Your swap', wait=2)
+                    seen = find('#builder_swap_0', wait=2)
                     if seen:
                         break
                     if step % 3 == 0:

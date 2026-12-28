@@ -973,7 +973,7 @@ test('the live logger adds and removes sets and times rest as the web does',{tim
     assert.equal(w.clock.rest,null,'no rest before the first set');
     // A lift this gym has weights saved for: an added set is checked against them.
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-    const lift=w.exercises.find(e=>EXERCISES.find(x=>x.id===e.exerciseId)?.equipment.includes('dumbbell')&&e.sets.some(x=>x.kind==='working'));
+    const lift=w.exercises.find(e=>EXERCISES.find(x=>x.id===(e.exerciseId??e.slotId.split(':')[1]))?.equipment.some(k=>k==='dumbbell'||k==='cable')&&e.sets.some(x=>x.kind==='working'));
     const working=()=>w.exercises.find(e=>e.slotId===lift.slotId).sets.filter(x=>x.kind==='working');
     for(const x of lift.sets.filter(x=>x.kind!=='working'))w=await ask('skipSet',{rowId:x.rowId});
     w=await ask('logSet',{rowId:working()[0].rowId,load:50,reps:8,rir:2});
@@ -1000,7 +1000,9 @@ test('the live logger offers next-set coaching and applies it for today',{timeou
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     await ask('registerHostGym',HOME_GYM);
-    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,equipment:HOME_GYM.equipment,
+    // No machines: this gym's machines have no weight stock, so their lifts start with no load, and coaching needs two loaded lifts.
+    // (Chest-Supported Row is the machine row since Dec 27; it used to be the second loaded lift here.)
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:3,equipment:HOME_GYM.equipment.filter(k=>k!=='machine'),
         liveAdjustmentEnabled:true,adaptiveRestEnabled:true})).status,'transaction_committed');
     const logAll=async(w,reps,rir)=>{
         for(const e of w.exercises)for(const x of e.sets){
@@ -1068,7 +1070,8 @@ test('the live logger keeps a lift\'s pinned note and the workout\'s note',{time
 test('a missed bodyweight set holds bodyweight, and the next workouts start',{timeout:1200000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
-    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:60,
+    // 75 minutes: since Chest-Supported Row became the machine row (Dec 27) this dumbbell gym's 60-minute days hold no plank.
+    assert.equal((await ask('createPlanFromChoices',{...CHOICES,split:'full_body',count:2,minutes:75,
         equipment:['barbell','bench','rack','dumbbell','pullup_bar'],phases:[{phase:'hypertrophy_accumulation',weeks:3}]})).status,'transaction_committed');
     // A plank short of its reps at no reserve, once before the target's
     // effort changes (week 1) and once before it stays the same (week 2).

@@ -3,9 +3,9 @@
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Overline,Grp,Li,Note,Chips,Button,OutlineButton,Sheet} from '../kit.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
-import {programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from '../../rewrite-engine/program-editor-host.mjs';
+import {programPairOptions,programLiftMoves} from '../../rewrite-engine/program-editor-host.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -29,7 +29,8 @@ export function GymCompareSheet({session,screen,plan,weekId,dayId,dayName,onClos
 }
 
 // Pair two lifts of a day: only the pairs the engine would accept are offered.
-export function PairSheet({session,where,v,first=null,busy,onClose,onRun}){
+// act(method,args): the editor's change, made in its draft until Save (editor-draft.mjs).
+export function PairSheet({session,act,where,v,first=null,busy,onClose,onRun}){
     const [a,setA]=useState(first),[b,setB]=useState(null),[kind,setKind]=useState(null),[scope,setScope]=useState('block'),[r,setR]=useState(null),[o,setO]=useState(null);
     const block=v.blocks.find(x=>x.from<=v.week&&v.week<=x.to);
     useEffect(()=>{let live=true;programPairOptions(session,where).then(x=>{if(live)setR(x);});return ()=>{live=false;};},[]);
@@ -37,7 +38,7 @@ export function PairSheet({session,where,v,first=null,busy,onClose,onRun}){
     const ways=o?.with?.find(x=>x.slotId===b)?.ways??[],chips=(label,list,value,onChange)=>h(Fragment,null,h(Overline,null,label),h(Chips,{label,value,onChange,options:list}));
     return h(Sheet,{title:'Pair lifts',onClose},!r?h('p',{className:'nx-ed-small'},'Reading this day…'):r.status!=='pair_options_ready'?h(Note,null,r.why):h(Fragment,null,
         r.pairs.length>0&&h(Overline,null,'Paired now'),r.pairs.length>0&&h(Grp,{label:'Paired now'},r.pairs.map(g=>h(Li,{key:g.groupId,title:g.label,sub:g.how,
-            trail:h(OutlineButton,{disabled:busy,'data-unpair':'',onClick:()=>onRun(()=>unpairProgramLifts(session,{...where,groupId:g.groupId,scope}))},'Unpair')}))),
+            trail:h(OutlineButton,{disabled:busy,'data-unpair':'',onClick:()=>onRun(()=>act('unpairProgramLifts',{...where,groupId:g.groupId,scope}))},'Unpair')}))),
         v.week<block.to&&chips('Applies to',[{value:'block',label:'Weeks '+v.week+'–'+block.to},{value:'week',label:'Week '+v.week+' only'}],scope,setScope),
         chips('First',r.free.map(x=>({value:x.slotId,label:x.name})),a,setA),
         a&&!o&&h('p',{className:'nx-ed-small'},'Checking which lifts fit with it…'),
@@ -45,15 +46,15 @@ export function PairSheet({session,where,v,first=null,busy,onClose,onRun}){
         o?.with?.length>0&&chips('Second',o.with.map(x=>({value:x.slotId,label:x.name})),b,x=>{setB(x);setKind(o.with.find(c=>c.slotId===x).ways[0].kind);}),
         ways.length>1&&chips('How',ways.map(x=>({value:x.kind,label:x.label})),kind,setKind),
         ways.length===1&&h('p',{className:'nx-ed-small'},ways[0].label),
-        h(Button,{kind:'filled',full:true,disabled:!kind||busy,'data-do-pair':'',style:{flex:'none',minHeight:52},onClick:()=>onRun(()=>pairProgramLifts(session,{...where,slotId:a,withSlotId:b,kind,scope}))},'Pair')));
+        h(Button,{kind:'filled',full:true,disabled:!kind||busy,'data-do-pair':'',style:{flex:'none',minHeight:52},onClick:()=>onRun(()=>act('pairProgramLifts',{...where,slotId:a,withSlotId:b,kind,scope}))},'Pair')));
 }
 
 // Move a program lift to another day, take it out or put one in: exactly the
 // changes the engine would accept for this block.
-export function TopologySheet({session,weekId,busy,onRun,onAnything,onClose}){
+export function TopologySheet({session,act,weekId,busy,onRun,onAnything,onClose}){
     const [o,setO]=useState(null),[to,setTo]=useState(null),[pick,setPick]=useState(null),[sets,setSets]=useState(null),[q,setQ]=useState('');
     useEffect(()=>{let live=true;programLiftMoves(session,{weekId}).then(x=>{if(live)setO(x);});return ()=>{live=false;};},[]);
-    const go=(c,n)=>onRun(()=>changeProgramLifts(session,{weekId,edit:c.edit,label:c.label,sets:n}));
+    const go=(c,n)=>onRun(()=>act('changeProgramLifts',{weekId,edit:c.edit,label:c.label,sets:n}));
     const day=o?.days.find(d=>d.dayId===to),rows=(day?.add??[]).filter(x=>x.name.toLowerCase().includes(q.toLowerCase().trim()));
     return h(Sheet,{title:'Move or remove lifts',onClose},
         !o?h('p',{className:'nx-ed-small'},'Checking what fits this block… this can take a few seconds.'):o.why?h(Fragment,null,h(Note,null,o.why),h(OutlineButton,{onClick:onAnything},'Change anything')):
@@ -78,7 +79,7 @@ export function TopologySheet({session,weekId,busy,onRun,onAnything,onClose}){
 const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
     OWN_LIFT_EXERCISE_NOT_ALLOWED:'A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
     OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
-export function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
+export function OwnLiftSheet({session,act,screen,dayId,dayName,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
     const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
     useEffect(()=>{let live=true;(async()=>{const [a,b]=await Promise.all([ownLiftsOf(session),ownLiftOptionsOf(session,{dayId})]);if(live){setOwn(a);setOpts(b);}})();return ()=>{live=false;};},[]);
@@ -86,7 +87,7 @@ export function OwnLiftSheet({session,screen,dayId,dayName,onClose,onSaved}){
         (async()=>{const r=await reviewOwnLiftOf(session,{action:'add',dayId,exerciseId:pick,sets});if(live)setRv(r);})();return ()=>{live=false;};},[pick,sets]);
     const lifts=own?.days?.find(d=>d.dayId===dayId)?.lifts??[];
     const rows=(opts?.options??[]).filter(o=>o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
-    const save=async(edit,label)=>{setBusy(true);setErr('');const r=await saveOwnLiftOf(session,edit);setBusy(false);
+    const save=async(edit,label)=>{setBusy(true);setErr('');const r=await act('saveOwnLift',edit);setBusy(false);
         if(r.status==='own_lift_saved')onSaved(label);else setErr(ownWhy[r.reason]??'Not saved: '+String(r.reason??'').toLowerCase().replace(/_/g,' ')+'.');};
     const weeks=rv?.status==='own_lift_review'?rv.weeks:[];
     const over=weeks.filter(w=>w.limitMinutes!==null&&w.afterMinutes>w.limitMinutes);

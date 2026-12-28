@@ -6,9 +6,9 @@
 // as planned are named. There is no typing: every value is a bounded stepper.
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Snackbar,Icon} from '../kit.js';
-import {programEditorOf,programSwapOptions,swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets} from '../../rewrite-engine/program-editor-host.mjs';
-import {flagEditorRows,bannedIdsOf,banLiftOf} from '../../rewrite-engine/lift-bans-host.mjs';
-import {saveOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {programEditorOf,programSwapOptions} from '../../rewrite-engine/program-editor-host.mjs';
+import {flagEditorRows,bannedIdsOf} from '../../rewrite-engine/lift-bans-host.mjs';
+import {createEditorDraft} from '../../rewrite-engine/editor-draft.mjs';
 import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
 import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet} from './program-editor-sheets.js';
@@ -128,35 +128,86 @@ function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
             h(OutlineButton,{onClick:onAnything},'Use any other lift')));
 }
 
+// Haiden, Dec 28: "While editing, there should be a review before saving".
+// Changes go to a draft (editor-draft.mjs) until Save: the page shows the
+// draft, a bar counts its changes, and Review lists each change and what it
+// does to each week's sets and days before anything is saved.
+function ReviewSheet({draft,count,leaving,busy,onSave,onDiscard,onClose}){
+    const [r,setR]=useState(null);
+    useEffect(()=>{let live=true;draft.review().then(x=>{if(live)setR(x);});return ()=>{live=false;};},[count]);
+    const signed=n=>(n>0?'+':'')+n;
+    // One week: before → after. Weeks in a row: the change each week.
+    const delta=(m,one)=>one?m.name+' '+m.before+' → '+m.after:m.name+' '+signed(m.change);
+    const dayLine=(d,one)=>[d.removed.length?d.removed.join(', ')+' out':null,d.added.length?d.added.join(', ')+' in':null,d.reordered?'new order':null,
+        d.setsChange?(one?d.setsBefore+' → '+d.setsAfter+' sets':signed(d.setsChange)+' sets'):null,
+        d.minutesChange?(one?d.minutesBefore+' → '+d.minutesAfter+' min':signed(d.minutesChange)+' min'):null].filter(Boolean).join(' · ');
+    return h(Sheet,{title:leaving?'Save your changes?':'Review changes',onClose},
+        !r?h('p',{className:'nx-ed-small'},'Checking what the changes do…'):h(Fragment,null,
+            h('p',{className:'nx-ed-small'},'Nothing is saved until you press Save.'),
+            h(Overline,null,count===1?'1 change':count+' changes'),
+            h(Grp,{label:'Changes'},r.changes.map((c,i)=>h(Li,{key:i,'data-review-change':'',title:c.label,
+                sub:[c.weeks?.length?cap(weeksText(c.weeks)):null,c.kept?.length?(c.kept.length===1?'Week ':'Weeks ')+c.kept.map(x=>x.week).join(', ')+(c.kept.length===1?' stays':' stay')+' as planned: '+c.kept[0].why:null].filter(Boolean).join(' · ')||null}))),
+            r.effect.length>0&&h(Overline,null,'What it does'),
+            r.effect.slice(0,6).map(w=>{const one=w.weeks.length===1;return h(Grp,{key:w.weeks.join('-'),label:cap(weeksText(w.weeks))},[
+                h(Li,{key:'w','data-review-week':w.weeks.join(','),title:cap(weeksText(w.weeks))+(w.underWay?' · the days not done yet':''),
+                    sub:w.muscles.length?(one?'Weekly sets: ':'Weekly sets, each week: ')+w.muscles.map(m=>delta(m,one)).join(', '):'Weekly sets stay the same'}),
+                ...w.days.map(d=>h(Li,{key:d.dayId,'data-review-day':d.dayId,title:d.title,sub:dayLine(d,one)}))]);}),
+            r.effect.length>6&&h('p',{className:'nx-ed-small'},'Later weeks change too.'),
+            h(Button,{kind:'filled',full:true,disabled:busy,'data-review-save':'',style:{flex:'none',minHeight:52},onClick:onSave},count===1?'Save change':'Save '+count+' changes'),
+            h(OutlineButton,{disabled:busy,'data-review-keep':'',onClick:onClose},'Keep editing'),
+            h(OutlineButton,{disabled:busy,'data-review-discard':'',onClick:onDiscard},leaving?'Discard and leave':'Discard changes')));
+}
+const cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
+
 export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite,onLift}){
     const session=useMemo(()=>patient(host),[host]);
+    const draft=useMemo(()=>createEditorDraft(session),[session]);
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
+    const [open,setOpen]=useState(false),[count,setCount]=useState(0),[rev,setRev]=useState(0);
+    useEffect(()=>{let live=true;draft.start().then(()=>{if(live)setOpen(true);});return ()=>{live=false;draft.discard();};},[draft]);
+    // The page reads the draft: the program as it will be once saved.
+    const ds=useMemo(()=>{const c=open?draft.session():null;return c?patient(c):null;},[open,rev]);
     // Each lift says when it's banned or needs gear the gym doesn't have (Dec 27).
-    useEffect(()=>{let live=true;programEditorOf(session,{weekId}).then(async x=>flagEditorRows(session,x,await bannedIdsOf(session).catch(()=>[]))).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[weekId,screen.workspaceRevision,screen.selectedPlanId]);
+    useEffect(()=>{if(!ds)return;let live=true;programEditorOf(ds,{weekId}).then(async x=>flagEditorRows(ds,x,await bannedIdsOf(ds).catch(()=>[]))).then(x=>{if(live)setV(x);});return ()=>{live=false;};},[ds,weekId,screen.workspaceRevision,screen.selectedPlanId]);
+    // A change made outside the draft (a progression) joins the copy.
+    const seen=useRef(screen.workspaceRevision);
+    useEffect(()=>{if(seen.current===screen.workspaceRevision||!open)return;seen.current=screen.workspaceRevision;
+        draft.rebase().then(x=>{if(x.status==='editor_draft_conflict')setErr({why:x.failed+' no longer fits the program. Undo it or review your changes.'});if(x.status!=='editor_draft_unavailable')setRev(n=>n+1);});},[screen.workspaceRevision]);
     // The note sits over the lifts, so it comes into view when there is one.
     const note=useRef(null);useEffect(()=>{if(err)note.current?.scrollIntoView?.({block:'center'});},[err]);
     const day=v?.days?.find(d=>d.dayId===dayId)??v?.days?.find(d=>d.next)??v?.days?.[0];
+    const back=()=>{if(count>0)setSheet({kind:'review',leaving:true});else onBack();};
     if(!plan||v?.status==='program_editor_unavailable')return h('div',{className:'nx-screen'},h(DetailBar,{title:'Edit program',onBack}),h(Scroll,null,h(Note,null,'Pick or build a program first.')));
     if(!v)return h('div',{className:'nx-screen'},h(DetailBar,{title:plan.preferences?.name??'Edit program',onBack}),h(Scroll,null,h('div',{className:'nx-wait'},[72,48,160,320].map(n=>h('i',{key:n,style:{height:n}})))));
     const at=r=>({weekId:v.weekId,dayId:day.dayId,slotId:r.slotId}),where={weekId:v.weekId,dayId:day.dayId};
     const free=!v.locked&&!busy;
-    // One change: do it, say what happened, offer Undo, read the page again.
-    const run=async (fn,stay=false)=>{if(busy)return null;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',why:'It wasn\'t saved. Try again.'};}
+    const act=(method,args)=>draft.apply(method,args);
+    // One change: made in the draft, said with Undo, the page read again.
+    const run=async (fn,stay=false)=>{if(busy)return null;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',why:'It wasn\'t changed. Try again.'};}
         setBusy(false);
         // A refused swap says so on its row, so another can be picked.
         if(stay&&r.status!=='program_changed')return r.why;
         setSheet(null);
         if(r.status!=='program_changed'){setErr({why:r.why});return null;}
-        setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):''),undo:r.operationId});
+        setCount(draft.count);setRev(n=>n+1);
+        setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):'')+' · not saved yet',undo:'draft'});
         if(r.kept?.length)setErr({kept:true,why:(r.kept.length===1?'Week ':'Weeks ')+r.kept.map(x=>x.week).join(', ')+(r.kept.length===1?' stays':' stay')+' as planned: '+r.kept[0].why+'.'});
-        await onRefresh?.();return null;};
-    const undo=async id=>{setSaid(null);setErr(null);setBusy(true);const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
+        return null;};
+    const undo=async id=>{setSaid(null);setErr(null);setBusy(true);
+        if(id==='draft'){const r=await draft.undo();setBusy(false);setCount(draft.count);setRev(n=>n+1);setSaid({text:r.status==='plan_change_undone'?'Undone':'It can\'t be undone.'});return;}
+        const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
         if(/undone|committed/.test(r?.status??''))setSaid({text:'Undone'});else setErr({why:'It can\'t be undone any more, because the program changed after it.'});await onRefresh?.();};
+    const save=async leaving=>{setBusy(true);setErr(null);const r=await draft.save();setBusy(false);setSheet(null);
+        if(r.status!=='program_changed'){setErr({why:r.why});setCount(draft.count);return;}
+        seen.current=null;setSaid({text:r.label+' · saved',undo:r.operationId});await onRefresh?.();
+        if(leaving){onBack();return;}
+        await draft.start();setCount(0);setRev(n=>n+1);};
+    const discard=async leaving=>{draft.discard();setSheet(null);setCount(0);setSaid({text:'Changes discarded'});if(leaving){onBack();return;}await draft.start();setRev(n=>n+1);};
     const r=sheet?.r,close=()=>setSheet(null),over=day.minutes!==null&&day.limitMinutes!==null&&day.minutes>day.limitMinutes;
     const item=(title,sub,go,data)=>h(Li,{key:title,role:'button',tabIndex:0,style:{cursor:'pointer'},title,sub,onClick:go,trail:h(Icon,{name:'chev'}),...data});
     return h('div',{className:'nx-screen','data-program-editor':''},
-        h(DetailBar,{title:v.name,sub:v.phase+' · week '+v.week+' of '+v.weeks.length,onBack}),
+        h(DetailBar,{title:v.name,sub:v.phase+' · week '+v.week+' of '+v.weeks.length,onBack:back}),
         h(Scroll,null,
             v.weeks.length>1&&h(Weeks,{v,onPick:id=>{setWeekId(id);setErr(null);}}),
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),
@@ -167,7 +218,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
                 day.minutes!==null&&h(Fragment,null,h('b',null,day.minutes),day.limitMinutes?' of '+day.limitMinutes+' min':' min')),
             h(Hits,{key:v.weekId+day.dayId,hits:day.hits}),
             h(Rows,{rows:day.rows,busy:!free,onOpen:x=>setSheet({kind:'targets',r:x}),onSwap:x=>setSheet({kind:'swap',r:x}),onProgression:x=>setSheet({kind:'progression',r:x}),onMore:x=>setSheet({kind:'more',r:x}),
-                onMove:(x,to)=>void run(()=>moveProgramLift(session,{...at(x),to}))}),
+                onMove:(x,to)=>void run(()=>act('moveProgramLift',{...at(x),to}))}),
             h(Button,{kind:'tonal',full:true,disabled:v.workoutOpen||busy,onClick:()=>setSheet({kind:'own'}),'data-own-lifts':'',style:{flex:'none',minHeight:52}},'Add a lift to '+day.label),
             h(Equipment,{e:day.equipment,onCompare:()=>setSheet({kind:'gyms'})}),
             h(Overline,null,'More changes'),
@@ -175,9 +226,9 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
                 item('Pair two lifts','Alternate their sets to save time',()=>{if(free)setSheet({kind:'pair'});},{'data-pair':''}),
                 v.moves&&item('Move or remove lifts','Changes that keep this block\'s volume',()=>{if(free)setSheet({kind:'topo'});},{'data-topo':''}),
                 onRewrite&&item('Change anything','Any lift, day or order, saved as a new version',onRewrite,{'data-rewrite':''})].filter(Boolean))),
-        sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>setProgramTargets(session,{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
-            onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>resetProgramTargets(session,at(r)))}),
-        sheet?.kind==='swap'&&h(SwapSheet,{session,where:at(r),r,busy,onClose:close,onAnything:onRewrite,onPick:x=>run(()=>swapProgramLift(session,{...at(r),exerciseId:x.exerciseId}),true)}),
+        sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>act('setProgramTargets',{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
+            onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>act('resetProgramTargets',at(r)))}),
+        sheet?.kind==='swap'&&h(SwapSheet,{session:ds,where:at(r),r,busy,onClose:close,onAnything:onRewrite,onPick:x=>run(()=>act('swapProgramLift',{...at(r),exerciseId:x.exerciseId}),true)}),
         sheet?.kind==='progression'&&h(ProgressionSheet,{session,screen,dayId:day.dayId,exerciseId:r.exerciseId,current:r.progression.method,inWorkout:!!screen.view?.activeWorkout,onClose:close,onApplied:()=>void onRefresh?.(),toast:t=>setSaid({text:t})}),
         sheet?.kind==='more'&&h(Sheet,{title:r.name,onClose:close},h(Grp,{label:'Options'},[
             !r.own&&item('Sets, reps, effort and rest',r.sets+' × '+range(r.reps)+' · RIR '+r.rir+' · '+fmt(r.restSeconds),()=>setSheet({kind:'targets',r})),
@@ -186,16 +237,19 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             !r.own&&!v.locked&&item('Pair with another lift',null,()=>setSheet({kind:'pair',first:r.slotId})),
             onLift&&item('History, charts and records',null,()=>onLift(r.exerciseId)),
             !r.banned&&item('Ban '+r.name,'Swaps it out of this program where it can, and leaves it out of new ones',()=>void run(async()=>{
-                const x=await banLiftOf(session,{exerciseId:r.exerciseId,swap:true});
+                const x=await act('banLift',{exerciseId:r.exerciseId,swap:true});
                 if(x.status!=='lift_banned')return {status:'program_not_changed',why:r.name+' couldn\'t be banned.'};
                 const to=[...new Set((x.swapped??[]).map(q=>q.to))];
                 return {status:'program_changed',label:r.name+' banned'+(to.length?' · swapped for '+to.join(' and '):''),kept:x.kept};
             }),{'data-ban':''}),
-            r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await saveOwnLiftOf(session,{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
+            r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await act('saveOwnLift',{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
-        sheet?.kind==='own'&&h(OwnLiftSheet,{session,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:async label=>{setSheet(null);setSaid({text:label});await onRefresh?.();}}),
-        sheet?.kind==='topo'&&h(TopologySheet,{session,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
-        sheet?.kind==='gyms'&&h(GymCompareSheet,{session,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
-        sheet?.kind==='pair'&&h(PairSheet,{session,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
+        sheet?.kind==='topo'&&h(TopologySheet,{session:ds,act,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
+        sheet?.kind==='gyms'&&h(GymCompareSheet,{session:ds,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
+        sheet?.kind==='pair'&&h(PairSheet,{session:ds,act,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),
+        count>0&&!sheet&&h('div',{className:'nx-ed-review','data-review-bar':''},h('span',null,count===1?'1 change not saved':count+' changes not saved'),
+            h(Button,{kind:'filled',disabled:busy,'data-review-open':'',onClick:()=>setSheet({kind:'review'})},'Review')),
+        sheet?.kind==='review'&&h(ReviewSheet,{draft,count,leaving:!!sheet.leaving,busy,onClose:close,onSave:()=>void save(!!sheet.leaving),onDiscard:()=>void discard(!!sheet.leaving)}),
         said&&h(Snackbar,{text:said.text,onClose:()=>setSaid(null),...(said.undo?{action:'Undo',onAction:()=>void undo(said.undo)}:{})}));
 }

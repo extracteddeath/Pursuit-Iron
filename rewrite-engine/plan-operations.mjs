@@ -27,6 +27,7 @@ import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccess
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
+import {validWeekSwaps,weekSwapDayOpen,weekSwapFor,weekSwapRow,liveWeekSwaps} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
@@ -83,11 +84,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['edit_own_lifts','create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['edit_own_lifts','edit_week_swaps','create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set(['edit_own_lifts',...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set(['edit_own_lifts','edit_week_swaps',...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 // Display-name changes are metadata, but the historical recipe hash
@@ -135,6 +136,7 @@ export function validateWorkspace(w){
         if(!validIndependentNameHistory(p))return false;
         if(p.preferences.exerciseIntents!==undefined&&!validFutureExerciseIntents(p.preferences.exerciseIntents))return false;
         if(p.ownLifts!==undefined&&!validOwnLifts(p.ownLifts))return false;
+        if(p.weekSwaps!==undefined&&!validWeekSwaps(p.weekSwaps))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         if(p.futureBlockIntent!==undefined&&(!p.continuous||!validFutureBlockIntent(p.futureBlockIntent)))return false;
         ids.add(p.id);
@@ -3857,6 +3859,59 @@ async function reviewOwnLiftsOperation(workspace,request,source){
     return envelopeReview(workspace,request,source,next,[{kind:'own_lift',action:request.ownLiftEdit.action,lift:r.lift,dayLength:r.dayLength}],null,
         {ownLiftRequest:structuredClone(request),metadataOnly:true});
 }
+// A swap for a day still to come in a week under way (week-swaps.mjs). Only
+// plan.weekSwaps changes: the week, its audit and the recipe stay as they are.
+// The swap is checked as the day's workout will check it when it starts
+// (reviewSessionOnlySubstitution): a candidate for that lift there, and the
+// week keeping its sets and the day its time.
+async function reviewWeekSwapsOperation(workspace,request,source){
+    if(Object.keys(request).sort().join(',')!=='expectedPlanRevision,expectedWorkspaceRevision,operation,sourcePlanId,targetPolicyVersion,weekSwapEdit')
+        return fail('EXACT_WEEK_SWAP_SCOPE_REQUIRED');
+    if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+    if(request.targetPolicyVersion!==source.policyVersion||source.continuous||source.customCatalogSnapshots||source.legacyPercentageMigration)
+        return fail('WEEK_SWAP_PLAN_REVIEW_REQUIRED');
+    const q=request.weekSwapEdit;
+    if(!q||typeof q!=='object'||!['set','clear'].includes(q.action)||typeof q.weekId!=='string'||typeof q.dayId!=='string'||
+        q.action==='set'&&(typeof q.slotId!=='string'||typeof q.exerciseId!=='string'||!Number.isSafeInteger(q.asOf)))
+        return fail('INVALID_WEEK_SWAP_EDIT');
+    const week=source.weeks.find(w=>w.id===q.weekId),day=week?.sessions.find(s=>s.dayId===q.dayId);
+    if(!day||!weekSwapDayOpen(source,week,q.dayId))return fail('WEEK_SWAP_DAY_NOT_OPEN');
+    const list=liveWeekSwaps(source).filter(x=>!(x.weekId===q.weekId&&x.dayId===q.dayId));
+    let diff={kind:'week_swap',action:'clear',weekId:week.id,absoluteWeek:week.absoluteWeek,dayId:day.dayId};
+    if(q.action==='set'){
+        const row=day.exercises.find(e=>e.slotId===q.slotId),prior=weekSwapFor(source,week.id,day.dayId);
+        if(!row)return fail('WEEK_SWAP_SLOT_REQUIRED');
+        if(prior&&prior.slotId!==q.slotId&&liveWeekSwaps(source).includes(prior))return fail('ONE_WEEK_SWAP_PER_WORKOUT');
+        if(q.exerciseId!==row.exerciseId){
+            const policy=week.constructionLimits?.swapPolicy;
+            if(!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
+                !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
+                return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
+            const equipment=policy.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment;
+            if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const alternatives=reviewExerciseAlternatives({workspace,planId:source.id,weekId:week.id,dayId:day.dayId,
+                slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
+                excludedExerciseIds:policy.excludedExerciseIds??[],asOf:q.asOf,openDayOfIssuedWeek:true});
+            if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===q.exerciseId))
+                return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
+            const before=auditFixedSwapWeek(week,EXERCISES);
+            const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+            if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
+            const candidate=structuredClone(week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
+            d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES):e);
+            const after=auditFixedSwapWeek(candidate,EXERCISES);
+            if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
+            list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
+        }
+        diff={...diff,action:'set',slotId:row.slotId,fromExerciseId:row.exerciseId,exerciseId:q.exerciseId};
+    }
+    if(same(list,source.weekSwaps??[]))return {status:'operation_unchanged',reason:'WEEK_SWAP_UNCHANGED',proposal:null};
+    const next=structuredClone(source);next.revision++;
+    if(list.length)next.weekSwaps=list;else delete next.weekSwaps;
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');
+    return envelopeReview(workspace,request,source,next,[diff],null,{weekSwapRequest:structuredClone(request),metadataOnly:true});
+}
 async function reviewProgramName(workspace,request,source){
     if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||request.targetPolicyVersion!==source.policyVersion||
         source.futureBlockIntent||source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal||
@@ -4330,6 +4385,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(op==='edit_own_lifts')return reviewOwnLiftsOperation(workspace,request,source);
+        if(op==='edit_week_swaps')return reviewWeekSwapsOperation(workspace,request,source);
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(op==='edit_program_scheme')return reviewProgramScheme(workspace,request,source);
         if(op==='reset_program_prescription')return reviewProgramPrescriptionReset(workspace,request,source);
@@ -6012,6 +6068,9 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(p.operation==='edit_own_lifts'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.ownLiftRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('OWN_LIFT_REVIEW_CHANGED');
+            }else if(p.operation==='edit_week_swaps'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.weekSwapRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('WEEK_SWAP_REVIEW_CHANGED');
             }else if(p.operation==='rename_program'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.programNameRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PROGRAM_NAME_REVIEW_CHANGED');

@@ -64,6 +64,8 @@ import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {noteLastsOf} from './lift-notes-view.mjs';
+import {createEditorDraft} from './editor-draft.mjs';
+import {sessionWithWeekSwap} from './week-swaps.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -83,6 +85,7 @@ export function todayView(screen,readiness=null){
     const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
     const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
     const days=(week?.sessions??[]).map(s=>{
+        s=sessionWithWeekSwap(plan,week,s,EXERCISES);
         const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
         const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
@@ -713,6 +716,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // kept, with why. A scratch copy of the workspace previews them; Create
     // makes them for real.
     const scratch=async()=>sessionOn(await createMemoryWorkspaceStore(current,()=>{}));
+    // The program editor's draft (editor-draft.mjs): calls with draft:true go
+    // to its copy while one is open.
+    const editorDraft=createEditorDraft(session);
+    // While a draft is open, the editor's own calls go to it unless draft:false;
+    // draft:true without one open is refused, never saved.
+    const useDraft=q=>q?.draft===true||q?.draft!==false&&editorDraft.open;
+    const ed=q=>useDraft(q)&&editorDraft.open?editorDraft.session():session;
+    const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
+    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts};
+    const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
+    const profileNowOn=async on=>{const s=await on.read(),d=await on.readProfileDashboard({workspaceRevision:s?.workspaceRevision});return d?.status==='profile_dashboard_ready'?d.profile:null;};
     const scratchPlan=async(x,review)=>{
         const sc=await scratch(),r=await review(withoutSwaps(x),sc);
         if(r?.status!=='operation_review')return {r};
@@ -922,7 +936,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // names stays theirs).
         bannedLifts:()=>bannedLiftsOf(session),
         // Ban or unban one lift; swap also swaps it out of the selected program.
-        banLift:q=>banLiftOf(session,q??{}),
+        // A ban joins an open editor draft only when the editor asks (draft:true).
+        banLift:q=>q?.draft===true?editorDraft.apply('banLift',bare(q)):banLiftOf(session,bare(q)??{}),
         // Every program with lifts still to come that are banned or that the
         // default gym can't do, by name, and a line saying so. Read-only.
         programLiftFlags:async()=>programLiftFlags(session,bannedIds(await profileNow())),
@@ -1197,17 +1212,28 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // its last set, progression and what can change (program-editor-host.mjs).
         // The changes apply from that week to the block's end unless scope is
         // 'week', and undoPlanChange takes the last one back.
-        programEditor:async q=>flagEditorRows(session,await programEditorOf(session,q??{}),bannedIds(await profileNow())),
-        programSwapOptions:q=>programSwapOptions(session,q??{}),
-        swapProgramLift:q=>swapProgramLift(session,q??{}),
-        moveProgramLift:q=>moveProgramLift(session,q??{}),
-        setProgramTargets:q=>setProgramTargets(session,q??{}),
-        resetProgramTargets:q=>resetProgramTargets(session,q??{}),
-        programPairOptions:q=>programPairOptions(session,q??{}),
-        pairProgramLifts:q=>pairProgramLifts(session,q??{}),
-        unpairProgramLifts:q=>unpairProgramLifts(session,q??{}),
-        programLiftMoves:q=>programLiftMoves(session,q??{}),
-        changeProgramLifts:q=>changeProgramLifts(session,q??{}),
+        // With draft:true (and a draft open, startEditorDraft) every editor call
+        // reads and changes the draft's copy: nothing is saved until
+        // saveEditorDraft, after the lifter has seen reviewEditorDraft
+        // (editor-draft.mjs). undoEditorDraft takes the draft's last change back.
+        programEditor:async q=>{const on=ed(q);return flagEditorRows(on,await programEditorOf(on,bare(q)??{}),bannedIds(await profileNowOn(on)));},
+        programSwapOptions:q=>programSwapOptions(ed(q),bare(q)??{}),
+        swapProgramLift:q=>edit('swapProgramLift',q),
+        moveProgramLift:q=>edit('moveProgramLift',q),
+        setProgramTargets:q=>edit('setProgramTargets',q),
+        resetProgramTargets:q=>edit('resetProgramTargets',q),
+        programPairOptions:q=>programPairOptions(ed(q),bare(q)??{}),
+        pairProgramLifts:q=>edit('pairProgramLifts',q),
+        unpairProgramLifts:q=>edit('unpairProgramLifts',q),
+        programLiftMoves:q=>programLiftMoves(ed(q),bare(q)??{}),
+        changeProgramLifts:q=>edit('changeProgramLifts',q),
+        startEditorDraft:()=>editorDraft.start(),
+        reviewEditorDraft:()=>editorDraft.review(),
+        saveEditorDraft:()=>editorDraft.save(),
+        undoEditorDraft:()=>editorDraft.undo(),
+        discardEditorDraft:()=>editorDraft.discard(),
+        rebaseEditorDraft:()=>editorDraft.rebase(),
+        editorDraftState:()=>({status:'editor_draft_state',open:editorDraft.open,changes:editorDraft.count}),
         // What the engine takes in place of one lift of the next workout, best first.
         // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
         swapOptions:async({slotId}={})=>{
@@ -1337,10 +1363,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // day (in the gym, not already there). reviewOwnLift: what an add or
         // remove would do to the day's length, week by week, saving nothing.
         // saveOwnLift: the same edit, reviewed and saved.
-        ownLifts:()=>ownLiftsOf(session),
-        ownLiftOptions:q=>ownLiftOptionsOf(session,q),
-        reviewOwnLift:edit=>reviewOwnLiftOf(session,edit),
-        saveOwnLift:edit=>saveOwnLiftOf(session,edit),
+        ownLifts:q=>ownLiftsOf(ed(q)),
+        ownLiftOptions:q=>ownLiftOptionsOf(ed(q),bare(q)),
+        reviewOwnLift:q=>reviewOwnLiftOf(ed(q),bare(q)),
+        saveOwnLift:q=>edit('saveOwnLift',q,saveOwnLiftOf),
         handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // The builder's split and Strength lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.

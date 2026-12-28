@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1175-r4620d957963318d5",
-  "uiMilestone": "Build 1175 · Swap and ban lifts while creating a program; Chest-Supported Row (Machine)"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1176-r1de38215c040f75b",
+  "uiMilestone": "Build 1176 · Review program edits before saving; a swap changes this week's days not done yet"
 }

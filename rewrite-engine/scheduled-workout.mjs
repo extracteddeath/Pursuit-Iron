@@ -791,14 +791,15 @@ export function reviewSessionOnlySubstitution(workspace,request){
     if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
     const week=plan.weeks.find(w=>w.id===next.next.weekId),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
     const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;
-    if(!row||week.status!=='planned'||!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
+    // A week under way may take one too, for a day not yet started (week-swaps.mjs).
+    if(!row||!['planned','issued'].includes(week.status)||!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
         !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
         return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
     const equipment=policy.dayEquipment?.find(d=>d.dayId===session.dayId)?.equipment;
     if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
     const alternatives=reviewExerciseAlternatives({workspace,planId:plan.id,weekId:week.id,dayId:session.dayId,
         slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
-        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt});
+        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt,openDayOfIssuedWeek:week.status==='issued'});
     if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
         return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
     const before=auditFixedSwapWeek(week,EXERCISES);

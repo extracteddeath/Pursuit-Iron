@@ -627,6 +627,9 @@
 .nx-ed-sum{font-size:13px;color:var(--osv);padding:0 4px}
 .nx-ed-sum b{font-size:16px;color:var(--os);margin-left:12px}
 .nx-ed-sum b:first-child{margin-left:0}
+.nx-ed-review{position:sticky;bottom:0;z-index:4;flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:var(--sc);color:var(--os);border-radius:24px 24px 0 0;font-size:14px}
+.nx-ed-review span{flex:1}
+.nx-ed-review .nx-btn{flex:none;min-height:44px}
 .nx-ed-sum[data-over] b:last-of-type{color:var(--e)}
 .nx-ed-hits{display:flex;flex-direction:column;gap:8px;padding:0 4px}
 .nx-ed-hits .chips{display:flex;flex-wrap:wrap;gap:6px}

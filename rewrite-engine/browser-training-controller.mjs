@@ -1,4 +1,5 @@
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
+import {sessionWithWeekSwap} from './week-swaps.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -544,7 +545,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             peakEventChoices:active?[]:peakEventChoices(plan,today),
             peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
-                phase:week.phase,session:clone(sessionWithOwnLifts(plan,week,session,ownLiftCatalog(w)))}:null,
+                // With a swap saved for this day of a week under way (week-swaps.mjs): the lift that will be done.
+                phase:week.phase,session:clone(sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,session,ownLiftCatalog(w)),ownLiftCatalog(w)))}:null,
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};

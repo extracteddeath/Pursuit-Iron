@@ -1,6 +1,8 @@
 name: Iron native app build
 # Builds the native Android app (native/) and its :engine module, which compiles
-# native-portable/src. Debug only: nothing is signed for release or published.
+# native-portable/src. Nothing is signed for the Play Store. With app_file and
+# release, the app file goes into a draft GitHub release, which stays hidden
+# until Haiden publishes it.
 # The tests compile the whole app. An APK is packaged only when asked for
 # (Haiden, Dec 21 2026); the browser UI builds on native/** or when asked for.
 on:
@@ -37,6 +39,18 @@ on:
         default: false
       rehearse:
         description: 'With app_file: go through it all with a key made up for this run, and keep no file'
+        type: boolean
+        default: false
+      build:
+        description: 'With app_file: the Pursuit Iron build it carries, like 1176; numbers and names the file 4.0.0.1176'
+        type: string
+        default: ''
+      version:
+        description: 'With build: the app version in front of the build number'
+        type: string
+        default: '4.0.0'
+      release:
+        description: 'With app_file and build: put the file in a draft GitHub release named for it'
         type: boolean
         default: false
       earlier_run:
@@ -246,16 +260,26 @@ jobs:
           rm first.txt
       - name: App file
         working-directory: native
+        env:
+          BUILD: ${{ inputs.build }}
+          VERSION: ${{ inputs.version }}
+          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
+          if [ -n "$BUILD" ]; then
+            [[ "$BUILD" =~ ^[0-9]{1,6}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::build is a number and version looks like 4.0.0'; exit 1; }
+            CODE=$((10#$BUILD * 100)); NAME="$VERSION.$((10#$BUILD))"
+          else
+            [ "$RELEASE" != true ] || { echo '::error::A release needs the build number it carries.'; exit 1; }
+            CODE=$GITHUB_RUN_NUMBER; NAME="0.1.$GITHUB_RUN_NUMBER"
+          fi
           for i in 1 2 3; do ./gradlew --no-daemon help -q && break; sleep 20; done
           mkdir -p ../apk ../next
-          # The next build too, one number up, to install over this one.
-          for n in $((GITHUB_RUN_NUMBER + 1)) "$GITHUB_RUN_NUMBER"; do
-            PI_APP_BUILD=$n ./gradlew --no-daemon --no-configuration-cache --no-build-cache :app:assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../next/pursuit-iron-0.1.$n.apk"
-          done
-          mv "../next/pursuit-iron-0.1.$GITHUB_RUN_NUMBER.apk" ../apk/
+          # The next file too, one number up, to install over this one.
+          PI_APP_BUILD=$((CODE + 1)) PI_APP_VERSION_NAME="$NAME-next" ./gradlew --no-daemon --no-configuration-cache --no-build-cache :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../next/pursuit-iron-$NAME-next.apk"
+          PI_APP_BUILD=$CODE PI_APP_VERSION_NAME="$NAME" ./gradlew --no-daemon --no-configuration-cache --no-build-cache :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "../apk/pursuit-iron-$NAME.apk"
           cd ..; TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           for f in apk/*.apk next/*.apk; do
             sha256sum "$f"; ls -l "$f"
@@ -268,7 +292,7 @@ jobs:
         if: ${{ inputs.earlier_run != '' }}
         uses: actions/download-artifact@v4
         with:
-          name: pursuit-iron-native-debug
+          name: pursuit-iron-app
           run-id: ${{ inputs.earlier_run }}
           github-token: ${{ github.token }}
           path: earlier
@@ -316,6 +340,41 @@ jobs:
           name: pursuit-iron-app
           path: apk/*.apk
           if-no-files-found: error
+  # A draft release: nobody sees it until Haiden publishes it on GitHub.
+  release:
+    needs: app_file
+    if: ${{ inputs.app_file && inputs.release && !inputs.rehearse && inputs.build != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pursuit-iron-app
+          path: apk
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ inputs.build }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          NAME="$VERSION.$((10#$BUILD))"; FILE="apk/pursuit-iron-$NAME.apk"; TAG="android-$NAME"
+          test -f "$FILE"
+          if gh release view "$TAG" > /dev/null 2>&1; then echo "::error::$TAG already has a release."; exit 1; fi
+          SUM=$(sha256sum "$FILE" | cut -d' ' -f1)
+          {
+            echo "Pursuit Iron for Android, app $VERSION, build $((10#$BUILD))."
+            echo
+            echo "Installs over earlier app files and keeps your data: it is signed with the same key, and this run installed it over an older file, opened it and updated it on an emulator before keeping it."
+            echo
+            echo "Built from ${GITHUB_SHA:0:9} on ${GITHUB_REF_NAME} (run ${GITHUB_RUN_ID})."
+            echo
+            echo "SHA-256: \`$SUM\`"
+          } > notes.md
+          gh release create "$TAG" "$FILE" --draft --target "$GITHUB_SHA" --title "Android $VERSION (build $((10#$BUILD)))" --notes-file notes.md
   # The shared Compose UI (native/ui-shared) built for the browser: the same
   # screens as the app, compiled to WebAssembly. The page is in the artifact.
   web:

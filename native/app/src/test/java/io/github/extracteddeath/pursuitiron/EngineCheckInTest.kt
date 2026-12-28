@@ -94,7 +94,8 @@ class EngineCheckInTest {
       val mine = EngineSwap.custom(lift, base).let { ex -> ex.copy(sets = ex.sets.take(2).map { it.withLoad(25.0).copy(isLogged = true, reps = 12) }) }
       val logged = EngineTargets.logged(listOf(mine))
       assertEquals(listOf(lift.exerciseId to 2, 0), listOf(logged.exercises.single().let { it.added to it.sets.size }, logged.extra))
-      val planned = engine.previewWorkout()!!.entries.first().let { (slot, sets) -> LoggedExercise(slot, listOf(LoggedSet(50.0, sets.first().reps ?: 8, 2, 1))) }
+      // 65 lb is a load this gym makes on a barbell (bar and a pair of 10s) and on dumbbells.
+      val planned = engine.previewWorkout()!!.entries.first().let { (slot, sets) -> LoggedExercise(slot, listOf(LoggedSet(65.0, sets.first().reps ?: 8, 2, 1))) }
       val r = engine.recordWorkout(listOf(planned) + logged.exercises)
       assertEquals(r.toString(), listOf(true, 3, emptyList<String>()), listOf(r.recorded, r.completed, r.refusedSwaps))
       assertEquals(1, engine.liftInfo(lift.exerciseId)?.sessionCount)

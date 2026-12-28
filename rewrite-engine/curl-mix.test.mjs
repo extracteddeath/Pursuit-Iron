@@ -21,3 +21,15 @@ test(split+' '+days+' days: every week with five or more curl sets has both kind
         assert.ok(share.sets>0&&share.sets<share.of,'week '+w.week+': '+share.sets+' of '+share.of+' curl sets are brachialis curls');
     }
 });
+// The mix never costs another muscle its range (Dec 28 sweep: before the
+// review, this plan's shoulders fell from 12 to 11 sets, below 12, in weeks
+// 2 to 5 and 7 to 9; weeks 1 and 6 hold 11 with or without it).
+test('full body 2 days, dumbbells, 60 minutes: shoulders keep 12 sets where they had them',{timeout:900000},async()=>{
+    const call=await engine(),D={state:{kind:1,goal:0,exp:1,split:'full_body',days:2,len:60,mus:{}},adv:{equipment:'dumbbell'}};
+    const first=await call('cycleReviewFromDraft',{draft:D});
+    for(const w of first.weeks){
+        const r=w.index===0?first:await call('cycleReviewFromDraft',{draft:D,week:w.index});
+        const s=r.muscles.find(m=>m.key==='shoulders');
+        if(![1,6].includes(w.week))assert.ok(s.sets>=12,'week '+w.week+': shoulders '+s.sets);
+    }
+});

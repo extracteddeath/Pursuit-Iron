@@ -10,6 +10,7 @@ import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
+import {weekSwapDayOpen} from './week-swaps.mjs';
 import {weekDose} from './program-audit.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
@@ -41,7 +42,9 @@ const WHY=Object.freeze({
     UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'main lifts and lifts set by hand can\'t be replaced here',
     AUTOMATIC_SWAP_AUDIT_UNRESOLVED:'it wouldn\'t fit that day\'s time or barbell limit',
     AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW:'it would take weekly sets away from a muscle',
-    ACTIVE_WORKOUT_LOCK:'finish your workout first',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});
+    ACTIVE_WORKOUT_LOCK:'finish your workout first',ONE_WEEK_SWAP_PER_WORKOUT:'a workout this week takes one swap, and that day already has one',
+    SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED:'it would change that day\'s sets or time',SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'it isn\'t a swap the engine offers there',
+    SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED:'this week\'s phase keeps its lifts',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});
 export const editorWhy=r=>WHY[r]??words(r);
 const limitWhy=(r,plan)=>{if(/RETAINED_SET_BOUND_CONFLICT/.test(JSON.stringify(r?.detail??null)))return 'that is more sets than this lift can have in a workout';
     const t=(r?.detail?.issues??[]).find(x=>/^TIME:/.test(x));
@@ -259,7 +262,31 @@ export async function swapProgramLift(session,{exerciseId,...where}={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);
     const r=await session.reviewSavedExerciseSwap({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId,exerciseId});
     if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',limitWhy(r,x.plan));
-    return accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[...new Set((r.proposal?.diff??[]).map(d=>d.week).filter(Boolean))].sort((a,b)=>a-b),kept:[]});
+    const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[...new Set((r.proposal?.diff??[]).map(d=>d.week).filter(Boolean))].sort((a,b)=>a-b),kept:[]});
+    if(done.status!=='program_changed')return done;
+    // Haiden, Dec 28: a swap also changes the days not done yet in the week
+    // under way. Each such day takes it when its workout starts (week-swaps.mjs).
+    const now=await swapThisWeek(session,x,exerciseId);
+    if(!now.days.length&&!now.kept.length)return done;
+    return {...done,weeks:now.days.length?[now.week,...done.weeks]:done.weeks,thisWeek:now.days,kept:[...now.kept,...done.kept],
+        // Undo takes back only the engine's last change, so a swap made in two places has none.
+        operationId:now.days.length?null:done.operationId};
+}
+// The same swap for each day still to come in the week under way that holds the lift.
+async function swapThisWeek(session,x,exerciseId){
+    const plan=(await session.read())?.view?.plan,w=plan?.weeks.find(q=>q.status==='issued'&&q.blockId===x.week.blockId&&q.absoluteWeek<x.week.absoluteWeek);
+    const days=[],kept=[];
+    if(!w)return {days,kept};
+    for(const d of w.sessions){
+        const row=d.exercises.find(e=>e.slotId===x.row.slotId&&e.exerciseId===x.row.exerciseId);
+        if(!row||!weekSwapDayOpen(plan,w,d.dayId))continue;
+        const s=await session.read(),r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',
+            weekSwapEdit:{action:'set',weekId:w.id,dayId:d.dayId,slotId:row.slotId,exerciseId}});
+        const a=r?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}):null;
+        if(a?.status==='transaction_committed')days.push(sessionTitle(d));
+        else kept.push({week:w.absoluteWeek,why:'on '+sessionTitle(d)+', '+editorWhy(r?.reason??a?.reason??'REFUSED')});
+    }
+    return {week:w.absoluteWeek,days,kept};
 }
 // Hands a lift's sets, reps and effort for one week back to the program.
 export async function resetProgramTargets(session,where={}){

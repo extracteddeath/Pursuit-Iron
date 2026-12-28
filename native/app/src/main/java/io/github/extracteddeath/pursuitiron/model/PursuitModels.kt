@@ -321,6 +321,8 @@ data class WorkoutExercise(
     val swappedTo: String? = null,
     /** The engine's id of a lift added to its workout for the day; null when it has none. */
     val addedAs: String? = null,
+    /** The engine's id of the lift its slot holds today when a swap saved for the day makes it another than the slot's own. */
+    val plannedAs: String? = null,
     /** The engine's tip for this lift today; null for a lift it didn't plan. */
     val tip: iron.shared.LoggerTip? = null,
 )

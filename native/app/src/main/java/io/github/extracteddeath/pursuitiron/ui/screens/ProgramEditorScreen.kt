@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -56,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +84,8 @@ import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
+import iron.shared.DraftReview
+import iron.shared.DraftWeeks
 import iron.shared.EditorChange
 import iron.shared.EditorDay
 import iron.shared.EditorEquipment
@@ -113,6 +118,10 @@ class ProgramEditorHost(
     val swaps: suspend (EditorPlace) -> SwapPicks,
     val pairs: suspend (weekId: String, dayId: String, slotId: String?, wholeBlock: Boolean) -> PairPicks,
     val moves: suspend (weekId: String) -> LiftMoves,
+    /** Opens the editor's draft: changes wait there until Save (editor-draft.mjs). */
+    val start: suspend () -> Boolean = { false },
+    val review: suspend () -> DraftReview? = { null },
+    val save: suspend () -> EditorChange = { EditorChange("program_not_changed") },
 )
 
 private sealed interface EditorSheet {
@@ -123,6 +132,8 @@ private sealed interface EditorSheet {
     data class Pair(val first: String?) : EditorSheet
     data object Own : EditorSheet
     data object Moves : EditorSheet
+    /** The draft's changes and what they do, before Save; [leaving] when Back was pressed with changes. */
+    data class Review(val leaving: Boolean) : EditorSheet
 }
 
 private fun clock(s: Int) = "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
@@ -143,6 +154,10 @@ fun ProgramEditorScreen(
     onRemoveOwnLift: suspend (EditorLift) -> EditorChange,
     /** Bans the lift: it is swapped out of this program where the engine can, and left out of new ones. */
     onBanLift: (EditorLift) -> Unit = {},
+    /** Changes waiting in the editor's draft, not saved yet; null with no draft open. */
+    draftChanges: Int? = null,
+    /** Drops the draft unsaved (Discard, or the editor closing). */
+    onDiscardDraft: () -> Unit = {},
     onNotice: (String) -> Unit,
     onOpenLift: (String) -> Unit,
     onChangeAnything: () -> Unit,
@@ -160,7 +175,15 @@ fun ProgramEditorScreen(
     // The note sits over the lifts, so it comes into view when there is one.
     val list = rememberLazyListState()
     LaunchedEffect(problem) { if (problem != null) list.animateScrollToItem(0) }
-    LaunchedEffect(weekId, revision) { host.read(weekId).let { if (it != null) view = it; missing = it == null && view == null } }
+    // Haiden, Dec 28: "While editing, there should be a review before saving". The
+    // page reads the draft; a bar counts its changes; Review shows them before Save.
+    var opened by remember { mutableStateOf(false) }
+    // A draft already open (the screen made again, as on rotation) is kept.
+    LaunchedEffect(Unit) { host.start(); opened = true }
+    val pending = draftChanges ?: 0
+    val back = { if (pending > 0) sheet = EditorSheet.Review(leaving = true) else onBack() }
+    BackHandler(enabled = pending > 0) { sheet = EditorSheet.Review(leaving = true) }
+    LaunchedEffect(weekId, revision, opened) { if (opened) host.read(weekId).let { if (it != null) view = it; missing = it == null && view == null } }
     // One change: do it, close the sheet, and say so here when a week stays as planned or nothing changed.
     val run: (suspend SharedEngine.() -> EditorChange) -> Unit = { change ->
         if (!busy) scope.launch {
@@ -187,10 +210,18 @@ fun ProgramEditorScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("editor_back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back)) }
+                IconButton(onClick = back, modifier = Modifier.testTag("editor_back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back)) }
                 Column {
                     Text(v?.name ?: "Edit program", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
                     if (v != null) Text("${v.phase} · week ${v.week} of ${v.weeks.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        bottomBar = {
+            if (pending > 0) Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (pending == 1) "1 change not saved" else "$pending changes not saved", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Button(onClick = { sheet = EditorSheet.Review(leaving = false) }, enabled = !busy, modifier = Modifier.heightIn(min = 44.dp).testTag("editor_review")) { Text("Review") }
                 }
             }
         },
@@ -304,6 +335,90 @@ fun ProgramEditorScreen(
         EditorSheet.Own -> OwnLiftsSheet(host = ownLifts, firstDay = v.days.indexOf(day).coerceAtLeast(0), onSaved = { sheet = null; onNotice(it) }, onDismiss = close)
         EditorSheet.Moves -> MovesSheet(busy, load = { host.moves(v.weekId) }, onAnything = onChangeAnything,
             onChange = { label, edit, sets -> run { changeProgramLifts(v.weekId, label, edit, sets) } }, onClose = close)
+        is EditorSheet.Review -> ReviewSheet(
+            count = pending, leaving = open.leaving, busy = busy, load = { host.review() },
+            onSave = {
+                scope.launch {
+                    busy = true; problem = null
+                    val r = host.save()
+                    busy = false; sheet = null
+                    if (!r.changed) { problem = r.why ?: "It wasn't saved. Try again."; return@launch }
+                    if (open.leaving) { onBack(); return@launch }
+                    host.start(); host.read(weekId)?.let { view = it }
+                }
+            },
+            onDiscard = {
+                sheet = null; onDiscardDraft(); onNotice("Changes discarded")
+                if (open.leaving) onBack() else scope.launch { host.start(); host.read(weekId)?.let { view = it } }
+            },
+            onClose = close,
+        )
+    }
+}
+
+private fun signed(n: Double) = (if (n > 0) "+" else "") + short(n)
+private fun weeksText(ws: List<Int>) = when {
+    ws.isEmpty() -> ""
+    ws.size == 1 -> "Week ${ws[0]}"
+    ws.last() - ws.first() == ws.size - 1 -> "Weeks ${ws.first()}–${ws.last()}"
+    else -> "Weeks ${ws.joinToString(", ")}"
+}
+
+/** The draft's changes and what they do to each week, as the web's review shows them. */
+@Composable
+private fun ReviewSheet(count: Int, leaving: Boolean, busy: Boolean, load: suspend () -> DraftReview?, onSave: () -> Unit, onDiscard: () -> Unit, onClose: () -> Unit) {
+    var r by remember { mutableStateOf<DraftReview?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(count) { r = load(); failed = r == null }
+    HandSheetFrame(if (leaving) "Save your changes?" else "Review changes", onClose) {
+        Quiet("Nothing is saved until you press Save.")
+        val review = r
+        if (review == null) {
+            if (failed) Quiet("The changes can't be read right now.") else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            Text(if (count == 1) "1 change" else "$count changes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.testTag("editor_review_changes")) {
+                review.changes.forEachIndexed { i, c ->
+                    val sub = listOfNotNull(c.weeks.takeIf { it.isNotEmpty() }?.let(::weeksText),
+                        c.kept.takeIf { it.isNotEmpty() }?.let { k -> "${if (k.size == 1) "Week" else "Weeks"} ${k.joinToString(", ") { it.week.toString() }} ${if (k.size == 1) "stays" else "stay"} as planned: ${k.first().why}" }).joinToString(" · ")
+                    ReviewRow(c.label, sub, i, review.changes.size)
+                }
+            }
+            if (review.effect.isNotEmpty()) Text("What it does", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            review.effect.take(6).forEach { w -> ReviewWeeks(w) }
+            if (review.effect.size > 6) Quiet("Later weeks change too.")
+        }
+        Button(onClick = onSave, enabled = !busy && r != null, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("editor_review_save")) { Text(if (count == 1) "Save change" else "Save $count changes") }
+        OutlinedButton(onClick = onClose, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Keep editing") }
+        OutlinedButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("editor_review_discard")) { Text(if (leaving) "Discard and leave" else "Discard changes") }
+    }
+}
+
+@Composable
+private fun ReviewRow(title: String, sub: String, i: Int, n: Int) =
+    Surface(shape = groupedCardShape(i, n, outer = 24.dp, inner = 6.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+/** One week, or weeks in a row that change the same way: before → after for one week, the change each week for several. */
+@Composable
+private fun ReviewWeeks(w: DraftWeeks) {
+    val one = w.weeks.size == 1
+    val muscles = if (w.muscles.isEmpty()) "Weekly sets stay the same" else (if (one) "Weekly sets: " else "Weekly sets, each week: ") +
+        w.muscles.joinToString(", ") { m -> if (one) "${m.name} ${short(m.before)} → ${short(m.after)}" else "${m.name} ${signed(m.change)}" }
+    val rows = listOf(weeksText(w.weeks) + (if (w.underWay) " · the days not done yet" else "") to muscles) + w.days.map { d ->
+        d.title to listOfNotNull(
+            d.removed.takeIf { it.isNotEmpty() }?.let { it.joinToString(", ") + " out" }, d.added.takeIf { it.isNotEmpty() }?.let { it.joinToString(", ") + " in" },
+            if (d.reordered) "new order" else null,
+            if (d.setsChange != 0) (if (one) "${d.setsBefore} → ${d.setsAfter} sets" else "${signed(d.setsChange.toDouble())} sets") else null,
+            d.minutesChange?.takeIf { it != 0 }?.let { if (one) "${d.minutesBefore} → ${d.minutesAfter} min" else "${signed(it.toDouble())} min" },
+        ).joinToString(" · ")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.testTag("editor_review_weeks_${w.weeks.first()}")) {
+        rows.forEachIndexed { i, (t, sub) -> ReviewRow(t, sub, i, rows.size) }
     }
 }
 

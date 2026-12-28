@@ -12,6 +12,7 @@ import {requiresManualPrescriptionReview} from './manual-prescription-issuance.m
 import {timerIdentity} from './workout-clock.mjs';
 import {reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
 import {loadCanBeFoundInWorkout} from './scheduled-workout.mjs';
+import {weekSwapFor,liveWeekSwaps} from './week-swaps.mjs';
 import {reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
@@ -22,6 +23,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0,coachingUndoRetry=null,coachingDeclineRetry=null;
     function invalidateWorkoutAdvice(){workoutAdviceGeneration++;adviceReview=null;adviceRetry=null;}
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
+    // The next workout's saved week swap (week-swaps.mjs) as a substitution choice, if any.
+    let startFromWeekSwap=false;
+    // The workout as planned, for a saved swap that no longer fits: the view
+    // shows the swap, so its slot goes back to the plan's own row.
+    const plannedExercises=()=>{const n=screen.view.nextSession,q=weekSwapFor(screen.view.plan,n.weekId,n.session.dayId);
+        const row=q&&screen.view.plan.weeks.find(w=>w.id===n.weekId)?.sessions.find(s=>s.dayId===n.session.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+        return n.session.exercises.map(e=>row&&e.slotId===q.slotId?row:e);};
+    function savedWeekSwap(){
+        const plan=screen?.view?.plan,n=screen?.view?.nextSession,q=n?weekSwapFor(plan,n.weekId,n.session?.dayId):null;
+        return q&&liveWeekSwaps(plan).includes(q)&&n.session.exercises.some(e=>e.slotId===q.slotId)?{slotId:q.slotId,exerciseId:q.exerciseId}:undefined;
+    }
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;
     function invalidateFreestyleReviews(){freestyleGeneration++;freestyleReview=null;freestyleRoutineReview=null;}
@@ -304,7 +316,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,ownLiftEdit,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,ownLiftEdit,weekSwapEdit,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -340,6 +352,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'configure_phase_strategy',asOf:clock().wallMs,phaseStrategy:structuredClone(phaseStrategy)};
             }else if(kind==='edit_own_lifts'){
                 request={...request,operation:'edit_own_lifts',ownLiftEdit:structuredClone(ownLiftEdit)};
+            }else if(kind==='edit_week_swaps'){
+                if(!weekSwapEdit||typeof weekSwapEdit!=='object')return refuse('INVALID_WEEK_SWAP_EDIT');
+                request={...request,operation:'edit_week_swaps',weekSwapEdit:{...structuredClone(weekSwapEdit),...(weekSwapEdit.action==='set'?{asOf:clock().wallMs}:{})}};
             }else if(kind==='rename_program'){
                 request={...request,operation:'rename_program',programName};
             }else if(kind==='configure_workout_reviews'){
@@ -1576,6 +1591,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
                 sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice});
         }),
+        // A swap saved for this day of a week under way (week-swaps.mjs) is the
+        // workout's substitution unless the host names its own.
         async reviewEquipment({selections=[],substitutionChoice}={}){
             return exclusive(async()=>{
                 legacyReview=null;preview=null;
@@ -1583,13 +1600,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
                 const context={planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:today()};
                 let exercises=screen.view.nextSession.session.exercises;
-                let substitutionReview;
+                let substitutionReview,saved=false;
+                if(substitutionChoice===undefined){substitutionChoice=savedWeekSwap();saved=substitutionChoice!==undefined;}
                 if(substitutionChoice!==undefined){
                     substitutionReview=await controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:screen.workspaceRevision,
                         expectedPlanRevision:screen.view.planRevision,planId:context.planId,sessionId:context.sessionId,
                         today:context.today,issuedAt:clock().wallMs,choice:substitutionChoice});
-                    if(substitutionReview.status!=='session_substitution_review')return substitutionReview;
-                    exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
+                    if(substitutionReview.status!=='session_substitution_review'){
+                        if(!saved)return substitutionReview;
+                        substitutionReview=undefined;substitutionChoice=undefined;exercises=plannedExercises();
+                    }else exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
                 }
                 if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
                 const inventory=await controller.readGyms();
@@ -1653,14 +1673,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!['lb','kg'].includes(manualUnit))return refuse('INVALID_MANUAL_LOAD_UNIT');
             if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150))return refuse('INVALID_SHORT_SESSION_DURATION');
             const sample=clock(),date=today();
-            let exercises=screen.view.nextSession.session.exercises,substitutionReview;
+            let exercises=screen.view.nextSession.session.exercises,substitutionReview,saved=false;
+            if(substitutionChoice===undefined){substitutionChoice=savedWeekSwap();saved=substitutionChoice!==undefined;}
             if(substitutionChoice!==undefined){
                 substitutionReview=await controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:screen.workspaceRevision,
                     expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
                     sessionId:screen.view.calendar.next.id,today:date,issuedAt:sample.wallMs,choice:substitutionChoice});
-                if(substitutionReview.status!=='session_substitution_review')return substitutionReview;
-                exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
+                if(substitutionReview.status!=='session_substitution_review'){
+                    if(!saved)return substitutionReview;
+                    // A saved swap that no longer fits leaves the workout as planned.
+                    substitutionReview=undefined;substitutionChoice=undefined;exercises=plannedExercises();
+                }else exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
             }
+            startFromWeekSwap=saved&&!!substitutionReview;
             if(!Array.isArray(injuryReturnLoads)||new Set(injuryReturnLoads.map(c=>c?.slotId)).size!==injuryReturnLoads.length||
                 injuryReturnLoads.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||!Number.isFinite(c.load)||c.load<=0||calibrations.some(x=>x.slotId===c.slotId)))
                 return refuse('INVALID_INJURY_RETURN_LOAD_SELECTION');
@@ -1723,7 +1748,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview,sessionSubstitutionAccepted=false,sessionSubstitutionReview,injuryReturnAccepted=false,injuryReturnReviews}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
-            if(request.sessionSubstitution&&(sessionSubstitutionAccepted!==true||JSON.stringify(sessionSubstitutionReview)!==JSON.stringify(request.sessionSubstitution.review)))
+            // A saved week swap was accepted when the lifter saved it.
+            if(request.sessionSubstitution&&!startFromWeekSwap&&(sessionSubstitutionAccepted!==true||JSON.stringify(sessionSubstitutionReview)!==JSON.stringify(request.sessionSubstitution.review)))
                 return refuse('EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED');
             if(preview.injuryReturnReviews?.length&&(injuryReturnAccepted!==true||JSON.stringify(injuryReturnReviews)!==JSON.stringify(preview.injuryReturnReviews)))
                 return refuse('EXACT_INJURY_RETURN_APPROVAL_REQUIRED');

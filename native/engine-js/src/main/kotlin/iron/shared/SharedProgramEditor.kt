@@ -11,7 +11,9 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -195,3 +197,41 @@ suspend fun SharedEngine.unpairProgramLifts(weekId: String, dayId: String, group
 suspend fun SharedEngine.programLiftMoves(weekId: String): LiftMoves = viewJson.decodeFromJsonElement(editorCall("programLiftMoves") { put("weekId", weekId) })
 suspend fun SharedEngine.changeProgramLifts(weekId: String, label: String, edit: JsonObject, sets: Int? = null): EditorChange =
   change("changeProgramLifts") { put("weekId", weekId); put("label", label); put("edit", edit); if (sets != null) put("sets", sets) }
+
+// ---- The editor's draft (rewrite-engine/editor-draft.mjs) ----
+// Haiden, Dec 28: "While editing, there should be a review before saving".
+// While a draft is open, every editor call above reads and changes its copy;
+// nothing is saved until saveEditorDraft.
+
+@Serializable
+data class DraftChange(val label: String, val weeks: List<Int> = emptyList(), val kept: List<EditorKept> = emptyList())
+
+@Serializable
+data class DraftMuscle(val id: String, val name: String, val before: Double, val after: Double, val change: Double)
+
+@Serializable
+data class DraftDay(
+  val dayId: String, val title: String, val removed: List<String> = emptyList(), val added: List<String> = emptyList(), val reordered: Boolean = false,
+  val setsBefore: Int, val setsAfter: Int, val setsChange: Int, val minutesBefore: Int? = null, val minutesAfter: Int? = null, val minutesChange: Int? = null,
+)
+
+/** Weeks in a row that change the same way; [underWay]: the days not done yet of the week in progress. */
+@Serializable
+data class DraftWeeks(val weeks: List<Int>, val underWay: Boolean = false, val muscles: List<DraftMuscle> = emptyList(), val days: List<DraftDay> = emptyList())
+
+@Serializable
+data class DraftReview(val changes: List<DraftChange> = emptyList(), val effect: List<DraftWeeks> = emptyList(), val underWay: Int? = null)
+
+suspend fun SharedEngine.startEditorDraft(): Boolean = editorCall("startEditorDraft") {}.isStatus("editor_draft_open")
+suspend fun SharedEngine.discardEditorDraft() { editorCall("discardEditorDraft") {} }
+/** The copy made again from the saved program, after a change made outside the draft. Null when it holds; else the change that no longer fits. */
+suspend fun SharedEngine.rebaseEditorDraft(): String? = editorCall("rebaseEditorDraft") {}.let { if (it.isStatus("editor_draft_conflict")) (it["failed"] as? JsonPrimitive)?.contentOrNull ?: "A change" else null }
+suspend fun SharedEngine.undoEditorDraft(): Boolean = editorCall("undoEditorDraft") {}.isStatus("plan_change_undone")
+suspend fun SharedEngine.reviewEditorDraft(): DraftReview? =
+  editorCall("reviewEditorDraft") {}.takeIf { it.isStatus("editor_draft_review") }?.let { viewJson.decodeFromJsonElement<DraftReview>(it) }
+/** Every change made on the saved program, in order; nothing when one no longer fits ([EditorChange.why]). */
+suspend fun SharedEngine.saveEditorDraft(): EditorChange = change("saveEditorDraft") {}
+/** How many changes the open draft holds; null when none is open. */
+suspend fun SharedEngine.editorDraftChanges(): Int? = editorCall("editorDraftState") {}.let { o ->
+  if ((o["open"] as? JsonPrimitive)?.booleanOrNull == true) (o["changes"] as? JsonPrimitive)?.intOrNull ?: 0 else null
+}

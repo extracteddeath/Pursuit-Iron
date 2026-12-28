@@ -43,7 +43,7 @@ const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadabi
 // discomfort are separate. Exact equipment evidence is optional;
 // absence of evidence does not count as a bad outcome.
 export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId,catalog,
-    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId,prescriptionMode,reviewedRestSeconds}={}){
+    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId,prescriptionMode,reviewedRestSeconds,openDayOfIssuedWeek=false}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if((prescriptionMode!==undefined&&prescriptionMode!=='review_catalog_prescription')||
         (reviewedRestSeconds!==undefined&&(prescriptionMode!=='review_catalog_prescription'||!int(reviewedRestSeconds,1,300))))return fail('INVALID_SWAP_PRESCRIPTION_MODE');
@@ -56,7 +56,10 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         !int(asOf,1,Number.MAX_SAFE_INTEGER))return fail('INVALID_ALTERNATIVE_REQUEST');
     const week=planWeekHistory(plan).find(w=>w.id===weekId),session=week?.sessions.find(s=>s.dayId===dayId),
         row=session?.exercises.find(e=>e.slotId===slotId);
-    if(!row||week.status!=='planned'||!['hypertrophy_isolation','hypertrophy_compound'].includes(row.prescription?.role)||
+    // openDayOfIssuedWeek: a day not yet started in a week under way, for a
+    // one-workout swap there (week-swaps.mjs); the week itself never changes.
+    const open=openDayOfIssuedWeek===true&&week?.status==='issued'&&plan.calendar?.entries?.find(e=>e.weekId===weekId&&e.dayId===dayId)?.status==='planned';
+    if(!row||week.status!=='planned'&&!open||!['hypertrophy_isolation','hypertrophy_compound'].includes(row.prescription?.role)||
         protectedSlot(row,week,session,canReplaceRecordedSwap(row,week,replaceRecordedExerciseId)))return fail('UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
     const source=catalog.find(e=>e.id===row.exerciseId);
     if(!source||!key(source.movementFamily))return fail('SOURCE_CATALOG_REQUIRED');

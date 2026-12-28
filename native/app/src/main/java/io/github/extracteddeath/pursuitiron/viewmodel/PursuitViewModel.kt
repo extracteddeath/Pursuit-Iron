@@ -8,6 +8,13 @@
 package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.banLift
+import iron.shared.discardEditorDraft
+import iron.shared.editorDraftChanges
+import iron.shared.rebaseEditorDraft
+import iron.shared.reviewEditorDraft
+import iron.shared.saveEditorDraft
+import iron.shared.startEditorDraft
+import iron.shared.undoEditorDraft
 import iron.shared.bannedLifts
 import iron.shared.programLiftFlags
 import iron.shared.creationSwapOptions

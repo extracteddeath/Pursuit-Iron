@@ -474,7 +474,13 @@ try{
     // Actual three finished quick workouts, no selected program: the
     // existing Progress model must show all six recorded working sets,
     // not invent a weekly planned target for them.
+    // The weekly window is read from the device clock when no program dates
+    // the screen, so pin it to the fixture's week: on Dec 28 (a new week) the
+    // real clock moved the window and the check failed on every build.
     const weekly=await page.evaluate(async()=>{
+        const Real=Date,at=Real.parse('2026-12-16T12:00:00Z');
+        globalThis.Date=class extends Real{constructor(...a){super(...(a.length?a:[at]));}static now(){return at;}};
+        try{
         const {session,store}=globalThis.__dev;
         const {ProgressAdapter}=await import('/ui-next/adapters/Progress.js');
         const screen=await session.read(),before=await store.read();
@@ -485,6 +491,7 @@ try{
         return {scope:e?.scope,sets:e?.rows.reduce((n,w)=>n+w.actual,0),rows:e?.rows.length,
             targetsUnknown:e?.rows.every(w=>w.planned===null),markersHidden:v.weeksV.every(w=>!w.plannedKnown),
             noWrites:JSON.stringify(before)===JSON.stringify(await store.read())};
+        }finally{globalThis.Date=Real;}
     });
     assert.deepEqual(weekly,{scope:'all_recorded',sets:6,rows:8,targetsUnknown:true,markersHidden:true,noWrites:true});
     console.log('M3E_ACTUAL_WEEKLY_VOLUME',JSON.stringify(weekly));

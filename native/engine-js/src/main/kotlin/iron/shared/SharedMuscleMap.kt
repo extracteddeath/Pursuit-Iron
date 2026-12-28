@@ -13,9 +13,12 @@ import kotlinx.serialization.json.jsonPrimitive
 @Serializable
 data class MapLift(val exerciseId: String, val name: String, val sets: Int, val counts: Double, val direct: Boolean = false, val text: String = "")
 
-/** level: none, low, ok, high or some (trained, with no range of its own). */
+/**
+ * level: none, low, ok, high or some (trained, with no range of its own). For the
+ * week so far, soFar is what the program had for the days done and low means behind it.
+ */
 @Serializable
-data class MapSets(val sets: Double = 0.0, val level: String = "none", val text: String = "", val lifts: List<MapLift> = emptyList())
+data class MapSets(val sets: Double = 0.0, val level: String = "none", val text: String = "", val lifts: List<MapLift> = emptyList(), val soFar: Double? = null)
 
 @Serializable
 data class MapRange(val min: Double, val max: Double)
@@ -44,6 +47,10 @@ data class MuscleMap(
   val figures: List<MapFigure> = emptyList(),
   val muscles: List<MapMuscle> = emptyList(),
   val levels: List<MapLevel> = emptyList(),
+  /** The week so far's own words for the same levels. */
+  val doneLevels: List<MapLevel> = emptyList(),
+  /** Days of the program done this week. */
+  val daysDone: Int = 0,
   val note: String = "",
 )
 

@@ -9,7 +9,7 @@ Usage: app_file_check.py OUT_DIR NEW_DIR NEXT_DIR EARLIER_DIR
 """
 import glob, hashlib, json, os, tempfile
 from walk import *
-from editor_check import editor, rows, saved
+from editor_check import editor, rows, saved, save_draft
 
 NEW, NEXT, EARLIER = ((glob.glob(f'{d}/*.apk') + [None])[0] for d in sys.argv[2:5])
 DATA = f'/data/data/{APP}/files'
@@ -150,8 +150,29 @@ def edit():
     need(tap(rows('editor_lift_')[-1], settle=3), 'no lift to open')
     need(press(r'^More Reps in reserve \(RIR\)$', settle=1), 'RIR does not move')
     need(tap('Save', settle=1), 'no Save')
-    saved('the edit', r'updated · week')
+    if not any(re.search(r'not saved yet', t) for t in wait_words(r'not saved yet|OK$', 60)):
+        dump_engine()
+    saved('the edit', r'updated · week.* · not saved yet')
+    save_draft('the edit saved')
     shot('edited')
+
+
+def wait_words(pattern, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        words = [t for _, t in seen()]
+        if any(re.search(pattern, t) for t in words):
+            return words
+    return []
+
+
+def dump_engine():
+    """The engine's saved workspace, gzipped, into the log, to trace a refused change."""
+    import base64, gzip, textwrap
+    raw = subprocess.run(['adb', 'exec-out', 'cat', f'/data/data/{APP}/files/engine-workspace.json'], capture_output=True).stdout
+    print(f'ENGINE_DUMP_BEGIN {len(raw)}', flush=True)
+    print('\n'.join(textwrap.wrap(base64.b64encode(gzip.compress(raw)).decode(), 1024)), flush=True)
+    print('ENGINE_DUMP_END', flush=True)
 
 
 def same(what, before, after):

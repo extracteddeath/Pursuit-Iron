@@ -33,7 +33,7 @@ if tap('#plan_schedule_card', scroll=6):
 tap(TABS['progress'])
 tap('Volume', settle=8)
 shot('muscle-map')
-expect('the muscle map', 'Muscle map', r'Planned · week 1', 'Done since Monday', 'Front of the body', 'Lats', 'Upper back')
+expect('the muscle map', 'Muscle map', r'Planned · week 1', 'Week so far', 'Front of the body', 'Lats', 'Upper back')
 if any(text.startswith('Back, ') for _, text in seen()):
     problems.append('a plain Back on the muscle map')
 body = next((n for n, _ in seen() if n.get('resource-id', '').endswith('muscle_map_front')), None)
@@ -251,7 +251,7 @@ def workout():
     # The map counts what was just done.
     tap(TABS['progress'])
     tap('Volume', settle=8)
-    tap('Done since Monday', settle=3)
+    tap('Week so far', settle=3)
     shot('muscle-map-done')
     expect('the set just logged', r', (1|0\.5) of [\d.]+ sets')
 

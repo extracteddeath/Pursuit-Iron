@@ -57,6 +57,7 @@ import io.github.extracteddeath.pursuitiron.model.PrEvent
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ProgressSubTab
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MilitaryTech
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveBadgeShape
@@ -157,6 +158,7 @@ fun ProgressScreen(
                                         onOpenStrengthStandards = onOpenStrengthStandards,
                                     )
                                     PrVaultSection(
+                                        starts = startingPoints(uiState),
                                         events = uiState.prEvents,
                                         selectedFilter = uiState.prFilterType,
                                         onSelectFilter = onSelectPrFilter,
@@ -184,6 +186,7 @@ fun ProgressScreen(
                         }
                         item {
                             PrVaultSection(
+                                starts = startingPoints(uiState),
                                 events = uiState.prEvents,
                                 selectedFilter = uiState.prFilterType,
                                 onSelectFilter = onSelectPrFilter,
@@ -479,8 +482,16 @@ private fun ClubAndStrengthCard(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** First logged sets of lifts with no record yet (model/StartingPoints.kt, as the web's). */
+@Composable
+private fun startingPoints(uiState: io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState) =
+    remember(uiState.workoutHistory, uiState.prEvents) {
+        io.github.extracteddeath.pursuitiron.model.StartingPoints.of(uiState.workoutHistory, uiState.prEvents.flatMap { listOf(it.exerciseId, it.exerciseName) }.toSet())
+    }
+
 @Composable
 private fun PrVaultSection(
+    starts: List<io.github.extracteddeath.pursuitiron.model.StartingPoint>,
     events: List<PrEvent>,
     selectedFilter: PrType?,
     onSelectFilter: (PrType?) -> Unit,
@@ -541,7 +552,11 @@ private fun PrVaultSection(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "No ${selectedFilter?.label?.lowercase() ?: "PR"} records logged yet. Complete a working set to add one.",
+                    text = when {
+                        selectedFilter != null -> "No ${selectedFilter.label.lowercase()} records logged yet."
+                        starts.isNotEmpty() -> "No records yet. Beat a starting point below to set one."
+                        else -> "No records yet. Records come once a lift beats its first session."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -655,6 +670,42 @@ private fun PrVaultSection(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (starts.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("starting_points"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Starting points", style = MaterialTheme.typography.titleMedium)
+                Text("Beat one to set a record", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                starts.forEachIndexed { idx, p ->
+                    Surface(
+                        onClick = { onInspectExercise(p.exerciseId) },
+                        shape = groupedCardShape(idx, starts.size, outer = 24.dp, inner = 6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth().testTag("starting_point_${p.exerciseId}"),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MorphingShapeBadge(badgeShape = ExpressiveBadgeShape.Cookie9, size = 44.dp, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, active = false) {
+                                Icon(imageVector = Icons.Rounded.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    Text(p.dateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(p.headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                if (p.detail.isNotEmpty()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ExpressiveChipBadge(text = "First logged", containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

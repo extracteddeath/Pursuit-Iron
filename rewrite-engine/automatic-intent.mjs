@@ -2005,6 +2005,14 @@ function planAutomaticCycleBodyRest(input,options={}){
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
 const BUILT=new Map(),BUILT_LIMIT=24;
+// Building takes seconds on a phone, and on the web it would hold the page
+// still. The web app has a worker go through the same step first: it reports
+// each cycle it built, and the page keeps those answers (ui-next/plan-worker.mjs).
+let watcher=null;
+export function watchBuilds(fn){watcher=fn;}
+export function seedBuilds(entries){
+    for(const [key,result] of entries){BUILT.delete(key);BUILT.set(key,result);if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);}
+}
 // A cycle that builds without the short-session review is the same cycle with it
 // allowed, so one answer serves both.
 const STRICT_BUILD=new WeakSet();
@@ -2014,7 +2022,8 @@ function planAutomaticCycleOnce(input,options={}){
     let result=BUILT.get(key)??BUILT.get(strictKey);
     if(result)BUILT.delete(key);else{
         const built=buildAutomaticCycle(input,options);result=structuredClone(built);
-        if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);}
+        if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);watcher?.(strictKey,result);}
+        watcher?.(key,result);
     }
     BUILT.set(key,result);
     if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);

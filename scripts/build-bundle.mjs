@@ -61,7 +61,8 @@ export async function buildBundle({ write = true } = {}) {
     const external = Object.keys(importMap(fs.readFileSync('index.html', 'utf8')));
     fs.rmSync(BUNDLE_DIR, { recursive: true, force: true });
     const result = await build({
-        entryPoints: { main: 'modules/main.js' },
+        // The worker that builds programs beside the page is an entry of its own.
+        entryPoints: { main: 'modules/main.js', 'plan-worker': 'ui-next/plan-worker.mjs' },
         bundle: true, splitting: true, format: 'esm', outdir: BUNDLE_DIR,
         chunkNames: 'chunk-[hash]', entryNames: '[name]',
         external, platform: 'browser', target: 'es2022', charset: 'utf8', legalComments: 'none',

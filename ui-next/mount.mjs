@@ -3,6 +3,7 @@
 import {createElement} from 'react';
 import {NextApp} from './app.js';
 import {configureBuilderDraft} from './models/builder-draft.mjs';
+import {followBlurPace} from './models/blur-pace.mjs';
 import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 
 // index.html loads these in its head, before the first frame; a page without
@@ -23,5 +24,6 @@ export function nextElement({session,initial,builderDraftScope,storage=globalThi
     configureBuilderDraft(builderDraftScope?{scope:builderDraftScope,storage,guard:()=>marker!==null&&
         storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker}:null);
     ensureKitStyles();
+    followBlurPace();
     return createElement(NextApp,{session,initial});
 }

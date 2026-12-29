@@ -633,6 +633,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        async rehearsalSource(){return store.read();},
         // A controller over an in-memory copy of the workspace as it is now:
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).

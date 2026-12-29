@@ -23,6 +23,7 @@ import {cycleReview} from '../../rewrite-engine/cycle-review.mjs';
 import {Sheet} from '../kit.js';
 import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from '../../rewrite-engine/lift-bans-host.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
+import {planBuilds} from '../models/plan-builds.mjs';
 
 const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
     ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
@@ -218,9 +219,10 @@ export class BuilderAdapter extends Adapter{
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
         else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
-        this.alive=true;this.reviewGeneration=0;
+        this.alive=true;this.reviewGeneration=0;this.builds=planBuilds();
     }
     mount(){
+        this.builds.open();
         const before=builderDraft.equip,open=!before&&!builderDraft.adv?.equipment;
         this.gymsLoaded=this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).catch(()=>null).then(r=>{
             if(!this.alive)return;
@@ -256,7 +258,7 @@ export class BuilderAdapter extends Adapter{
             return this.alive;
         }finally{this.leaving=false;}
     }
-    unmount(){this.alive=false;this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();
+    unmount(){this.alive=false;this.reviewGeneration++;this.builds.close();this.session.invalidatePlanSettingsReview?.();
     }
     setState(u){if(!this.alive)return;super.setState(u);builderDraft.state=this.state;}
     edit(u){
@@ -297,8 +299,11 @@ export class BuilderAdapter extends Adapter{
         if(checked.status!=='builder_request_ready'){this.setState({review:null,msg:checked.message});return;}
         const q=checked.choices,n=checked.normalized;
         this.setState({review:'pending',msg:''});
-        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
-            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
+        const request={operation:n.operation??q.operation,preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar};
+        // Built beside the page first, so the screen keeps moving meanwhile.
+        await this.builds.create(this.session,request);
+        if(!this.alive||generation!==this.reviewGeneration)return;
+        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,...request}),{refresh:false});
         if(!this.alive||generation!==this.reviewGeneration)return;
         if(r?.status!=='operation_review'){this.setState({review:null,msg:explainBuilderFailure(r,q.minutes)});return;}
         const problem=builderProposalProblem(q,r);

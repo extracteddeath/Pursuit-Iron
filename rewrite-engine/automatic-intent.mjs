@@ -11,6 +11,7 @@ import {planCycle} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
+import {memo,nameOf} from './pure-memo.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -235,6 +236,24 @@ function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
         4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
+}
+// What the visits of a phase depend on. The builder tries one day size after
+// another, and those tries share their visits: the days' set and lift limits
+// aren't used here. automaticVisits gets these fields and no others.
+const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts',
+    'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
+    'trapEmphasis','visitBalance','workloadPolicy']);
+const keptVisits=memo(240);
+function phaseVisits(input,phase,options={}){
+    if(options.personalPhaseSource||!Array.isArray(input.days)||input.days.some(d=>!d||typeof d!=='object'))return automaticVisits(input,phase,options);
+    const asked={days:input.days.map(d=>({id:d.id,intent:d.intent,equipmentOverride:d.equipmentOverride,maxBarbellVisits:d.maxBarbellVisits,
+        // Only whether the day is longer than an hour.
+        maximumSeconds:d.maximumSeconds>3600?3601:3600}))};
+    for(const k of VISIT_FIELDS)if(input[k]!==undefined)asked[k]=input[k];
+    if(input.carryPairPredecessor===true)asked.predecessorWeek=input.predecessorWeek;
+    const plain=input[PLAIN_CORE_DAY];
+    return keptVisits(JSON.stringify([asked,phase,options,plain===true])+nameOf(input.catalog),()=>
+        automaticVisits({...asked,catalog:input.catalog,...(plain?{[PLAIN_CORE_DAY]:plain}:{})},phase,options));
 }
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
@@ -963,9 +982,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const fullPeak=builderFullBodyPeak(input,p);
         const phaseInput=fullPeak?{...input,days:fullPeak}:input;
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
+            phaseVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
-        const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
+        const alternate=input.split==='upper_lower_alt'?phaseVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];

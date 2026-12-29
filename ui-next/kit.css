@@ -105,6 +105,20 @@
 .nx-outlook .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--schh)}
 .nx-outlook .row:first-of-type{margin-top:6px}
 .nx-outlook .name{min-width:0}
+.nx-tplan .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nx-tplan .mu{padding:8px 0 6px;border-top:1px solid var(--schh)}
+.nx-tplan .mu:first-of-type{margin-top:8px}
+.nx-tplan .mu .row{border-top:0;padding:0 0 6px}
+.nx-tplan .bar{position:relative;display:flex;height:10px;overflow:visible;margin-bottom:4px}
+.nx-tplan .bar i{display:block;height:100%}
+.nx-tplan .bar i{border-radius:3px;margin-right:2px}
+.nx-tplan i[data-k="done"]{background:var(--p);opacity:.45}
+.nx-tplan i[data-k="today"]{background:var(--p)}
+.nx-tplan i[data-k="later"]{box-shadow:inset 0 0 0 1.5px var(--ol)}
+.nx-tplan .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--os)}
+.nx-tplan .lg{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;padding-top:6px}
+.nx-tplan .lg i{display:inline-block;width:12px;height:10px;border-radius:3px}
+.nx-tplan .lg b{display:inline-block;width:2px;height:12px;border-radius:1px;background:var(--os)}
 /* Week */
 .nx-weekh{display:flex;justify-content:space-between;align-items:baseline}
 .nx-weekh h3{font-size:18px}

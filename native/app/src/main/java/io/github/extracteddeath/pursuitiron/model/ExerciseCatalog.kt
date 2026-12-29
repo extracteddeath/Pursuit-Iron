@@ -65,6 +65,8 @@ enum class EquipmentType(val label: String) {
     TrapBar("Trap bar"),
     Kettlebell("Kettlebell"),
     Band("Bands"),
+    /** The gym's small equipment: an ab wheel, a wrist roller, a gripper, a neck harness. */
+    Small("Small equipment"),
 }
 
 data class CatalogExercise(
@@ -75,6 +77,8 @@ data class CatalogExercise(
     val primaryMuscles: List<String>,
     val secondaryMuscles: List<String>,
     val equipment: EquipmentType,
+    /** The word the lift's row shows (shared gearWord): small equipment by its item, "Ab wheel". */
+    val gearWord: String = equipment.label,
     val benchAngle: BenchAngle = BenchAngle.None,
     val attachment: CableAttachment = CableAttachment.None,
     /** What it needs, in the gym's item names: any one of these. Null when no gym item stands for it yet. */
@@ -102,7 +106,7 @@ data class CatalogExercise(
 
     val equipmentSummary: String
         get() = buildList {
-            add(equipment.label)
+            add(gearWord)
             if (benchAngle != BenchAngle.None) add(benchAngle.label)
             if (attachment != CableAttachment.None) add(attachment.label)
         }.joinToString(" · ")
@@ -163,7 +167,7 @@ object ExerciseCatalog {
         Json.decodeFromString<List<CatalogEntry>>(text).map { e ->
             CatalogExercise(
                 id = e.id, name = e.name, category = ExerciseCategory.valueOf(e.group), pattern = MovementPattern.valueOf(e.pattern),
-                primaryMuscles = e.primary, secondaryMuscles = e.secondary, equipment = EquipmentType.valueOf(e.equipment),
+                primaryMuscles = e.primary, secondaryMuscles = e.secondary, equipment = EquipmentType.valueOf(e.equipment), gearWord = e.gear,
                 benchAngle = BenchAngle.valueOf(e.angle), attachment = CableAttachment.valueOf(e.attachment), setups = e.setups,
                 searchWords = listOf(e.name, e.id + " " + e.aliases, e.direct, e.other).map(::words), nameOrder = e.order,
                 defaultRepsLow = e.reps.first(), defaultRepsHigh = e.reps.last(), defaultRestSec = e.rest,
@@ -173,7 +177,7 @@ object ExerciseCatalog {
 
     @Serializable
     private class CatalogEntry(
-        val id: String, val name: String, val group: String, val pattern: String, val equipment: String, val angle: String, val attachment: String,
+        val id: String, val name: String, val group: String, val pattern: String, val equipment: String, val gear: String, val angle: String, val attachment: String,
         val primary: List<String>, val secondary: List<String>, val reps: List<Int>, val rest: Int, val setups: List<List<String>>? = null,
         val aliases: String, val direct: String, val other: String, val order: Int,
     )

@@ -192,8 +192,9 @@ expect('coach', 'Coaching mode', 'Guided', 'Auto Coach', 'Block focus note')
 back()
 tap(TABS['plan'])
 shot('plan-program')
-tap('Edit')
-tap('#program_editor_details_button', settle=5)
+# Program details opens from the menu beside Plan's Edit button.
+tap('#plan_edit_split_menu_button', settle=2)
+tap('Program details', settle=5)  # the menu is its own window, without tags
 shot('program-details')
 # The web's Program detail values (shared host programDetail), in three tabs.
 expect('program details', 'Overview', 'Lifts', 'Muscles', r'Block 1 of \d+ · week 1 of \d+', 'Volume load wave')
@@ -203,8 +204,7 @@ shot('program-details-lifts')
 expect('program details lifts', r'WORKING SETS / WEEK|TOP SET', 'Loads come from|Loads are worked out')
 tap('Muscles')
 shot('program-details-muscles')
-expect('program details muscles', r'WEEKLY SETS BY MUSCLE · WEEK 1')
-back()
+expect('program details muscles', r'(?i)weekly sets by muscle · week 1')
 back()
 # You: the engine's numbers (shared host youStats), as on the web.
 tap(TABS['you'], settle=4)
@@ -255,6 +255,8 @@ def log_set():
     for _ in range(9):
         tap('Increase Weight · lb', settle=1)
     tap('#active_set_log_button', settle=4)
+    # The first set logged asks once to send the rest timer's notification.
+    press(r'^Allow$', wait=6)
 
 
 log_set()

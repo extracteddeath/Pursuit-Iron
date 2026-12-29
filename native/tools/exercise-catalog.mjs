@@ -6,7 +6,7 @@
 import {writeFileSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {gearSetups,gearKind} from '../../rewrite-engine/gym-gear.mjs';
+import {gearSetups,gearKind,gearWord} from '../../rewrite-engine/gym-gear.mjs';
 // Upper back, Lats and Lower back, never "Back" (the web's groups too).
 import {exerciseGroup,primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
 import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
@@ -33,7 +33,7 @@ function entry(e){
     const primary=role('primary'),reps=e.preferredReps?.hypertrophy??e.practicalReps??[8,12];
     const group=exerciseGroup(e)?.replace(/ (.)/g,(_,c)=>c.toUpperCase());
     if(!pattern||!group)throw Error('No pattern or group for '+e.id);
-    return {id:e.id,name:displayName(e),group,pattern,equipment:type,angle,attachment:ATTACHMENT[attached]??'None',primary:primary.map(muscle),secondary:role('secondary').map(muscle),
+    return {id:e.id,name:displayName(e),group,pattern,equipment:type,gear:gearWord(e),angle,attachment:ATTACHMENT[attached]??'None',primary:primary.map(muscle),secondary:role('secondary').map(muscle),
         reps,rest:e.flags.barbell&&e.flags.compound?180:e.flags.compound?120:75,
         // Any one setup is enough, in the gym's item names; null: no gym item stands for it yet.
         setups,

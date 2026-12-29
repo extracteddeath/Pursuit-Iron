@@ -36,6 +36,11 @@ export function frequencyHistory(evidence,plan,workspace){
     });
 }
 
+// Resolve recovery concerns before proposing extra work or changing priorities.
+export function blocksTrainingIncrease(row){
+    return row.action!=='hold'||row.repeatedMiss===true||row.trend==='repeated_regression'||row.reason==='RECOVERY_LIMITED';
+}
+
 export function frequencyDecision(row,history,feedback,limited){
     const current=history.at(-1),days=current.directDays;
     const result=(action,reason,proposedDays=days)=>({history,action,reason,proposedDays,mayAutoApply:false});
@@ -54,7 +59,7 @@ export function frequencyDecision(row,history,feedback,limited){
         history.length<4||history.slice(-4).some((h,i)=>h.directDays!==days||
             h.setsByDay.reduce((a,b)=>a+b,0)!==row.history.at(i-4)))return result('hold','NO_MATCHED_TRIAL');
     const sets=row.history.at(-1),peak=Math.max(...current.setsByDay);
-    if(peak>Math.ceil(sets/days))return result('rebalance','CONCENTRATED_DOSE');
+    if(peak-Math.min(...current.setsByDay)>=2)return result('rebalance','CONCENTRATED_DOSE');
     if(sets>=2*(days+1))return result('spread','MATCHED_PLATEAU',days+1);
     return result('keep','INSUFFICIENT_SETS_TO_SPREAD');
 }
@@ -81,7 +86,21 @@ export function distributionFits(base,candidate,muscle,row,blocked){
     const exit=b.weeks.at(-1),days=directDays(exit,muscle);
     const count=row.history.at(-1);
     return exit.muscles[muscle]?.direct===count&&days.size===row.frequency.proposedDays&&
-        Math.min(...days.values())>=2&&Math.max(...days.values())<Math.max(...row.frequency.history.at(-1).setsByDay);
+        Math.min(...days.values())>=2&&lessConcentrated([...days.values()],row.frequency.history.at(-1).setsByDay);
+}
+
+// Compare the busiest day, then the busiest two days, and so on.
+// A redistribution can improve a tied peak without lowering the maximum.
+function lessConcentrated(next,previous){
+    const before=[...previous].sort((a,b)=>b-a),after=next.sort((a,b)=>b-a);
+    if(after.length!==before.length)return after[0]<before[0];
+    let saved=0,improved=false;
+    for(let i=0;i<before.length;i++){
+        saved+=before[i]-after[i];
+        if(saved<0)return false;
+        if(saved>0)improved=true;
+    }
+    return improved&&saved===0;
 }
 
 function directDays(exit,muscle){
@@ -99,7 +118,10 @@ function trialSummary(plan,muscle,evidence,calendar){
         if(r.target==='direct.'+muscle)continue;
         const performed=r.frequency?.history?.slice(-4);
         if(performed?.length!==4)continue;
-        const floor=Math.min(...performed.map(h=>h.setsByDay.reduce((a,b)=>a+b,0)));
+        // Preserve the four-week minimum through the ramp. By the exit,
+        // restore the dose reached in at least three of those weeks.
+        const [floor,sustained]=performed.map(h=>h.setsByDay.reduce((a,b)=>a+b,0)).sort((a,b)=>a-b);
+        if((exit.muscles[r.target.slice(7)]?.direct??0)<sustained)return null;
         if(weeks.some(w=>(w.muscles[r.target.slice(7)]?.direct??0)<floor))return null;
     }
     const setsByDay=[...directDays(exit,muscle).values()];
@@ -116,8 +138,7 @@ export async function frequencyOptions(request,evidence,review,optimize){
     if(evidence.stale||evidence.lowReadiness)return hold('RECOVERY_FIRST');
     const row=evidence.rows.find(x=>x.target===target);
     if(!row||!['rebalance','spread'].includes(row.frequency.action))return hold(row?.frequency.reason??'UNKNOWN_TARGET');
-    if(blocked.includes(target.slice(7))||evidence.rows.some(x=>x.action!=='hold'||x.repeatedMiss||
-        x.trend==='repeated_regression'||x.reason==='RECOVERY_LIMITED'))return hold('RECOVERY_FIRST');
+    if(blocked.includes(target.slice(7))||evidence.rows.some(blocksTrainingIncrease))return hold('RECOVERY_FIRST');
     if(!schedule||draft?.state?.kind!==0||draft.state.goal!==0||draft.state.split!==evidence.split||
         !Array.isArray(splits)||splits.length>5||splits.some(x=>typeof x!=='string'))return hold('FINITE_DRAFT_AND_AVAILABILITY_REQUIRED');
     const base=await review(draft);

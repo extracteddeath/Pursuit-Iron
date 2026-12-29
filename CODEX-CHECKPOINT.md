@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Recovery and frequency review
+
+See [frequency trials](docs/PRIORITY-VOLUME-PLAN.md#frequency-trials). Check recovery before advancing a plateau trial or rotating priorities. Protect sustained direct work at block exit and compare tied peaks across days. Local focused coverage includes generated four-week ULPPL and three-day PPL. No deployment or device check.
+
 ## Eighteen-week builder comparison
 
 See [chest progression](docs/PRIORITY-VOLUME-PLAN.md#chest-progression-across-phases). The shared host generated, audited, saved and reopened a 10/5/3 ULPPL cycle. The focused cycle test and five technique-window checks passed locally. The reference still differs in set counts and lift placement. Check phase-specific anchors and optional peak work next. Android bundle and device acceptance remain open.

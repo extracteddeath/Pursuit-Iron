@@ -556,7 +556,21 @@ test('calendar review persists selected weekdays, rejects stale availability and
     assert.equal((await call('planCreditReview')).result.weeks[3].muscles.lats.direct,12);
 });
 
-import {frequencyDecision,frequencyOptions} from './frequency-review.mjs';
+import {muscleDecision} from './observed-volume.mjs';
+import {blocksTrainingIncrease,frequencyDecision,frequencyOptions} from './frequency-review.mjs';
+test('poor recovery takes precedence over sparse performance data for whole-week trials',()=>{
+    const decide=(weeks,recovery)=>muscleDecision({weeks,trend:'progress',feedback:{recovery,discomfort:'none'}});
+    for(const weeks of [0,1,4]){
+        const decision=decide(weeks,'poor');
+        assert.equal(decision.reason,'RECOVERY_LIMITED');
+        assert.equal(decision.delta,0);
+        assert.equal([decide(4,'adequate'),decision].some(blocksTrainingIncrease),true);
+        assert.equal(blocksTrainingIncrease(decide(weeks,'adequate')),false);
+    }
+    assert.equal(decide(1,'unknown').reason,'COLLECT_MATCHED_EXPOSURES');
+    assert.equal(decide(4,'adequate').reason,'KEEP_PRODUCTIVE_DOSE');
+});
+
 test('frequency trials separate distribution, recovery, progress and sparse history',()=>{
     const row={history:[8,8,8,8],weeks:4,trend:'plateau',action:'hold',reason:'REVIEW_STABLE_PLATEAU'};
     const feedback={recovery:'adequate',discomfort:'none',availableTime:true};
@@ -607,9 +621,37 @@ test('compare approved splits only after the current split fails, never at anoth
     evidence.rows.push({target:'direct.chest',action:'hold',frequency:{action:'keep',
         history:Array.from({length:4},()=>({setsByDay:[5,5]}))}});
     assert.equal((await run()).attempts.at(-1).reason,'OBSERVED_VOLUME_LOSS');
+    const chest=evidence.rows.at(-1);
+    // One unusually light week cannot reset a sustained ten-set dose.
+    chest.frequency.history[0].setsByDay=[4,4];
+    assert.equal((await run()).attempts.at(-1).reason,'OBSERVED_VOLUME_LOSS');
+    // A single high week does not establish a ten-set requirement either.
+    chest.frequency.history[1].setsByDay=[4,5];
+    chest.frequency.history[2].setsByDay=[5,4];
+    assert.equal((await run()).split,'fit');
     evidence.rows.pop();
     evidence.blockComplete=false;
     assert.equal((await run()).reason,'NO_VERIFIED_FREQUENCY_FIT');
+});
+
+test('frequency review redistributes tied peaks before considering another day',async()=>{
+    const target='direct.biceps',draft={state:{kind:0,goal:0,split:'current'}};
+    const row={target,history:[10,10,10,10],weeks:4,trend:'plateau',action:'hold',reason:'REVIEW_STABLE_PLATEAU'};
+    const history=row.history.map(()=>({directDays:3,setsByDay:[4,4,2]}));
+    row.frequency=frequencyDecision(row,history,{recovery:'adequate',discomfort:'none',availableTime:true},false);
+    assert.equal(row.frequency.action,'rebalance');
+    const evidence={status:'adaptive_week_ready',workspaceRevision:1,blockComplete:true,split:'current',rows:[row]};
+    const review=async d=>{
+        const sessions=(d.doses??[4,4,2]).map((sets,i)=>({dayId:'d'+i,exercises:[
+            {slotId:'arm'+i,exerciseId:'machine-curl',sets}]}));
+        const audit={days:sessions.map(s=>({dayId:s.dayId,seconds:1800})),ledgers:[{id:target,min:6000}]};
+        return {status:'operation_review',screen:{workspaceRevision:1},proposal:{plan:{preferences:{minutes:45},weeks:[{sessions,audit}]}}};
+    };
+    const run=doses=>frequencyOptions({target,draft,schedule:()=>{}},evidence,review,
+        async()=>({draft:{...draft,doses},calendar:{}}));
+    assert.deepEqual((await run([4,3,3])).summary.setsByDay,[4,3,3]);
+    for(const doses of [[2,4,4],[5,3,2],[4,3,2]])
+        assert.equal((await run(doses)).reason,'NO_VERIFIED_FREQUENCY_FIT');
 });
 
 test('balance two full days with one audited exchange, respecting recovery and visit limits',()=>{

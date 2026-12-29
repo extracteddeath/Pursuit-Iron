@@ -4,6 +4,14 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Frequency trials
+
+For a matched plateau, try redistributing sets across existing training days when the largest and smallest direct sessions differ by two sets or more. With the same number of days, sort sessions by direct sets and compare cumulative totals from busiest to lightest. At least one total must fall and none can rise. This accepts 4/4/2 to 4/3/3 and rejects simply moving the busiest session. A new exposure still needs to reduce the peak.
+
+For each other muscle with four weeks of history, preserve the lowest completed direct total during the ramp and reach at least the amount achieved in three of four weeks by the final week. For example, 8/10/10/10 protects 10 at exit while 8/9/9/10 protects 9. This is a conservative proposal filter. It cannot establish an individual's optimal volume.
+
+The adaptive review treats reported poor recovery as a constraint even with sparse comparable performance. Defer added work, unrelated frequency trials and priority rotation. Preserve review of spacing for repeated misses with poor recovery. All proposals remain opt-in.
+
 ## Chest progression across phases
 
 The 18-week builder regression uses an advanced five-day ULPPL cycle, 90 minutes, full equipment, balanced volume, two barbell movements per day at most, no supersets or bodyweight, chest and arm priorities, two bench exposures (one incline), squat, deadlift and overhead press. This is a generated comparison with the revised reference, not a transcription.

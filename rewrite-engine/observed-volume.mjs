@@ -1,4 +1,4 @@
-import {frequencyHistory,frequencyDecision} from './frequency-review.mjs';
+import {frequencyHistory,frequencyDecision,blocksTrainingIncrease} from './frequency-review.mjs';
 import {acceptedBelowRange} from './rep-flex.mjs';
 import {regions} from './regional-allocation.mjs';
 import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
@@ -460,8 +460,8 @@ export function muscleDecision({trend,repeatedMiss=false,weeks,stable,feedback,l
         if(floor==null||sets-1<Math.max(1,floor))return {...hold('PROTECTED_FLOOR'),action:'recovery_review'};
         return {action:'reduce_review',delta:-1,reason:repeatedMiss?'REPEATED_MISSES_AND_POOR_RECOVERY':'REPEATED_DECLINE_AND_POOR_RECOVERY'};
     }
-    if(weeks<2)return hold('COLLECT_MATCHED_EXPOSURES');
     if(lowReadiness||feedback?.recovery==='poor')return hold('RECOVERY_LIMITED');
+    if(weeks<2)return hold('COLLECT_MATCHED_EXPOSURES');
     if(trend==='progress')return hold('KEEP_PRODUCTIVE_DOSE');
     if(trend!=='plateau'||weeks<4||!stable)return hold('NO_STABLE_PLATEAU');
     if(feedback?.recovery!=='adequate'||feedback.discomfort!=='none')return hold('CURRENT_RECOVERY_REQUIRED');
@@ -525,7 +525,7 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
         const decision=muscleDecision({trend,repeatedMiss,weeks,stable,feedback:f,lowReadiness,pain,stale,floor,sets});
         rows.push({target,history,floor,repeatedMiss,weeks,trend,slots,stable,...decision});
     }
-    const constrained=lowReadiness||stale||rows.some(x=>x.action!=='hold'||x.repeatedMiss||x.trend==='repeated_regression');
+    const constrained=lowReadiness||stale||rows.some(blocksTrainingIncrease);
     const requested=feedback.filter(f=>f.wantsDoseExperiment===true);
     let experiment=null;
     if(!constrained&&requested.length===1){
@@ -539,7 +539,9 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
     const frequency=frequencyHistory(evidence,plan,workspace);
     for(const row of rows){
         const history=frequency.map(w=>w[row.target.slice(7)]??{directDays:0,secondaryOnlyDays:0,setsByDay:[],shortestGapHours:null});
-        row.frequency=frequencyDecision(row,history,reports.get(row.target),lowReadiness||stale||requested.length>0);
+        // Keep spacing reviews available for the affected muscle itself.
+        const deferTrial=constrained&&!blocksTrainingIncrease(row);
+        row.frequency=frequencyDecision(row,history,reports.get(row.target),lowReadiness||stale||requested.length>0||deferTrial);
     }
     const focus=new Set(plan.preferences?.focus??[]);
     const rotation=rotationDecision({rows,feedback,focus,blockComplete,constrained:constrained||requested.length>0});

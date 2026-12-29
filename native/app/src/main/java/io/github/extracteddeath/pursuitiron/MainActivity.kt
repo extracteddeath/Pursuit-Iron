@@ -1187,6 +1187,7 @@ private fun MainTabHost(
                     onSelectMood = viewModel::selectMood,
                     feel = engineToday?.feel?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
                     insight = engineToday?.insight?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null },
+                    todayPlan = engineToday?.todayPlan?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && !uiState.hasActiveWorkout },
                     onToggleOutline = viewModel::toggleOutlineExpanded,
                     preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && (!uiState.hasActiveWorkout || uiState.engineWorkoutPlanId != null && uiState.workoutMinutes == null) },
                     building = viewModel.engineBuilding.collectAsStateWithLifecycle().value == uiState.activeProgramId && uiState.hasProgram && !uiState.hasActiveWorkout,

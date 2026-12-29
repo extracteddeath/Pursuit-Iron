@@ -23,6 +23,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,6 +64,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.toShape
@@ -106,6 +108,8 @@ fun TodayScreen(
     /** The engine's question and advice for today; null for a program it doesn't have. */
     feel: iron.shared.TodayFeel?,
     insight: iron.shared.TodayInsight?,
+    /** What the next workout trains and where it leaves each muscle's week (shared todayPlanView). */
+    todayPlan: iron.shared.TodayPlan? = null,
     onToggleOutline: () -> Unit,
     preview: SessionPreview?,
     /** The engine is still building this program. */
@@ -218,6 +222,7 @@ fun TodayScreen(
                                 onToggleExpand = onToggleOutline,
                                 onInspectExercise = onInspectExercise,
                             )
+                            todayPlan?.takeIf { it.muscles.isNotEmpty() }?.let { TodayPlanCard(it) }
                             ThisWeekStripCard(
                                 uiState = uiState,
                                 onPlanClick = onNavigateToPlan,
@@ -274,6 +279,8 @@ fun TodayScreen(
                         onInspectExercise = onInspectExercise,
                     )
                 }
+
+                todayPlan?.takeIf { it.muscles.isNotEmpty() }?.let { plan -> item { TodayPlanCard(plan) } }
 
                 item {
                     ThisWeekStripCard(
@@ -935,6 +942,59 @@ private fun SessionOutlineCard(
                 }
             }
         }
+    }
+}
+
+// Today's plan, as the web draws it: per muscle, today's direct sets and a bar
+// of the week's planned sets (done tinted, today solid, still to come outlined)
+// with a mark at the week's minimum, all on one scale.
+@Composable
+private fun TodayPlanCard(plan: iron.shared.TodayPlan) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("today_plan")) {
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Text(plan.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
+                Text(plan.week, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            plan.muscles.forEach { m ->
+                HorizontalDivider(color = cs.surfaceContainerHighest, modifier = Modifier.padding(top = 6.dp))
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("today_plan_muscle_${m.key}"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(m.name, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                        Text(m.text, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
+                    }
+                    WeekSetsBar(m, plan.scale)
+                    Text(m.weekText, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+            }
+            Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp, 10.dp).clip(RoundedCornerShape(3.dp)).background(cs.primary.copy(alpha = 0.45f)))
+                Text("Done", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Box(Modifier.size(12.dp, 10.dp).clip(RoundedCornerShape(3.dp)).background(cs.primary))
+                Text("Today", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Box(Modifier.size(12.dp, 10.dp).border(1.5.dp, cs.outline, RoundedCornerShape(3.dp)))
+                Text("Still to come", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Box(Modifier.size(2.dp, 12.dp).background(cs.onSurface))
+                Text("Week's minimum", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            plan.next?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+private fun WeekSetsBar(m: iron.shared.TodayPlanMuscle, scale: Double) {
+    val cs = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(10.dp)) {
+        val w = maxWidth
+        fun span(n: Double) = w * (n / scale).toFloat().coerceIn(0f, 1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (m.done > 0) Box(Modifier.width(span(m.done)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(cs.primary.copy(alpha = 0.45f)))
+            Box(Modifier.width(span(m.today)).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(cs.primary))
+            if (m.later > 0) Box(Modifier.width(span(m.later)).fillMaxHeight().border(1.5.dp, cs.outline, RoundedCornerShape(3.dp)))
+        }
+        if (m.minimum > 0) Box(Modifier.offset(x = span(m.minimum) - 1.dp, y = (-3).dp).size(2.dp, 16.dp).background(cs.onSurface))
     }
 }
 

@@ -47,7 +47,7 @@ if tap('#no_program_templates', scroll=4):
         for _ in range(6):
             adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300')
         time.sleep(1)
-        tap('#split_filter_splits')
+        tap('#split_filter_splits', scroll=8)  # back at the top, down to the filters
         if tap('#template_split_ppl', scroll=6):
             shot('template-split')
             expect('the builder for that split', 'Create Cycle')
@@ -155,10 +155,10 @@ shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 # Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
 if find('#today_plan', wait=5, scroll=6):
-    shot('today-plan')
-    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come')
+    # Read once the whole card is in view, down to its legend and This week.
     find('Quick workout', wait=3, scroll=3)
-    shot('today-week')
+    shot('today-plan')
+    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come', 'This week')
 else:
     problems.append("no Today's plan")
     print("!! no Today's plan", flush=True)
@@ -389,7 +389,11 @@ tap('Waist (in)', scroll=2); adb('shell', 'input', 'text', '33.5'); back()
 tap('Save measurement', scroll=3, settle=8)
 shot('measurements')
 expect('measurements', r'33\.5 in', 'Waist · ')
-tap('#progress_subtab_3', settle=3)  # History: the tab row scrolled away with Body
+# History: the tab row scrolled away with Body, so back up to it first.
+for _ in range(5):
+    adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300')
+time.sleep(1)
+tap('#progress_subtab_3', settle=3)
 shot('history')
 expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
 tap(TABS['you'])

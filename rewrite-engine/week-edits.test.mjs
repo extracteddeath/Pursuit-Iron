@@ -136,7 +136,7 @@ test('a second swap on the same day reaches this week, and a program saved witho
     assert.equal(v.ids[4],to['d2:hack-calf']);assert.equal(v.ids[5],to['d2:machine-crunch']);
     assert.equal(v.t[4],name(to['d2:hack-calf']));assert.equal(v.p[4],name(to['d2:hack-calf']));
     // As a program was saved before this build: the second swap kept out of this week.
-    const old=(await decodeWorkspace(raw)).workspace;delete old.plans[0].weekEdits;
+    const old=structuredClone((await decodeWorkspace(raw)).workspace);delete old.plans[0].weekEdits;
     call=await start((await encodeWorkspace(old)).raw);
     v=await both();
     assert.equal(v.ids[4],to['d2:hack-calf'],'this week takes the swap the next week holds: '+v.ids.join(' '));

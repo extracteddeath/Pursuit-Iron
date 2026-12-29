@@ -96,6 +96,8 @@ function useTabsAhead(session,screen,ready){
         const t=setTimeout(async()=>{
             // Start opens the workout, so its code is here before it is pressed.
             loadBoard('Workout').catch(()=>{});loadBoard('Plan').catch(()=>{});
+            // Each finished workout once, between frames; after that the tabs' numbers come quickly.
+            await session.warmHistory?.(()=>new Promise(r=>(globalThis.requestIdleCallback??(f=>setTimeout(f,16)))(()=>r(),{timeout:250}))).catch(()=>{});
             for(const name of NEXT_TABS){
                 loadBoard(name).catch(()=>{});if(!live)return;
                 try{await new ADAPTERS[name]({session:session.ahead,screen,go(){},refresh:async()=>screen,params:{}}).load();}catch{/* the tab reads for itself when opened */}

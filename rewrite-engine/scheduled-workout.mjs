@@ -2,7 +2,7 @@ import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs'
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis,verifyInitialPercentageReplacementSource} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
-import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,withLoading} from './exercise-alternatives.mjs';
 import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock,unconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
@@ -44,7 +44,8 @@ import {reviewFinishedPerformance,createStrictFinishedPerformanceReader,reviewPR
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
-import {fingerprint,auditFixedSwapWeek} from './plan-operations.mjs';
+import {fingerprint,auditFixedSwapWeek,weekWithEdits} from './plan-operations.mjs';
+import {sessionWithWeekEdits} from './week-swaps.mjs';
 import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {readInjuryJournal} from './injury-journal.mjs';
@@ -789,7 +790,8 @@ export function reviewSessionOnlySubstitution(workspace,request){
         return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
     const next=calendarToday(plan,request.today);
     if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
-    const week=plan.weeks.find(w=>w.id===next.next.weekId),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
+    // A week under way is checked with its open days' edits (week-swaps.mjs).
+    const week=weekWithEdits(plan,plan.weeks.find(w=>w.id===next.next.weekId),EXERCISES),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
     const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;
     // A week under way may take one too, for a day not yet started (week-swaps.mjs).
     if(!row||!['planned','issued'].includes(week.status)||!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
@@ -807,6 +809,8 @@ export function reviewSessionOnlySubstitution(workspace,request){
     if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))
         return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
     const replacement={...structuredClone(row),exerciseId:request.choice.exerciseId};
+    // A loaded lift for a bodyweight one progresses by load (swapLoading).
+    replacement.prescription=withLoading(row.prescription,alternatives.candidates.find(x=>x.exerciseId===request.choice.exerciseId).loading);
     // A one-arm (or one-leg) lift takes each set twice: its working time
     // doubles, and the week's audit checks the day still fits.
     const oneSided=id=>EXERCISES.find(e=>e.id===id)?.flags?.unilateral===true;
@@ -864,6 +868,8 @@ function startWorkout(workspace,request,shadow){
     // A lift the lifter made (custom:) carries its own snapshot, like a live
     // addition of it, not the plan's planned custom catalog.
     const ownCustom=ownCustomSnapshots(workspace);
+    // A day still to come in a week under way is done with its edits (week-swaps.mjs).
+    session=sessionWithWeekEdits(plan,week,session);
     session=sessionWithOwnLifts(plan,week,session,ownLiftCatalog(workspace));
     if(request.sessionSubstitution!==undefined){
         if(shadow||request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined)
@@ -2056,7 +2062,8 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         return fail('LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT');
     const journal=readInjuryJournal(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT');
-    const plan=planFor(workspace,state.issuance.planId),week=plan?.weeks.find(w=>w.id===state.issuance.weekId);
+    // The workout's day as it was issued, with its edits (week-swaps.mjs).
+    const plan=planFor(workspace,state.issuance.planId),week=weekWithEdits(plan,plan?.weeks.find(w=>w.id===state.issuance.weekId),EXERCISES,state.issuance.dayId);
     const day=week?.sessions.find(s=>s.dayId===state.issuance.dayId),limits=week?.constructionLimits,policy=limits?.swapPolicy;
     if(!day||week.status!=='issued'||!outsidePlan&&(!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)||
         !policy||week.audit?.status!=='pass'||!limits.days.some(d=>d.dayId===day.dayId)))

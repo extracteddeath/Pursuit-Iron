@@ -18,7 +18,7 @@ import {compileCoachPhase,auditCoachPhase,reviewCoachPhaseStrategy,selectCoachPh
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
-import {reviewExerciseAlternatives,canReplaceRecordedSwap,ownTargets,swapHeld} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,ownTargets,swapHeld,withLoading} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
@@ -27,7 +27,7 @@ import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccess
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
-import {validWeekSwaps,weekSwapDayOpen,weekSwapFor,weekSwapRow,liveWeekSwaps} from './week-swaps.mjs';
+import {validWeekSwaps,weekSwapDayOpen,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
@@ -137,6 +137,7 @@ export function validateWorkspace(w){
         if(p.preferences.exerciseIntents!==undefined&&!validFutureExerciseIntents(p.preferences.exerciseIntents))return false;
         if(p.ownLifts!==undefined&&!validOwnLifts(p.ownLifts))return false;
         if(p.weekSwaps!==undefined&&!validWeekSwaps(p.weekSwaps))return false;
+        if(p.weekEdits!==undefined&&!validWeekEdits(p.weekEdits))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         if(p.futureBlockIntent!==undefined&&(!p.continuous||!validFutureBlockIntent(p.futureBlockIntent)))return false;
         ids.add(p.id);
@@ -236,6 +237,8 @@ function protectedSlots(week,planWideMethod=null){
 function expectedSwapRow(selected,q,evidence,weekId){
     if(!selected)return null;
     let expected={...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId,...(evidence?.timing??{})}};
+    const loading=((evidence?.reviews??[evidence]).find(v=>v?.weekId===weekId)??(evidence?.reviews??[evidence])[0])?.candidates?.find(c=>c.exerciseId===q.exerciseId)?.loading;
+    if(loading)expected={...expected,exercise:{...expected.exercise,prescription:withLoading(selected.exercise.prescription,loading)}};
     if(q.prescriptionMode==='review_catalog_prescription'){
         const reviewed=(evidence?.reviews??[evidence]).find(v=>v?.weekId===weekId);
         const adapted=reviewed?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
@@ -2753,6 +2756,8 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
             return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
         const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
         changed.exerciseId=q.exerciseId;Object.assign(changed,swapTiming(row,fromDef,toDef));
+        // A loaded lift for a bodyweight one progresses by load (swapLoading).
+        changed.prescription=withLoading(changed.prescription,candidate.loading);
         const after=auditFixedSwapWeek(w,catalog);
         if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
         // Weekly sets stay the same and no muscle loses direct sets. Other
@@ -3889,6 +3894,7 @@ async function reviewWeekSwapsOperation(workspace,request,source){
     if(request.targetPolicyVersion!==source.policyVersion||source.continuous||source.customCatalogSnapshots||source.legacyPercentageMigration)
         return fail('WEEK_SWAP_PLAN_REVIEW_REQUIRED');
     const q=request.weekSwapEdit;
+    if(['targets','order'].includes(q?.action))return reviewWeekEditOperation(workspace,request,source,q);
     if(!q||typeof q!=='object'||!['set','clear'].includes(q.action)||typeof q.weekId!=='string'||typeof q.dayId!=='string'||
         q.action==='set'&&(typeof q.slotId!=='string'||typeof q.exerciseId!=='string'||!Number.isSafeInteger(q.asOf)))
         return fail('INVALID_WEEK_SWAP_EDIT');
@@ -3917,7 +3923,7 @@ async function reviewWeekSwapsOperation(workspace,request,source){
             const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
             if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
             const candidate=structuredClone(week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
-            d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES):e);
+            d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES,week,source):e);
             const after=auditFixedSwapWeek(candidate,EXERCISES);
             if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
             list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
@@ -3927,6 +3933,79 @@ async function reviewWeekSwapsOperation(workspace,request,source){
     if(same(list,source.weekSwaps??[]))return {status:'operation_unchanged',reason:'WEEK_SWAP_UNCHANGED',proposal:null};
     const next=structuredClone(source);next.revision++;
     if(list.length)next.weekSwaps=list;else delete next.weekSwaps;
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');
+    return envelopeReview(workspace,request,source,next,[diff],null,{weekSwapRequest:structuredClone(request),metadataOnly:true});
+}
+// A lift's new targets, or a day's new order, for a day still to come in a
+// week under way (week-swaps.mjs plan.weekEdits), as the editor made them for
+// the weeks after it. Only plan.weekEdits changes. The targets are the ones the
+// engine allows that lift in that week (reviewedProgramPrescription, as for a
+// planned week), the order moves isolation lifts only, as a planned week's
+// does, and the week with every open day's edits must still fit each day's
+// time and keep each muscle in range (auditFixedSwapWeek).
+export function weekWithEdits(plan,week,catalog,activeDayId=null){
+    if(!week||week.status!=='issued')return week;
+    const sessions=weekSessionsWithEdits(plan,week,activeDayId);
+    if(sessions.every((d,i)=>d===week.sessions[i]))return week;
+    const edited={...week,sessions};
+    const audit=auditFixedSwapWeek(edited,catalog);
+    return audit?.status==='pass'?{...edited,audit}:week;
+}
+async function reviewWeekEditOperation(workspace,request,source,q){
+    const week=source.weeks.find(w=>w.id===q.weekId),day=week?.sessions.find(s=>s.dayId===q.dayId);
+    if(!day||!weekSwapDayOpen(source,week,q.dayId))return fail('WEEK_SWAP_DAY_NOT_OPEN');
+    if(week.volumeExperiment||week.accessoryRecoverySlotIds?.length||!week.constructionLimits?.swapPolicy)return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const before=auditFixedSwapWeek(week,EXERCISES);
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
+    let list=(source.weekEdits??[]).filter(x=>{const w=source.weeks.find(y=>y.id===x.weekId);return weekSwapDayOpen(source,w,x.dayId);});
+    let diff;
+    if(q.action==='targets'){
+        if(Object.keys(q).sort().join(',')!=='action,dayId,reps,restSeconds,rir,sets,slotId,weekId'||typeof q.slotId!=='string'||
+            !Number.isSafeInteger(q.sets)||!Array.isArray(q.reps)||!Number.isSafeInteger(q.rir)||!Number.isSafeInteger(q.restSeconds))
+            return fail('INVALID_WEEK_SWAP_EDIT');
+        const row=day.exercises.find(e=>e.slotId===q.slotId);
+        if(!row)return fail('WEEK_SWAP_SLOT_REQUIRED');
+        list=list.filter(x=>!(x.slotId===q.slotId&&x.weekId===week.id&&x.dayId===day.dayId));
+        const p=row.prescription;
+        if(q.sets!==row.sets||!same(q.reps,p.reps)||q.rir!==p.rir||q.restSeconds!==p.restSeconds){
+            // As a planned week takes them: rest first, then sets, reps and effort.
+            let base=structuredClone(row);
+            if(q.restSeconds!==p.restSeconds){
+                const b=structuredClone(p);if(b.restAdjustment){b.restSeconds=b.restAdjustment.referenceSeconds;delete b.restAdjustment;}
+                const rested=reviewedAccessoryRest(b,q.restSeconds);
+                if(!rested)return fail('PROGRAM_REST_OUTSIDE_REVIEWED_POLICY');
+                base.prescription=rested;
+            }
+            const choice={sets:q.sets,reps:[...q.reps],rir:q.rir};
+            const edited=q.sets===base.sets&&same(q.reps,base.prescription.reps)&&q.rir===base.prescription.rir?base:
+                reviewedProgramPrescription({...week,status:'planned'},day,base,EXERCISES,choice,{allowReviewedRest:true});
+            if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
+            list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:row.exerciseId,sets:edited.sets,prescription:edited.prescription});
+        }
+        diff={kind:'week_edit',action:'targets',weekId:week.id,absoluteWeek:week.absoluteWeek,dayId:day.dayId,slotId:row.slotId,exerciseId:row.exerciseId,
+            from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,restSeconds:row.prescription.restSeconds},
+            to:{sets:q.sets,reps:q.reps,rir:q.rir,restSeconds:q.restSeconds}};
+    }else{
+        if(Object.keys(q).sort().join(',')!=='action,dayId,order,weekId'||!Array.isArray(q.order))return fail('INVALID_WEEK_SWAP_EDIT');
+        const ids=day.exercises.map(e=>e.slotId);
+        if(q.order.length!==ids.length||!ids.every(id=>q.order.includes(id))||day.executionGroups?.length)return fail('ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED');
+        // Only isolation lifts move; every other lift keeps its place.
+        if(q.order.some((id,i)=>id!==ids[i]&&!orderEditable(day.exercises.find(e=>e.slotId===id))))return fail('ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED');
+        list=list.filter(x=>!(x.order&&x.weekId===week.id&&x.dayId===day.dayId));
+        if(!same(q.order,ids))list.push({weekId:week.id,dayId:day.dayId,order:[...q.order]});
+        diff={kind:'week_edit',action:'order',weekId:week.id,absoluteWeek:week.absoluteWeek,dayId:day.dayId,beforeOrder:ids,afterOrder:[...q.order]};
+    }
+    const next=structuredClone(source);
+    if(list.length)next.weekEdits=list;else delete next.weekEdits;
+    if(same(next.weekEdits??[],source.weekEdits??[]))return {status:'operation_unchanged',reason:'WEEK_SWAP_UNCHANGED',proposal:null};
+    // Every open day of the week with its edits and swap still fits.
+    const edited={...week,sessions:weekSessionsWithEdits(next,week).map(d=>{const sw=weekSwapFor(next,week.id,d.dayId);
+        return sw&&weekSwapDayOpen(next,week,d.dayId)?{...d,exercises:d.exercises.map(e=>e.slotId===sw.slotId?weekSwapRow(e,sw.exerciseId,EXERCISES,week,next):e)}:d;})};
+    const after=auditFixedSwapWeek(edited,EXERCISES);
+    if(after?.status!=='pass')return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
+    next.revision++;
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');
     return envelopeReview(workspace,request,source,next,[diff],null,{weekSwapRequest:structuredClone(request),metadataOnly:true});
 }

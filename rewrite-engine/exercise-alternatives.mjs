@@ -6,6 +6,8 @@ import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedba
 import {deferredStockCompatible,resolveLoadInventory} from './load-inventory.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {muscleRegion} from './curl-bias.mjs';
+import {selectProgressionMethod} from './progression-selection.mjs';
+import {compileRepFlex,validRepFlex} from './rep-flex.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
@@ -26,6 +28,36 @@ export function canReplaceRecordedSwap(e,w,expectedExerciseId){
         w?.protectedSlotIds?.includes(e.slotId)&&(ownTargets(e)||
         w.exerciseSwapSelections?.some(x=>x.slotId===e.slotId&&x.exerciseId===expectedExerciseId&&
             x.policyVersion==='exercise-swap-selection-v1')===true);
+}
+// Haiden, Dec 29: Pull-Up should offer Lat Pulldown. A loaded lift may take a
+// bodyweight lift's place, since its load can be set to the slot's effort; it
+// then progresses as its own kind does (load, not the rep ladder), chosen as
+// the generator chooses it. A bodyweight lift doesn't take a loaded lift's
+// place: bodyweight alone can't be set to the slot's effort.
+export const takesLoading=(from,to)=>from?.flags?.bodyweight===true&&to?.flags?.bodyweight===false;
+export function swapLoading(row,to,phase,blockWeeks){
+    const p=row?.prescription;
+    if(!p||p.loadingMode!=='bodyweight'||p.progressionMethod!=='ladder'||p.progressionSelection?.source!=='auto'||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||p.percentageProtocol||p.advancedTechnique||
+        p.strengthScheme||p.straightCurve||!['novice','intermediate','advanced'].includes(p.effortContext?.experience))return null;
+    const quickLoadChanges=!to.flags.barbell&&[...to.equipment,...(to.equipmentAlternatives??[]).flat()].some(e=>
+        ['dumbbell','machine','cable','smith','leg_press'].includes(e));
+    const selection=selectProgressionMethod({exercise:to,role:p.role,phase,experience:p.effortContext.experience,
+        loadingMode:'external_load',quickLoadChanges,requestedMethod:'auto',reps:p.reps,blockWeeks});
+    if(selection.status!=='method_selected')return null;
+    // Load steps that are too big may bridge with reps, as the generator
+    // allows, where the slot's reps sit inside the new lift's range.
+    const repFlex=compileRepFlex(to,p.role,phase,p.reps);
+    return {loadingMode:'external_load',progressionMethod:selection.method,progressionSelection:selection,
+        ...(repFlex&&p.rir>=1&&validRepFlex({reps:p.reps,repFlex})?{repFlex}:{})};
+}
+// The row's prescription once the swap is made: unchanged, or with the new
+// lift's loading and progression (swapLoading).
+export function withLoading(prescription,loading){
+    if(!loading)return prescription;
+    const p={...structuredClone(prescription),...structuredClone(loading)};
+    if(!loading.repFlex)delete p.repFlex;
+    return p;
 }
 // Whether a swap of this lift has to say that it replaces a held one.
 export const swapHeld=(e,w)=>!!e&&(e.userOwned===true||w?.protectedSlotIds?.includes(e.slotId)===true);
@@ -94,16 +126,18 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const blockWeeks=planWeekHistory(plan).filter(w=>w.blockId===week.blockId).length;
     for(const ex of catalog){
         if(ex.id===source.id||ex.movementFamily!==source.movementFamily)continue;
-        let reason=null,adaptation=null;
+        let reason=null,adaptation=null,loading=null;
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
-        // Bodyweight or loaded keeps the slot's loading, and an isolation slot
+        // A loaded lift may stand in for a bodyweight one (swapLoading), never
+        // the reverse, and an isolation slot
         // never takes a compound lift (its rest and recovery are an isolation's).
         // A compound slot may take an isolation of the same movement (an
         // adductor machine for a wide-stance squat), on the compound's longer
         // rest. A barbell or one-arm version of the same movement is a fair
         // swap: the week's audit still holds the barbell cap and time.
-        else if(ex.flags.compound&&!source.flags?.compound||ex.flags.bodyweight!==source.flags?.bodyweight)reason='EXECUTION_TYPE_CHANGE';
+        else if(ex.flags.compound&&!source.flags?.compound||ex.flags.bodyweight&&!source.flags?.bodyweight)reason='EXECUTION_TYPE_CHANGE';
+        else if(takesLoading(source,ex)&&!(loading=swapLoading(row,ex,week.phase,blockWeeks)))reason='LOADING_CHANGE_UNAVAILABLE';
         // A lift's practical reps are a range, not a wall: two reps either side
         // of the prescription still fits (a seated calf raise for 10-15).
         else if(!adapt&&(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]+REP_SLACK||
@@ -118,7 +152,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
                 next.rir!==original.rir||
                 !int(row.activeSeconds,1,600)||!int(row.setupSeconds,0,7200))reason='REVIEWED_PRESCRIPTION_UNAVAILABLE';
             else{
-                const prescription={...structuredClone(original),reps:next.reps,repSource:next.repSource,restSeconds:next.restSeconds};
+                const prescription=withLoading({...structuredClone(original),reps:next.reps,repSource:next.repSource,restSeconds:next.restSeconds},loading);
                 delete prescription.restAdjustment;if(next.restAdjustment)prescription.restAdjustment=next.restAdjustment;
                 delete prescription.repFlex;if(next.repFlex)prescription.repFlex=next.repFlex;
                 // Keep the existing time allowance; reserve at least a
@@ -139,7 +173,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         if(reason){rejected.push({exerciseId:ex.id,reason});continue;}
         candidates.push({exerciseId:ex.id,catalogScore:score(ex),closeness:closeness(source,ex),preservedWorkingSets:row.sets,
             dose:dose.predecessor.ledger,history:{status:'no_exact_equipment_evidence',exposures:0},
-            loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true,...(adaptation?{adaptation}: {})});
+            loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true,...(adaptation?{adaptation}: {}),...(loading?{loading}:{})});
     }
     // Only replay relevant, recent exact-equipment history; do not use
     // another machine's numbers or a catalog score as training evidence.

@@ -13,6 +13,7 @@
 // plan.weekSwaps: [{weekId,dayId,slotId,exerciseId}], one per day (a workout
 // takes one substitution).
 import {catalogLedgerContribution} from './catalog-contract.mjs';
+import {takesLoading,swapLoading,withLoading} from './exercise-alternatives.mjs';
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
 // Not a training limit: every list the engine saves has a bound.
 export const WEEK_SWAP_LIMIT=32;
@@ -26,35 +27,71 @@ const entryOf=(plan,weekId,dayId)=>plan?.calendar?.entries?.find(e=>e.weekId===w
 // A day that a week swap can still change: its week is under way and the day
 // hasn't been started, done or skipped.
 export const weekSwapDayOpen=(plan,week,dayId)=>week?.status==='issued'&&entryOf(plan,week.id,dayId)?.status==='planned';
-export const weekSwapFor=(plan,weekId,dayId)=>(plan?.weekSwaps??[]).find(q=>q.weekId===weekId&&q.dayId===dayId)??null;
+// A swap made in the editor before Dec 29 (build 1176) reached the weeks after
+// the one under way only. For such a program, an open day of the week under
+// way takes the swap the next week of its block holds for that lift: the
+// first one, as a workout takes one.
+function derivedWeekSwap(plan,weekId,dayId){
+    const week=plan?.weeks?.find(w=>w.id===weekId),day=week?.sessions.find(s=>s.dayId===dayId);
+    if(!day||!weekSwapDayOpen(plan,week,dayId))return null;
+    const next=plan.weeks.find(w=>w.blockId===week.blockId&&w.absoluteWeek===week.absoluteWeek+1&&w.status==='planned');
+    const there=next?.sessions.find(s=>s.dayId===dayId);
+    for(const e of day.exercises){
+        const t=there?.exercises.find(x=>x.slotId===e.slotId);
+        if(t&&t.exerciseId!==e.exerciseId&&next.exerciseSwapSelections?.some(x=>x.slotId===e.slotId&&x.exerciseId===t.exerciseId))
+            return {weekId,dayId,slotId:e.slotId,exerciseId:t.exerciseId};
+    }
+    return null;
+}
+export const weekSwapFor=(plan,weekId,dayId)=>(plan?.weekSwaps??[]).find(q=>q.weekId===weekId&&q.dayId===dayId)??derivedWeekSwap(plan,weekId,dayId);
 // The swaps that still apply: their day is still open and its lift is still the one swapped.
 export function liveWeekSwaps(plan){
-    return (plan?.weekSwaps??[]).filter(q=>{const w=plan.weeks.find(x=>x.id===q.weekId);
+    const derived=(plan?.weeks??[]).filter(w=>w.status==='issued').flatMap(w=>w.sessions.map(d=>
+        (plan.weekSwaps??[]).some(q=>q.weekId===w.id&&q.dayId===d.dayId)?null:derivedWeekSwap(plan,w.id,d.dayId)).filter(Boolean));
+    return [...(plan?.weekSwaps??[]),...derived].filter(q=>{const w=plan.weeks.find(x=>x.id===q.weekId);
         return weekSwapDayOpen(plan,w,q.dayId)&&w.sessions.find(s=>s.dayId===q.dayId)?.exercises.some(e=>e.slotId===q.slotId);});
 }
 const oneSided=(catalog,id)=>catalog.find(e=>e.id===id)?.flags?.unilateral===true;
 // The row as the day's workout will do it, as reviewSessionOnlySubstitution
 // builds its replacement: the same sets, reps, effort and rest; a one-arm lift
 // takes each set twice, so its working time doubles.
-export function weekSwapRow(row,exerciseId,catalog){
+// A loaded lift for a bodyweight one progresses by load (swapLoading).
+export function weekSwapRow(row,exerciseId,catalog,week,plan){
     const out={...structuredClone(row),exerciseId};
+    const from=catalog.find(e=>e.id===row.exerciseId),to=catalog.find(e=>e.id===exerciseId);
+    if(week&&takesLoading(from,to))out.prescription=withLoading(row.prescription,
+        swapLoading(row,to,week.phase,plan?.weeks?.filter(w=>w.blockId===week.blockId).length));
     if(oneSided(catalog,exerciseId)&&!oneSided(catalog,row.exerciseId))out.activeSeconds=Math.min(600,row.activeSeconds*2);
     return out;
 }
 // A day of an issued week as it will be done, for the views (Today, Plan).
 export function sessionWithWeekSwap(plan,week,session,catalog){
+    session=sessionWithWeekEdits(plan,week,session);
     const q=weekSwapFor(plan,week?.id,session?.dayId);
     if(!q||!weekSwapDayOpen(plan,week,session.dayId))return session;
-    return {...session,exercises:session.exercises.map(e=>e.slotId===q.slotId?weekSwapRow(e,q.exerciseId,catalog):e)};
+    return {...session,exercises:session.exercises.map(e=>e.slotId===q.slotId?weekSwapRow(e,q.exerciseId,catalog,week,plan):e)};
 }
 // A week's ledgers with its saved swaps made: each swapped lift's sets
 // counted for the lift that will be done, not the one planned.
 export function weekLedgersWithWeekSwaps(plan,week,ledgers,catalog){
     const swaps=liveWeekSwaps(plan).filter(q=>q.weekId===week?.id);
-    if(!swaps.length||!catalog)return ledgers;
+    const edits=(plan?.weekEdits??[]).filter(q=>q.slotId&&q.weekId===week?.id&&weekSwapDayOpen(plan,week,q.dayId));
+    if(!swaps.length&&!edits.length||!catalog)return ledgers;
     const out=new Map(ledgers.map(l=>[l.id,{...l}]));
+    // A lift's new sets count for it (the lift planned there; a swap below
+    // moves them with the rest of its sets).
+    for(const q of edits){
+        const row=week.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId&&e.exerciseId===q.exerciseId);
+        const ex=catalog.find(e=>e.id===row?.exerciseId);
+        if(!row||!ex||q.sets===row.sets)continue;
+        for(const id of new Set([...Object.keys(ex.muscles??{}).flatMap(m=>['direct.'+m,'fractional.'+m]),'direct.lats','direct.upper_back','region.lats','region.upper_back'])){
+            const d=catalogLedgerContribution(ex,id)*(q.sets-row.sets);
+            if(!d)continue;
+            const t=out.get(id)??{id,actual:0,min:0};t.actual=Math.max(0,t.actual+d);out.set(id,t);
+        }
+    }
     for(const q of swaps){
-        const row=week.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+        const day=week.sessions.find(s=>s.dayId===q.dayId),row=sessionWithWeekEdits(plan,week,day)?.exercises.find(e=>e.slotId===q.slotId);
         const from=catalog.find(e=>e.id===row?.exerciseId),to=catalog.find(e=>e.id===q.exerciseId);
         if(!row||!from||!to)continue;
         const ids=new Set([...[from,to].flatMap(ex=>Object.keys(ex.muscles??{}).flatMap(m=>['direct.'+m,'fractional.'+m])),'direct.lats','direct.upper_back','region.lats','region.upper_back']);
@@ -65,4 +102,66 @@ export function weekLedgersWithWeekSwaps(plan,week,ledgers,catalog){
         }
     }
     return [...out.values()];
+}
+
+// ---- Edits for the days still to come in a week under way ----
+// Haiden, Dec 29: "The edited program still doesn't match". A swap reached
+// this week's open days (above), but new sets, reps, effort or rest, and a
+// lift moved within its day, started with next week: Today, Plan and the
+// workout kept the old ones while the editor showed the new. They are kept
+// beside the week the same way (plan.weekEdits), and each open day is done
+// with them: the views show them and the day's workout is issued with them.
+//
+// plan.weekEdits:
+//   {weekId,dayId,slotId,exerciseId,sets,prescription}  a lift's targets, as
+//       the engine reviewed them (plan-operations.mjs reviewWeekSwapsOperation);
+//       exerciseId is the lift planned there, so a later swap leaves it be
+//   {weekId,dayId,order}  the day's lifts in this order (slot ids)
+export const WEEK_EDIT_LIMIT=64;
+const TARGET_KEYS='dayId,exerciseId,prescription,sets,slotId,weekId',ORDER_KEYS='dayId,order,weekId';
+export function validWeekEdits(list){
+    return Array.isArray(list)&&list.length>=1&&list.length<=WEEK_EDIT_LIMIT&&list.every(q=>{
+        const keys=q&&typeof q==='object'?Object.keys(q).sort().join(','):'';
+        if(!key(q?.weekId)||!key(q?.dayId))return false;
+        if(keys===TARGET_KEYS)return key(q.slotId)&&key(q.exerciseId)&&Number.isSafeInteger(q.sets)&&q.sets>=1&&q.sets<=20&&
+            !!q.prescription&&typeof q.prescription==='object'&&Array.isArray(q.prescription.reps);
+        if(keys===ORDER_KEYS)return Array.isArray(q.order)&&q.order.length>=2&&q.order.length<=40&&q.order.every(key)&&new Set(q.order).size===q.order.length;
+        return false;
+    })&&new Set(list.map(q=>JSON.stringify([q.weekId,q.dayId,q.slotId??null]))).size===list.length;
+}
+// The next week of the same block, as planned (where a lifter's earlier
+// edits are; programs edited before Dec 29 have only those).
+const nextInBlock=(plan,week)=>plan?.weeks?.find(w=>w.blockId===week?.blockId&&w.absoluteWeek===week.absoluteWeek+1&&w.status==='planned')??null;
+// The order a day is done in: one saved for it, or for a program reordered
+// before Dec 29, the order the next week of its block has for that day.
+function dayOrder(plan,week,session){
+    const saved=(plan?.weekEdits??[]).find(q=>q.order&&q.weekId===week.id&&q.dayId===session.dayId)?.order;
+    const ids=session.exercises.map(e=>e.slotId);
+    const same=o=>Array.isArray(o)&&o.length===ids.length&&o.every(id=>ids.includes(id));
+    if(same(saved))return saved;
+    const next=nextInBlock(plan,week);
+    if(saved===undefined&&next?.reviewedExerciseOrder?.includes(session.dayId)){
+        const o=next.sessions.find(s=>s.dayId===session.dayId)?.exercises.map(e=>e.slotId);
+        if(same(o)&&!session.executionGroups?.length)return o;
+    }
+    return null;
+}
+// A day of a week under way with its saved edits made, while it is still to
+// come. Other days and weeks are returned as they are.
+// activeDayId: the day of the workout under way, done with its edits too.
+export function sessionWithWeekEdits(plan,week,session,activeDayId=null){
+    if(!session||week?.status!=='issued'||session.dayId!==activeDayId&&!weekSwapDayOpen(plan,week,session.dayId))return session;
+    const edits=(plan.weekEdits??[]).filter(q=>q.slotId&&q.weekId===week.id&&q.dayId===session.dayId);
+    const order=dayOrder(plan,week,session);
+    if(!edits.length&&!order)return session;
+    let exercises=session.exercises.map(e=>{const q=edits.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId);
+        return q?{...structuredClone(e),sets:q.sets,prescription:structuredClone(q.prescription),userOwned:true,
+            reviewedPrescription:{policyVersion:'reviewed-program-prescription-v1',progression:'engine'}}:e;});
+    if(order)exercises=order.map(id=>exercises.find(e=>e.slotId===id));
+    return {...session,exercises};
+}
+// A week's sessions with its open days' edits made (the week itself, its
+// audit and every finished day stay as they are).
+export function weekSessionsWithEdits(plan,week,activeDayId=null){
+    return week.sessions.map(s=>sessionWithWeekEdits(plan,week,s,activeDayId));
 }

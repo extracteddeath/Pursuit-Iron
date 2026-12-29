@@ -5,8 +5,8 @@ const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript
 const server=createServer(async(req,res)=>{try{const p=join(root,decodeURIComponent(new URL(req.url,'http://x').pathname)),b=await readFile(p);res.writeHead(200,{'Content-Type':types[extname(p)]??'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(8785,'127.0.0.1',r));const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,protocolTimeout:0,args:['--no-sandbox','--disable-dev-shm-usage']});
-const run=async(name,rate,prepare,idle=15000)=>{const p=await b.newPage();try{await p.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
-    await p.goto('http://127.0.0.1:8785/ui-next/dev.html?today=2026-12-14&theme=ember&mode=dark');
+const run=async(name,rate,prepare,idle=15000,query='today=2026-12-14')=>{const cx=await b.createBrowserContext(),p=await cx.newPage();try{await p.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+    await p.goto('http://127.0.0.1:8785/ui-next/dev.html?'+query+'&theme=ember&mode=dark');
     await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1',{timeout:240000,polling:500});
     await p.evaluate(()=>globalThis.__nx.go('Main'));await wait(3000);
     if(prepare)console.log('  prepared',name,JSON.stringify(await prepare(p)));
@@ -18,12 +18,11 @@ const run=async(name,rate,prepare,idle=15000)=>{const p=await b.newPage();try{aw
             const live=document.querySelector('[data-workout],[data-live],.nx-live')||/Finish/.test(document.body.innerText)&&/Set 1|SET/.test(document.body.innerText),prep=document.querySelector('[data-prep-start]')||/Preparing today|working sets/i.test(document.body.innerText)&&!/Session outline/.test(document.body.innerText);
             if(prep&&!first)first='prep '+Math.round(performance.now()-t0);
             const w=(nx().screen?.freestyleView??nx().screen?.view)?.activeWorkout;
-            if(w&&!/Session outline/.test(document.body.innerText)&&!prep)return {ms:Math.round(performance.now()-t0),first,text:document.body.innerText.replace(/\s+/g,' ').slice(0,160)};
+            if(w&&!/Session outline/.test(document.body.innerText)&&!prep&&document.body.innerText.trim().length>80)return {ms:Math.round(performance.now()-t0),first,text:document.body.innerText.replace(/\s+/g,' ').slice(0,160)};
             const pb=document.querySelector('[data-prep-start]');if(pb&&!pb.disabled)return {prepReady:Math.round(performance.now()-t0),first,text:document.body.innerText.replace(/\s+/g,' ').slice(0,260)};}
         return {timeout:true,first,text:document.body.innerText.replace(/\s+/g,' ').slice(0,300)};});
-    console.log('START',name,'x'+rate,JSON.stringify(r));}catch(e){console.log('START',name,'ERR',e.message);}await p.close();};
+    console.log('START',name,'x'+rate,JSON.stringify(r));}catch(e){console.log('START',name,'ERR',e.message);}await cx.close();};
 const editSwap=async p=>p.evaluate(async()=>{const {programEditorOf:programEditor,swapProgramLift,programSwapOptions}=await import('/rewrite-engine/program-editor-host.mjs');const s=globalThis.__nx.session,v=await programEditor(s);
     for(const r of v.days[0].rows.filter(r=>r.can.swap)){const o=await programSwapOptions(s,{weekId:v.weekId,dayId:v.days[0].dayId,slotId:r.slotId});if(!o.options.length)continue;const x=await swapProgramLift(s,{weekId:v.weekId,dayId:v.days[0].dayId,slotId:r.slotId,exerciseId:o.options[0].exerciseId});await globalThis.__nx.refresh();return [r.name,x.status,x.why];}return 'none';});
 const oneWorkout=async p=>p.evaluate(async()=>{const s=globalThis.__nx.session;const q=await s.read();const r=await s.reviewStart({workspaceRevision:q.workspaceRevision,calibrations:[],maximumMinutes:null});return [r.status,r.reason,r.detail?.reviewed?.reason,r.detail?.slotId,!!r.request?.peakEvent,!!r.request?.sessionSubstitution];});
-await run('plain, no idle',4,null,0);await run('plain',1);await run('plain',4,oneWorkout);await run('program swap',4,editSwap);
-await b.close();server.close();
+for(const f of ['day2','day2swap'])for(const rate of [1,4])await run(f,rate,null,15000,'fixture='+f);await run('first workout',4,null);await b.close();server.close();

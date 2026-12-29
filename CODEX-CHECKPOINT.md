@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Three-day regional balance
+
+[Repeated rows](docs/PRIORITY-VOLUME-PLAN.md#repeated-rows-and-upper-back-excess) improved the 85-minute Full Body draft. Local results against 4ca77b52 were 67 of 72 strict passes, with unchanged gaps and rounded minutes for all 66 previous passes. Ten focused tests passed. Shared host entry replayed under Node. Android and remote CI remain unverified. The 65-minute Upper/Lower draft is the last push/pull failure. Four other profiles still fail volume or frequency checks.
+
 ## Three-day exchanges
 
 [Exercise exchanges](docs/PRIORITY-VOLUME-PLAN.md#tight-three-day-exchanges) brought the local sweep to 66 of 72 strict passes. The 64 previous passes retained their reported gaps and rounded minutes. The shared host entry under Node matched both repaired plans after reopening. Android build and device acceptance are still open. Two push/pull cases remain, plus four separate volume or frequency failures.

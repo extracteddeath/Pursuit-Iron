@@ -2886,17 +2886,25 @@ function repairBalance(input,base,options,defs){
     const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
     const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
     const review=audit(base.proposal),issues=review.violations;
-    if(!issues.length||issues.some(v=>v.rule!=='WEEK_PUSH_PULL_BALANCE'||
-        (v.push<v.pull)!==(issues[0].push<issues[0].pull)))return base;
-    const muscle=issues[0].push<issues[0].pull?'chest':'back';
+    const balance=issues.find(v=>v.rule==='WEEK_PUSH_PULL_BALANCE');
+    if(!balance)return base;
+    const muscle=balance.push<balance.pull?'chest':'back';
+    const excess=v=>v.rule==='WEEK_MUSCLE_HIGH'&&v.muscle==='upper_back';
+    const regional=issues.some(excess);
+    if(regional&&(input.split!=='full_body'||input.days.length!==3||muscle!=='chest'||
+        preferences.musclePriorities?.upper_back||preferences.musclePriorities?.lats||
+        !weeks.every((_,i)=>issues.some(v=>excess(v)&&v.week===i+1))))return base;
+    if(issues.some(v=>!excess(v)&&(v.rule!=='WEEK_PUSH_PULL_BALANCE'||
+        (v.push<v.pull)!==(muscle==='chest'))))return base;
     const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
     if(compiled.status!=='automatic_intent_compiled')return base;
     const policy=compileCyclePolicy(compiled.contract);
     if(policy.status!=='policy_compiled')return base;
     const visits=policy.contract.blocks[0].weeks.map(w=>new Map(w.visits.map(v=>[v.id,v])));
     const counts=weeks.map(w=>new Map(w.rows.map(r=>[r.optionId,r.sets])));
-    const mutable=v=>v&&!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&!v.amplifier&&
-        !v.exposure&&!v.percentage&&!v.pairedGroup&&v.progressionSelection?.source==='auto';
+    const mutable=(v,allowRow=false)=>v&&!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&!v.amplifier&&
+        !v.exposure&&!v.percentage&&(!v.pairedGroup||(allowRow&&v.pairedGroup==='upper_back_row'))&&
+        v.progressionSelection?.source==='auto';
     const existing=[],extra=[];
     for(const v of visits[0].values()){
         const ex=defs.get(v.exerciseId),used=counts[0].has(v.id);
@@ -2912,7 +2920,7 @@ function repairBalance(input,base,options,defs){
     // isolation must fit its minimum visit in every week of the block.
     const orders=existing.map(v=>[v,...existing.filter(x=>x!==v)]);
     for(const v of extra.sort(rank).slice(0,6))orders.push([v]);
-    for(const slots of orders.slice(0,12)){
+    if(!regional)for(const slots of orders.slice(0,12)){
         const floor=new Map(),rows=[],changes=[];
         for(const [i,w] of weeks.entries()){
             const dose=review.weeks[i].muscles,delta=new Map(),seconds=new Map();
@@ -2965,19 +2973,22 @@ function repairBalance(input,base,options,defs){
         return {...base,proposal:built.proposal};
     }
     if(input.days.length===3&&muscle==='chest')
-        return exchangeBalanceWork({base,policy:policy.contract,visits,counts,defs,mutable,extra,audit,review,limits});
+        return exchangeBalanceWork({base,policy:policy.contract,visits,counts,defs,mutable,extra,audit,review,limits,regional});
     return base;
 }
 
 // Tight weeks: use a faster variant to make room locally, or move isolation
 // work to that day from another existing exposure. Never invent rest savings.
-function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit,review,limits}){
+function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit,review,limits,regional}){
     const weeks=base.proposal.weeks,first=visits[0],ids=[...counts[0].keys()];
     if(!counts.every(c=>c.size===ids.length&&ids.every(id=>c.has(id)&&first.has(id))))return base;
     const ex=v=>defs.get(v.exerciseId);
     const axes=['systemic','axial','lowerBack','grip','shoulder','elbow','knee'];
-    const eligible=v=>!ex(v).custom&&visits.every(m=>mutable(m.get(v.id))&&m.get(v.id).exerciseId===v.exerciseId);
-    const old=ids.map(id=>first.get(id)).filter(eligible);
+    const eligible=(v,row=false)=>!ex(v).custom&&visits.every(m=>{
+        const a=m.get(v.id);
+        return a&&a.exerciseId===v.exerciseId&&mutable(a,row===true);
+    });
+    const old=ids.map(id=>first.get(id)).filter(v=>eligible(v));
     const variants=[...first.values()].filter(v=>!counts[0].has(v.id)&&!ex(v).flags.barbell&&eligible(v));
     const compatible=(v,a)=>a.exclusiveGroup===v.exclusiveGroup&&ex(a).movementFamily===ex(v).movementFamily&&
         Object.entries(ex(v).muscles).every(([m,c])=>ex(a).muscles[m]?.credit>=c.credit&&
@@ -2994,7 +3005,71 @@ function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit
     relief.sort(([a,b],[c,d])=>(b.activeSeconds-a.activeSeconds)-(d.activeSeconds-c.activeSeconds));
     const load=(rows,m,k)=>rows.reduce((sum,r)=>sum+r.sets*ex(m.get(r.optionId)).fatigue[k],0);
     let attempts=0;
-    for(const [from,to] of fast.slice(0,4))for(const add of extra.filter(eligible).slice(0,6)){
+    if(regional){
+        // Only redistribute an audited excess. A second row line is an
+        // automatic catalog grouping, never permission to edit a manual pair.
+        const rows=ids.map(id=>first.get(id)).filter(v=>ex(v).movementFamily==='horizontal_pull'&&
+            v.pairedGroup==='upper_back_row'&&eligible(v,true));
+        if(new Set(rows.map(v=>v.dayId)).size<3)return base;
+        const pulls=variants.filter(a=>ex(a).movementFamily==='vertical_pull'&&ex(a).flags.compound&&
+            ex(a).muscles.back?.credit===1&&ex(a).legacyPart!=='upper_back');
+        const rear=variants.filter(a=>ex(a).movementFamily==='rear_delt'&&ex(a).muscles.rear_delts?.credit===1)
+            .sort((a,b)=>ex(a).fatigue.shoulder-ex(b).fatigue.shoulder);
+        const flies=extra.filter(v=>eligible(v));
+        const lighterRear=relief.filter(([v])=>ex(v).movementFamily==='rear_delt');
+        // The replacement pulldown must keep the existing rear-delt day.
+        // Put the extra chest work on another session with time to spare.
+        function* candidates(){
+            for(const row of rows){
+                const same=v=>v.dayId===row.dayId;
+                if(ids.some(id=>same(first.get(id))&&ex(first.get(id)).movementFamily==='vertical_pull'))continue;
+                for(const pull of pulls.filter(same))
+                for(const [hip,quick] of fast.filter(([v])=>same(v)))
+                for(const [source,light] of lighterRear.filter(([v])=>!same(v)))
+                for(const restore of rear.filter(same))
+                for(const fly of flies.filter(v=>!same(v)))
+                    yield {row,pull,hip,quick,source,light,restore,fly};
+            }
+        }
+        let screened=0;
+        for(const {row,pull,hip,quick,source,light,restore,fly} of candidates()){
+            if(++screened>96)return base;
+            const swaps=new Map([[row.id,pull.id],[hip.id,quick.id],[source.id,light.id]]);
+            const trial=weeks.map((w,i)=>[
+                ...w.rows.map(r=>({optionId:swaps.get(r.optionId)??r.optionId,sets:r.sets})),
+                ...[fly,restore].map(v=>({optionId:v.id,sets:visits[i].get(v.id).minimumVisitSets}))]);
+            if(!trial.every((rs,i)=>axes.every(k=>load(rs,visits[i],k)<=load(weeks[i].rows,visits[i],k))))continue;
+            if(++attempts>12)return base;
+            const built=reconstructPriorityCycle(policy,trial);
+            if(built.status!=='cycle_constructed_for_review')continue;
+            const next=audit(built.proposal);
+            if(next.violations.length||!built.proposal.weeks.every((w,i)=>{
+                const before=review.weeks[i].muscles,after=next.weeks[i].muscles;
+                const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+                return after.upper_back.direct>=before.upper_back.range.target&&
+                    after.upper_back.sets<before.upper_back.sets&&
+                    after.upper_back.directDays>=2&&after.lats.direct>before.lats.direct&&
+                    after.upper_back.direct+after.lats.direct>=before.upper_back.direct+before.lats.direct&&
+                    Object.entries(before).every(([m,t])=>m==='upper_back'||(after[m]&&
+                        ['sets','direct','days','directDays'].every(k=>after[m][k]>=t[k])))&&
+                    weeks[i].audit.ledgers.every(t=>{
+                        const n=ledger.get(t.id);
+                        if(!n||n.max!==t.max)return false;
+                        // Direct regional floors follow the previous reconstructed
+                        // week, which no longer contains the overloaded row dose.
+                        if(t.id==='direct.upper_back'||t.id==='direct.lats')return n.actual>=n.preferred;
+                        return n.min>=t.min&&n.preferred===t.preferred&&
+                            (!/^(direct|fractional|region)\./.test(t.id)||t.id==='region.upper_back'||n.actual>=t.actual)&&
+                            (!t.id.startsWith('fatigue.')||n.actual<=t.actual);
+                    });
+            }))continue;
+            built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,
+                regionalBalance:{swaps:Object.fromEntries(swaps),added:[fly.id,restore.id]}};});
+            return {...base,proposal:built.proposal};
+        }
+        return base;
+    }
+    for(const [from,to] of fast.slice(0,4))for(const add of extra.filter(v=>eligible(v)).slice(0,6)){
         const moves=[];
         if(from.dayId===add.dayId)moves.push(null);
         else for(const src of old)if(src.dayId===add.dayId&&src.role==='hypertrophy_isolation')

@@ -1775,9 +1775,23 @@ test('tight three-day balance exchanges preserve weekly work, equipment and time
             adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
         const a=(await call('auditPlanFromDraft',draft)).result;
         if(len===85){
-            assert.ok(a.quality.rules.includes('WEEK_MUSCLE_HIGH'));
-            assert.ok(a.quality.rules.includes('WEEK_PUSH_PULL_BALANCE'));
-            continue;
+            for(const w of a.weeks){
+                const {upper_back:upper,lats,back,rear_delts:rear}=w.muscles;
+                assert.equal(upper.sets,11.2);
+                assert.ok(upper.sets<=upper.range.max&&upper.direct>=upper.range.target);
+                assert.equal(upper.directDays,2);
+                assert.equal(lats.sets,11.2);
+                assert.equal(upper.direct,8);
+                assert.equal(lats.direct,8);
+                assert.equal(back.direct,16);
+                assert.ok(back.sets>=18&&rear.sets>=10&&rear.days===3);
+            }
+            // With the faster movement excluded the overload remains visible.
+            const banned={...draft,adv:{...draft.adv,excludedExerciseIds:['reverse-hyper']}};
+            const limited=(await call('auditPlanFromDraft',banned)).result;
+            assert.ok(limited.quality.rules.includes('WEEK_MUSCLE_HIGH'));
+            assert.ok(limited.quality.rules.includes('WEEK_PUSH_PULL_BALANCE'));
+            assert.ok(limited.weeks.every(w=>w.days.every(d=>d.lifts.every(l=>l.exerciseId!=='reverse-hyper'))));
         }
         assert.deepEqual(a.violations,[]);
         if(len===70){
@@ -1799,6 +1813,13 @@ test('tight three-day balance exchanges preserve weekly work, equipment and time
             assert.equal(w.lifts.find(e=>e.exerciseId==='cable_fly').sets,2);
             assert.ok(w.lifts.every(e=>!EXERCISE_MAP.get(e.exerciseId).flags.bodyweight));
             assert.equal(w.muscles.back.direct,len===70?15:16);
+            if(len===85){
+                assert.equal(w.muscles.biceps.direct,10);
+                assert.equal(w.muscles.triceps.direct,10);
+                assert.equal(w.muscles.chest.direct,[11,11,12,13][i]);
+                assert.equal(w.lifts.filter(e=>e.exerciseId==='chest_supported_row').length,2);
+                continue;
+            }
             assert.equal(w.muscles.biceps.direct,len===70?6:i?8:7);
             assert.equal(w.muscles.triceps.direct,(len===70?4:9)+Number(i>0));
             if(len===80){

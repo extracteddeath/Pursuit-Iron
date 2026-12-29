@@ -4,6 +4,14 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Repeated rows and upper-back excess
+
+Only consider this exchange on automatic three-day Full Body accumulation when upper-back credit exceeds the ceiling every week, pushes lag pulls, and the strict audit has no other issues. Leave explicit regional priorities alone. Require three row days before replacing one repeated row with a lat-focused vertical pull on a day without one. Restore rear-delt work on that day, free time with a lower-setup variant and put additional chest work on another existing chest day. Screen at most 96 combinations and rebuild at most 12 cycles.
+
+Count the regional shift explicitly. Total back work, combined regional direct sets and all other muscle volumes and frequencies must hold or increase. Keep two direct upper-back days and meet the original audit target. The direct regional floors follow the new prior week's distribution. Do not carry the excessive prior row dose forward as a required minimum. Reject higher weekly fatigue on any tracked axis, violated limits or any remaining strict failure.
+
+Compared with 4ca77b52, the intermediate 85-minute Full Body case with biceps, back and triceps priorities, balanced volume, full equipment, no bodyweight and no supersets moves from 12 upper-back and 4 lat direct sets to 8 and 8. Weighted regional sets change from 13.6 and 8.8 to 11.2 each. The upper-back ceiling stays at 13.4. Back stays at 16 direct sets. Direct chest goes from 9/9/10/11 to 11/11/12/13. The longest session is 5060 seconds. Excluding the reverse hyper retains the strict failures.
+
 ## Tight three-day exchanges
 
 After the ordinary push/pull correction fails, a three-day chest deficit can trigger up to twelve reconstruction attempts. Look for a faster variant of the same movement, a lower shoulder load alternative and, where needed, up to two isolation sets transferred between existing exposures. Keep every original muscle's direct and weighted volume and frequency. Require no increase in any weekly fatigue axis and recheck the cycle, session limits and strict audit. Use the existing equipment catalog and exclusions. These are modeled constraints. No individual recovery observations are inferred.

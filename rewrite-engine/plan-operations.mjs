@@ -29,6 +29,7 @@ import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
 import {validWeekSwaps,weekSwapDayOpen,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {isSharedEntry,canonicalEntry,sharedFingerprint} from './history-sharing.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -40,9 +41,13 @@ const order=(a,b)=>a<b?-1:a>b?1:0;
 // Most keys and identifiers need no JSON escapes. Delegate control characters,
 // quotes, backslashes and UTF-16 surrogate handling to the native encoder.
 const quote=s=>/["\\\u0000-\u001f\ud800-\udfff]/.test(s)?JSON.stringify(s):'"'+s+'"';
-function canonical(v){
+export function canonical(v){
     if(typeof v==='string')return quote(v);
     if(v===null||typeof v==='boolean'||Number.isFinite(v))return String(v);
+    // A saved piece never changes: its text is worked out once.
+    return isSharedEntry(v)?canonicalEntry(v,canonicalObject):canonicalObject(v);
+}
+function canonicalObject(v){
     if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
     if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){
         // Object.keys always returns strings. The default sort uses the same
@@ -60,6 +65,8 @@ function canonical(v){
 }
 const same=(a,b)=>canonical(a)===canonical(b);
 export async function fingerprint(v){
+    const known=sharedFingerprint(v);
+    if(known!==undefined)return known;
     const bytes=new TextEncoder().encode(canonical(v));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');

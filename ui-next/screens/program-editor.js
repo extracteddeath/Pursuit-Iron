@@ -4,6 +4,7 @@
 // the same calls Android makes. A change saves right away with Undo, for the
 // rest of the block unless "this week only" is picked; weeks the engine keeps
 // as planned are named. There is no typing: every value is a bounded stepper.
+import {TermChips} from './terms.js';
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Snackbar,Icon} from '../kit.js';
 import {programEditorOf,programSwapOptions} from '../../rewrite-engine/program-editor-host.mjs';
@@ -113,6 +114,7 @@ function TargetsSheet({r,v,busy,onSave,onSwap,onProgression,onReset,onClose}){
             h(Stepper,{name:'rest',label:'Rest',value:to.rest,was:r.restSeconds,show:fmt,lock:!r.can.rest,...step('rest',15,r.can.rest??[to.rest,to.rest])}),
             v.week<b.to&&h(Chips,{label:'Applies to',value:scope,onChange:setScope,options:[{value:'block',label:'Weeks '+v.week+'–'+b.to},{value:'week',label:'Week '+v.week+' only'}]}),
             v.week<b.to&&scope==='block'&&(to.sets!==r.sets||to.rir!==r.rir)&&h('p',{className:'nx-ed-small'},'Sets and RIR move by the same amount in each week, so the program still builds up.')),
+        (t||r.can.rest)&&h(TermChips,{ids:['rir','rest','working_set']}),
         h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},r.can.swap&&h(OutlineButton,{onClick:onSwap},'Swap'),r.can.progression&&h(OutlineButton,{onClick:onProgression},'Progression'),
             r.can.reset&&h(OutlineButton,{disabled:busy,onClick:onReset,'data-auto':''},'Back to automatic')),
         (t||r.can.rest)&&h(Button,{kind:'filled',full:true,disabled:!changed||busy,'data-save':'',style:{flex:'none',minHeight:52},

@@ -27,12 +27,13 @@ import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
 import {ThemesScreen} from './screens/themes.js';
+import {TermHost,TermsScreen} from './screens/terms.js';
 import {autoBackups} from './models/auto-backups.mjs';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
 // Which routes ui-next owns. Everything else falls back to classic.
-export const PORTED=new Set(['Main','WorkoutPrep','Themes',...Object.keys(ADAPTERS)]);
+export const PORTED=new Set(['Main','WorkoutPrep','Themes','TrainingTerms',...Object.keys(ADAPTERS)]);
 
 // Palette and light/dark come from one model (theme.js), chosen only on the
 // Theme screen. Kept for callers: readMode() → the resolved mode.
@@ -175,6 +176,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack,
         notice:h(GymFitNotice,{session,screen,go})});}
     else if(route==='GymFit')body=h(GymFitScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh,toast:setSnack});
+    else if(route==='TrainingTerms')body=h(TermsScreen,{onBack:()=>go('back')});
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
@@ -205,6 +207,7 @@ export function NextApp({session:engine,initial,initialRoute}){
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
+        h(TermHost,{onAll:route==='TrainingTerms'?null:()=>go('TrainingTerms')}),
         snack&&h(Snackbar,{key:snack.text??snack,...(snack.text?snack:{text:snack}),onClose:()=>setSnack(null)}),
         !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},
             h(Snackbar,active?{stay:true,onClose:update.hide,text:'App update ready. Finish your workout to restart.'}:

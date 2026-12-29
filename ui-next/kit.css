@@ -764,3 +764,11 @@
 .nx-dtest{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 14px;font-size:13px}
 .nx-dtest i{width:10px;height:10px;border-radius:5px;flex:none}
 .nx-dmsg{position:absolute;left:16px;right:16px;bottom:24px;z-index:30;min-height:48px;border-radius:12px;background:var(--os);color:var(--s);padding:12px 16px;font-size:14px;line-height:19px;text-align:left}
+
+/* Training terms (screens/terms.js) */
+.nx-terms{display:flex;flex-wrap:wrap;gap:8px}
+.nx-term{min-height:32px;padding:0 12px;border-radius:999px;background:var(--sch);color:var(--p);font-size:12px;font-weight:700;position:relative;flex:none}
+.nx-term::after{content:'';position:absolute;inset:-8px -2px}
+.nx-term-what{margin:0;font-size:16px;line-height:23px}
+.nx-term-ex{border-radius:20px;background:var(--pc);color:var(--opc);padding:14px 16px;line-height:21px}
+.nx-term-ex .ov{color:var(--opc);margin-bottom:4px}

@@ -1,5 +1,6 @@
 // The program editor's less used sheets: pair two lifts, add, move or remove a
 // program lift, add your own lift, and compare your saved gyms for a day.
+import {TermChips} from './terms.js';
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Overline,Grp,Li,Note,Chips,Button,OutlineButton,Sheet} from '../kit.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
@@ -149,7 +150,7 @@ export function MuscleSheet({act,v,muscle,busy,onRun,onAdd,onPick,onClose}){
             onClick:()=>{setNo({});setAdding(false);onPick(x.key);}},h('span',null,x.label)))),
         h('div',{className:'nx-ed-mtotal','data-level':m.level,'data-muscle-total':''},h('b',{className:'num'},m.text),h('span',null,' sets in week '+v.week),
             h('span',{className:'lv'},m.range?m.levelText+' · '+m.range.min+'–'+m.range.max:m.levelText)),
-        m.credited>=.5&&h('p',{className:'nx-ed-small'},'+n is what lifts for other muscles add.'),
+        h(TermChips,{ids:[['weekly_range','Weekly range'],...(m.credited>=.5?[['direct_sets','+'+Math.round(m.credited)+' credited']]:[])]}),
         v.locked&&h(Note,null,v.locked),
         group('Trains it directly',m.lifts.filter(l=>l.direct)),group('Helps',m.lifts.filter(l=>!l.direct)),
         !m.lifts.length&&h('p',{className:'nx-ed-small'},'No lift trains it this week.'),

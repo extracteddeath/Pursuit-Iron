@@ -1,6 +1,7 @@
 // The workout before it starts, or as far as it has got: its time, each lift's
 // time and rest, and a shorter version for less time. Every number is the
 // engine's (rewrite-engine/session-preview.mjs).
+import {TermChips} from './terms.js';
 import {createElement as h,useState,useEffect} from 'react';
 import {Icon,Sheet} from '../kit.js';
 import {SwapButton} from './today-swap.js';
@@ -47,6 +48,7 @@ export function SessionPreview({title,preview,progress,rows,canStart,onStart,onS
                         keep===0?'Left out today':keep!=null&&p&&keep<p.sets?keep+' of '+p.sets+' sets':r.dose+(p?.rir!=null?' · '+p.rir+' RIR':''))),
                 p&&keep!==0&&h('div',{className:'r num'},(keep==null||keep===p.sets)&&h('b',null,'~'+mins(p.seconds)+' min'),h('span',null,'rest '+restText(p.restSeconds))),
                 !progress&&onSwap&&r.swap&&h(SwapButton,{lift:r,onSwap}));})),
+        !progress&&h(TermChips,{ids:['rir','rest']}),
         length&&h('div',{className:'hint'},'Today only. Keeps your main lifts and focus muscles first, with the same rest.'),
         h('button',{type:'button',className:'nx-btn',disabled:!canStart,onClick:()=>onStart(length?.minutes??null)},h(Icon,{name:'play',size:20}),
             progress?'Resume workout':length?'Start '+length.minutes+'-minute workout':'Start workout'));

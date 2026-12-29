@@ -68,6 +68,8 @@ import {createEditorDraft} from './editor-draft.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {muscleWithSets} from './editor-muscles.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {trainingTerms} from './training-terms.mjs';
+import {backupList,copyDue} from './auto-backup-plan.mjs';
 import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
@@ -1275,6 +1277,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // first, and the swap itself, for that workout alone (today-swap-host.mjs).
         swapOptions:(o={})=>todaySwapOptions(session,o),
         swapTodayLift:(o={})=>swapTodayLift(session,o),
+        // The words the app uses, explained (training-terms.mjs).
+        trainingTerms:async()=>trainingTerms(),
+        // Automatic backups: the list as both apps show it, which copies stay,
+        // and whether today's copy is due (auto-backup-plan.mjs). The host keeps the files.
+        autoBackupPlan:async({copies=[],today=null,lastFile=null,times={},at=null,workouts=0,programs=0}={})=>{
+            const last=copies.filter(c=>c.kind==='day').sort((a,b)=>b.at-a.at)[0]??null;
+            return {...backupList({copies,today,lastFile,times}),due:Number.isFinite(at)&&copyDue({last,today,at,workouts,programs})};
+        },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),
         // Archive or delete a saved plan, as the web's Your programs does: the

@@ -80,9 +80,10 @@ export class YouAdapter extends Adapter{
                 {badge:'BW',icon:'scale',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
                 {badge:'IJ',icon:'injury',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},
                 {badge:'TL',icon:'tools',t:'Tools',s:'Plates, 1RM and RIR load calculators',trail:'Open',go:go('Tools')},
+                {badge:'TT',icon:'info',t:'Training terms',s:'RIR, e1RM, weekly range and more, explained',trail:'Open',go:go('TrainingTerms')},
                 {badge:'ST',icon:'settings',t:'All settings',s:'Theme ('+readTheme().name+'), units, timer, coach',trail:'Open',go:go('Settings')}]
                 // Not "No workouts yet" before the answer is known.
-                .map(r=>this.loading&&!['TL','ST'].includes(r.badge)?{...r,s:'…'}:r)};
+                .map(r=>this.loading&&!['TL','TT','ST'].includes(r.badge)?{...r,s:'…'}:r)};
         return {
             layout,loading:this.loading,
             initial:Array.from(displayName)[0].toUpperCase(),name:displayName,youSub:[EXP[prefs.experience]??'',prefs.days?prefs.days+' days a week':'',unit].filter(Boolean).join(' · '),

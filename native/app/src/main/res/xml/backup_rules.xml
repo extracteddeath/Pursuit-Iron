@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Auto Backup on Android 11 and older. Training data is backed up; check-in
-     photos (data/ProgressPhotos.kt) stay on this phone only. -->
+     photos (data/ProgressPhotos.kt) and the automatic copies
+     (data/AutoBackups.kt, the same data again) stay on this phone only. -->
 <full-backup-content>
     <exclude domain="file" path="progress_photos/" />
+    <exclude domain="file" path="auto_backups/" />
 </full-backup-content>

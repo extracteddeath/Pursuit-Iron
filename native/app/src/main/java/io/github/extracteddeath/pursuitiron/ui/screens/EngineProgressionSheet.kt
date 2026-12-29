@@ -27,12 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.ProgressionChange
 
@@ -73,11 +72,8 @@ internal fun EngineProgressionSheet(
     var scheme by remember(options) { mutableStateOf(currentScheme?.key) }
     var weight by remember(options) { mutableStateOf("") }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),

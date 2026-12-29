@@ -71,7 +71,13 @@ export function reviewWarmupPreset({preset,target,inventory,emptyBar=null}={}){
     const targets=[];
     const push=(n,reps,restSeconds,step)=>targets.push({load:n/100,reps,restSeconds,unit:stock.unit,
         percent:Math.round(n*100/first),step});
-    if(bar!==null&&preset!=='minimal'&&bar<first)push(bar,10,45,'empty_bar');
+    // The empty bar opens with 10 easy reps when it is light. Near the working
+    // weight it stands in for the ramp step it matches, with that step's reps
+    // and rest: 45 lb before 55 lb (82%) is 3 reps, not 10 (Haiden's engine audit, Dec 29).
+    if(bar!==null&&preset!=='minimal'&&bar<first){
+        const at=Math.floor(bar*1000/first),like=WARMUP_PRESETS[preset].filter(([f])=>f<=at).at(-1);
+        if(at<=500||!like)push(bar,10,45,'empty_bar');else push(bar,like[1],like[2],'empty_bar');
+    }
     for(const [fraction,reps,restSeconds] of WARMUP_PRESETS[preset]){
         const n=loadAtOrBelow(stock.loads,Math.floor(first*fraction/1000));
         if(n===null||n<=0||n>=first||(targets.length&&n<=Math.round(targets.at(-1).load*100)))continue;

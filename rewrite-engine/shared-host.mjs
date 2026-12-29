@@ -34,7 +34,8 @@ import {exerciseDirectory} from './exercise-directory.mjs';
 import {GEAR_MARK,ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
-import {fingerprint} from './plan-operations.mjs';
+import {fingerprint,canonical} from './plan-operations.mjs';
+import {copyWorkspace,keepWorkspace,normalizeWorkspace,shareWorkspace} from './history-sharing.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {needsMethodMax,setMethodMaxes} from './method-maxes.mjs';
@@ -66,7 +67,12 @@ import {loggerClockValues} from './logger-clock-view.mjs';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {noteLastsOf} from './lift-notes-view.mjs';
 import {createEditorDraft} from './editor-draft.mjs';
+import {setMuscleSets} from './editor-muscle-sets.mjs';
+import {muscleWithSets} from './editor-muscles.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {trainingTerms} from './training-terms.mjs';
+import {backupList,copyDue} from './auto-backup-plan.mjs';
+import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -115,10 +121,9 @@ async function checkActive(w){
 // Same envelope as the web store: {schemaVersion:1, workspace, fingerprint}.
 export async function encodeWorkspace(w){
     if(!valid(w))fail('INVALID_WORKSPACE_REPLACEMENT');
-    const digest=await fingerprint(w),workspace=JSON.parse(JSON.stringify(w));
-    if(await fingerprint(workspace)!==digest)fail('WORKSPACE_SERIALIZATION_CONFLICT');
+    const {workspace,text}=normalizeWorkspace(w,canonical,()=>fail('WORKSPACE_SERIALIZATION_CONFLICT')),digest=await fingerprint(workspace);
     await checkActive(workspace);
-    return {raw:JSON.stringify({schemaVersion:1,workspace,fingerprint:digest}),workspace,fingerprint:digest};
+    return {raw:'{"schemaVersion":1,"workspace":'+text+',"fingerprint":"'+digest+'"}',workspace:shareWorkspace(workspace,digest),fingerprint:digest};
 }
 export async function decodeWorkspace(raw){
     let envelope;
@@ -126,7 +131,7 @@ export async function decodeWorkspace(raw){
     const w=envelope?.workspace;
     if(envelope?.schemaVersion!==1||!valid(w)||await fingerprint(w)!==envelope.fingerprint)fail('WORKSPACE_INTEGRITY_CONFLICT');
     await checkActive(w);
-    return {raw,workspace:w,fingerprint:envelope.fingerprint};
+    return {raw,workspace:shareWorkspace(w,envelope.fingerprint),fingerprint:envelope.fingerprint};
 }
 
 // In-memory store with the web store's compare-and-swap contract. onCommit
@@ -134,7 +139,7 @@ export async function decodeWorkspace(raw){
 export async function createMemoryWorkspaceStore(raw,onCommit){
     let current=raw===null||raw===undefined?null:await decodeWorkspace(raw);
     const swap=async(expected,next,restoring)=>{
-        expected=structuredClone(expected);next=structuredClone(next);
+        expected=structuredClone(expected);next=keepWorkspace(next);
         if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
             !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
             fail('INVALID_WORKSPACE_CAS');
@@ -146,7 +151,9 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
         return true;
     };
     return {
-        async read(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return structuredClone(current.workspace);},
+        async read(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return copyWorkspace(current.workspace);},
+        // The saved workspace itself, frozen: for reading and for steps that copy it.
+        async readSaved(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return current.workspace;},
         async initializeEmpty({accepted}={}){
             if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
             if(current)return false;
@@ -739,7 +746,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const useDraft=q=>q?.draft===true||q?.draft!==false&&editorDraft.open;
     const ed=q=>useDraft(q)&&editorDraft.open?editorDraft.session():session;
     const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
-    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts};
+    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,setMuscleSets};
     const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
     // Read-only reviews of the same choices at the same workspace revision are
     // the same program, so the preview and its cycle review build it once.
@@ -1266,6 +1273,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         unpairProgramLifts:q=>edit('unpairProgramLifts',q),
         programLiftMoves:q=>programLiftMoves(ed(q),bare(q)??{}),
         changeProgramLifts:q=>edit('changeProgramLifts',q),
+        // The week by muscle: new sets for the lifts behind one, and what they'd come to first.
+        setMuscleSets:q=>edit('setMuscleSets',q),
+        previewMuscleSets:({muscle,sets}={})=>({status:'muscle_sets_preview',muscle:muscleWithSets(muscle,sets??{})}),
         startEditorDraft:()=>editorDraft.start(),
         reviewEditorDraft:()=>editorDraft.review(),
         saveEditorDraft:()=>editorDraft.save(),
@@ -1273,24 +1283,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         discardEditorDraft:()=>editorDraft.discard(),
         rebaseEditorDraft:()=>editorDraft.rebase(),
         editorDraftState:()=>({status:'editor_draft_state',open:editorDraft.open,changes:editorDraft.count}),
-        // What the engine takes in place of one lift of the next workout, best first.
-        // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
-        swapOptions:async({slotId}={})=>{
-            const s=await session.read(),n=s?.view?.nextSession;
-            if(s?.status!=='training_screen_ready'||!n)return {status:'swap_options_unavailable',reason:s?.reason??'NO_NEXT_SESSION',options:[]};
-            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId});
-            if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',options:[]};
-            const options=[];
-            for(const c of r.candidates.slice(0,20)){
-                const v=await session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}});
-                if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
-                    equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
-            }
-            const source=n.session.exercises?.find(e=>e.slotId===slotId);
-            const p=source?.prescription,reps=p?.reps;
-            const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;
-            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(source?.exerciseId,options,
-                {repRange,protectedLift:!!p?.strengthScheme})};
+        // What the engine takes in place of one lift of the next workout, best
+        // first, and the swap itself, for that workout alone (today-swap-host.mjs).
+        swapOptions:(o={})=>todaySwapOptions(session,o),
+        swapTodayLift:(o={})=>swapTodayLift(session,o),
+        // The words the app uses, explained (training-terms.mjs).
+        trainingTerms:async()=>trainingTerms(),
+        // Automatic backups: the list as both apps show it, which copies stay,
+        // and whether today's copy is due (auto-backup-plan.mjs). The host keeps the files.
+        autoBackupPlan:async({copies=[],today=null,lastFile=null,times={},at=null,workouts=0,programs=0}={})=>{
+            const last=copies.filter(c=>c.kind==='day').sort((a,b)=>b.at-a.at)[0]??null;
+            return {...backupList({copies,today,lastFile,times}),due:Number.isFinite(at)&&copyDue({last,today,at,workouts,programs})};
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),

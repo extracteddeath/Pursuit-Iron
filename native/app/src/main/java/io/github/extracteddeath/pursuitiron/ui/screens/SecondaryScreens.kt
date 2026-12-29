@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Restore
 
 import androidx.compose.material.icons.filled.Upload
 
@@ -126,11 +127,24 @@ fun SettingsScreen(
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
     onImportHistory: () -> Unit = {},
+    /** The automatic copies on this phone (shared auto-backup-plan.mjs); null until the engine has read them. */
+    autoCopies: iron.shared.BackupPlan? = null,
+    onRestoreCopy: (String) -> Unit = {},
     onSetReminder: (Boolean, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val prefs = uiState.trainingPrefs
     var confirmRestore by remember { mutableStateOf(false) }
+    var copy by remember { mutableStateOf<iron.shared.BackupRow?>(null) }
+    copy?.let { c ->
+        AlertDialog(
+            onDismissRequest = { copy = null },
+            title = { Text("Restore ${c.title}?") },
+            text = { Text("This copy: ${c.detail}. On this phone now: ${some(uiState.workoutHistory.size, "workout")} · ${some(uiState.savedPrograms.size, "program")}. Everything here is replaced by the copy. What is here now is kept in the list first, so you can go back.") },
+            confirmButton = { TextButton(onClick = { copy = null; onRestoreCopy(c.id) }, modifier = Modifier.testTag("settings_copy_confirm")) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { copy = null }) { Text("Cancel") } },
+        )
+    }
     if (confirmRestore) {
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
@@ -599,6 +613,26 @@ fun SettingsScreen(
                             testTag = "settings_import_row",
                             shape = groupedCardShape(2, 3, outer = 22.dp, inner = 6.dp),
                         )
+                    }
+                }
+
+                item {
+                    Text("AUTOMATIC COPIES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val rows = autoCopies?.rows.orEmpty()
+                        rows.forEachIndexed { i, c ->
+                            ActionListRow(
+                                badgeText = null, icon = Icons.Filled.Restore, title = c.title, subtitle = c.detail, trailingText = "Restore", onClick = { copy = c },
+                                testTag = "settings_copy_${c.id}", shape = groupedCardShape(i, rows.size, outer = 22.dp, inner = 6.dp),
+                            )
+                        }
+                        autoCopies?.let { plan ->
+                            if (rows.isEmpty()) Text(plan.latest, style = MaterialTheme.typography.bodyMedium)
+                            Text("${plan.file} ${plan.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("settings_copies_note"))
+                        }
                     }
                 }
 
@@ -1266,3 +1300,5 @@ fun InjuryJournalScreen(
         }
     }
 }
+
+private fun some(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"

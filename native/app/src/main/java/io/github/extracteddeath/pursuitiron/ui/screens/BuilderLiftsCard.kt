@@ -24,10 +24,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.CreationSwapOption
 import iron.shared.CreationSwapOptions
 import iron.shared.LiftSwapResult
@@ -120,7 +121,7 @@ internal fun BuilderLiftsCard(
     picked?.let { lift ->
         var options by remember(lift) { mutableStateOf<CreationSwapOptions?>(null) }
         LaunchedEffect(lift) { options = loadOptions(lift.dayId, lift.slotId) }
-        ModalBottomSheet(onDismissRequest = { onPick(null) }) {
+        GlassSheet(onDismissRequest = { onPick(null) }, sheetState = rememberModalBottomSheetState()) {
             // A sheet is its own window, so the app's test ids are switched on here too.
             Column(
                 modifier = Modifier.semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),

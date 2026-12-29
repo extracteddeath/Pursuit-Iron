@@ -67,6 +67,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
 import io.github.extracteddeath.pursuitiron.engine.currentWeek
 import io.github.extracteddeath.pursuitiron.engine.volumePoints
+import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import iron.shared.PlanWeek
 import iron.shared.StrengthView
@@ -767,6 +768,7 @@ private fun LiftTrendsSection(
     val extended = LocalPursuitColors.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Lift trends", style = MaterialTheme.typography.titleMedium)
+        TermChips("e1rm" to null, "top_set" to null, "deload" to null)
 
         if (trends.isNotEmpty()) Surface(
             shape = MaterialTheme.shapes.large,

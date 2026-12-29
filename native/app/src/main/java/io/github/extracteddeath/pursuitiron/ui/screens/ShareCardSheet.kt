@@ -16,10 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.platform.ShareCardPicture
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,7 +47,7 @@ fun ShareCardSheet(card: ShareCard, onDismiss: () -> Unit) {
     var square by remember { mutableStateOf(false) }
     var weights by remember { mutableStateOf(true) }
     val picture = remember(card, square, weights) { ShareCardPicture.draw(card, story = !square, weights = weights) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    GlassSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -10,14 +10,6 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import iron.shared.CatalogLift
 import iron.shared.CustomLift
 import iron.shared.SwapOption
-import iron.shared.TodayView
-import kotlinx.serialization.Serializable
-
-/** Swaps picked in the preview, for one workout only: slot → the lift to do instead. */
-@Serializable
-data class TodaySwaps(val planId: String, val week: Int, val title: String?, val lifts: Map<String, SwapOption>) {
-  fun isFor(today: TodayView?) = today?.program?.let { it.planId == planId && it.week == week } == true && today.title == title
-}
 
 /** The planned lift's slot, also for a lift done in its place. */
 val WorkoutExercise.slotId: String get() = id.substringBefore('>')

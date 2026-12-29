@@ -95,7 +95,9 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
                 prior.strengthStyle||defs.get(prior.exerciseId)?.movementFamily!==ex.movementFamily)
                 return fail('RETAINED_SLOT_IDENTITY_CONFLICT',e.slotId);
         }
-        if(prior&&(prior.requiredSets>e.sets||prior.maximumSets<e.sets||prior.minimumVisitSets>e.sets))
+        // Sets the lifter set themselves stand, whatever number the engine would
+        // have given that visit; the week's time and audit still have to hold.
+        if(prior&&!e.reviewedPrescription&&(prior.requiredSets>e.sets||prior.maximumSets<e.sets||prior.minimumVisitSets>e.sets))
             return fail('RETAINED_SET_BOUND_CONFLICT',e.slotId);
         const context=p.techniqueContext;
         const recovered=p.advancedTechnique&&context&&context.phase===source.phase&&

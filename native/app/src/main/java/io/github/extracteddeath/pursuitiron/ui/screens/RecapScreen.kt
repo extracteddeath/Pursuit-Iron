@@ -79,8 +79,9 @@ fun WorkoutRecapScreen(
     val recap = uiState.sessionRecapSummary
     val prCount = engineRecap?.records?.size ?: recap.prCount
     val volume = engineRecap?.takeIf { it.volumeLabel.isNotBlank() }?.let { it.volume to it.volumeLabel } ?: ("%.1fk".format(recap.totalVolumeLbs / 1000f) to "lb moved")
-    val mins = uiState.workoutClockSeconds / 60
-    val secs = uiState.workoutClockSeconds % 60
+    val elapsed = LocalWorkoutClocks.current.value.workoutSeconds
+    val mins = elapsed / 60
+    val secs = elapsed % 60
     val drift = recap.avgRirDrift
     val onGoal = drift != null && kotlin.math.abs(drift) < 0.35f
     val (driftBg, driftFg) = when {

@@ -658,3 +658,16 @@ object StartingGyms {
         ),
     )
 }
+
+/** Lifts that can be done with no weight at all. */
+private val WEIGHT_OPTIONAL = setOf(EquipmentType.Bodyweight, EquipmentType.Band, EquipmentType.Small)
+
+/**
+ * The set still waits for the weight the lifter used: the plan gives none yet
+ * and the lift isn't one done without. The logger leaves it blank and asks, as
+ * on the web, so a set is never logged at 0 lb.
+ */
+fun WorkoutExercise.needsWeight(set: ExerciseSet): Boolean =
+    !set.isLogged && set.load <= 0.0 && set.type != SetType.TimedHold && equipmentType != null && equipmentType !in WEIGHT_OPTIONAL
+
+fun WorkoutExercise.weightText(set: ExerciseSet): String = if (needsWeight(set)) "" else set.loadText

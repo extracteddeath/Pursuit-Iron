@@ -1,5 +1,5 @@
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
-import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {sessionWithWeekSwap,weekSwapDayOpen} from './week-swaps.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -31,7 +31,7 @@ import {liftNotesView} from './lift-notes-view.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint,restoreSavedConstruction,automaticSwapWeeks} from './plan-operations.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld,takesLoading,swapLoading} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
@@ -64,6 +64,8 @@ import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutin
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// No gym, or a gym without this movement: the lift still runs, with the weights typed in.
+const WITHOUT_GYM=new Set(['ACTIVE_GYM_REQUIRED','GYM_MOVEMENT_NOT_CONFIGURED']);
 // Keep the exact ordered materialization identity shared across read-only
 // History and Performance projections; never use it as mutation authority.
 async function orderedHistoryIdentity(workspace){
@@ -555,11 +557,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     }
     async function readView(request){return projectView(await store.read(),clone(request));}
     let clockView=null;
+    // For what only reads, over and over during a workout: no copy of the workspace.
+    const readSaved=async()=>store.readSaved?store.readSaved():store.read();
     // Home, Plan and Workout derive from one durable snapshot. A running
     // workout owns selection even if the screen requested a different plan.
     async function readTrainingScreen({planId,today}={}){
         clockView=null;
-        const w=await store.read();
+        const w=await readSaved();
         const activeId=w.activeWorkout?.issuance?.planId;
         if(w.activeWorkout?.issuance?.effortEvidencePolicy===undefined&&w.activeWorkout?.events?.some(e=>e.actual?.rirSource==='prefilled')){
             const replay=restoreWorkout(w.activeWorkout);
@@ -631,6 +635,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        async rehearsalSource(){return store.read();},
         // A controller over an in-memory copy of the workspace as it is now:
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).
@@ -1539,7 +1544,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
-            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            // The next day of a week under way takes a swap for that workout (week-swaps.mjs).
+            const openDay=weekSwapDayOpen(p,week,dayId);
+            if(!row||week.status!=='planned'&&!openDay)return refused('PLANNED_EXERCISE_REQUIRED');
             const saved=await restoreSavedConstruction(p,catalog);
             if(saved.status!=='saved_construction_ready')return saved;
             const input=saved.construction.input;
@@ -1564,6 +1571,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const scopedCatalog=[...input.catalog,...personal.map(s=>s.entry)];
             const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,
                 equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
+                ...(openDay?{openDayOfIssuedWeek:true}:{}),
                 ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
             if(review.status!=='swap_review_ready')return review;
             return {...review,candidateNames:Object.fromEntries(scopedCatalog.filter(e=>e.id.startsWith('custom:')).map(e=>[e.id,e.name])),gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
@@ -1571,7 +1579,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 registeredCandidateSetups:bindings.map(b=>({...b,labels:historyEquipmentLabels(registry.registry,b)})),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
                 replacementScope:(saved.construction.kind==='automatic'?
-                    p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):
+                    automaticSwapWeeks(p,week.blockId,dayId,slotId,week):
                     p.weeks.filter(x=>x.blockId===week.blockId)).every(x=>x.status==='planned'&&
                         x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
                     (saved.construction.kind==='automatic'?'unissued_automatic_block':'entire_unissued_explicit_block'):null};
@@ -1584,7 +1592,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
             if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
             const automatic=saved.construction.kind==='automatic';
-            const weeks=p.weeks.filter(x=>x.blockId===week.blockId&&(!automatic||x.status==='planned'));
+            const weeks=automatic?automaticSwapWeeks(p,week.blockId,dayId,slotId,week):p.weeks.filter(x=>x.blockId===week.blockId);
             if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
                 return refused('UNISSUED_BLOCK_SWAP_REQUIRED');
             const construction=clone(saved.construction);
@@ -2069,7 +2077,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
         async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
         async reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample}={}){
-            const w=await store.read();
+            const w=await readSaved();
             if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)
                 return refused('WORKOUT_VIEW_STALE');
             const replay=restoreWorkout(w.activeWorkout);
@@ -2080,9 +2088,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(tuning.status!=='workout_tuning_review')return refused(tuning.reason);
             return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,live:tuning.live,rest:tuning.rest};
         },
-        async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
+        async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await readSaved(),sample);},
         async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);
-            return reviewScheduledRestAlert(await store.read(),sample,previous);},
+            return reviewScheduledRestAlert(await readSaved(),sample,previous);},
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
@@ -2318,6 +2326,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        // Every lift of a workout from one read of the saved data: a read copies
+        // all of it, and one per lift was most of the time Start took.
+        async reviewWorkoutBindings(requests,unit){
+            const w=await store.read(),out=[];
+            for(const request of clone(requests)){
+                let r=reviewGymBinding(w,request);
+                if(WITHOUT_GYM.has(r.reason))r=reviewUnconfiguredWorkoutBinding(w,{...request,unit});
+                out.push(clone(r));
+            }
+            return out;
+        },
         async reviewUnconfiguredWorkoutBinding(request){return reviewUnconfiguredWorkoutBinding(await store.read(),clone(request));},
         async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
         async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},

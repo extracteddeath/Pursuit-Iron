@@ -86,6 +86,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // A session over a scratch copy of the workspace (scratchController),
         // with this session's clock: what it changes is never saved.
         scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),
+        // The saved workspace, for a worker that rehearses a step on a copy of it.
+        rehearsalSource:async()=>({workspace:await controller.rehearsalSource(),today:today()}),
         // The screen as the last read left it (every accepted event reads it
         // again), for a caller that just made one. Read-only: never change it.
         lastRead:()=>screen,
@@ -1703,9 +1705,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     !Array.isArray(m.targets)||m.targets.some((t,i)=>!t||t.position!==i+1||
                         !Number.isFinite(t.load)||t.load<0||!Number.isSafeInteger(t.reps)||!Number.isSafeInteger(t.rir))))
                 return refuse('EXACT_MANUAL_TARGET_INPUT_REQUIRED');
-            const equipment=[];
-            for(const e of exercises){
-                const bound=await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
+            const equipment=[],bindings=typeof controller.reviewWorkoutBindings==='function'?
+                await controller.reviewWorkoutBindings(exercises.map(e=>bindingRequest(e,selections)),manualUnit):null;
+            for(const [i,e] of exercises.entries()){
+                const bound=bindings?bindings[i]:await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
                 const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId),injuryReturn=injuryReturnLoads.find(x=>x.slotId===e.slotId);
                 if(bound.manualContext){

@@ -749,6 +749,18 @@
 /* A tall sheet scrolls; its rows of chips and its buttons keep their height. */
 .nx-sheet>:is(.handle,.nx-chips,.nx-terms,.nx-btn,button){flex-shrink:0}
 
+/* The preview's Start stays in view: its list scrolls (Android: SessionPreviewSheet).
+   On a very short screen the whole sheet scrolls instead. */
+.nx-sheet[data-fixed]>*{flex-shrink:0}
+.nx-sheet[data-fixed]>.nx-prev-list{flex:0 1 auto;min-height:150px;overflow-y:auto;overscroll-behavior:contain;border-radius:22px}
+.nx-sheet>.nx-snack{position:static;flex-shrink:0;box-shadow:none}
+/* The app's message with a sheet open: the sheet ends in a strip of its own
+   colour for it, so it covers no text and no button. A border, since what
+   scrolls in the sheet is cut off above it. */
+.nx:has(>.nx-snack,>[data-app-update]>.nx-snack) .nx-sheet{border-bottom:calc(var(--snack-h,52px) + 24px) solid transparent}
+.nx:has(.nx-sheet)>.nx-snack,.nx:has(.nx-sheet)>[data-app-update]>.nx-snack{bottom:12px}
+@media (min-width:840px){.nx:has(.nx-sheet)>.nx-snack,.nx:has(.nx-sheet)>[data-app-update]>.nx-snack{left:50%;right:auto;width:536px;margin-left:-268px}}
+
 /* Data and backup (layouts/Data.js) */
 .nx-dhero{border-radius:28px;background:var(--pc);color:var(--opc);padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .nx-dhero .ov{color:var(--opc)}

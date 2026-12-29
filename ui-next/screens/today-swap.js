@@ -33,11 +33,13 @@ export function TodaySwapSheet({session,lift,why,onClose,onDone}){
             style:{cursor:'pointer'},onClick:()=>void pick(x),title:x.name,
             sub:busy===x.exerciseId?'Swapping…':no[scope+x.exerciseId]??(x.planned?'Your program\'s lift':[x.muscle,lastText(x.last)].filter(Boolean).join(' · '))}))));
 }
-// The swap sheet and its Undo, for a screen that shows the next workout.
-export function useTodaySwap({session,toast,onRefresh}){
-    const [lift,setLift]=useState(null);
+// The swap sheet and its Undo, for a screen that shows the next workout. With
+// the preview open the message shows inside it (notice), where it covers nothing.
+export function useTodaySwap({session,toast:app,inside,onRefresh}){
+    const [lift,setLift]=useState(null),[notice,setNotice]=useState(null),toast=inside?setNotice:app;
+    useEffect(()=>{if(!inside&&notice){app?.(notice);setNotice(null);}},[inside]);
     const done=r=>{setLift(null);onRefresh?.();
         toast?.({text:r.text,action:'Undo',onAction:async()=>{toast(null);const u=await swapTodayLift(session,r.undo).catch(()=>null);
             onRefresh?.();toast({text:u?.status==='today_lift_swapped'?r.from+' is back':u?.why??'Couldn\'t undo the swap.'});}});};
-    return {onSwap:setLift,sheet:lift&&h(TodaySwapSheet,{key:lift.slotId,session,lift,onClose:()=>setLift(null),onDone:done})};
+    return {onSwap:l=>{setNotice(null);setLift(l);},notice,onNoticeGone:()=>setNotice(null),sheet:lift&&h(TodaySwapSheet,{key:lift.slotId,session,lift,onClose:()=>setLift(null),onDone:done})};
 }

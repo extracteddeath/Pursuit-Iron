@@ -91,7 +91,7 @@ export function TodayScreen({session,screen,starting,onStart,onResume,onPlan,onS
     const rows=progress?progress.lifts:m.outline,current=progress?.lifts.find(l=>l.slotId===progress.currentSlotId);
     // Preview swaps a lift, for this workout or for the program (Haiden, Dec 29);
     // Start goes straight in with it.
-    const swap=useTodaySwap({session,toast,onRefresh});
+    const swap=useTodaySwap({session,toast,inside:peek,onRefresh});
     const discard=async()=>{setDrop('busy');const r=await discardWorkout(session);setDrop(false);
         if(r.ok)onRefresh?.();toast?.(r.ok?'Workout discarded':'Couldn\'t discard. Open the workout and try again.');};
     const actions=(label,go,enabled)=>h('div',{className:'acts'},
@@ -174,7 +174,7 @@ export function TodayScreen({session,screen,starting,onStart,onResume,onPlan,onS
         prog&&h(ProgressionSheet,{session,screen,dayId:prog.dayId,exerciseId:prog.exerciseId,inWorkout:false,
             current:null,initial:prog,onClose:()=>setProg(false),onApplied:()=>onRefresh?.(),toast}),
         swap.sheet,
-        peek&&rows&&!swap.sheet&&h(SessionPreview,{title:m.title,onSwap:swap.onSwap,preview,progress,rows,canStart:!!progress||m.state==='start'||m.state==='rest'&&m.canEarly,
+        peek&&rows&&!swap.sheet&&h(SessionPreview,{title:m.title,onSwap:swap.onSwap,notice:swap.notice,onNoticeGone:swap.onNoticeGone,preview,progress,rows,canStart:!!progress||m.state==='start'||m.state==='rest'&&m.canEarly,
             onClose:()=>setPeek(false),onStart:x=>{setPeek(false);progress?onResume():onStart(x);}}),
         menu&&!progress&&h(Sheet,{title:'Shorter workout',onClose:()=>setMenu(false)},
             h('div',{className:'hint'},'Today only. Keeps your main lifts and focus muscles first.'),

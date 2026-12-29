@@ -7,7 +7,7 @@ import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName,catalogLedgerContribution} from './catalog-contract.mjs';
 import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog} from './own-lifts.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
-import {swappedFrom,todaySwappable} from './today-swap.mjs';
+import {swappedFrom,todaySwappable,mainLift} from './today-swap.mjs';
 import {LABEL} from './cycle-review.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
@@ -225,6 +225,6 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
         primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),weekQueue:weekQueue(screen),
-        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

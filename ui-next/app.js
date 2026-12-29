@@ -142,7 +142,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         if(starting.current)return;starting.current=true;setStartBusy(true);
         try{
             const r=await startNow(session,{minutes,...answers}).catch(e=>({status:'refused',reason:e?.message}));
-            if(r.status==='started'){setNeed(null);await refresh();go('Workout');return;}
+            if(r.status==='started'){setNeed(null);setSnack(null);await refresh();go('Workout');return;}
             if(r.status==='ask'){setNeed({...r,minutes,answers});return;}
             setNeed(null);
             if(r.status==='page'){go('WorkoutPrep',{minutes});return;}

@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Two priority muscles
+
+The shared builder can improve a second distinct priority within the same six reconstruction attempts. See [shared program quality](docs/PRIORITY-VOLUME-PLAN.md#shared-program-quality) for the 72-draft comparison and five-day ULPPL regression. The new test failed on c83f313f and passed locally with the change. The host entry and prelude under Node matched the shared API on reopen for four weeks. Android bundling and device acceptance remain open. Investigate the seven push/pull failures before broadening the search.
+
 ## Shared program quality
 
 The shared builder now returns a strict audit summary and per-week direct priority gaps with preview, creation, verified fits and audits. Use planQualityReview after reopening. See [priority volume](docs/PRIORITY-VOLUME-PLAN.md#shared-program-quality) for eligibility and limits. Check the standard Node suite and native bundle before a release. The local executor was offline during this pass.

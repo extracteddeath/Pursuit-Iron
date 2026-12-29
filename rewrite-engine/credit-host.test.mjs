@@ -1698,3 +1698,31 @@ test('priority room increases late direct work without lowering earlier targets 
     const credits=(await call('planCreditReview')).result;
     assert.deepEqual(credits.weeks.map(w=>w.muscles.biceps.direct),[9,9,10,10]);
 });
+
+test('a second priority uses spare time without hiding the first muscle deficit on reopen',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'two-priorities-'+(++id)};
+    let host=await createSharedEngine(config);
+    const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:1,days:5,len:90,split:'ulppl',mus:{side_delts:1,rear_delts:1,biceps:1}},
+        adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+    const audit=(await call('auditPlanFromDraft',draft)).result;
+    assert.deepEqual(audit.violations,[]);
+    assert.equal(audit.quality.strictAudit,'passed');
+    assert.equal(audit.quality.priorityStatus,'shortfall');
+    assert.deepEqual(audit.quality.gaps.map(g=>[g.week,g.muscle,g.missing]),
+        [[1,'rear_delts',1],[2,'rear_delts',1],[3,'rear_delts',2],[4,'rear_delts',2]]);
+    const saved=await call('createPlanFromDraft',draft);
+    assert.equal(saved.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:saved.saved});
+    assert.deepEqual((await call('planQualityReview')).result,audit.quality);
+    const {weeks}=(await call('planCreditReview')).result;
+    assert.deepEqual(weeks.map(w=>w.muscles.biceps.direct),[9,9,10,10]);
+    assert.deepEqual(weeks.map(w=>w.lifts.find(e=>e.slotId==='d1:machine-curl').sets),[3,3,4,4]);
+    for(const w of weeks){
+        assert.equal(w.muscles.rear_delts.direct,8);
+        assert.equal(w.muscles.side_delts.direct,10);
+        assert.equal(w.sessionFit.length,5);
+        assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=5400));
+    }
+});

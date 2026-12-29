@@ -2875,15 +2875,15 @@ function retryFullBody(input,base,options){
     const candidate=planWithSessionFallbacks({...input,[compactFull]:true},options);
     return candidate.status==='cycle_constructed_for_review'&&!check(candidate).violations.length?candidate:base;
 }
-// Add one set only on an existing exposure, starting when a direct
+// Add at most one set per priority on an existing exposure, starting when a direct
 // shortfall persists through the end of a building block. Never assume
 // pairing savings. Reconstruct the entire cycle, including phase changes.
-function fillPriorityRoom(input,base,options){
+function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
     if(base.status!=='cycle_constructed_for_review'||input.visitBalance!=='session_budget_v1'||
         input.allocation||input.predecessorWeek||input.coverageSharePermille||options.personalPhaseSource||
         input.timedPriority||REPLAY_FIELDS.some(k=>input[k]?.length)||
         input.phases.some(p=>p.pairs?.length||p.exerciseIntents?.length||p.automaticTechniques||p.reviewedRestChoices?.length))return base;
-    const focus=Object.keys(input.athlete.musclePriorities??{}).filter(m=>
+    const focus=Object.keys(input.athlete.musclePriorities??{}).filter(m=>m!==firstMuscle&&
         ['high','primary','specialization'].includes(input.athlete.musclePriorities[m]));
     if(!focus.length)return base;
     const original=base.proposal.weeks,defs=new Map(input.catalog.map(e=>[e.id,e])),trials=[];
@@ -2923,7 +2923,8 @@ function fillPriorityRoom(input,base,options){
     const preferences={...input.athlete,split:input.split,equipment:input.equipment,
         excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight};
     const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
-    for(const {block,slot,m,from} of trials.sort((a,b)=>b.gap-a.gap||a.stress-b.stress||order(a.slot,b.slot)).slice(0,6)){
+    for(const {block,slot,m,from} of trials.sort((a,b)=>b.gap-a.gap||a.stress-b.stress||order(a.slot,b.slot)).slice(0,remaining)){
+        remaining--;
         const changed=w=>w.blockId===block&&w.absoluteWeek>=from;
         const rows=original.map(w=>w.rows.map(r=>({optionId:r.optionId,sets:r.sets+Number(changed(w)&&r.optionId===slot)})));
         const next=reconstructPriorityCycle(policy.contract,rows);
@@ -2943,8 +2944,12 @@ function fillPriorityRoom(input,base,options){
         }))continue;
         if(auditProgram({...next.proposal,preferences},input.catalog,{limits}).violations.length)continue;
         next.proposal.weeks.forEach((w,i)=>{w.evidence={...original[i].evidence,...w.evidence,
-            ...(changed(w)?{prioritySet:{muscle:m,slot}}:{})};});
-        return {...base,proposal:next.proposal};
+            ...(changed(w)?{[firstMuscle?'secondPrioritySet':'prioritySet']:{muscle:m,slot}}:{})};});
+        const improved={...base,proposal:next.proposal};
+        // Recompute deficits and headroom after the first addition. Both
+        // passes share six reconstruction attempts across the entire cycle.
+        return !firstMuscle&&remaining&&focus.length>1
+            ?fillPriorityRoom(input,improved,options,remaining,m):improved;
     }
     return base;
 }

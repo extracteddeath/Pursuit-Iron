@@ -5,6 +5,8 @@ import {answer} from './plan-answer.mjs';
 import {planAhead,planAutomaticCycle,setPlanHelper} from './automatic-intent.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {memo,nameOf} from './pure-memo.mjs';
+import {breathe,letPageBreathe} from './page-breath.mjs';
+import {fingerprint} from './plan-operations.mjs';
 
 const input={phases:[],catalog:EXERCISES,split:'ppl'};
 function fakeWorker(sent,reply=answer){
@@ -46,4 +48,11 @@ test('kept answers: own copies, by the whole question, oldest out first',()=>{
     assert.equal(ask('a').k,'a');assert.equal(made,1);
     ask('b');ask('c');ask('a');assert.equal(made,4);
     assert.equal(nameOf([{id:'x'}]),nameOf([{id:'x'}]));assert.notEqual(nameOf([{id:'x'}]),nameOf([{id:'y'}]));
+});
+test('the page gets a turn now and then, only where that is on, and the answers stay the same',async()=>{
+    assert.equal(breathe(),null);const before=await fingerprint({b:1,a:[2]});
+    letPageBreathe();let clock=100,turns=0;const now=()=>clock;
+    for(let i=0;i<10;i++){const t=breathe(now);if(t){turns++;await t;}clock+=5;}
+    assert.ok(turns>=3&&turns<=5,String(turns));
+    assert.equal(await fingerprint({a:[2],b:1}),before);letPageBreathe(false);
 });

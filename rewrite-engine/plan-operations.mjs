@@ -30,6 +30,7 @@ import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './
 import {validWeekSwaps,weekSwapDayOpen,todaySwapDayOpen,sessionWithWeekSwap,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {isSharedEntry,canonicalEntry,sharedFingerprint} from './history-sharing.mjs';
+import {breathe} from './page-breath.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -92,7 +93,8 @@ const same=(a,b)=>a===b&&a!==undefined||canonical(a)===canonical(b);
 export async function fingerprint(v){
     const known=sharedFingerprint(v);
     if(known!==undefined)return known;
-    const bytes=new TextEncoder().encode(canonical(v));
+    const bytes=new TextEncoder().encode(canonical(v)),turn=breathe();
+    if(turn)await turn;
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }

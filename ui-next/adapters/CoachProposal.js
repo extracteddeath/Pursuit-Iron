@@ -9,10 +9,11 @@
 // byte-identical. "Repeat block" has no engine operation and is hidden.
 //   s0 summary · s1 details · s2 approved · s3 declined · s4 later
 //   s5 out of date · s6 not ready yet
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,phaseTitle} from '../models/today.mjs';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const LABEL={chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',
     triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',
     abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};

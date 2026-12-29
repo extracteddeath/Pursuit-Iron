@@ -5,6 +5,7 @@
 // first (reviewPlanSettings: edit_program_batch or edit_program_scheme), then an explicit Apply
 // (acceptPlanSettings). During a workout plan edits are locked, so the
 // choice waits and Today offers it once the workout ends.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h,Fragment,useMemo,useState} from 'react';
 import {Sheet,Icon} from '../kit.js';
 import {BasisPanel} from './basis.js';
@@ -28,7 +29,7 @@ function refusal(r){
         return d.reason==='DIRECT_DOSE_CONTRACTION'?'Not applied: rebuilding around this scheme would cut your '+MUSCLE(d.muscle)+' sets from '+d.before+' to '+d.after+' in an upcoming week, and Pursuit doesn\'t reduce planned volume mid-cycle. Choose the scheme when you build or restart this program.':
             'Not applied: rebuilding around this scheme would lower your planned working sets mid-cycle. Choose the scheme when you build or restart this program.';
     }
-    return WHY[r.reason]??('Not applied · '+String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
+    return WHY[r.reason]??('Not applied · '+plainReason(r.reason??r.status));
 }
 
 export function ProgressionSheet({session,screen,dayId,exerciseId,current,inWorkout,initial,onClose,onApplied,toast}){

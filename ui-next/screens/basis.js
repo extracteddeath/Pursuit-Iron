@@ -6,6 +6,7 @@
 //   → acceptPlanSettings({accepted, fingerprint}).
 // Loads come only from what the athlete types and the engine's forecast;
 // nothing is estimated here.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Grp,Note,OutlineButton,Button} from '../kit.js';
 import {exerciseName} from '../models/today.mjs';
@@ -21,7 +22,7 @@ export function stockFromRange(from,to,step,unit){
     return {kind:'exact',unit,loads:Array.from({length:n},(_,i)=>Number((a+i*d).toFixed(2)))};
 }
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const pending=async fn=>{let r;for(let i=0;i<40;i++){r=await fn();if(r?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(res=>setTimeout(res,150));}return r;};
 // What the athlete enters depends on the scope's basisKind.
 const KIND={training_max:{one:'training max',many:'training maxes',ask:'a weight you could lift for about 1 to 3 clean reps',short:'Max'},

@@ -6,6 +6,7 @@
 // old, wholly unissued) can be replaced from a fresh logged set on the same
 // equipment — readPercentageDiscovery({mode:'replace_stale'}) → exact basis
 // review → second tap approves. The athlete picks 90% or 85%.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
@@ -42,13 +43,13 @@ export class TrainingMaxesAdapter extends Adapter{
         if(cur?.review){
             const a=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:cur.review.approvalFingerprint}));
             const ok=a?.status==='transaction_committed';
-            this.setState({rv:{...S.rv,[k]:null},toast:ok?'Max updated to '+num(cur.load)+' '+b.unit+'. Earlier max kept in history.':'Not saved · '+String(a?.reason??a?.status).toLowerCase().replace(/_/g,' ')});
+            this.setState({rv:{...S.rv,[k]:null},toast:ok?'Max updated to '+num(cur.load)+' '+b.unit+'. Earlier max kept in history.':'Not saved · '+plainReason(a?.reason??a?.status)});
             await this.load();return;
         }
         const d=await this.run(()=>this.session.readPercentageDiscovery({...this.staleArgs(b,src,pct),planId:b.planId}),{refresh:false});
-        if(d?.status!=='stale_training_max_review'){this.setState({rv:{...S.rv,[k]:{bad:'This set can’t replace the max · '+String(d?.reason??d?.status).toLowerCase().replace(/_/g,' ')}}});return;}
+        if(d?.status!=='stale_training_max_review'){this.setState({rv:{...S.rv,[k]:{bad:'This set can’t replace the max · '+plainReason(d?.reason??d?.status)}}});return;}
         const r=await this.run(()=>this.session.reviewInitialPercentageBasis({...this.staleArgs(b,src,pct),load:d.proposedLoad}),{refresh:false});
-        if(r?.status!=='operation_review'){this.setState({rv:{...S.rv,[k]:{bad:'Not accepted · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')}}});return;}
+        if(r?.status!=='operation_review'){this.setState({rv:{...S.rv,[k]:{bad:'Not accepted · '+plainReason(r?.reason??r?.status)}}});return;}
         this.setState({rv:{...S.rv,[k]:{review:r,load:d.proposedLoad,prev:d.previousBasis?.load??b.load,days:d.daysSinceApproval}}});
     }
     equip(id){const b=id.identity;const gym=this.g?.registry?.gyms?.find(x=>x.id===b.gymId);

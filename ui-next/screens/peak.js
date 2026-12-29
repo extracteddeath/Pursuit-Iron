@@ -6,12 +6,13 @@
 // changes training dates and never authorises a maximum attempt; conflicts are
 // shown as the engine reports them (an undated earliest date is "earliest", not
 // a scheduled day).
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h,Fragment,useState} from 'react';
 import {DetailBar,Scroll,Overline,Note,Grp,Button,OutlineButton} from '../kit.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
 const KIND=[['strength_test','Strength test'],['competition','Competition'],['training_goal','Training goal']];
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 export const day=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'}):'';
 export const CONFLICT={EVENT_DATE_PASSED:()=>'The event date has passed.',
     TRAINING_INSIDE_REST_WINDOW:c=>(c.count??'Some')+' workout'+(c.count===1?'':'s')+' would fall inside your rest days before the event.'+(c.undated&&c.earliestPossibleDate?' Your flexible workouts have no dates yet; the earliest any could happen is '+day(c.earliestPossibleDate)+'.':''),

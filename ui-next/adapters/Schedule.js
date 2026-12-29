@@ -5,11 +5,12 @@
 // acceptPlanSettings, second tap: set_mode, shift_remaining (catch up from a
 // date), move_session (one dated workout), skip (with a reason), restore_skipped.
 // Missed / due sessions come from view.calendar.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {sessionTitle} from '../models/today.mjs';
 
 const WD=['M','Tu','W','Th','F','Sa','Su'],W1=['M','T','W','T','F','S','S'],WDL=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const parse=d=>new Date(d+'T12:00:00');
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const add=(d,n)=>{const x=parse(d);x.setDate(x.getDate()+n);return ymd(x);};

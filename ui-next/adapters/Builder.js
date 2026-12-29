@@ -4,6 +4,7 @@
 // first session is the Day 1 preview. Create = acceptPlanSettings → Plan.
 // Equipment, session cap and strength style come from the current plan when
 // there is one (BuilderAdvanced edits them; not ported yet).
+import {plainReason} from '../models/plain-reason.mjs';
 import {setsWithCredit,splitCredit} from '../../rewrite-engine/muscle-rows.mjs';
 import {createElement as h,Fragment,useState} from 'react';
 import {describeBuilderConstructionFailure,describeBuilderReviewRefusal} from '../../rewrite-engine/browser-builder-choices.mjs';
@@ -45,7 +46,7 @@ function timeControl(S,set){
  onChange:e=>update(Number(e.target.value)),style:{minWidth:0,flex:1,height:48,accentColor:'var(--p)'}}),button(5,'Increase cap by 5 minutes')),
  h('small',{style:{lineHeight:1.5}},'20–240 min in 5-minute steps. The plan can finish early. Each estimate includes setup and rest.'));
 }
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 
 // Default blocks for the cycle editor: the goal's preset cycle.
 export const builderCycleDefaults=()=>cycleDefaults(builderDraft);

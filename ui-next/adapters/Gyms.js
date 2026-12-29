@@ -8,6 +8,7 @@
 // equipment by group with search and Select all / Clear all, default gym and
 // archive. Equipment is the same item-by-item list as first setup
 // (models/gear.mjs): each machine, cable station and attachment. Plates, bars, dumbbells and stacks stay in Inventory.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {GymFitNotice} from '../screens/gym-fit.js';
 import {Adapter} from '../board.js';
@@ -17,7 +18,7 @@ import {setDiscoveryVariantActive} from '../models/exercise-filters.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const clone=x=>structuredClone(x);
 
 export class GymsAdapter extends Adapter{

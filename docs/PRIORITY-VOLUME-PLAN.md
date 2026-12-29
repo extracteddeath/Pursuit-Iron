@@ -57,6 +57,14 @@ The PPL exchange uses a row with less biceps credit, changes curl and rear-delt 
 
 Recheck session time, weekly and peak single and consecutive session costs, and adjacency across the week boundary. Do not assume a recovery interval from flexible day order. Use the existing dated review for additional adjacent exposures. The 90-minute custom fixture has zero audit findings. The 105-minute fixture retains the existing high lat volume flags. The 100-minute PPL fixture still misses combined back and biceps targets. The original flexible 90-minute PPL case remains at six direct sets.
 
+## Flexible second exposure on base 11df534f
+
+For the four-week, 90-minute advanced PPL baseline above, reviewWeeklyOptimization can propose five direct sets on Pull and three preacher curls on Legs. Two hammer sets remain. Weekly direct volume rises from six to eight and the residual direct gap falls from seven to five. The combined count reaches thirteen. Cable fly, row, triceps, rear delt and hip extension changes plus one hamstring set moved to Pull preserve other muscle totals in both reports. All twelve projected sessions fit. The longest remains 89 minutes 35 seconds.
+
+Peak single-session modeled loads before and after were systemic 78 to 75, axial 20 to 14, lower back 24 to 21, grip 30 to 29, shoulder 34 to 32, elbow 18 to 17 and knee 37 to 36. Check weekly totals and peak loads across contiguous session counts. Flexible dates cannot establish 72-hour or 168-hour projections.
+
+This is an optional shared-engine draft. Recheck revision, workload and interval on creation. On scheduled start, check performed sets from replayed history, including after reopening. A qualifying biceps session must wait at least 48 hours from the previous qualifying finish, longer where observed spacing requires it. Return eligibleAt on refusal. Keep the ordinary draft available for unrestricted scheduling. Test with node --test --test-name-pattern='flexible PPL' credit-host.test.mjs in rewrite-engine.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.

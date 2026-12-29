@@ -481,7 +481,7 @@ test('a compound can replace an isolation only with spare joint capacity and ava
     assert.equal(run().evidence,undefined);
 });
 
-import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
+import {fitCalendar,recoveryClock,flexibleCurlStart} from './timed-calendar.mjs';
 test('offset-aware end-to-start hours include history, spring clock change, time caps and fixed days',()=>{
     const day=dayId=>({dayId,exercises:[{exerciseId:'machine-curl'}]});
     const plan={preferences:{minutes:60},weeks:[{sessions:[day('d1'),day('d2')],
@@ -1259,5 +1259,90 @@ test('three-day compound and isolation exchanges preserve back work and stay ins
                 assert.ok(audit.weeks[i].muscles.back.direct>=15);
             }
         }
+    }
+});
+
+test('flexible PPL gates second curl exposure at actual finish plus the reviewed interval',()=>{
+    const finish=Date.parse('2026-12-27T22:30Z'),hour=3600000;
+    const clock={status:'clock_ready',now:finish+48*hour-1,ends:new Map([['biceps',finish]])};
+    const check=(id,h=48)=>flexibleCurlStart({exercises:[{exerciseId:id}]},h,clock);
+    assert.equal(check('machine_press'),null);
+    assert.equal(check('preacher_curl').detail.eligibleAt,finish+48*hour);
+    assert.equal(check('neutral_pulldown').reason,'BICEPS_RECOVERY_REQUIRED');
+    clock.now++;
+    assert.equal(check('preacher_curl'),null);
+    assert.equal(check('rope-hammer-curl',72).reason,'BICEPS_RECOVERY_REQUIRED');
+    assert.equal(check('preacher_curl',47).reason,'INVALID_CURL_INTERVAL');
+    clock.ends.clear();
+    assert.equal(check('cable_curl'),null);
+    clock.status='calendar_review_held';
+    assert.equal(check('cable_curl').status,'calendar_review_held');
+});
+
+test('flexible PPL reviews a whole-week second exposure and persists its interval without fixing dates',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'flex-'+(++id),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft});
+    assert.equal(saved,undefined);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.recovery.minimumHours,48);
+    assert.equal(r.edits.length,12);
+    assert.ok(r.timing.flat().every(d=>d.withinTime&&d.seconds<=5400));
+    const original=(await call('auditPlanFromDraft',draft)).result;
+    const proposed=(await call('auditPlanFromDraft',r.draft)).result;
+    assert.deepEqual(proposed.violations,[]);
+    for(const [i,w] of proposed.weeks.entries()){
+        assert.equal(original.weeks[i].muscles.biceps.direct,6);
+        assert.equal(w.muscles.biceps.direct,8);
+        assert.equal(w.muscles.biceps.directDays,2);
+        for(const [m,v] of Object.entries(original.weeks[i].muscles))
+            assert.ok(w.muscles[m].direct>=v.direct&&w.muscles[m].sets>=v.sets,m);
+    }
+    const unsafe=structuredClone(r.draft);
+    unsafe.flexibleCurlRecovery.minimumHours=47;
+    assert.equal((await call('createPlanFromDraft',unsafe)).result.reason,'FLEXIBLE_RECOVERY_REVIEW_REQUIRED');
+    const blocked=await call('reviewWeeklyOptimization',{draft,blocked:['biceps']});
+    assert.equal(blocked.result.draft?.flexibleCurlRecovery,undefined);
+    const accepted=await call('createPlanFromDraft',r.draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    assert.ok(accepted.saved.includes('"flexibleCurlHours":48'));
+    host=await createSharedEngine({...config,raw:accepted.saved});
+    assert.equal((await call('schedule')).result.fixed,false);
+    const weeks=(await call('planCreditReview')).result.weeks;
+    assert.equal(weeks.length,4);
+    for(const w of weeks){
+        const share=curlShare(w.lifts,[...EXERCISE_MAP.values()]);
+        assert.equal(share.of,8);
+        assert.equal(share.sets,2);
+    }
+    assert.equal((await call('createPlanFromDraft',r.draft)).result.reason,'FLEXIBLE_RECOVERY_REVIEW_REQUIRED');
+
+    // Reopen between visits. Log one working set, skip the rest and verify
+    // the second exposure uses the completed workout rather than its start.
+    let raw=accepted.saved;
+    for(const day of [27,28,29,31]){
+        const today='2026-12-'+day;
+        let wall=Date.parse(today+'T16:00Z');
+        host=await createSharedEngine({...config,raw,today,now:()=>++wall});
+        const start=await call('startWorkout');
+        if(day===29){
+            assert.equal(start.result.reason,'BICEPS_RECOVERY_REQUIRED');
+            assert.equal(start.saved,undefined);
+            const last=JSON.parse(raw).workspace.finishedWorkouts.at(-1);
+            assert.equal(start.result.recovery.eligibleAt,last.finishedAt+48*3600000);
+            continue;
+        }
+        assert.equal(start.result.status,'workout_ready');
+        if(day===31)break;
+        const exercise=day===27?start.result.exercises[0]:start.result.exercises.find(e=>e.exerciseId==='cable_curl');
+        const row=exercise.sets.find(s=>s.kind==='working');
+        assert.equal((await call('logSet',{rowId:row.rowId,load:25,reps:10,rir:2})).result.status,'workout_ready');
+        const end=await call('finishWorkout');
+        assert.equal(end.result.status,'workout_finished');
+        raw=end.saved;
     }
 });

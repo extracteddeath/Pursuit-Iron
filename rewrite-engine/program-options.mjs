@@ -1,4 +1,5 @@
-import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {curlShare} from './curl-bias.mjs';
+import {EXERCISE_MAP,EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewPlanCredits} from './muscle-credit-review.mjs';
 import {effectiveBuilderLifts} from './builder-request.mjs';
 
@@ -179,4 +180,32 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
     const [best,...rest]=fits;
     return {status:'calendar_optimization_proposal',...best,attempts,workspaceRevision:first.screen.workspaceRevision,
         alternatives:rest.map(x=>x.summary),mayAutoApply:false};
+}
+
+// Flexible weeks have no timestamps. Compare peak workloads over contiguous
+// sessions, including transitions between weeks. Actual spacing is gated at start.
+export function flexiblePrioritySafe(original,plan){
+    const base=describe(original,null,[]);
+    if(base.reason)return false;
+    const next=describe(plan,base,[],true);
+    if(next.reason||!next.weeks.every((w,i)=>w.direct.biceps>base.weeks[i].direct.biceps))return false;
+    const share=w=>curlShare(w.sessions.flatMap(s=>s.exercises),EXERCISES);
+    for(const [i,w] of plan.weeks.entries()){
+        const a=share(original.weeks[i]),b=share(w);
+        if(!a||!b||b.of<=a.of||b.sets<a.sets||b.of-b.sets<a.of-a.sets)return false;
+    }
+    function peak(loads,count){
+        const result=blank(),sum=blank();
+        for(let i=0;i<loads.length+count-1;i++){
+            for(const k of axes){
+                sum[k]+=loads[i%loads.length][k];
+                if(i>=count)sum[k]-=loads[i-count][k];
+                result[k]=Math.max(result[k],sum[k]);
+            }
+        }
+        return result;
+    }
+    for(let count=1;count<=base.loads.length;count++)
+        if(above(peak(next.loads,count),peak(base.loads,count)))return false;
+    return true;
 }

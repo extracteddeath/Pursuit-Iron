@@ -141,3 +141,17 @@ export function fitCalendar(plan,input,clock,fixed=null,inspect=null){
     return {status:'calendar_fit',frequency,offsets:best.offsets,timeline:best.timeline,
         ...(best.workload?{workload:best.workload.summary}:{}),minimumSpareHours:Number.isFinite(best.margin)?best.margin/hour:null};
 }
+
+// A flexible proposal promises a minimum elapsed interval, not a date.
+export function flexibleCurlStart(session,minimumHours,clock){
+    if(!Number.isInteger(minimumHours)||minimumHours<48||minimumHours>168)
+        return fail('INVALID_CURL_INTERVAL');
+    const targets=session.exercises.map(e=>muscles(e.exerciseId));
+    if(targets.includes(null))return fail('UNMAPPED_EXPOSURE');
+    if(!targets.some(row=>row.includes('biceps')))return null;
+    if(clock.status!=='clock_ready')return clock;
+    const last=clock.ends.get('biceps');
+    if(last===undefined)return null;
+    const eligibleAt=last+minimumHours*hour;
+    return clock.now<eligibleAt?fail('BICEPS_RECOVERY_REQUIRED',{eligibleAt,minimumHours}):null;
+}

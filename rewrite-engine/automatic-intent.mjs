@@ -1917,9 +1917,9 @@ function exchangePriorityWork(policy,base,defs,focus){
     }
     return base;
 }
-// Timed review only. The host must recheck all proposed dates against the
-// recovery clock before returning this candidate or accepting its draft.
-function timedPullTransfer(policy,base,defs,cycle){
+// The host checks fixed dates against the recovery clock. Flexible trials
+// persist the minimum interval for validation at scheduled workout start.
+function timedPullTransfer(policy,base,defs,cycle,flexHours){
     const weeks=base.proposal.weeks,block=policy.blocks[0];
     const [push,pull,legs]=block.weeks[0].days.map(d=>d.id);
     const options=block.weeks[0].visits.filter(v=>!v.requiredSets&&!v.balanceProtected&&!v.reviewedRestSeconds&&
@@ -1945,7 +1945,8 @@ function timedPullTransfer(policy,base,defs,cycle){
     // extensions with lower-cost alternatives from the same movement lines.
     const relief=new Map();
     for(const v of old){
-        if((v.dayId===push&&v.exclusiveGroup==='elbow_extension_overhead')||
+        if((flexHours&&v.dayId===push&&v.exclusiveGroup==='chest_adduction')||
+            (v.dayId===push&&v.exclusiveGroup==='elbow_extension_overhead')||
             (v.dayId===pull&&credit(v,'rear_delts')===1)){
             const cheaper=alternatives(v).find(o=>fatigue(o)?.systemic<fatigue(v)?.systemic);
             if(cheaper)relief.set(v.id,cheaper.id);
@@ -1998,6 +1999,7 @@ function timedPullTransfer(policy,base,defs,cycle){
                     const {optionId:to,sets:after}=trial[i][j];
                     return from===to&&before===after?[]:[{from,to,before,after}];
                 });
+                if(flexHours)w.evidence.flexibleCurlHours=flexHours;
                 w.evidence.timedTransfer={from:pull,to:legs,optionId:extra.id,sets:n,hamstringSetsMoved:shift};
             }
             return {...base,proposal:built.proposal};
@@ -2190,7 +2192,7 @@ function priorityBlock(input,base,options){
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     }
     const exchanged=exchange?exchangePriorityWork(policy.contract,base,defs,focus):base;
-    const transfer=timed?timedPullTransfer(policy.contract,exchanged,defs,input[cycleTransfer]):exchanged;
+    const transfer=timed?timedPullTransfer(policy.contract,exchanged,defs,input[cycleTransfer],input.flexibleCurlHours):exchanged;
     if(timed&&input.pairedCurlTrial&&input.allowSupersets&&input.athlete.experience==='advanced')
         return pairedCurlTransfer(policy.contract,transfer,defs);
     return third?thirdCurlDay(policy.contract,transfer,defs):transfer;

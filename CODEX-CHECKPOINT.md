@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Flexible PPL with a second exposure
+
+The ordinary 90-minute draft stays at six curls. Weekly optimization can offer eight with an explicit minimum interval enforced when starting each biceps workout. Review [the comparison](docs/PRIORITY-VOLUME-PLAN.md) before changing the search. Five direct sets remain unmet. Keep fixed-date validation and native issuance separate.
+
 ## Three-day flexible follow-up
 
 See [priority volume plan](docs/PRIORITY-VOLUME-PLAN.md). Coordinated compound and isolation substitutions improved 100-minute back-priority PPL and 90/105-minute custom drafts by one dedicated curl set per week. The 90-minute PPL case remains at six. No expansion of adjacent exposures or inferred dates. Keep the dated path for verified windows.

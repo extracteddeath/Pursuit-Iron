@@ -223,7 +223,7 @@ private fun WorkoutHistoryCard(
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ExpressiveChipBadge(text = "${workout.durationSeconds / 60} min", containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
-                ExpressiveChipBadge(text = "${workout.workingSets} sets", containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
+                ExpressiveChipBadge(text = "${workout.workingSets} set${if (workout.workingSets == 1) "" else "s"}", containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
                 ExpressiveChipBadge(text = "%,d lb".format(workout.volumeLbs), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)
                 ExpressiveChipBadge(text = workout.effort.title, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
             }

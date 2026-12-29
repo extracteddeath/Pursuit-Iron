@@ -573,7 +573,7 @@ fun SettingsScreen(
                             badgeText = null,
                             icon = Icons.Filled.Upload,
                             title = "Back up to a file",
-                            subtitle = "Programs, gyms, settings and ${uiState.workoutHistory.size} workouts",
+                            subtitle = "Programs, gyms, settings and ${uiState.workoutHistory.size} workout${if (uiState.workoutHistory.size == 1) "" else "s"}",
                             trailingText = "Save",
                             onClick = onBackup,
                             testTag = "settings_backup_row",

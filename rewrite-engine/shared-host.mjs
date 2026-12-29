@@ -1,3 +1,4 @@
+import {blockProgressionHost} from './block-progression.mjs';
 import {programOptions,priorityInspection,flexiblePrioritySafe,flexibleWorkloadDelta} from './program-options.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
 import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
@@ -1916,6 +1917,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
         reviewAdaptiveWeek:readAdaptive,
+        ...blockProgressionHost(session,readAdaptive,EXERCISES),
         reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
         reviewProgramOptions:request=>withRecovery(request,q=>programOptions(q,reviewDraft)),
         reviewWeeklyOptimization:(request,ordinaryReview=null)=>withRecovery(request,async q=>{

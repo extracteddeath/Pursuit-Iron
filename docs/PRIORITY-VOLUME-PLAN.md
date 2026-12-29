@@ -4,6 +4,20 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Block progression
+
+Call reviewAdaptiveWeek for the observed muscle targets and current revision. Pass a direct target and current muscle feedback to reviewBlockProgression. The host replays finished workouts from its own workspace, up to twelve consecutive same-phase weeks. It accepts no caller-supplied history or dose. Use the existing feedback fields planId, planRevision, weekId, target, recovery and discomfort. To request an increase, also set availableTime and wantsDoseExperiment to true.
+
+- Keep productive volume. Sparse, mixed or stale evidence cannot justify an increase. A hold leaves authored programming intact. Check the weekly planned count against the observed goal when the ramp differs.
+- Consider one additional direct set after four matched flat weeks with stable per-slot doses, reps in range, recorded reserve matching the prescription, adequate recovery, no discomfort and explicit athlete interest. Defer during recovery concerns, mixed performance or recent misses elsewhere.
+- Consider removing one direct set after repeated misses or repeated regression and reported poor recovery without pain. Protect the floor. Only a matching affected isolation can give up a set. Reject losses of another muscle's direct or secondary work.
+- Preserve paired, advanced, manual and protected lifts. Rebuild each candidate's weekly audit, including recovery windows and session seconds. Show candidate overruns in seconds. Preserve downstream predecessor constraints. A scheduled increase already at the goal needs no extra set.
+- Each later week is conditional. Only the immediately upcoming week can receive a fingerprint after the existing prescription review. Call acceptBlockProgression with accepted true and that fingerprint. Rebuild and match the review before saving. Repeat after training. Do not copy the change across a deload or phase boundary. This is a reviewed prescription edit with existing ownership and Undo semantics.
+
+Local simulations use synthetic workouts logged through the shared host. A four-week full-body scenario with six completed sessions and poor recovery reduced standing calf raises from three sets to two in week four. Weekly calves went from seven to six and the session from 4,775 to 4,650 seconds under a 4,800-second cap. Cold replay preserved every other muscle and prior weeks. In a separate five-week dumbbell block with eight sessions logged, both biceps additions failed time review by 20 and 35 seconds respectively.
+
+An additional novice two-day dumbbell simulation used a nine-week block, a 105-minute cap and a registered dumbbell rack. Eight logged sessions at 50 lb, 12 reps and two reps in reserve yielded four comparable triceps weeks. With adequate recovery and explicit trial feedback, week five gained one Tate press set, from 5,275 to 5,400 session seconds. Weeks six through nine already had five triceps sets. Cold replay confirmed 4/4/4/4/5/5/5/5/5, all sessions within budget, all other weeks identical and every other muscle's direct work unchanged. These are test inputs, not universal training prescriptions.
+
 ## Frequency trials
 
 For a matched plateau, try redistributing sets across existing training days when the largest and smallest direct sessions differ by two sets or more. With the same number of days, sort sessions by direct sets and compare cumulative totals from busiest to lightest. At least one total must fall and none can rise. This accepts 4/4/2 to 4/3/3 and rejects simply moving the busiest session. A new exposure still needs to reduce the peak.

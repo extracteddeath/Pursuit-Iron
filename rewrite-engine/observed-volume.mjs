@@ -446,10 +446,11 @@ export function reviewVolumeExperimentDecision({workspace,planId,catalog,asOf,de
 // experiment path can promote a plateau to a one-set construction trial.
 // Evaluate missed lower bounds against the target in force on that day.
 // A scheduled RIR change resets plateau comparisons but cannot erase misses.
+const missKey=r=>identity({...r,progressionContext:{...r.progressionContext,rir:null}});
 function missedSlots(group){
     return group.filter(r=>eligible(r)&&r.sets.some(s=>s.reps<r.progressionContext.reps[0]&&
         s.rir<=r.progressionContext.rir&&!acceptedBelowRange(s,r.progressionContext)))
-        .map(r=>identity({...r,progressionContext:{...r.progressionContext,rir:null}}));
+        .map(missKey);
 }
 export function muscleDecision({trend,repeatedMiss=false,weeks,stable,feedback,lowReadiness,pain,stale,floor,sets}){
     const hold=reason=>({action:'hold',reason,delta:0});
@@ -478,7 +479,7 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
            ['completed','skipped'].includes(plan.calendar?.entries?.find(x=>x.weekId===w.id&&x.dayId===s.dayId)?.status))))
         return fail('CLEAN_PRODUCTIVE_WEEK_BOUNDARY_REQUIRED');
     const input={workspace,planId,catalog,asOf};
-    const evidence=observeVolume(input,true);
+    const evidence=observeVolume({...input,maximumWeeks:12},true);
     if(evidence.status!=='volume_observation_ready')return evidence;
     const reports=new Map();
     for(const f of feedback){
@@ -509,7 +510,7 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
         const performance=reviewPerformanceReceipts(comparable.flat());
         if(performance.status!=='performance_review')return fail('PERFORMANCE_OBSERVATION_UNRESOLVED');
         const map=new Map(Object.values(performance.plateaus).map(p=>[p.receiptId,p]));
-        const slots=latest.map(r=>({exerciseId:r.identity.exerciseId,slotId:r.identity.slotId,
+        const slots=latest.map(r=>({dayId:r.dayId,exerciseId:r.identity.exerciseId,slotId:r.identity.slotId,
             trend:map.get(r.receiptId)?.trend??'insufficient',status:map.get(r.receiptId)?.status}));
         const trend=!weeks?'insufficient':slots.every(s=>s.trend==='repeated_regression')?'repeated_regression':
             slots.some(s=>['mixed_performance','single_regression','repeated_regression'].includes(s.trend))?'mixed':
@@ -518,12 +519,23 @@ export function adaptiveWeek({workspace,planId,catalog,asOf,feedback=[],lowReadi
         const history=observedDirectMilliSets.map(n=>n/1000),sets=history.at(-1);
         const min=exit.audit?.ledgers?.find(x=>x.id===target)?.min;
         const floor=Number.isSafeInteger(min)?Math.ceil(min/1000):null;
-        const f=reports.get(target),stable=weeks>=4&&new Set(history.slice(-4)).size===1;
+        const f=reports.get(target),stable=weeks>=4&&new Set(history.slice(-4)).size===1&&
+            stableExperimentBaseline(comparable.slice(-4));
+        // A flat final comparison can follow a decline. An extra set needs
+        // four matched weeks at the prescribed rep range and reserve.
+        const trialReady=stable&&trend==='plateau'&&latest.every(r=>
+            map.get(r.receiptId)?.directions?.every(d=>d==='flat'))&&
+            comparable.slice(-4).every(g=>g.every(r=>r.sets.every(s=>
+                s.reps>=r.progressionContext.reps[0]&&s.reps<=r.progressionContext.reps[1]&&
+                s.rir===r.progressionContext.rir)));
         const pain=latest.some(r=>[...r.sets,...(r.supplementalSets??[])].some(s=>s.pain));
         const previousMisses=missedSlots(groups.at(-2)??[]);
-        const repeatedMiss=missedSlots(latest).some(k=>previousMisses.includes(k));
+        const misses=missedSlots(latest);
+        const repeated=new Set(misses.filter(k=>previousMisses.includes(k)));
+        const repeatedMiss=repeated.size>0;
+        for(const [i,r] of latest.entries())slots[i].repeatedMiss=repeated.has(missKey(r));
         const decision=muscleDecision({trend,repeatedMiss,weeks,stable,feedback:f,lowReadiness,pain,stale,floor,sets});
-        rows.push({target,history,floor,repeatedMiss,weeks,trend,slots,stable,...decision});
+        rows.push({target,history,floor,repeatedMiss,latestMiss:misses.length>0,trialReady,weeks,trend,slots,stable,...decision});
     }
     const constrained=lowReadiness||stale||rows.some(blocksTrainingIncrease);
     const requested=feedback.filter(f=>f.wantsDoseExperiment===true);

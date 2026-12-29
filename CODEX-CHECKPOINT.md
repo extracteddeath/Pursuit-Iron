@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Individual muscle progression
+
+See [block progression](docs/PRIORITY-VOLUME-PLAN.md#block-progression). The shared host reviews the remaining accumulation weeks and requires a fresh explicit approval for the immediate week. The focused tests are in rewrite-engine/block-progression.test.mjs. No UI, device verification or release.
+
 ## Recovery and frequency review
 
 See [frequency trials](docs/PRIORITY-VOLUME-PLAN.md#frequency-trials). Check recovery before advancing a plateau trial or rotating priorities. Protect sustained direct work at block exit and compare tied peaks across days. Local focused coverage includes generated four-week ULPPL and three-day PPL. No deployment or device check.

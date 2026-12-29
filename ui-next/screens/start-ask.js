@@ -16,7 +16,7 @@ export function StartAsk({need,busy,onAnswer,onClose}){
     const lift=need.ask==='injury'?plannedLift(need.screen.view?.plan,need.screen.view?.nextSession,need.slotId)?.exerciseId:null;
     return h(Sheet,{title:TITLE[need.ask],onClose},
         need.ask==='load'&&h(Fragment,null,
-            h('p',{className:'nx-ed-small'},need.lift.name+' builds its other sets from the first one, '+(need.lift.reps?.join('–')??'')+' reps with '+need.lift.rir+' left. Pick a weight you could do that with.'),
+            h('p',{className:'nx-ed-small'},need.lift.name+' builds its other sets from the first one, '+(need.lift.reps?.join('–')??'')+' reps with '+need.lift.rir+' in reserve. Pick a weight you could do that with.'),
             h('label',{style:{display:'flex',alignItems:'center',gap:12}},
                 h('input',{className:'nx-fld num',inputMode:'decimal',value:load,placeholder:'–',autoFocus:true,style:{width:120},'data-start-load':need.lift.slotId,
                     'aria-label':need.lift.name+' weight in '+(need.unit==='kg'?'kilograms':'pounds'),onChange:e=>setLoad(e.target.value.replace(/[^0-9.]/g,''))}),need.unit)),

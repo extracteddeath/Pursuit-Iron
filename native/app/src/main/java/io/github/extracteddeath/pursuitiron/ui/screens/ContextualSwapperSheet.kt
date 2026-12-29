@@ -6,6 +6,7 @@
 package io.github.extracteddeath.pursuitiron.ui.screens
 
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.CatalogLift
 import iron.shared.CustomLift
@@ -39,7 +40,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -135,11 +135,9 @@ fun ContextualSwapperSheet(
         else -> "${ExerciseCatalog.all.size} exercises · ${ExerciseCatalog.availableCountInGym(activeGym)} in ${activeGym.name}"
     }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier

@@ -78,7 +78,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -93,7 +92,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -149,6 +147,11 @@ import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
+import io.github.extracteddeath.pursuitiron.ui.theme.LocalGlassBackdrop
+import io.github.extracteddeath.pursuitiron.ui.theme.glassBar
+import io.github.extracteddeath.pursuitiron.ui.theme.glassSource
+import io.github.extracteddeath.pursuitiron.ui.theme.rememberGlassBackdrop
 import iron.shared.HandDraft
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgressScreen
@@ -199,8 +202,10 @@ class MainActivity : ComponentActivity() {
                     viewModel.useWidgetColors(SnapshotColors(scheme.surfaceContainerLow.toArgb(), scheme.primary.toArgb(), scheme.onSurface.toArgb(), scheme.onSurfaceVariant.toArgb()))
                 }
                 // Test tags double as resource ids, so native/tools/device_check.py can find controls.
-                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value) {
+                // The whole screen, for the glass of the sheets over it.
+                val backdrop = rememberGlassBackdrop()
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.glassSource(backdrop)) {
+                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value, LocalGlassBackdrop provides backdrop) {
                         PursuitIronRoot(
                             uiState = uiState,
                             viewModel = viewModel,
@@ -785,8 +790,11 @@ fun PursuitIronRoot(
                     }
                 }
             } else {
+                // What scrolls behind the bottom bar.
+                val behindBar = rememberGlassBackdrop()
                 Box(modifier = Modifier.fillMaxSize()) {
                     Scaffold(
+                        modifier = Modifier.glassSource(behindBar),
                         containerColor = MaterialTheme.colorScheme.background,
                         contentWindowInsets = WindowInsets.safeDrawing,
                         snackbarHost = {
@@ -821,10 +829,6 @@ fun PursuitIronRoot(
                             shape = RoundedCornerShape(32.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shadowElevation = 8.dp,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(64.dp),
@@ -832,6 +836,7 @@ fun PursuitIronRoot(
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .glassBar(behindBar, MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -941,11 +946,9 @@ fun PursuitIronRoot(
     val inspectedEx = uiState.inspectedExercise
     if (uiState.showExerciseSheet && inspectedEx != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = viewModel::closeExerciseSheet,
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
         ) {
             Column(
                 modifier = Modifier

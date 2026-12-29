@@ -32,10 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyPath
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -217,9 +216,8 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MuscleSheet(map: MuscleMap, muscle: MapMuscle, onLift: (String) -> Unit, onClose: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
+    GlassSheet(
+        onDismissRequest = onClose,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),

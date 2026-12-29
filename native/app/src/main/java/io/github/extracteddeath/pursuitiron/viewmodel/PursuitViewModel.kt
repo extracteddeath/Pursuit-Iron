@@ -1412,6 +1412,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private var restPauseJob: Job? = null
     private var amplifierRestJob: Job? = null
     private var snackbarSeq = 0L
+    private var saveFailed = false
     private var undoAction: (() -> Unit)? = null
 
     // The open lift's own notes, from the engine, by the lift's place in the workout.
@@ -1442,7 +1443,12 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .distinctUntilChanged()
                 .drop(1)
                 .debounce(400L)
-                .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
+                .collect {
+                    val saved = withContext(Dispatchers.IO) { store.save(_uiState.value) }
+                    // Said once, not after every set, until a save works again.
+                    if (!saved && !saveFailed) postNotice("Couldn't save on this phone. Free up some storage, then change something to try again")
+                    saveFailed = !saved
+                }
         }
     }
 

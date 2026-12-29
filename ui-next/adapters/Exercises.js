@@ -10,7 +10,7 @@ import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {gearKind,GEAR_KIND_WORD} from '../../rewrite-engine/gym-gear.mjs';
+import {gearWord} from '../../rewrite-engine/gym-gear.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 import {exerciseGroup,EXERCISE_GROUPS,regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
@@ -64,7 +64,7 @@ export class ExercisesAdapter extends Adapter{
         const groupOf=e=>exerciseGroup(e)??'Other';
         const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(regionOf(e,m)).toLowerCase());
             // The gear as a kind, as Android's library shows it (gym-gear.mjs), never its raw id.
-            return [ms.join(' · '),GEAR_KIND_WORD[gearKind(e)]].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
+            return [ms.join(' · '),gearWord(e)].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
         const fl=[...(this.ctx.wide?['All','Today','Favorites']:['All','Recent','Favorites']),...EXERCISE_GROUPS];
         const {gym,here}=discoveryGymContext(this.gyms,s.workspaceRevision);

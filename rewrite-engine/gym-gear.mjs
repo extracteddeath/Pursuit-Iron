@@ -93,14 +93,24 @@ export function gearSetups(ex){
 }
 // The one word both apps show for what a lift is done with (Exercises rows,
 // Android's library): the first setup that does it, as a kind of gear. Machines
-// of every sort read "Machine"; bars, benches and racks alone read "Bodyweight".
+// of every sort read "Machine"; bars, benches and racks alone read "Bodyweight";
+// small equipment (an ab wheel, a wrist roller) is its own kind, named by its item.
 export const GEAR_KIND_WORD=Object.freeze({Smith:'Smith',TrapBar:'Trap bar',EzBar:'EZ bar',Barbell:'Barbell',Cable:'Cable',Dumbbell:'Dumbbell',
-    Kettlebell:'Kettlebell',Band:'Bands',Bodyweight:'Bodyweight',Machine:'Machine'});
+    Kettlebell:'Kettlebell',Band:'Bands',Bodyweight:'Bodyweight',Small:'Small equipment',Machine:'Machine'});
+const SMALL_GEAR=new Set(GEAR_GROUPS.find(([name])=>name==='Small equipment')?.[1].map(([k])=>k)??[]);
 export function gearKind(ex){
     const first=gearSetups(ex)?.[0]??ex.equipment??[],need=new Set(first),has=(...k)=>k.some(x=>need.has(x));
     const cable=first.some(k=>['cable','dualcable','latpulldown','cablerow'].includes(k));
     return has('smith')?'Smith':has('trapbar')?'TrapBar':has('ezbar')?'EzBar':has('barbell','landmine')?'Barbell':cable?'Cable':has('dumbbell')?'Dumbbell':has('kettlebell')?'Kettlebell':
-        has('bands')?'Band':first.every(k=>['bodyweight','bench','inclinebench','declinebench','pullup_bar','pullup','dip','rack'].includes(k))?'Bodyweight':'Machine';
+        has('bands')?'Band':first.every(k=>['bodyweight','bench','inclinebench','declinebench','pullup_bar','pullup','dip','rack'].includes(k))?'Bodyweight':
+        first.some(k=>SMALL_GEAR.has(k))?'Small':'Machine';
+}
+// The word a lift's row shows: small equipment by its own item ("Ab wheel"), every other kind by its kind.
+export function gearWord(ex){
+    const kind=gearKind(ex);
+    if(kind!=='Small')return GEAR_KIND_WORD[kind];
+    const item=(gearSetups(ex)?.[0]??ex.equipment??[]).find(k=>SMALL_GEAR.has(k));
+    return GEAR_LABEL[item]??GEAR_KIND_WORD.Small;
 }
 export function gearAllows(ex,gear){
     const have=withImplied(gear),setups=gearSetups(ex);

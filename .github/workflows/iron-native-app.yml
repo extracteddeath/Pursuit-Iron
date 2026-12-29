@@ -69,7 +69,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && 'device' || 'tests' }}
+  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && format('device-{0}-{1}', inputs.walk, inputs.android) || 'tests' }}
   cancel-in-progress: ${{ !inputs.app_file }}
 jobs:
   build:

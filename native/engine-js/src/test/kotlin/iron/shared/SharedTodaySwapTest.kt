@@ -24,9 +24,9 @@ class SharedTodaySwapTest {
       assertNull(engine.createProgram(request))
       val before = engine.today()!!.outline
       val lift = before.first { it.swap }
-      val pick = engine.swapOptions(lift.slotId).first()
+      val pick = engine.swapOptions(lift.slotId!!).first()
       assertNotNull("the sheet names its muscle", pick.muscle)
-      val r = engine.swapTodayLift(lift.slotId, pick.exerciseId)
+      val r = engine.swapTodayLift(lift.slotId!!, pick.exerciseId)
       assertTrue(r.toString(), r.swapped)
       val row = engine.today()!!.outline.first { it.slotId == lift.slotId }
       assertEquals(pick.exerciseId, row.exerciseId)

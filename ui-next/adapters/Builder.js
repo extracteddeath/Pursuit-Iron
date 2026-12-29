@@ -160,6 +160,7 @@ function overview(plan){
  return h('details',{style:{borderRadius:16,background:'var(--scl)',padding:14,fontSize:14,lineHeight:1.45}},h('summary',{style:{fontWeight:700}},'Block preview · '+plan.weeks.length+' weeks'),rows);
 }
 const explain=r=>explainBuilderFailure(r);
+const OPEN_WORKOUT='You can set up a program now. Finish or discard your workout before you create it.';
 function equipment(){return builderDraft.equip?.list??EQUIPMENT_PRESETS[builderDraft.adv?.equipment??'full'].list;}
 const rankSplits=S=>builderSplitChoices({...builderDraft,state:S});
 function startOptions(a){

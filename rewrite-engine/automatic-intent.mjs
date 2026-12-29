@@ -236,6 +236,12 @@ function quality(ex){
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
         4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
 }
+const MIN_ACTIVE_SECONDS=35;
+export function minimumVisitSeconds(anchor,compound,sets,rest){
+    return visitSetup(anchor,compound)+sets*MIN_ACTIVE_SECONDS+(sets-1)*rest;
+}
+const visitSetup=(anchor,compound)=>anchor?405:compound?165:45;
+
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
@@ -497,7 +503,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         const restChoice=restChoices.get(JSON.stringify([day.id,ex.id]));
         const prescription=restChoice&&base&&restChoice.role===role?reviewedAccessoryRest(base,restChoice.restSeconds):base;
         if(!prescription||restChoice&&(restChoice.role!==role||!prescription.restAdjustment))return null;
-        const activeSeconds=restChoice?Math.max(ex.flags.unilateral?70:35,Math.ceil(restChoice.activeSeconds*Math.max(1,prescription.reps[1]/restChoice.repUpper))):ex.flags.unilateral?70:35;
+        const activeSeconds=restChoice?Math.max(ex.flags.unilateral?70:MIN_ACTIVE_SECONDS,Math.ceil(restChoice.activeSeconds*Math.max(1,prescription.reps[1]/restChoice.repUpper))):ex.flags.unilateral?70:MIN_ACTIVE_SECONDS;
         if(activeSeconds>600)return null;
         const anchor=anchorRole!==undefined;
         const slotId=day.id+':'+ex.id;
@@ -545,7 +551,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
             exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
-            setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
+            setupSeconds:Math.max(visitSetup(anchor,ex.flags.compound),restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
             ...(suspendedKeys.has(JSON.stringify([day.id,ex.id]))?{amplifierSuspended:true}:{}),

@@ -16,7 +16,7 @@ import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-a
 import {doseReductionRows} from './dose-reductions.mjs';
 import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
 import {FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
-import {auditProgram} from './program-audit.mjs';
+import {auditProgram,builderTimeConflict} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
@@ -855,7 +855,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                     const checked=reviewBuilderRequest({...seed,state:{...state,split:split.id}});
                     if(split.issue||checked.status!=='builder_request_ready'){
                         excluded.push({id:split.id,reason:split.issue||checked.reason,hint:split.issue||checked.message});
-                    }else available.push(split);
+                    }else{
+                        const conflict=builderTimeConflict(checked,EXERCISES);
+                        if(conflict)excluded.push({id:split.id,...conflict});
+                        else available.push(split);
+                    }
                 }
                 return {days,available,excluded,checks:new Map()};
             });

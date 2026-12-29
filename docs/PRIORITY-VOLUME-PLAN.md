@@ -108,6 +108,27 @@ In the advanced 90-minute chest, biceps and triceps fixture, Full Body Patterns 
 
 Run node --test --test-name-pattern='day picker|split ranking|verified day choices|builder day counts' credit-host.test.mjs from rewrite-engine.
 
+### Initial construction and mandatory time on base a24dcc3c
+
+Catalog credits are reused within one week contract, with equipment, recovery windows and fatigue still evaluated per visit. Internal audits reuse validated definitions and sum selected rows independently. Public audits still validate every supplied contract.
+
+The picker screens unpaired building phases. Only mandatory primary lifts or the gym-available required patterns on days without anchors contribute to the time bound. Exclude optional secondary lifts. Keep equality eligible. PRIMARY_LIFTS_OVER_CAP and REQUIRED_PATTERNS_OVER_CAP include the day, minimum seconds and allowed seconds. The lower bound is not a guarantee that the plan fits at that duration.
+
+Local Node 24 results for four-week fixed hypertrophy, no supersets or bodyweight, advanced high volume and otherwise balanced. The eight full reviews matched before early screening. No verified option was eliminated by screening.
+
+| Experience | Equipment | Days | Minutes | Priorities | Verified |
+| --- | --- | --- | --- | --- | --- |
+| Novice | Dumbbells | 2 | 35 | Chest, biceps | 0 |
+| Intermediate | Home | 3 | 60 | Back, biceps | 0 |
+| Advanced | Full | 3 | 90 | Chest, biceps, triceps | 5 |
+| Novice | Standard | 4 | 45 | Quads, glutes | 3 |
+| Intermediate | Dumbbells | 5 | 45 | Side delts, triceps | 4 |
+| Advanced | Home | 6 | 75 | Traps, forearms | 4 |
+| Advanced | Full | 3 | 20 | Chest, biceps, triceps | 0 |
+| Intermediate | Standard | 4 | 60 | Chest, triceps | 9 |
+
+At 20 minutes the picker now checks four candidates instead of eleven. The seven early refusals previously failed construction. Two runs of createPlanFromDraft in reversed benchmark order returned byte-identical serialized results for all four fixtures. Mean batch time fell from 18.08 to 13.74 seconds. The 90-minute PPL build varied from 6.63 and 9.99 seconds before to 7.32 and 7.02 after. Treat timings as local observations. Full split review remains expensive. See credit-host.test.mjs for early day picker, builder time screen and catalog credit reuse checks.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.

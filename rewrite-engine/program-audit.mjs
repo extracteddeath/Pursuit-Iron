@@ -48,10 +48,49 @@ const DAY_PATTERNS={push:['horizontal_press'],chest:['horizontal_press'],shoulde
     upper:['horizontal_press','pull'],torso:['horizontal_press','pull'],chest_back:['horizontal_press','pull'],
     legs:['squat','hamstrings'],lower:['squat','hamstrings'],limbs:['squat','hamstrings'],full:['press','pull','lower']};
 const BUILDING=new Set(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation']);
+const requiredPatterns=(intent,fullDays)=>intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERNS[intent]??[];
+
+// A sufficient reason to refuse a preview, never a guarantee of fit.
+// Skip pairing, optional secondary lifts and any gym-unavailable patterns.
+export function builderTimeConflict({choices,normalized},catalog){
+    const {days,phases}=normalized.input,phase=phases[0];
+    if(choices.allowSupersets!==false||choices.automaticPairing&&choices.automaticPairing!=='none'||
+        !BUILDING.has(phase?.phase)||phase.pairs?.length)return null;
+    const fullDays=days.filter(d=>d.intent==='full').length;
+    const gear=new Set(choices.equipment),excluded=new Set(choices.excludedExerciseIds);
+    for(const day of days){
+        const anchors=phase.anchors.filter(a=>a.dayId===day.id);
+        const primary=anchors.filter(a=>!a.role||a.role==='primary_strength');
+        let seconds=day.overheadSeconds;
+        for(const a of primary)seconds+=minimumVisitSeconds(true,true,a.sets,
+            a.restSeconds??roleRestSeconds('primary_strength',phase.phase));
+        if(!anchors.length){
+            const needs=requiredPatterns(day.intent,fullDays);
+            // All required patterns on these days are distinct families.
+            // Even three bilateral compounds fit most caps. Avoid catalog
+            // scanning when this lower-bound test cannot disqualify a day.
+            const cost=compound=>minimumVisitSeconds(false,compound,2,
+                roleRestSeconds(compound?'hypertrophy_compound':'hypertrophy_isolation',phase.phase));
+            if(seconds+needs.length*cost(true)<=day.maximumSeconds)continue;
+            for(const need of needs){
+                let least=Infinity;
+                for(const ex of catalog)if(PATTERN_TEST[need](ex)&&catalogExerciseEligible(ex,gear,choices.allowBodyweight,excluded))
+                    least=Math.min(least,cost(ex.flags.compound));
+                if(Number.isFinite(least))seconds+=least;
+            }
+        }
+        if(seconds>day.maximumSeconds)return {reason:primary.length?'PRIMARY_LIFTS_OVER_CAP':'REQUIRED_PATTERNS_OVER_CAP',
+            dayId:day.id,minimumSeconds:seconds,maximumSeconds:day.maximumSeconds,
+            hint:'Day '+day.id.slice(1)+' needs at least '+Math.ceil(seconds/60)+' minutes for '+
+                (primary.length?'mandatory main lifts':'required movements')+' and overhead. Try a different split or review the cap.'};
+    }
+    return null;
+}
 const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession:10,sameFamilyPerDay:3,
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
-import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
+import {roleRestSeconds} from './prescription-policy.mjs';
+import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES,minimumVisitSeconds} from './automatic-intent.mjs';
 import {regionalCredit,catalogExerciseEligible} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
@@ -167,7 +206,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             // days around these; isolations alone don't make the day).
             // Four or more full-body days: a lower lift and an upper one each day.
             const fullDays=(w.sessions??[]).filter(x=>x.intent==='full').length;
-            const needs=s.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERNS[s.intent]??[];
+            const needs=requiredPatterns(s.intent,fullDays);
             if(BUILDING.has(w.phase))for(const need of needs){
                 if(!s.exercises.some(e=>{const x=byId.get(e.exerciseId);return x&&PATTERN_TEST[need](x);})&&patternInGym(need))
                     v('DAY_MISSING_PATTERN',{week,dayId:s.dayId,intent:s.intent,pattern:need});

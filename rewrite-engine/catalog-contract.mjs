@@ -52,8 +52,11 @@ export const DAY_PATTERN_CREDITS=Object.freeze({
     lower:x=>x.flags?.compound===true&&['squat','leg_press','hip_hinge'].includes(x.movementFamily)});
 const PATTERN_FAMILIES=Object.freeze({squat:['squat','leg_press']});
 function contribution(ex,target){
-    const [kind,name,...extra]=target.split('.');
-    if(extra.length||!name)return null;
+    return parsedContribution(ex,target.split('.'));
+}
+function parsedContribution(ex,parts){
+    const [kind,name]=parts;
+    if(parts.length!==2||!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
     // Weekly movement-pattern ledger: one per working set of that family.
     // A hinge counts only when it trains the hamstrings (an RDL or a
@@ -136,24 +139,33 @@ export function catalogWeekContract(input){
     const derivedTargets=[...recovery.targets,...windows.targets];
     if(input.targets.length+derivedTargets.length>160||new Set([...input.targets,...derivedTargets].map(t=>t.id)).size!==input.targets.length+derivedTargets.length)
         return refused('DUPLICATE_OR_EXCESS_LEDGER_TARGETS',null);
+    // Scope reuse to one contract. Equipment and fatigue windows can
+    // differ by day even when the same exercise appears on multiple days.
+    const equipmentByDay=new Map(input.days.map(d=>[d.id,new Set(d.equipmentOverride??input.equipment)]));
+    const targets=input.targets.map(t=>[t.id,t.id.split('.')]);
+    const baseCredits=new Map();
     const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
     for(const v of input.visits){
         const ex=catalog.get(v.exerciseId),day=days.get(v.dayId);
         if(!ex||!day)return refused('UNKNOWN_EXERCISE_OR_DAY',v.id);
         if(!Number.isSafeInteger(v.requiredSets)||v.requiredSets<0)
             return refused('INVALID_REQUIRED_SETS',v.id);
-        if(!catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
+        if(!catalogExerciseEligible(ex,equipmentByDay.get(day.id),
             input.allowBodyweight,excluded)){
             if(v.requiredSets>0)return refused('REQUIRED_EXERCISE_UNAVAILABLE',v.id);
             omitted.push({id:v.id,reason:'INELIGIBLE'});
             continue;
         }
-        const entries=[];
-        for(const t of input.targets){
-            const amount=contribution(ex,t.id);
-            if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+t.id);
-            if(amount)entries.push([t.id,amount]);
+        if(!baseCredits.has(ex)){
+            const credits=[];
+            for(const [id,parts] of targets){
+                const amount=parsedContribution(ex,parts);
+                if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+id);
+                if(amount)credits.push([id,amount]);
+            }
+            baseCredits.set(ex,credits);
         }
+        const entries=baseCredits.get(ex).slice();
         for(const w of windows.windows){
             if(!w.dayIds.has(day.id))continue;
             const amount=contribution(ex,w.creditKey);

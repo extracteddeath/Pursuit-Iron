@@ -1518,3 +1518,73 @@ test('verified day choices rank generated fits and disclose conditional PPL reco
     assert.ok(row.unavailable.every(x=>x.hint&&!row.verified.some(s=>s.id===x.id)));
     assert.deepEqual(await read(1),row);
 });
+
+test('builder time screen rejects only proven overruns and leaves optional secondary lifts out',async()=>{
+    const {builderTimeConflict}=await import('./program-audit.mjs');
+    const catalog=[...EXERCISE_MAP.values()];
+    const review=(split,len,allowSupersets=false)=>reviewBuilderRequest({
+        state:{kind:0,goal:0,exp:2,days:3,split,len,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets}});
+    const full=review('full_body',20);
+    const conflict=builderTimeConflict(full,catalog);
+    assert.equal(conflict.reason,'REQUIRED_PATTERNS_OVER_CAP');
+    assert.equal(conflict.minimumSeconds,1575);
+    for(const d of full.normalized.input.days)d.maximumSeconds=1575;
+    assert.equal(builderTimeConflict(full,catalog),null);
+    assert.equal(builderTimeConflict(review('strength_fb',20),catalog).reason,'PRIMARY_LIFTS_OVER_CAP');
+    assert.equal(builderTimeConflict(review('strength_fb',25),catalog),null);
+    assert.equal(builderTimeConflict(review('full_body',20,true),catalog),null);
+    assert.equal(builderTimeConflict(review('ppl',20),catalog),null);
+});
+
+test('catalog credit reuse respects day equipment and independent extension audit',async()=>{
+    const {catalogWeekContract}=await import('./catalog-contract.mjs');
+    const ex=EXERCISE_MAP.get('cable_curl');
+    const input={catalog:[ex],equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
+        days:['a','b','c'].map(id=>({id,maximumSeconds:1200,overheadSeconds:0,maxVisits:4,maxBarbellVisits:0,
+            ...(id==='b'?{equipmentOverride:['dumbbell']}:{})})),
+        targets:[{id:'direct.biceps',min:2000,preferred:4000,max:8000,weight:1}],
+        visits:['a','b','c'].map(id=>({id,dayId:id,exerciseId:ex.id,requiredSets:0,minimumVisitSets:2,maximumSets:4,
+            setupSeconds:45,activeSeconds:35,restSeconds:90}))};
+    const result=catalogWeekContract(input);
+    assert.equal(result.status,'ready_for_construction');
+    assert.deepEqual(result.omitted,[{id:'b',reason:'INELIGIBLE'}]);
+    const c=result.contract;
+    c.targets.push({id:'fatigue.elbow',min:0,preferred:0,max:6000,weight:1});
+    for(const o of c.options){
+        o.credits['fatigue.elbow']=500;
+        o.extensionCredits={'fatigue.elbow':1000};
+    }
+    const rows=[{optionId:'a',sets:3},{optionId:'c',sets:2}];
+    const audit=auditConstructedWeek(c,rows);
+    assert.equal(audit.status,'pass');
+    assert.deepEqual(audit.ledgers.map(t=>t.actual),[5000,4500]);
+    c.options[0].credits['direct.biceps']=1001;
+    assert.deepEqual(auditConstructedWeek(c,rows).issues,['INVALID_CONTRACT']);
+});
+
+test('early day picker checks preserve audited fits across experience, equipment, days and priorities',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'early-'+(++id)});
+    const profiles=[
+        [0,'dumbbell',2,35,{chest:1,biceps:1}],
+        [1,'home',3,60,{back:1,biceps:1}],
+        [2,'full',3,90,{chest:1,biceps:1,triceps:1}],
+        [0,'standard',4,45,{quads:1,glutes:1}],
+        [1,'dumbbell',5,45,{side_delts:1,triceps:1}],
+        [2,'home',6,75,{traps:1,forearms:1}],
+        [2,'full',3,20,{chest:1,biceps:1,triceps:1}],
+        [1,'standard',4,60,{chest:1,triceps:1}]
+    ];
+    for(const [exp,equipment,days,len,mus] of profiles){
+        const draft={state:{kind:0,goal:0,exp,days,len,mus},adv:{blockWeeks:4,equipment,
+            volumeApproach:exp===2?'high_volume':'balanced',allowBodyweight:false,allowSupersets:false}};
+        const {result:r,saved}=JSON.parse(await host.call('builderDayChoices',JSON.stringify({draft})));
+        assert.equal(saved,undefined);
+        const row=r.choices.find(c=>c.days===days);
+        const conflicts=row.unavailable.filter(u=>u.minimumSeconds!==undefined);
+        assert.equal(conflicts.length,len===20?7:0);
+        assert.ok(conflicts.every(u=>u.minimumSeconds>len*60&&!row.candidates.includes(u.id)));
+        assert.equal(row.verifiedCount,undefined);
+    }
+});

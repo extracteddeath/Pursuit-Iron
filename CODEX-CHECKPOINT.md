@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## First-build performance and early time screening
+
+See [construction results](docs/PRIORITY-VOLUME-PLAN.md). The day picker can reject unpaired sessions whose mandatory time alone exceeds the cap. Keep early reasons distinct from search failures. Weekly audits still recompute all totals and public calls validate inputs. Preserve the nine-set flexible PPL preference and recovery gating.
+
 ## Incremental split review
 
 Use builderDayChoices with verifyDays and verifyLimit for progressive results. Show checkedCount and pending while work remains. verifiedCount and recommended appear only on completion. See [day picker contract](docs/PRIORITY-VOLUME-PLAN.md) for ranking, rejection hints and timing. The shared host caches summaries per draft and revision. No UI or native issuance changes.

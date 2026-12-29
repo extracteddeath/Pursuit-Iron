@@ -41,7 +41,7 @@ try{
     // Terms
     await load('dark');await go('TrainingTerms');await shot('terms');
     // Backups
-    await wait(12000);await go('Data');await until('[data-auto-copy]');await shot('data');
+    await go('Data');await until('[data-auto-copy]',150000);await shot('data');
     if(await click('[data-auto-copy]')){await until('[data-copy-restore]');await shot('data-restore');await click('[data-copy-restore]');ok('restored',await toText(/Restored /),(await text()).slice(-600));await shot('data-restored');}
     // The bar and a sheet over busy content, both modes
     for(const mode of ['dark','light']){await load(mode);await go('Main');await wait(3500);await p.evaluate(()=>document.querySelector('.nx-scroll')?.scrollTo(0,330));await shot('bar-'+mode);

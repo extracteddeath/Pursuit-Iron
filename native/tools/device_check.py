@@ -375,8 +375,8 @@ shot('library-search')
 tap('Barbell Bench Press', settle=6)
 tap('Charts', settle=3)
 began = time.time()
-# 45 × 6: the engine's estimate is 54 (Epley), the phone's own rule said 52.
-if find('54 lb', wait=90) is None:
+# 85 × 6, from the empty bar up: the engine's estimate is 102 (Epley), the phone's own rule said 99.
+if find('102 lb', wait=90) is None:
     problems.append('the lift sheet never showed the engine\'s records')
 print(f'-- the engine\'s records took {time.time() - began:.0f} s', flush=True)
 shot('lift-charts')

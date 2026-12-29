@@ -189,10 +189,11 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     // A plan's completed-week status cannot establish actual comparable
     // history, especially after skipped sets or an equipment change. The
     // issuance review owns that decision; do not announce a first exposure.
-    // Every prescription asks for calibration or history, so only a lift never
-    // logged has no weight yet (view.loggedBefore, browser-training-controller.mjs).
+    // Every prescription asks for calibration or history, so only a loaded
+    // lift never logged has no weight yet (view.loggedBefore, browser-training-controller.mjs).
     const before=new Set(view.loggedBefore??[]);
-    const needsReview=e=>!before.has(e.exerciseId)&&e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
+    const bodyweight=e=>!!EXERCISES.find(x=>x.id===e.exerciseId)?.flags?.bodyweight;
+    const needsReview=e=>!before.has(e.exerciseId)&&!bodyweight(e)&&e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
     const reviewCount=exercises.filter(needsReview).length;
     // Only disclose authoritative calendar signals. A preferred gap is
     // scheduling advice, not a measured recovery or fatigue diagnosis.

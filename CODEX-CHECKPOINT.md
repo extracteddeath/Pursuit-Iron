@@ -4,7 +4,7 @@ Start here for the current pass on draft/m3e-numeric-history-after-b926. Check t
 
 ## Home and novice equipment review
 
-The intermediate three-day home profile now verifies Upper/Lower across four weeks. The novice two-day dumbbell profile still has zero verified splits. See [equipment review](docs/PRIORITY-VOLUME-PLAN.md#equipment-review) for the timing and eligibility checks. Shared engine only. Independent native generation remains unverified.
+The intermediate three-day home profile now verifies Upper/Lower across four weeks. The novice two-day dumbbell profile still has zero verified splits at 35 minutes. The compound-first retry verifies Full Body at 60 minutes. See the equipment review for the volume tradeoff. See [equipment review](docs/PRIORITY-VOLUME-PLAN.md#equipment-review) for the timing and eligibility checks. Shared engine only. Independent native generation remains unverified.
 
 ## First-build performance and early time screening
 

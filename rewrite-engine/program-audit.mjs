@@ -86,6 +86,27 @@ export function builderTimeConflict({choices,normalized},catalog){
     }
     return null;
 }
+// Lower bound for the unpaired two-day retry only. The six reserved
+// compounds can double as direct work. Count only distinct additional
+// visits, giving every possible overlap the benefit of the doubt.
+export function compactWeekMayFit(input){
+    const phase=input.phases[0].phase;
+    const cost=compound=>minimumVisitSeconds(false,compound,2,
+        roleRestSeconds(compound?'hypertrophy_compound':'hypertrophy_isolation',phase));
+    const budget=input.days.reduce((n,d)=>n+d.maximumSeconds-d.overheadSeconds,0);
+    if(budget>=6*cost(true)+7*cost(false))return true;
+    const excluded=new Set(input.excludedExerciseIds),gear=new Set(input.equipment);
+    const required=new Set(DIRECT_REQUIRED.filter(m=>muscleRange(input.athlete,phase,m)));
+    for(const ex of input.catalog){
+        if(!catalogExerciseEligible(ex,gear,input.allowBodyweight,excluded))continue;
+        const direct=[...required].filter(m=>ex.muscles[m]?.role==='primary');
+        if(direct.length>1)return true;
+        if(ex.flags.compound&&['horizontal_press','horizontal_pull','squat','hip_hinge'].includes(ex.movementFamily))
+            required.delete(direct[0]);
+    }
+    const visits=[...required].reduce((n,m)=>n+(['biceps','triceps'].includes(m)?2:1),0);
+    return budget>=6*cost(true)+visits*cost(false);
+}
 // Explain the cost of a like-for-like fly to press swap without
 // claiming that this is the minimum duration for a different roster.
 export function pressSwapConflict(plan,issue,catalog){

@@ -1645,3 +1645,24 @@ test('novice bench and dumbbell review explains the press shortfall without forc
     assert.equal(issue.remainingSeconds,65);
     assert.equal(issue.minimumOverrunSeconds,115);
 });
+
+test('two-day novice compound fallback passes strict review and survives creation and reopen',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'compact-'+(++id)};
+    let host=await createSharedEngine(config);
+    const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:0,days:2,len:60,split:'full_body',mus:{chest:1,biceps:1}},
+        adv:{blockWeeks:4,equipment:'dumbbell',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+    const picker=(await call('builderDayChoices',{draft,verifyDays:2})).result.choices.find(x=>x.days===2);
+    assert.deepEqual(picker.verified.map(x=>x.id),['full_body']);
+    const created=await call('createPlanFromDraft',draft);
+    assert.equal(created.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:created.saved});
+    const credits=(await call('planCreditReview')).result;
+    assert.equal(credits.weeks.length,4);
+    for(const w of credits.weeks){
+        assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=3600));
+        assert.equal(w.lifts.filter(x=>EXERCISE_MAP.get(x.exerciseId).movementFamily==='horizontal_pull').length,2);
+        assert.equal(w.lifts.filter(x=>EXERCISE_MAP.get(x.exerciseId).movementFamily==='horizontal_press').length,2);
+    }
+});

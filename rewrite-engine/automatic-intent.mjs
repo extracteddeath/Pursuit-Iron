@@ -1,3 +1,4 @@
+import {auditProgram,compactWeekMayFit} from './program-audit.mjs';
 import {brachialisCurl,isCurl,FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
 import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {bonus} from './regional-allocation.mjs';
@@ -547,7 +548,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         // Budget both sides of the step-up and use the compact compound
         // dose for that visit only. Existing lifts retain their ordinary limits.
         const stepUp=input[stepTrial]&&ex.id==='step-up'&&day.intent==='lower';
-        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets&&!stepUp&&!lightPhase?Math.min(3,maximumSets):2;
+        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!input[compactFull]&&!compoundTwoSets&&!stepUp&&!lightPhase?Math.min(3,maximumSets):2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets>0&&!anchor?Math.max(sets,minimumVisitSets):sets,minimumVisitSets,maximumSets,role,
@@ -664,9 +665,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     // Reserve a real eligible compound for each pattern, retaining an
     // authored anchor that already meets it. Never override equipment,
     // exclusions, authored choices, barbell caps or dose/time ceilings.
-    if(input.split==='full_body_patterns'){
+    if(input[compactFull]||input.split==='full_body_patterns'){
         for(const [i,day] of days.entries()){
-            for(const pattern of FULL_BODY_PATTERN_ROTATION[i]){
+            const patterns=input[compactFull]?['horizontal_press','horizontal_pull',i?'hip_hinge':'squat']:FULL_BODY_PATTERN_ROTATION[i];
+            for(const pattern of patterns){
                 const matches=ex=>matchesRequiredPattern(ex,pattern);
                 if([...exact.values()].some(v=>v.dayId===day.id&&matches(byId.get(v.exerciseId))&&v.requiredSets>=2))continue;
                 const occupied=[...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length;
@@ -2851,11 +2853,33 @@ function improveLowerCoverage(input,base,options){
     }
     return base;
 }
+// A second construction for otherwise rejected novice weeks. Reserve a
+// press and row on both days, alternating the first lower-body pattern.
+// Retain the ordinary prescription on any failure, including a strict
+// weekly audit failure even when the session allocator allows limited work.
+const compactFull=Symbol('two-day compound reservation');
+function retryFullBody(input,base,options){
+    if(base.status!=='cycle_constructed_for_review'||input.split!=='full_body'||input.days.length!==2||
+        input.athlete.experience!=='novice'||input.visitBalance!=='session_budget_v1'||
+        input.phases.length!==1||input.allowSupersets||input.predecessorWeek||options.personalPhaseSource||
+        input.allocation||REPLAY_FIELDS.some(k=>input[k]?.length))return base;
+    const phase=input.phases[0];
+    if(phase.phase!=='hypertrophy_accumulation'||phase.anchors?.length||phase.exerciseIntents?.length||
+        phase.pairs?.length||phase.automaticTechniques||phase.directSessionCaps)return base;
+    if(phase.reviewedRestChoices?.length||input.days.some(d=>d.equipmentOverride)||!compactWeekMayFit(input))return base;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,
+        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight};
+    const check=result=>auditProgram({...result.proposal,preferences},input.catalog,
+        {limits:input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}))});
+    if(!check(base).violations.length)return base;
+    const candidate=planWithSessionFallbacks({...input,[compactFull]:true},options);
+    return candidate.status==='cycle_constructed_for_review'&&!check(candidate).violations.length?candidate:base;
+}
 export function planAutomaticCycle(input,options={}){
     if(input?.trapEmphasis===undefined){
         const ordinary=planWithSessionFallbacks(input,options);
         if(input?.phases?.length>1)return optimizePriorityCycle(input,ordinary,options);
-        const baseline=priorityBlock(input,ordinary,options);
+        const baseline=retryFullBody(input,priorityBlock(input,ordinary,options),options);
         return improveLowerCoverage(input,improveDirectCurls(input,baseline,options),options);
     }
     const {trapEmphasis,...base}=input;
@@ -3001,7 +3025,7 @@ function planAutomaticCycleBodyRest(input,options={}){
 // last few answers are kept. Callers get their own copy.
 const BUILT=new Map(),BUILT_LIMIT=24;
 function planAutomaticCycleOnce(input,options={}){
-    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true]);
+    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true,input?.[compactFull]===true]);
     let result=BUILT.get(key);
     if(result)BUILT.delete(key);else result=structuredClone(buildAutomaticCycle(input,options));
     BUILT.set(key,result);

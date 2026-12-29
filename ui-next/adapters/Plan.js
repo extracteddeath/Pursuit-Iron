@@ -11,6 +11,7 @@ import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs
 import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
 import {muscleRows} from '../models/muscle-rows.mjs';
 import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog,ownLiftSeconds} from '../../rewrite-engine/own-lifts.mjs';
+import {sessionWithWeekSwap,weekLedgersWithWeekSwaps} from '../../rewrite-engine/week-swaps.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -54,8 +55,9 @@ export class PlanAdapter extends Adapter{
         const entryOf=(w,d)=>entries.find(e=>e.weekId===w.id&&e.dayId===d);
         const nextIdx=(week?.sessions??[]).findIndex(ses=>v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId);
         const selIdx=st.sel??Math.max(0,nextIdx);
-        // Days and weekly sets count the lifter's own lifts, as the workout does.
-        const cat=screenOwnLiftCatalog(s),withOwn=x=>week?sessionWithOwnLifts(plan,week,x,cat):x;
+        // Days and weekly sets as the workout does them, as planWeeks reads them for Android:
+        // a day still to come in a week under way takes its swaps and edits (week-swaps.mjs), then the lifter's own lifts.
+        const cat=screenOwnLiftCatalog(s),withOwn=x=>week?sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,x,cat),cat):x;
         const days=(week?.sessions??[]).map((engineSes,i)=>{const ses=withOwn(engineSes);
             const e=entryOf(week,ses.dayId),done=e?.status==='completed';
             const isNext=v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId;
@@ -77,7 +79,7 @@ export class PlanAdapter extends Adapter{
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
-        const rows=muscleRows(week?weekLedgersWithOwnLifts(plan,week,cat):[],MUS);
+        const rows=muscleRows(week?weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat):[],MUS);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
         const sel=days[selIdx]??days[0];
@@ -86,7 +88,9 @@ export class PlanAdapter extends Adapter{
                 dots:Array.from({length:n},(_,j)=>j<c?(on?'var(--op)':'var(--p)'):(on?'var(--veil2)':'var(--ov)')),pick:()=>this.setState({wk:i,open:null,sel:null})};});
         return {
             planName:lib?.name??plan.preferences?.name??'Program',
-            planSub:[SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(Boolean).join(' · '),
+            // What the name doesn't already say: a program named "Upper / Lower · 4 days" shows only its mode under it.
+            planSub:(()=>{const name=lib?.name??plan.preferences?.name??'Program';
+                return [SPLITS[plan.preferences?.split]??'',plan.preferences?.days?plan.preferences.days+' days':'',MODES[v.mode?.mode]??''].filter(x=>x&&!name.includes(x)).join(' · ');})(),
             blockLbl:week?'Block '+blockN.get(week.blockId):'',
             menu:false,acts:[],openMenu:()=>this.setState({menu:true}),
             phase:week?phaseTitle(week.phase)+' · week '+week.weekInBlock+(week.status==='planned'&&!entries.some(e=>e.weekId===week.id)?' · draft':''):'',

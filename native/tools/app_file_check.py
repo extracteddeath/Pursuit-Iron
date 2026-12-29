@@ -203,7 +203,8 @@ def from_before():
         same('the programs from the earlier file, through the install over it', sorted(progs), sorted(now))
         same('everything through the install over the earlier file', kept_before, holding())
         shot('over-the-earlier-file'); works('edited-program-over-the-earlier-file')
-        tap(TABS['today']); shot('today-over-the-earlier-file')
+        # The editor is a page of its own, with no tabs: back to them first.
+        back(); tap(TABS['today']); shot('today-over-the-earlier-file')
     adb('uninstall', APP)
 
 

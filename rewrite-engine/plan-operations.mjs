@@ -3900,12 +3900,16 @@ async function reviewWeekSwapsOperation(workspace,request,source){
         return fail('INVALID_WEEK_SWAP_EDIT');
     const week=source.weeks.find(w=>w.id===q.weekId),day=week?.sessions.find(s=>s.dayId===q.dayId);
     if(!day||!weekSwapDayOpen(source,week,q.dayId))return fail('WEEK_SWAP_DAY_NOT_OPEN');
-    const list=liveWeekSwaps(source).filter(x=>!(x.weekId===q.weekId&&x.dayId===q.dayId));
+    let list=liveWeekSwaps(source).filter(x=>!(x.weekId===q.weekId&&x.dayId===q.dayId)),edits=source.weekEdits??[],second=false;
     let diff={kind:'week_swap',action:'clear',weekId:week.id,absoluteWeek:week.absoluteWeek,dayId:day.dayId};
     if(q.action==='set'){
         const row=day.exercises.find(e=>e.slotId===q.slotId),prior=weekSwapFor(source,week.id,day.dayId);
         if(!row)return fail('WEEK_SWAP_SLOT_REQUIRED');
-        if(prior&&prior.slotId!==q.slotId&&liveWeekSwaps(source).includes(prior))return fail('ONE_WEEK_SWAP_PER_WORKOUT');
+        // A day that already has its one week swap on another lift takes a
+        // second one as a week edit (week-swaps.mjs). Haiden, Dec 29: "The last
+        // exercise on the list is still showing the old one".
+        second=!!prior&&prior.slotId!==q.slotId&&(source.weekSwaps??[]).some(x=>x.weekId===week.id&&x.dayId===day.dayId&&x.slotId===prior.slotId);
+        edits=(source.weekEdits??[]).filter(x=>!(x.to&&x.weekId===week.id&&x.dayId===day.dayId&&x.slotId===q.slotId));
         if(q.exerciseId!==row.exerciseId){
             const policy=week.constructionLimits?.swapPolicy;
             if(!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
@@ -3926,13 +3930,16 @@ async function reviewWeekSwapsOperation(workspace,request,source){
             d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES,week,source):e);
             const after=auditFixedSwapWeek(candidate,EXERCISES);
             if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-            list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
+            if(second)edits.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:row.exerciseId,to:q.exerciseId});
+            else list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
         }
         diff={...diff,action:'set',slotId:row.slotId,fromExerciseId:row.exerciseId,exerciseId:q.exerciseId};
     }
-    if(same(list,source.weekSwaps??[]))return {status:'operation_unchanged',reason:'WEEK_SWAP_UNCHANGED',proposal:null};
+    if(second)list=liveWeekSwaps(source).filter(x=>source.weekSwaps?.includes(x));
+    if(same(list,source.weekSwaps??[])&&same(edits,source.weekEdits??[]))return {status:'operation_unchanged',reason:'WEEK_SWAP_UNCHANGED',proposal:null};
     const next=structuredClone(source);next.revision++;
     if(list.length)next.weekSwaps=list;else delete next.weekSwaps;
+    if(edits.length)next.weekEdits=edits;else delete next.weekEdits;
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');
     return envelopeReview(workspace,request,source,next,[diff],null,{weekSwapRequest:structuredClone(request),metadataOnly:true});
 }
@@ -3967,7 +3974,7 @@ async function reviewWeekEditOperation(workspace,request,source,q){
             return fail('INVALID_WEEK_SWAP_EDIT');
         const row=day.exercises.find(e=>e.slotId===q.slotId);
         if(!row)return fail('WEEK_SWAP_SLOT_REQUIRED');
-        list=list.filter(x=>!(x.slotId===q.slotId&&x.weekId===week.id&&x.dayId===day.dayId));
+        list=list.filter(x=>!(x.sets!==undefined&&x.slotId===q.slotId&&x.weekId===week.id&&x.dayId===day.dayId));
         const p=row.prescription;
         if(q.sets!==row.sets||!same(q.reps,p.reps)||q.rir!==p.rir||q.restSeconds!==p.restSeconds){
             // As a planned week takes them: rest first, then sets, reps and effort.

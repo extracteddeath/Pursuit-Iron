@@ -6,6 +6,7 @@
 import {auditProgram} from './program-audit.mjs';
 import {curlShare} from './curl-bias.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
+import {DAY_INTENT_MUSCLES} from './automatic-intent.mjs';
 
 export const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
     shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
@@ -118,15 +119,28 @@ function droppedNotes(dropped,catalog,plan){
 // Either way the review says when a muscle gets fewer.
 const FLOOR_MUSCLES=Object.freeze(['chest','lats','upper_back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves']);
 const FLOOR_PHASES=Object.freeze(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation']);
+// A 2-set accessory takes about six minutes with its rests.
+const ACCESSORY_MINUTES=6;
 function weeklyFloorNotes(audit,plan){
     const split=plan?.preferences?.split,priorities=plan?.preferences?.musclePriorities??{};
-    const kept=m=>(priorities[['lats','upper_back'].includes(m)?'back':m]??'normal')!=='maintenance';
-    const short=FLOOR_MUSCLES.filter(m=>kept(m)&&audit.weeks.some(w=>FLOOR_PHASES.includes(w.phase)&&(w.muscles?.[m]?.sets??0)<3.95));
-    if(!short.length)return [];
+    const group=m=>['lats','upper_back'].includes(m)?'back':m;
+    const kept=m=>(priorities[group(m)]??'normal')!=='maintenance';
+    const shortIn=w=>FLOOR_MUSCLES.filter(m=>kept(m)&&(w.muscles?.[m]?.sets??0)<3.95);
+    const weeks=audit.weeks.map((w,i)=>({w,i})).filter(({w})=>FLOOR_PHASES.includes(w.phase)&&shortIn(w).length);
+    if(!weeks.length)return [];
+    const short=[...new Set(weeks.flatMap(({w})=>shortIn(w)))];
     const parts=short.slice(0,3).map(m=>LABEL[m]).concat(short.length>3?[(short.length-3)+' more']:[]);
     const names=parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0];
     const policy=split?methodPolicyForSplit(split):null;
-    return [{rule:'WEEKLY_FLOOR_SHORT',week:null,text:policy?.mode==='pursuit_interpretation'?
-        (publicSplitName(split)??policy.publicName)+' keeps its accessory work light, as the method is written, so '+names+' get under 4 sets a week.':
-        names+' get under 4 sets a week: these sessions have no time for more. A longer session or another training day adds them.'}];
+    if(policy?.mode==='pursuit_interpretation')return [{rule:'WEEKLY_FLOOR_SHORT',week:null,
+        text:(publicSplitName(split)??policy.publicName)+' keeps its accessory work light, as the method is written, so '+names+' get under 4 sets a week.'}];
+    // Time is the reason only where every day that trains a short muscle is
+    // full; then a longer session adds the sets. Otherwise say no more than
+    // what the plan shows (Dec 29: never point to a change that won't help).
+    const full=({w,i})=>shortIn(w).every(m=>w.days.filter(d=>(DAY_INTENT_MUSCLES[d.intent]??[]).includes(group(m))).every(d=>{
+        const cap=plan.weeks[i]?.constructionLimits?.days?.find(x=>x.dayId===d.dayId)?.maximumSeconds;
+        return cap&&d.minutes!=null&&cap/60-d.minutes<ACCESSORY_MINUTES;}));
+    return [{rule:'WEEKLY_FLOOR_SHORT',week:null,text:weeks.every(full)?
+        names+' get under 4 sets a week: the days that train them have no time left. A longer session adds them.':
+        names+' get under 4 sets a week in this plan.'}];
 }

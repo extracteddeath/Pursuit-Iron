@@ -593,11 +593,12 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(d.seconds+extra>d.maximumSeconds||
             (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&taken(o,d))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
-        let minimumGain=0,preferredGain=0;
+        let minimumGain=0,preferredGain=0,focusGain=0;
         for(const [key,credit] of o.credits){
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
             if(next>ceiling(t))return null;
             minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
+            if(emphasis.has(key))focusGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));
             if(capacityBalanced&&t.preferred>0){
                 // Concave normalized utility: initial useful sets earn
                 // more than late sets on already well-covered muscles.
@@ -616,7 +617,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         }
         // Builder plans: a day without a compound opens one before more
         // isolations (a priority, not a hard bound; the audit is unchanged).
-        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
+        return {o,n,extra,minimumGain,preferredGain,focusGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
             compoundGain:before===0&&o.compound&&d.compounds<d.minCompoundVisits?1:0,
             // Under a shared exercise cap, keep a muscle on each day it needs
             // to stay trained twice a week (planBudgetedCycle's coverMuscles).
@@ -669,6 +670,11 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(input.rosterFirst===true&&a.o.retained!==b.o.retained)return a.o.retained;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
         if(a.compoundGain!==b.compoundGain)return a.compoundGain>b.compoundGain;
+        // A retry that emphasizes the minimums the first try left unmet places
+        // them before spreading a muscle over more days: six full-body days
+        // each covering back with a row filled the weekly back ceiling before
+        // any lat work (Dec 29). The first try is unchanged.
+        if(emphasis.size&&a.focusGain!==b.focusGain)return a.focusGain>b.focusGain;
         if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;
         if(timeDensity){
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);

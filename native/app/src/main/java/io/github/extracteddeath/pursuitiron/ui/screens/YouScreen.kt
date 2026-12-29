@@ -162,15 +162,15 @@ fun YouScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile(count(you?.workouts), "workouts logged", Modifier.weight(1f))
-                        YouStatTile(count(you?.workingSets), "working sets", Modifier.weight(1f))
+                        YouStatTile(count(you?.workouts), if (you?.workouts == 1) "workout logged" else "workouts logged", Modifier.weight(1f))
+                        YouStatTile(count(you?.workingSets), if (you?.workingSets == 1) "working set" else "working sets", Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         YouStatTile(weeksLabel(you?.currentStreakWeeks), "current streak", Modifier.weight(1f))
-                        YouStatTile(count(you?.records), "all-time PRs", Modifier.weight(1f))
+                        YouStatTile(count(you?.records), if (you?.records == 1) "all-time PR" else "all-time PRs", Modifier.weight(1f))
                     }
                 }
             }
@@ -273,16 +273,7 @@ fun YouScreen(
             // M3E Grouped Action Rows
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ActionListRow(
-                        badgeText = "WH",
-                        icon = Icons.Filled.History,
-                        title = "Workout history",
-                        subtitle = if (workouts == 0) "No workouts yet" else "${"%,d".format(workouts)} workouts" + (lastLabel?.let { " · last $it" } ?: ""),
-                        trailingText = "Open",
-                        onClick = onOpenHistory,
-                        testTag = "you_history_row",
-                        shape = groupedCardShape(0, 6, outer = 24.dp, inner = 6.dp),
-                    )
+                    // Workout history is opened from Progress › History only (Haiden's audit, Dec 29).
                     ActionListRow(
                         badgeText = "GY",
                         icon = Icons.Filled.FitnessCenter,
@@ -291,7 +282,7 @@ fun YouScreen(
                         trailingText = "Configure",
                         onClick = onOpenGyms,
                         testTag = "you_gyms_row",
-                        shape = groupedCardShape(1, 6, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(0, 5, outer = 24.dp, inner = 6.dp),
                     )
                     val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs
                     ActionListRow(
@@ -302,7 +293,7 @@ fun YouScreen(
                         trailingText = "Log",
                         onClick = onLogBodyweight,
                         testTag = "you_bodyweight_row",
-                        shape = groupedCardShape(2, 6, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(1, 5, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "IJ",
@@ -314,7 +305,7 @@ fun YouScreen(
                         testTag = "you_injury_row",
                         badgeContainer = if (activeInjuriesCount > 0) extended.dangerContainer else MaterialTheme.colorScheme.surfaceVariant,
                         badgeContent = if (activeInjuriesCount > 0) extended.onDangerContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        shape = groupedCardShape(3, 6, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(2, 5, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "TL",
@@ -324,7 +315,7 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenTools,
                         testTag = "you_tools_row",
-                        shape = groupedCardShape(4, 6, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(3, 5, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "ST",
@@ -334,7 +325,7 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenSettings,
                         testTag = "you_settings_row",
-                        shape = groupedCardShape(5, 6, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(4, 5, outer = 24.dp, inner = 6.dp),
                     )
                 }
             }

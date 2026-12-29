@@ -120,7 +120,8 @@ fun CoachScreen(
             )
         }
         item { RulesCard() }
-        if (coach.permissions.isNotEmpty()) item { PermissionsSection(coach, onSetPermission) }
+        // What Auto Coach may propose shows only in Auto Coach (Haiden's audit, Dec 29).
+        if (coach.auto && coach.permissions.isNotEmpty()) item { PermissionsSection(coach, onSetPermission) }
         if (coach.sizes.isNotEmpty()) item { ChangeSizeSection(coach, onSetSize) }
         if (coach.history.isNotEmpty()) item { DecisionsSection(coach, onUndoDecision) }
     }
@@ -353,20 +354,20 @@ private fun ObservedSection(coach: CoachView) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CoachStatTile(
                 if (o == null) "—" else "${o.performed} / ${o.planned}",
-                "sets done / planned so far" + if (o != null && o.skippedSessions > 0) " · ${o.skippedSessions} skipped" else "",
+                "sets done of the sets planned" + if (o != null && o.skippedSessions > 0) " · ${o.skippedSessions} skipped" else "",
                 Modifier.weight(1f),
             )
             CoachStatTile(
                 o?.rirDifference?.let { "%+.1f".format(it) } ?: "—",
-                "avg reps left vs target" + if (o != null && o.rirSets > 0) " · ${o.rirSets} sets rated" else "",
+                "reps in reserve against the plan, on average" + if (o != null && o.rirSets > 0) " · ${o.rirSets} sets" else "",
                 Modifier.weight(1f),
             )
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CoachStatTile(o?.records?.toString() ?: "—", "records this block", Modifier.weight(1f))
+            CoachStatTile(o?.records?.toString() ?: "—", "new records this block", Modifier.weight(1f))
             CoachStatTile(
                 o?.hardMisses?.toString() ?: "—",
-                "hard misses" + if (!o?.missWeeks.isNullOrEmpty()) " · weeks ${o!!.missWeeks.joinToString(" & ")}" else "",
+                "sets short of the rep range at full effort" + if (!o?.missWeeks.isNullOrEmpty()) " · weeks ${o!!.missWeeks.joinToString(" & ")}" else "",
                 Modifier.weight(1f),
             )
         }

@@ -82,6 +82,8 @@ data class EditorDay(
 data class ProgramEditor(
   val planId: String, val name: String, val blocks: List<EditorBlock>, val weeks: List<EditorWeek>, val weekId: String, val week: Int,
   val phase: String, val locked: String? = null, val underWay: Int? = null, val workoutOpen: Boolean = false, val moves: Boolean = false, val days: List<EditorDay>,
+  /** The week as Today and Plan count it, within its block. */
+  val weekInBlock: Int = 0, val blockWeeks: Int = 0,
 ) {
   val block: EditorBlock get() = blocks.first { week in it.from..it.to }
 }

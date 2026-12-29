@@ -95,6 +95,8 @@ fun ProgressScreen(
     muscleMap: iron.shared.MuscleMap?,
     onLoadMuscleMap: () -> Unit,
     onOpenLift: (String) -> Unit,
+    /** Every workout, with edits, deletes and imports: Progress › History is its one way in. */
+    onOpenHistory: () -> Unit = {},
     photos: List<io.github.extracteddeath.pursuitiron.data.ProgressPhoto>,
     photoActions: PhotoActions,
     modifier: Modifier = Modifier,
@@ -157,6 +159,12 @@ fun ProgressScreen(
                                         strength = strength,
                                         onOpenStrengthStandards = onOpenStrengthStandards,
                                     )
+                                    WorkingSetsPerWeekCard(engineWeeks)
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
                                     PrVaultSection(
                                         starts = startingPoints(uiState),
                                         events = uiState.prEvents,
@@ -164,16 +172,10 @@ fun ProgressScreen(
                                         onSelectFilter = onSelectPrFilter,
                                         onInspectExercise = onInspectExercise,
                                     )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
                                     LiftTrendsSection(
                                         trends = WorkoutHistory.trends(uiState.workoutHistory),
                                         onInspectExercise = onInspectExercise,
                                     )
-                                    WorkingSetsPerWeekCard(engineWeeks)
                                 }
                             }
                         }
@@ -183,6 +185,10 @@ fun ProgressScreen(
                                 strength = strength,
                                 onOpenStrengthStandards = onOpenStrengthStandards,
                             )
+                        }
+                        // The program's weeks first, then records and trends (Haiden's audit, Dec 29).
+                        item {
+                            WorkingSetsPerWeekCard(engineWeeks)
                         }
                         item {
                             PrVaultSection(
@@ -198,9 +204,6 @@ fun ProgressScreen(
                                 trends = WorkoutHistory.trends(uiState.workoutHistory),
                                 onInspectExercise = onInspectExercise,
                             )
-                        }
-                        item {
-                            WorkingSetsPerWeekCard(engineWeeks)
                         }
                     }
                 }
@@ -325,6 +328,12 @@ fun ProgressScreen(
 
                 ProgressSubTab.History -> {
                     item { ConsistencyCard(uiState.workoutHistory) }
+                    item {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = onOpenHistory,
+                            modifier = Modifier.fillMaxWidth().testTag("progress_full_history"),
+                        ) { Text("All workouts: edit, delete and imports") }
+                    }
                     val workouts = uiState.workoutHistory.sortedByDescending { it.epochDay }
                     if (workouts.isEmpty()) item {
                         Text(
@@ -396,6 +405,10 @@ private fun ClubAndStrengthCard(
     val total = strength?.clubEstimated ?: 0
     val pct = (total / 1000f).coerceIn(0f, 1f)
     val weakest = strength?.lifts?.find { it.weakest }
+    // Each part shows once it has numbers; your details are asked for in You only (Haiden's audit, Dec 29).
+    val clubAny = total > 0 || (strength?.clubLifted ?: 0) > 0
+    val scoreOk = strength?.score != null
+    if (!clubAny && !scoreOk) return
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -406,7 +419,7 @@ private fun ClubAndStrengthCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
+            if (clubAny) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -438,7 +451,7 @@ private fun ClubAndStrengthCard(
                 }
             }
 
-            Surface(
+            if (scoreOk) Surface(
                 onClick = onOpenStrengthStandards,
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
@@ -686,11 +699,13 @@ private fun PrVaultSection(
                 Text("Starting points", style = MaterialTheme.typography.titleMedium)
                 Text("Beat one to set a record", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            var allStarts by remember { mutableStateOf(false) }
+            val shownStarts = if (allStarts) starts else starts.take(3)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                starts.forEachIndexed { idx, p ->
+                shownStarts.forEachIndexed { idx, p ->
                     Surface(
                         onClick = { onInspectExercise(p.exerciseId) },
-                        shape = groupedCardShape(idx, starts.size, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(idx, shownStarts.size, outer = 24.dp, inner = 6.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth().testTag("starting_point_${p.exerciseId}"),
                     ) {
@@ -711,6 +726,10 @@ private fun PrVaultSection(
                     }
                 }
             }
+            if (starts.size > 3) androidx.compose.material3.FilledTonalButton(
+                onClick = { allStarts = !allStarts },
+                modifier = Modifier.fillMaxWidth().testTag("starting_points_more"),
+            ) { Text(if (allStarts) "Show fewer" else "Show all ${starts.size}") }
         }
     }
 }
@@ -805,14 +824,17 @@ private fun WorkingSetsPerWeekCard(
     val selected = weeks[safeIndex]
     val delta = selected.actualSets - selected.plannedSets
     val ahead = safeIndex > currentIndex
+    // The week under way isn't short of its plan until it ends: say so far (build 1183, as the web).
+    val underWay = safeIndex == currentIndex && delta < 0
     val deltaStr = when {
         ahead -> "planned"
+        underWay -> "so far"
         delta == 0 -> "on plan"
         delta > 0 -> "+$delta vs plan"
         else -> "$delta vs plan"
     }
-    val deltaBg = if (ahead) MaterialTheme.colorScheme.surfaceContainerHigh else if (delta >= 0) extended.successContainer else extended.amberContainer
-    val deltaFg = if (ahead) MaterialTheme.colorScheme.onSurfaceVariant else if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
+    val deltaBg = if (ahead || underWay) MaterialTheme.colorScheme.surfaceContainerHigh else if (delta >= 0) extended.successContainer else extended.amberContainer
+    val deltaFg = if (ahead || underWay) MaterialTheme.colorScheme.onSurfaceVariant else if (delta >= 0) extended.onSuccessContainer else extended.onAmberContainer
 
     Surface(
         shape = MaterialTheme.shapes.large,

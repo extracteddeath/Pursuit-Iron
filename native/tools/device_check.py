@@ -90,7 +90,18 @@ for i in range(12):
             # Build 1178: a lift in the week view is the one tapped to swap; there is no second list.
             if find('Your lifts', wait=1):
                 problems.append('the review lists the lifts twice')
-            if tap('#builder_lift_d1_2', scroll=6, settle=3) and tap('#builder_swap_option_.*', wait=60, settle=2):
+            tapped = tap('#builder_lift_d1_2', scroll=6, settle=3)
+            swapped = tapped and tap('#builder_swap_option_.*', wait=60, settle=2)
+            said = ' '.join((n.get('text') or '') for n in nodes()) if tapped and not swapped else ''
+            if tapped and not swapped and re.search(r"can.t swap it", said):
+                # The engine says why this lift has no swap (a lift not in every week of
+                # its block): a right answer, so close the sheet and go on to Save.
+                shot('builder-no-swap')
+                print('-- the engine offers no swap for that lift, and says why', flush=True)
+                # The sheet's own close: Back doesn't dismiss it.
+                if not tap('Close sheet', wait=3, settle=2):
+                    back()
+            elif swapped:
                 # The engine makes the swap on the program already built; the
                 # swaps card sits under the cycle review, so look down, then up.
                 time.sleep(15)
@@ -112,6 +123,8 @@ for i in range(12):
                     problems.append('the swap did not show')
             else:
                 problems.append('no lift to swap on the review')
+                if not tap('Close sheet', wait=3, settle=2):
+                    back()
         else:
             problems.append('no program on the last step')
 shot('today-building')
@@ -133,6 +146,16 @@ if find('#rest_preview_button', wait=3):
     tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+# Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
+if find('#today_plan', wait=5, scroll=6):
+    shot('today-plan')
+    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come')
+    find('Quick workout', wait=3, scroll=3)
+    shot('today-week')
+else:
+    problems.append("no Today's plan")
+    print("!! no Today's plan", flush=True)
+tap(TABS['plan']); tap(TABS['today'])
 tap('Beat up', scroll=3, settle=12)
 shot('today-beat-up')
 expect('a hard day', 'Nothing changes unless you', 'You said today is a hard day')

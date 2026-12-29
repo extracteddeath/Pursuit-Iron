@@ -56,12 +56,12 @@ enum class CableAttachment(val label: String) {
 
 enum class EquipmentType(val label: String) {
     Barbell("Barbell"),
-    Dumbbell("DB"),
+    Dumbbell("Dumbbell"),
     Cable("Cable"),
     Machine("Machine"),
     Smith("Smith"),
-    Bodyweight("BW"),
-    EzBar("EZ-bar"),
+    Bodyweight("Bodyweight"),
+    EzBar("EZ bar"),
     TrapBar("Trap bar"),
     Kettlebell("Kettlebell"),
     Band("Bands"),

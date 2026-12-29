@@ -1012,17 +1012,14 @@ private fun ThisWeekStripCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isFlexible) "Rotation progress" else "This week",
+                    text = "This week",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 if (isFlexible) {
                     val doneCount = uiState.planDays.count { it.isDone }
-                    val nextTitle = uiState.planDays.firstOrNull { it.isToday }?.title
-                        ?: uiState.planDays.firstOrNull { !it.isDone }?.title
-                        ?: "Rotation complete"
                     Text(
-                        text = "$doneCount / ${uiState.planDays.size} complete · Next: $nextTitle",
+                        text = "$doneCount of ${uiState.planDays.size} ${if (uiState.planDays.size == 1) "workout" else "workouts"} done",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1036,7 +1033,7 @@ private fun ThisWeekStripCard(
                     .testTag("today_plan_link"),
             ) {
                 Text(
-                    text = if (isFlexible) "Queue" else "Plan",
+                    text = "Plan",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1074,16 +1071,20 @@ private fun ThisWeekStripCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
+                            // The workout's name, as the web's strip shows it (shared weekQueue).
                             Text(
-                                text = "D${idx + 1}",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = day.title.ifBlank { "Day ${idx + 1}" },
+                                style = MaterialTheme.typography.labelMedium,
                                 color = fg,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             )
                             Text(
                                 text = when {
                                     day.isToday -> "Next"
                                     day.isDone -> "Done"
-                                    else -> "—"
+                                    else -> ""
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = fg.copy(alpha = 0.85f),

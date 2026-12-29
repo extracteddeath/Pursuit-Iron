@@ -213,7 +213,7 @@ fun ProgramEditorScreen(
                 IconButton(onClick = back, modifier = Modifier.testTag("editor_back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back)) }
                 Column {
                     Text(v?.name ?: "Edit program", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-                    if (v != null) Text("${v.phase} · week ${v.week} of ${v.weeks.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (v != null) Text(if (v.weekInBlock > 0) "Block ${v.blocks.indexOf(v.block) + 1} · ${v.phase} · week ${v.weekInBlock} of ${v.blockWeeks}" else "${v.phase} · week ${v.week} of ${v.weeks.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

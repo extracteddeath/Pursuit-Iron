@@ -58,7 +58,9 @@ test('explicit difficult misses earn only one discrete decrease with minimum rep
     assert.equal(reviewDoubleProgression(request(receipt(155,6,null))).targets[0].load,155);
     const db=request(receipt(25,6,0));
     db.inventory={kind:'exact',unit:'lb',loads:[25,30,35]};
-    assert.equal(reviewDoubleProgression(db).reason,'HARD_MISS_AT_MINIMUM_LOAD');
+    const lightest=reviewDoubleProgression(db);
+    assert.equal(lightest.reason,'HARD_MISS_AT_MINIMUM_LOAD');
+    assert.deepEqual(lightest.targets.map(s=>[s.load,s.reps]),[[25,8],[25,8],[25,8]]);
 });
 test('different machine, attachment, unit and future receipt are not history references',()=>{
     for(const mutate of [
@@ -79,7 +81,9 @@ test('latest incompatible evidence, mixed loads and missing positions fail witho
     const r=request();r.history.push(latest);
     assert.equal(reviewDoubleProgression(r).reason,'LATEST_RECEIPT_NOT_VERIFIED');
     const mixed=request();mixed.history[0].sets[2].load=150;
-    assert.equal(reviewDoubleProgression(mixed).reason,'MIXED_LOAD_POLICY_REQUIRED');
+    const held=reviewDoubleProgression(mixed);
+    assert.equal(held.reason,'HOLD_AFTER_MIXED_LOADS');
+    assert.ok(held.targets.every(t=>t.load===request().history[0].sets[0].load),'the weight most sets used');
     const partial=request();partial.history[0].sets.pop();
     assert.equal(reviewDoubleProgression(partial).reason,'INCOMPLETE_RECEIPT');
     const duplicate=request();duplicate.history.push(receipt());
@@ -137,5 +141,5 @@ test('discrete stock is not permission for excessive increases or decreases',()=
     const down=request(receipt(155,6,0));down.inventory={kind:'exact',unit:'lb',loads:[100,155]};
     const d=reviewDoubleProgression(down);
     assert.equal(d.reason,'AVAILABLE_DECREASE_TOO_LARGE');
-    assert.equal(d.targets,null);
+    assert(d.targets.every(t=>t.load===155));
 });

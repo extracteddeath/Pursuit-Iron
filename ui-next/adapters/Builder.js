@@ -16,7 +16,7 @@ import {exerciseName,doseText} from '../models/today.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
-import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure,builderCycleDefaults as cycleDefaults,BUILDER_GOAL_PHASE,BUILDER_CYCLES,NAMED_WEEKS} from '../../rewrite-engine/builder-request.mjs';
+import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure,builderCycleDefaults as cycleDefaults,BUILDER_GOAL_PHASE,BUILDER_CYCLES,NAMED_WEEKS,TEMPLATE_START} from '../../rewrite-engine/builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices,builderDayLabel,recommendedSplit as recommend} from '../../rewrite-engine/builder-guide.mjs';
 import {gearChoice} from '../models/gear.mjs';
 import {cycleReview} from '../../rewrite-engine/cycle-review.mjs';
@@ -216,7 +216,7 @@ export class BuilderAdapter extends Adapter{
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
-        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
+        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
         this.alive=true;this.reviewGeneration=0;
     }

@@ -57,6 +57,7 @@ import iron.shared.EditorMuscle
 import iron.shared.MuscleLift
 import iron.shared.MuscleSetsRefused
 import iron.shared.ProgramEditor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The level's colors: amber out of its range, green in it, quiet with none. */
@@ -123,7 +124,7 @@ internal fun EditorMuscleSheet(
             Text("sets in week ${v.week}", style = MaterialTheme.typography.bodyMedium, color = quiet, modifier = Modifier.weight(1f))
             val (bg, ink) = levelColors(shown.level)
             Surface(color = bg, contentColor = ink, shape = RoundedCornerShape(10.dp)) {
-                Text(shown.levelText + (shown.range?.let { " · ${plain(it.min)}–${plain(it.max)}" } ?: ""), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp).testTag("muscle_level"))
+                Text(shown.levelText + (shown.range?.let { " · ${it.min.roundToInt()}–${it.max.roundToInt()}" } ?: ""), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp).testTag("muscle_level"))
             }
         }
         val credited = Math.round(shown.credited)

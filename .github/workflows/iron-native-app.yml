@@ -29,9 +29,9 @@ on:
         type: boolean
         default: false
       walk:
-        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program'
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program, or a swap from Today, sets by muscle, terms, automatic copies and the bar and sheets'
         type: choice
-        options: [device_check, feature_check, extras_check, editor_check]
+        options: [device_check, feature_check, extras_check, editor_check, additions_check]
         default: device_check
       app_file:
         description: 'Build the app file, signed with the PURSUIT_APP_KEY secret, and keep it once it installs, opens and updates on an emulator'
@@ -146,7 +146,7 @@ jobs:
           name: shared-engine-bridge-report
           path: native/engine-js/build/reports/tests/
           if-no-files-found: ignore
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py).
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py, additions_check.py).
   device:
     if: ${{ inputs.device && !inputs.app_file }}
     runs-on: ubuntu-latest

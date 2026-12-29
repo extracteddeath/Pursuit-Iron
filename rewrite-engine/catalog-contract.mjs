@@ -232,7 +232,7 @@ export function catalogWeekContract(input){
     return {status:'ready_for_construction',omitted,contract:{
         days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload,minCompoundVisits,coverMuscles,minimumSeconds})=>
             ({id,maximumSeconds,overheadSeconds,...(minimumSeconds?{minimumSeconds}:{}),...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(minCompoundVisits?{minCompoundVisits}:{}),...(Array.isArray(coverMuscles)&&coverMuscles.length?{coverMuscles:[...coverMuscles]}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
-        targets:[...input.targets.map(({id,min,preferred,max,weight,basePreferred,raisableCeiling})=>({id,min,preferred,max,weight,...(Number.isInteger(basePreferred)?{basePreferred}:{}),...(raisableCeiling===true?{raisableCeiling:true}:{})})),...derivedTargets],
+        targets:[...input.targets.map(({id,min,preferred,max,weight,basePreferred,raisableCeiling,floorMin,floorPreferred})=>({id,min,preferred,max,weight,...(Number.isInteger(basePreferred)?{basePreferred}:{}),...(Number.isInteger(floorMin)?{floorMin,...(Number.isInteger(floorPreferred)?{floorPreferred}:{})}:{}),...(raisableCeiling===true?{raisableCeiling:true}:{})})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};
 }

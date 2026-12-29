@@ -50,7 +50,7 @@ export class ProgramLibraryAdapter extends Adapter{
             tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,
             mine:[...plans,...routines],
             tf:['All','Named','Splits'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
-            tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],go:()=>this.ctx.go('Builder',{split:t[0]})})),
+            tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],href:'Builder.dc.html?split='+t[0]})),
             code:S.code,setCode:e=>set({code:e.target.value.trim()}),codeOk:c.length>=4,codeBad:c.length>0&&c.length<10&&S.code.length>=6,
             importCode:()=>this.importCode(),
             toastOn:!!S.deadMsg,toast:S.deadMsg??'',hideToast:()=>set({deadMsg:''}),deadOn:!!S.deadMsg,deadMsg:S.deadMsg??'',deadHide:()=>set({deadMsg:''}),dead0:()=>this.ctx.go('Builder'),dead1:()=>this.importCode(),dead2:()=>this.ctx.go('ImportProgram')

@@ -4,6 +4,16 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Tight three-day exchanges
+
+After the ordinary push/pull correction fails, a three-day chest deficit can trigger up to twelve reconstruction attempts. Look for a faster variant of the same movement, a lower shoulder load alternative and, where needed, up to two isolation sets transferred between existing exposures. Keep every original muscle's direct and weighted volume and frequency. Require no increase in any weekly fatigue axis and recheck the cycle, session limits and strict audit. Use the existing equipment catalog and exclusions. These are modeled constraints. No individual recovery observations are inferred.
+
+Compared with a654d69e, the intermediate four-week full-equipment cases below use balanced volume, no supersets and no bodyweight. Both replace three hip thrust sets with reverse hypers and add two cable fly sets. The setup model saves 120 seconds on the replacement and spends 45 on the fly.
+
+- Full Body at 70 minutes, back and biceps. Replace the rear delt row with a reverse pec deck. Direct chest increases from 9 to 11 each week. Longest session 4170 seconds. Excluding reverse hypers leaves the original imbalance visible.
+- Upper/Lower at 80 minutes, biceps, back and triceps. Use a cable lateral raise and transfer one triceps set from the first to the second day in week four. Chest goes from 8 to 10 each week. Longest session 4775 seconds.
+- The 65-minute Upper/Lower draft lacks sufficient time in this search. The 85-minute Full Body draft also exceeds the upper-back ceiling. Neither receives a strict pass.
+
 ## Push and pull balance
 
 On automatic, single-block hypertrophy drafts with muscle priorities, check whether the only strict failures are push/pull imbalance in one direction. Try up to three extra sets per week on the underrepresented side, across existing exercises first. If necessary, try a new isolation only on a day already directly training that muscle. Search at most twelve orders including up to six isolation alternatives. Keep previous set counts as floors. This repair has its own budget and returns on success. The ordinary priority search still has six attempts.

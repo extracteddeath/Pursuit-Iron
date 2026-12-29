@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Three-day exchanges
+
+[Exercise exchanges](docs/PRIORITY-VOLUME-PLAN.md#tight-three-day-exchanges) brought the local sweep to 66 of 72 strict passes. The 64 previous passes retained their reported gaps and rounded minutes. The shared host entry under Node matched both repaired plans after reopening. Android build and device acceptance are still open. Two push/pull cases remain, plus four separate volume or frequency failures.
+
 ## Push and pull balance
 
 [Balance repair](docs/PRIORITY-VOLUME-PLAN.md#push-and-pull-balance) improved strict passes from 61 to 64 of 72 compared with 5f2959d6. All earlier passes retained the same priority gaps and rounded minutes. Four balance failures remain on three days. Upper/Lower at 65 and 80 minutes and Full Body at 70 minutes need more room. Full Body at 85 minutes also exceeds the upper-back ceiling. Investigate equivalent setup savings and multi-lift exchanges. Preserve the original plan when a complete reconstruction fails. No Android build or device result for this change.

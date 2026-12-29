@@ -2964,6 +2964,88 @@ function repairBalance(input,base,options,defs){
         built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,balanceSets:changes[i]};});
         return {...base,proposal:built.proposal};
     }
+    if(input.days.length===3&&muscle==='chest')
+        return exchangeBalanceWork({base,policy:policy.contract,visits,counts,defs,mutable,extra,audit,review,limits});
+    return base;
+}
+
+// Tight weeks: use a faster variant to make room locally, or move isolation
+// work to that day from another existing exposure. Never invent rest savings.
+function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit,review,limits}){
+    const weeks=base.proposal.weeks,first=visits[0],ids=[...counts[0].keys()];
+    if(!counts.every(c=>c.size===ids.length&&ids.every(id=>c.has(id)&&first.has(id))))return base;
+    const ex=v=>defs.get(v.exerciseId);
+    const axes=['systemic','axial','lowerBack','grip','shoulder','elbow','knee'];
+    const eligible=v=>!ex(v).custom&&visits.every(m=>mutable(m.get(v.id))&&m.get(v.id).exerciseId===v.exerciseId);
+    const old=ids.map(id=>first.get(id)).filter(eligible);
+    const variants=[...first.values()].filter(v=>!counts[0].has(v.id)&&!ex(v).flags.barbell&&eligible(v));
+    const compatible=(v,a)=>a.exclusiveGroup===v.exclusiveGroup&&ex(a).movementFamily===ex(v).movementFamily&&
+        Object.entries(ex(v).muscles).every(([m,c])=>ex(a).muscles[m]?.credit>=c.credit&&
+            (c.role!=='primary'||ex(a).muscles[m].role==='primary'))&&
+        axes.every(k=>ex(a).fatigue[k]<=ex(v).fatigue[k]);
+    const fast=[],relief=[];
+    for(const v of old)for(const a of variants){
+        if(a.dayId!==v.dayId||!compatible(v,a)||
+            a.setupSeconds>v.setupSeconds||a.restSeconds>v.restSeconds)continue;
+        if(a.setupSeconds<v.setupSeconds&&a.activeSeconds<=v.activeSeconds)fast.push([v,a]);
+        else if(a.role===v.role&&a.restSeconds===v.restSeconds&&ex(a).fatigue.shoulder<ex(v).fatigue.shoulder)
+            relief.push([v,a]);
+    }
+    relief.sort(([a,b],[c,d])=>(b.activeSeconds-a.activeSeconds)-(d.activeSeconds-c.activeSeconds));
+    const load=(rows,m,k)=>rows.reduce((sum,r)=>sum+r.sets*ex(m.get(r.optionId)).fatigue[k],0);
+    let attempts=0;
+    for(const [from,to] of fast.slice(0,4))for(const add of extra.filter(eligible).slice(0,6)){
+        const moves=[];
+        if(from.dayId===add.dayId)moves.push(null);
+        else for(const src of old)if(src.dayId===add.dayId&&src.role==='hypertrophy_isolation')
+            for(const dst of old)if(dst.dayId===from.dayId&&src.role===dst.role&&compatible(src,dst)&&
+                dst.id!==from.id)moves.push([src,dst]);
+        for(const move of moves)for(const offset of [null,...relief.slice(0,6)]){
+            if(offset&&(offset[0]===from||move?.includes(offset[0])))continue;
+            const swaps=new Map([[from.id,to.id]]);
+            if(offset)swaps.set(offset[0].id,offset[1].id);
+            const rows=[];
+            for(const [i,w] of weeks.entries()){
+                const m=visits[i],sets=m.get(add.id).minimumVisitSets;
+                const delta=new Map();
+                if(move){
+                    const [src,dst]=move;
+                    const slack=limits.find(d=>d.dayId===src.dayId).maximumSeconds-w.audit.days.find(d=>d.dayId===src.dayId).seconds;
+                    const cost=add.setupSeconds+sets*add.activeSeconds+(sets-1)*add.restSeconds;
+                    const n=Math.max(0,Math.ceil((cost-slack)/(src.restSeconds+src.activeSeconds)));
+                    if(n>2||counts[i].get(src.id)-n<m.get(src.id).minimumVisitSets||
+                        counts[i].get(dst.id)+n>m.get(dst.id).maximumSets)break;
+                    delta.set(src.id,-n);
+                    delta.set(dst.id,n);
+                }
+                const trial=w.rows.map(r=>({optionId:swaps.get(r.optionId)??r.optionId,sets:r.sets+(delta.get(r.optionId)??0)}));
+                trial.push({optionId:add.id,sets});
+                if(!axes.every(k=>load(trial,m,k)<=load(w.rows,m,k)))break;
+                rows.push(trial);
+            }
+            if(rows.length!==weeks.length)continue;
+            if(++attempts>12)return base;
+            const built=reconstructPriorityCycle(policy,rows);
+            if(built.status!=='cycle_constructed_for_review')continue;
+            const next=audit(built.proposal);
+            if(next.violations.length)continue;
+            if(!built.proposal.weeks.every((w,i)=>{
+                const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+                return Object.entries(review.weeks[i].muscles).every(([m,t])=>{
+                    const n=next.weeks[i].muscles[m];
+                    return n&&n.direct>=t.direct&&n.sets>=t.sets&&n.days>=t.days&&n.directDays>=t.directDays;
+                })&&weeks[i].audit.ledgers.every(t=>{
+                    const n=ledger.get(t.id);
+                    return n&&n.min>=t.min&&n.preferred===t.preferred&&n.max===t.max&&
+                        (!/^(direct|fractional)\./.test(t.id)||n.actual>=t.actual)&&
+                        (!t.id.startsWith('fatigue.')||n.actual<=t.actual);
+                });
+            }))continue;
+            built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,
+                balanceExchange:{swaps:Object.fromEntries(swaps),added:add.id,transfer:move?.map(v=>v.id)??[]}};});
+            return {...base,proposal:built.proposal};
+        }
+    }
     return base;
 }
 // Add at most one set per priority on an existing exposure, starting when a direct

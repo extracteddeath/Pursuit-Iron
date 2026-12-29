@@ -1763,3 +1763,48 @@ test('push and pull balance preserves priorities across days, respects tight cap
         }
     }
 });
+
+test('tight three-day balance exchanges preserve weekly work, equipment and time through reopen',async()=>{
+    for(const len of [70,80,85]){
+        let id=0;
+        const config={today:'2026-12-27',newId:()=>'tight-'+(++id)};
+        let host=await createSharedEngine(config);
+        const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+        const draft={state:{kind:0,goal:0,exp:1,days:3,len,split:len===80?'upper_lower':'full_body',
+            mus:len===70?{back:1,biceps:1}:{biceps:1,back:1,triceps:1}},
+            adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+        const a=(await call('auditPlanFromDraft',draft)).result;
+        if(len===85){
+            assert.ok(a.quality.rules.includes('WEEK_MUSCLE_HIGH'));
+            assert.ok(a.quality.rules.includes('WEEK_PUSH_PULL_BALANCE'));
+            continue;
+        }
+        assert.deepEqual(a.violations,[]);
+        if(len===70){
+            const banned={...draft,adv:{...draft.adv,excludedExerciseIds:['reverse-hyper']}};
+            const limited=(await call('auditPlanFromDraft',banned)).result;
+            assert.ok(limited.weeks.every(w=>w.days.every(d=>d.lifts.every(l=>l.exerciseId!=='reverse-hyper'))));
+            assert.ok(limited.quality.rules.includes('WEEK_PUSH_PULL_BALANCE'));
+        }
+        const saved=await call('createPlanFromDraft',draft);
+        assert.equal(saved.result.status,'transaction_committed');
+        host=await createSharedEngine({...config,raw:saved.saved});
+        assert.deepEqual((await call('planQualityReview')).result,a.quality);
+        const {weeks}=(await call('planCreditReview')).result;
+        assert.equal(weeks.length,4);
+        for(const [i,w] of weeks.entries()){
+            assert.equal(w.sessionFit.length,3);
+            assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=len*60));
+            assert.equal(w.lifts.find(e=>e.exerciseId==='reverse-hyper').sets,3);
+            assert.equal(w.lifts.find(e=>e.exerciseId==='cable_fly').sets,2);
+            assert.ok(w.lifts.every(e=>!EXERCISE_MAP.get(e.exerciseId).flags.bodyweight));
+            assert.equal(w.muscles.back.direct,len===70?15:16);
+            assert.equal(w.muscles.biceps.direct,len===70?6:i?8:7);
+            assert.equal(w.muscles.triceps.direct,(len===70?4:9)+Number(i>0));
+            if(len===80){
+                assert.equal(w.lifts.find(e=>e.slotId==='d1:machine-ext').sets,[3,4,4,3][i]);
+                assert.equal(w.lifts.find(e=>e.slotId==='d2:cable_triceps').sets,[2,2,2,3][i]);
+            }
+        }
+    }
+});

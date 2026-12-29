@@ -28,6 +28,8 @@ export async function readStrengthSelected(read){
 }
 // The lifts a related estimate is read as.
 const REFERENCE={'bb-bench':'bench press','inc-bb-bench':'incline bench press','decline-bench':'decline bench press',ohp:'overhead press','seated-ohp':'seated overhead press','bb-row':'barbell row','stiff-deadlift':'stiff-leg deadlift'};
+// The six steps of the ladder, Untrained to Elite (strength-standards.mjs).
+const LEVELS=['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
 const toGo=(row,load)=>row.nextMilestone?{level:row.nextMilestone.level,load:row.nextMilestone.load,toGo:Math.max(0,Math.ceil(row.nextMilestone.load-load))}:null;
 
 // profile is the profile dashboard's (settings, age, bodyWeight).
@@ -46,10 +48,16 @@ export function strengthView(dashboard,profile){
     }
     const weakest=ready&&st.patterns.length?st.patterns.reduce((a,b)=>b.score<a.score?b:a).scope:null;
     const club=(c,k)=>c?.rows?.find(r=>r.id===k);
+    // Score over time (the old Progress card, Haiden, Dec 29): the engine's replayed
+    // score at each workout, the change since the first point, and the level bands.
+    const pts=dashboard.trend?.status==='strength_standards_trend_ready'?dashboard.trend.points.map(p=>({at:p.at,score:p.overall})):[];
+    const trend={points:pts,change:pts.length>1?pts[pts.length-1].score-pts[0].score:null,
+        bands:LEVELS.map((name,i)=>({name,from:i*20,to:i===5?100:(i+1)*20}))};
     return {status:'strength_ready',unit,bodyWeight,reference:profile?.settings?.reference??null,age:profile?.age??null,
         missing:[...(bodyWeight?[]:['body_weight']),...(profile?.settings?.reference?[]:['reference'])],
         score:ready?st.overall:null,level:ready?st.overallLevel:null,
-        lifts:(ready?st.selected:[]).map(r=>({...row(r),weakest:r.scope===weakest})),levels:[...levels.values()],
+        lifts:(ready?st.selected:[]).map(r=>({...row(r),weakest:r.scope===weakest})),levels:[...levels.values()].sort((a,b)=>b.score-a.score),
+        levelNames:LEVELS,trend,
         club:{complete:estimated?.complete===true,estimated:estimated?.total??0,lifted:lifted?.total??0,liftedComplete:lifted?.complete===true,
             rows:(estimated?.rows??[]).map(r=>({label:r.label,estimated:r.has?r.val:null,lifted:club(lifted,r.id)?.has?club(lifted,r.id).val:null}))}};
 }

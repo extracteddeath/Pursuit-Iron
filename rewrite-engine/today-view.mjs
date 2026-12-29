@@ -74,13 +74,16 @@ export function outlookView(o){
 // workouts in order, done, next or still to come (Haiden's audit, Dec 29: the
 // strip showed only dates). Null on fixed weekdays, which keep the Mon–Sun strip.
 export function weekQueue(screen){
-    const view=screen?.view,plan=view?.plan,next=view?.nextSession;
-    if(!plan||!next||view.calendar?.mode==='strict')return null;
-    const week=plan.weeks.find(w=>w.id===next.weekId);if(!week)return null;
+    const view=screen?.view,plan=view?.plan;
+    // During a program workout the queue still shows, with that workout under way (audit, Dec 29).
+    const issued=!screen?.freestyleView?.activeWorkout&&!view?.activeWorkout?.issuance?.freestyle?view?.activeWorkout?.issuance:null;
+    const at=issued?.weekId?{weekId:issued.weekId,dayId:issued.dayId,now:true}:view?.nextSession?{weekId:view.nextSession.weekId,dayId:view.nextSession.session?.dayId}:null;
+    if(!plan||!at||view.calendar?.mode==='strict')return null;
+    const week=plan.weeks.find(w=>w.id===at.weekId);if(!week)return null;
     const entries=plan.calendar?.entries??[],status=d=>entries.find(e=>e.weekId===week.id&&e.dayId===d.dayId)?.status;
-    const days=week.sessions.map((d,i)=>{const st=status(d),kind=st==='completed'?'done':st==='skipped'?'skipped':d.dayId===next.session?.dayId?'next':'later';
+    const days=week.sessions.map((d,i)=>{const st=status(d),kind=st==='completed'?'done':st==='skipped'?'skipped':d.dayId===at.dayId?(at.now?'now':'next'):'later';
         const t=sessionTitle(d);
-        return {key:d.dayId,d:t==='Training session'?'Day '+(i+1):t,s:kind==='done'?'Done':kind==='skipped'?'Skipped':kind==='next'?'Next':'',kind,
+        return {key:d.dayId,d:t==='Training session'?'Day '+(i+1):t,s:kind==='done'?'Done':kind==='skipped'?'Skipped':kind==='next'?'Next':kind==='now'?'In progress':'',kind,
             aria:'Day '+(i+1)+', '+t+(kind==='later'?'':', '+kind)};});
     const done=days.filter(x=>x.kind==='done').length;
     return {title:'This week',sub:done+' of '+days.length+(days.length===1?' workout':' workouts')+' done',days};
@@ -164,7 +167,7 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         const freestyle=!!quick||!!issued?.freestyle;
         return {...base,state:'resume',over:(freestyle?'Quick workout':planName)+' · in progress',
             title:freestyle?'Quick workout':sessionTitle(session??active.session),
-            dose:done+' of '+(done+left)+' working sets logged',primary:'Resume workout'};
+            dose:done+' of '+(done+left)+' working sets logged',primary:'Resume workout',weekQueue:freestyle?null:weekQueue(screen)};
     }
     if(select)return {state:'select',library:screen.library};
     if(!plan)return {state:'unavailable',reason:'TRAINING_PLAN_UNAVAILABLE'};

@@ -70,6 +70,18 @@ import io.github.extracteddeath.pursuitiron.engine.volumePoints
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import iron.shared.PlanWeek
 import iron.shared.StrengthView
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -159,6 +171,7 @@ fun ProgressScreen(
                                         strength = strength,
                                         onOpenStrengthStandards = onOpenStrengthStandards,
                                     )
+                                    StrengthStandardsCard(strength, onOpenStrengthStandards)
                                     WorkingSetsPerWeekCard(engineWeeks)
                                 }
                                 Column(
@@ -185,6 +198,9 @@ fun ProgressScreen(
                                 strength = strength,
                                 onOpenStrengthStandards = onOpenStrengthStandards,
                             )
+                        }
+                        item {
+                            StrengthStandardsCard(strength, onOpenStrengthStandards)
                         }
                         // The program's weeks first, then records and trends (Haiden's audit, Dec 29).
                         item {
@@ -407,8 +423,9 @@ private fun ClubAndStrengthCard(
     val weakest = strength?.lifts?.find { it.weakest }
     // Each part shows once it has numbers; your details are asked for in You only (Haiden's audit, Dec 29).
     val clubAny = total > 0 || (strength?.clubLifted ?: 0) > 0
-    val scoreOk = strength?.score != null
-    if (!clubAny && !scoreOk) return
+    // The score is on the strength standards card below (build 1186).
+    val scoreOk = false
+    if (!clubAny) return
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -511,8 +528,16 @@ private fun PrVaultSection(
     onInspectExercise: (String) -> Unit,
 ) {
     val extended = LocalPursuitColors.current
+    // The web's PR Vault filters, in its words and order (audit, Dec 29): each chip stands for a kind of record.
+    val chips = listOf(
+        Triple("e1RM", PrType.E1rm, setOf(PrType.E1rm)),
+        Triple("Weight", PrType.Weight, setOf(PrType.Weight)),
+        Triple("Reps", PrType.RepPr, setOf(PrType.RepPr, PrType.RepCountBest)),
+        Triple("Volume", PrType.SetVolume, setOf(PrType.SetVolume, PrType.SessionVolume)),
+    )
     val filtered = remember(events, selectedFilter) {
-        if (selectedFilter == null) events else events.filter { it.type == selectedFilter }
+        val kinds = chips.firstOrNull { it.second == selectedFilter }?.third
+        if (selectedFilter == null) events else events.filter { it.type in (kinds ?: setOf(selectedFilter)) }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -542,12 +567,12 @@ private fun PrVaultSection(
                     modifier = Modifier.testTag("pr_filter_all"),
                 )
             }
-            items(PrType.entries) { type ->
+            items(chips) { (label, type, _) ->
                 val selected = selectedFilter == type
                 FilterChip(
                     selected = selected,
                     onClick = { onSelectFilter(if (selected) null else type) },
-                    label = { Text(type.shortBadge, style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -566,7 +591,7 @@ private fun PrVaultSection(
             ) {
                 Text(
                     text = when {
-                        selectedFilter != null -> "No ${selectedFilter.label.lowercase()} records logged yet."
+                        selectedFilter != null -> "No ${chips.firstOrNull { it.second == selectedFilter }?.first ?: selectedFilter.label} records yet."
                         starts.isNotEmpty() -> "No records yet. Beat a starting point below to set one."
                         else -> "No records yet. Records come once a lift beats its first session."
                     },
@@ -969,4 +994,101 @@ private fun WorkingSetsPerWeekCard(
             }
         }
     }
+}
+
+// Strength standards, as the old app's Progress card showed them (Haiden, Dec 29): each
+// lift on a six-step ladder colored by its level, times bodyweight and the e1RM to the
+// next level; then the score over time over the level bands. Same values as the web
+// (rewrite-engine/strength-view.mjs, ui-next/models/strength-card.mjs).
+private val LEVEL_HUE = listOf(0xFF8C96A8, 0xFF6F9CFF, 0xFF4CC2B4, 0xFF9BD36A, 0xFFFFB54C, 0xFFF06BA9).map { Color(it) }
+
+private fun num(v: Double): String = if (v % 1.0 == 0.0) "%,d".format(v.toLong()) else "%,.1f".format(v)
+
+@Composable
+private fun StrengthStandardsCard(strength: StrengthView?, onOpenStrengthStandards: () -> Unit) {
+    val s = strength ?: return
+    var sharing by remember { mutableStateOf<ShareCard?>(null) }
+    val who = if (s.reference != null && s.reference != "unadjusted" && s.bodyWeight != null)
+        "Compared with " + (if (s.reference == "female") "women" else "men") + (s.age?.let { ", age $it" } ?: "") + ", " + num(s.bodyWeight) + " lb" else null
+    val missing = listOfNotNull("bodyweight".takeIf { s.needsBodyWeight }, "standards choice (men or women)".takeIf { s.needsSex })
+    val empty = when {
+        missing.isNotEmpty() -> "Add your " + missing.joinToString(" and ") + " to compare your lifts with strength standards."
+        s.levels.isEmpty() -> "Log a barbell squat, bench press, deadlift, overhead press or row, or a dumbbell press or row, to see your levels here."
+        else -> null
+    }
+    val lifts = s.levels.sortedByDescending { it.score }
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("progress_strength_card")) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Strength standards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (lifts.isNotEmpty()) IconButton(
+                    onClick = {
+                        sharing = ShareCard(
+                            kicker = "Pursuit Iron · Strength standards",
+                            title = s.level?.let { "$it · ${s.score}/100" } ?: "Strength standards",
+                            line = who ?: "",
+                            rows = lifts.map { ShareCard.Row(it.name, it.level + (it.ratio?.let { r -> " · %.2f×BW".format(r) } ?: ""), it.level) },
+                        )
+                    },
+                    modifier = Modifier.testTag("progress_strength_share"),
+                ) { Icon(Icons.Rounded.Share, contentDescription = "Share strength standards") }
+                IconButton(onClick = onOpenStrengthStandards, modifier = Modifier.testTag("progress_strength_edit")) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit bodyweight, sex and age")
+                }
+            }
+            who?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (empty != null) Text(empty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("progress_strength_empty"))
+            else {
+                lifts.forEach { x ->
+                    val step = x.levelIndex.coerceIn(0, 5)
+                    val hue = LEVEL_HUE[step]
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("progress_strength_lift")) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(x.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text(x.level, style = MaterialTheme.typography.labelLarge, color = hue)
+                            x.ratio?.let { Text(" %.2f×BW".format(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                            repeat(6) { i ->
+                                Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(50))
+                                    .background(when { i < step -> hue.copy(alpha = 0.5f); i == step -> hue; else -> MaterialTheme.colorScheme.surfaceContainerHighest }))
+                            }
+                        }
+                        val next = when {
+                            x.nextLevel != null && x.toGo != null -> "+${"%,d".format(x.toGo)} lb e1RM → ${x.nextLevel}"
+                            step == 5 -> "Top level"
+                            else -> null
+                        }
+                        val line = listOfNotNull(next, x.related?.let { "from your $it" }).joinToString(" · ")
+                        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (s.score != null) {
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("Score over time", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        s.trendChange?.let { Text((if (it >= 0) "+" else "") + "$it since you started", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    Text("${s.level ?: ""} · ${s.score}/100 now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (s.trend.size > 1) {
+                        val line = MaterialTheme.colorScheme.primary
+                        Canvas(Modifier.fillMaxWidth().height(120.dp).testTag("progress_strength_chart")) {
+                            val w = size.width; val h = size.height
+                            fun y(v: Int) = h - 4f - v.coerceIn(0, 100) / 100f * (h - 8f)
+                            s.bands.forEachIndexed { i, b -> if (b.to > b.from) drawRect(LEVEL_HUE[i.coerceIn(0, 5)].copy(alpha = 0.12f), Offset(0f, y(b.to)), Size(w, y(b.from) - y(b.to))) }
+                            val pts = s.trend.mapIndexed { i, p -> Offset(8f + i * (w - 16f) / (s.trend.size - 1), y(p.score)) }
+                            val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+                            drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), join = StrokeJoin.Round))
+                            drawCircle(line, 4.5.dp.toPx(), pts.last())
+                        }
+                        Row { s.bands.filter { it.to > it.from }.forEachIndexed { i, b -> Text(b.name, style = MaterialTheme.typography.labelSmall, color = LEVEL_HUE[i], modifier = Modifier.weight(1f)) } }
+                    } else Text("The line starts after your next workout with these lifts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onOpenStrengthStandards, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("progress_strength_all")) { Text("See every lift and equipment") }
+                    Text("Each band is a level. Your score, 0 to 100, is how your best estimated 1RMs compare with strength standards for your bodyweight: untrained at 0, elite near 100.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+    sharing?.let { ShareCardSheet(it) { sharing = null } }
 }

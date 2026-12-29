@@ -1799,7 +1799,7 @@ export async function runBrowserWorkspacePilot(){
             // Focused replay/clock tests on the actual issued fixture without
             // modifying the durable journey's time samples or training rows.
             const {reduceWorkout,restoreWorkout}=await import('./session-runtime.mjs');
-            const {captureWorkoutClock,projectWorkoutClock,projectWorkoutDuration,reviewWorkoutClockRecovery}=await import('./workout-clock.mjs');
+            const {captureWorkoutClock,projectWorkoutClock,projectWorkoutDuration,reviewWorkoutClockRecovery,RECOVERED_GAP_MAX_MS}=await import('./workout-clock.mjs');
             let durationState=structuredClone(w.activeWorkout);
             const origin=durationState.issuedAt;
             const durationEvent=(type,offset,extra={})=>({id:'duration-test-'+durationState.revision,workoutId:durationState.workoutId,
@@ -1833,7 +1833,7 @@ export async function runBrowserWorkspacePilot(){
             check(restoredDuration.status==='session_ready'&&same(restoredDuration.state,durationState),'duration cold replay exact');
             const afterRecovery=projectWorkoutClock(restoredDuration.state,captureWorkoutClock(restoredDuration.state,newSample).anchor,
                 {...newSample,wallMs:newSample.wallMs+4000,elapsedMs:4000});
-            check(afterRecovery.durationMs===4000&&afterRecovery.durationIncomplete,'unknown recovery gap excluded, measurement resumes');
+            check(afterRecovery.durationMs===4000+Math.min(recovery.at-(origin+70000),RECOVERED_GAP_MAX_MS)&&afterRecovery.durationIncomplete,'recovery gap counted by the wall clock (capped) and marked, measurement resumes');
             check(same(durationState.rows,w.activeWorkout.rows)&&same(durationState.timer,w.activeWorkout.timer),'duration events leave rows and rest unchanged');
             // Actual screen command/CAS round trip at the current fixture time.
             // Keep the established later sample sequence unchanged.

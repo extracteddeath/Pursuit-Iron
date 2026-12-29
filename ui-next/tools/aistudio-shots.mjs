@@ -23,7 +23,7 @@ try{
     await go('Main');await wait(5000);await shot('today');ok('no swap buttons on Today',!await p.$('.nx-outline [data-today-swap]'));
     const preview=async()=>{await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Preview').click());await until('.nx-prev-list [data-today-swap]');await wait(1500);};
     await preview();await shot('preview');
-    const place=()=>p.evaluate(()=>{const H=innerHeight,box=e=>{const q=e?.getBoundingClientRect();return q&&[Math.round(q.top),Math.round(q.bottom)];},sheet=document.querySelector('.nx-sheet'),start=[...(sheet?.querySelectorAll('button')??[])].find(b=>/^Start/.test(b.textContent.trim())),app=document.querySelector('.nx>.nx-snack'),own=sheet?.querySelector(':scope>.nx-snack');const st=box(sheet),strip=sheet&&parseFloat(getComputedStyle(sheet).borderBottomWidth);return {H,start:box(start),sheet:st,strip,app:box(app),own:box(own),scrolls:sheet&&sheet.scrollHeight>sheet.clientHeight+1};});
+    const place=()=>p.evaluate(()=>{const H=innerHeight,box=e=>{const q=e?.getBoundingClientRect();return q&&[Math.round(q.top),Math.round(q.bottom)];},sheet=document.querySelector('.nx-sheet'),start=[...(sheet?.querySelectorAll('button')??[])].find(b=>/^Start/.test(b.textContent.trim())),app=document.querySelector('.nx-snack:not(.nx-sheet>.nx-snack)'),own=sheet?.querySelector(':scope>.nx-snack');const st=box(sheet),strip=sheet&&parseFloat(getComputedStyle(sheet).borderBottomWidth);return {H,start:box(start),sheet:st,strip,app:box(app),own:box(own),scrolls:sheet&&sheet.scrollHeight>sheet.clientHeight+1};});
     {const q=await place();ok('Start in view',q.start&&q.start[1]<=q.H&&q.start[0]>0&&!q.scrolls,JSON.stringify(q));ok('main lifts say why',/Main lift, stays in your program/.test(await text()));}ok('hint',/Tap to swap a lift/.test(await text()),(await text()).slice(0,300));
     const name=await p.$eval('[data-today-swap]',e=>e.closest('[role=listitem]').querySelector('.name').textContent);
     await click('[data-today-swap]');await until('[data-today-swap-to]');await shot('swap-today-only');
@@ -57,7 +57,7 @@ try{
     await click('[data-week-muscle="triceps"]');await wait(800);await shot('editor-muscle');
     const plus=await p.evaluate(()=>{const b=[...document.querySelectorAll('.nx-ed-msets button')].find(b=>b.textContent==='+'&&!b.disabled);b?.click();return !!b;});ok('a set can go up',plus);
     await wait(400);await shot('editor-muscle-changed');
-    await click('[data-muscle-save]');await p.waitForFunction(()=>!/Checking the program/.test(document.body.innerText),{timeout:120000});await wait(1500);await shot('editor-muscle-saved');
+    await click('[data-muscle-save]');await p.waitForFunction(()=>!/Checking the program/.test(document.body.innerText),{timeout:120000});await wait(1500);await shot('editor-muscle-saved');{const q=await place();ok('message covers nothing in the muscle sheet',q.app&&q.app[0]>=q.sheet[1]-q.strip-1&&q.app[1]<=q.H,JSON.stringify(q));}
     ok('change is in the draft',/not saved yet/.test(await text()),(await text()).slice(-500));
     await click('[data-term="weekly_range"]');await shot('term');await p.keyboard.press('Escape');await wait(300);
     // Terms

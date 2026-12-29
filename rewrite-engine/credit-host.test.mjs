@@ -1445,3 +1445,76 @@ test('flexible curl search saves real setup time and stops at nine across priori
         assert.equal(r.twoDayAlternative,undefined);
     }
 });
+
+test('day picker verifies incrementally and invalidates results on draft or workspace changes',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'picker-'+(++id)});
+    const draft={state:{kind:0,goal:0,exp:2,len:20,mus:{biceps:1,chest:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const call=async(method,arg)=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    const step=async (verifyLimit=1)=>{
+        const {result:r,saved}=await call('builderDayChoices',{draft,verifyDays:3,verifyLimit});
+        assert.equal(saved,undefined);
+        assert.equal(r.status,'builder_day_choices_ready');
+        return r.choices.find(row=>row.days===3);
+    };
+    const first=await step();
+    assert.equal(first.checkedCount,1);
+    assert.equal(first.pending.length,first.candidateCount-1);
+    assert.equal(first.recommended,undefined);
+    assert.equal(first.verifiedCount,undefined);
+    assert.ok(first.unavailable.every(x=>x.hint&&!x.hint.includes('draft is saved')));
+    draft.state.days=3;
+    draft.state.split='ppl';
+    assert.equal((await step()).checkedCount,2);
+    const complete=await step(20);
+    assert.equal(complete.verifiedCount,0);
+    assert.equal(complete.recommended,null);
+    assert.deepEqual(await step(),complete);
+    draft.state.len=25;
+    assert.equal((await step()).checkedCount,1);
+    draft.state.len=20;
+    assert.deepEqual(await step(),complete);
+    assert.equal((await call('checkIn',{feel:'beat_up'})).result.status,'checkin_saved');
+    assert.equal((await step()).checkedCount,1);
+    assert.equal((await call('builderDayChoices',{draft,verifyDays:3,verifyLimit:0})).result.status,'invalid_verification_limit');
+});
+
+test('split ranking compares the weakest priority week and keeps missing evidence neutral',async()=>{
+    const {splitFit,rankVerifiedSplits}=await import('./builder-guide.mjs');
+    const fit=(id,score,counts,requiresRecoveryReview=false)=>({id,score,requiresRecoveryReview,
+        ...splitFit({weeks:counts.map((direct,i)=>({phase:'hypertrophy_accumulation',weekNumber:i+1,
+            directTargets:direct===null?[]:[{muscle:'biceps',direct,preferred:9,additionalWholeSets:Math.max(0,9-direct)}],
+            sessionFit:[{seconds:4000+i}]}))},['biceps'])});
+    const a=fit('a',20,[11,6]),b=fit('b',10,[9,9]),c=fit('c',30,[9,9],true);
+    assert.equal(a.prioritySets[0].week,2);
+    assert.equal(a.longestSeconds,4001);
+    assert.deepEqual(rankVerifiedSplits([a,b,c]).map(v=>v.id),['b','c','a']);
+    assert.deepEqual(rankVerifiedSplits([a,b,fit('unknown',15,[null])]).map(v=>v.id),['b','unknown','a']);
+});
+
+test('verified day choices rank generated fits and disclose conditional PPL recovery',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'rank-'+(++id)});
+    const draft={state:{kind:0,goal:0,exp:2,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const read=async verifyLimit=>{
+        const {result:r,saved}=JSON.parse(await host.call('builderDayChoices',JSON.stringify({draft,verifyDays:3,verifyLimit})));
+        assert.equal(saved,undefined);
+        return r.choices.find(row=>row.days===3);
+    };
+    const first=await read(1);
+    assert.equal(first.verified.length,1);
+    assert.equal(first.recommended,undefined);
+    const row=await read();
+    assert.equal(row.verified.length,row.verifiedCount);
+    assert.equal(row.verifiedCount,5);
+    assert.equal(row.recommended,'full_body_patterns');
+    assert.ok(row.verified.every(s=>s.longestSeconds>0&&s.longestSeconds<=5400));
+    const ppl=row.verified.find(s=>s.id==='ppl');
+    assert.equal(ppl.requiresRecoveryReview,true);
+    assert.equal(ppl.recovery.minimumHours,48);
+    assert.equal(ppl.prioritySets.find(t=>t.muscle==='biceps').direct,9);
+    assert.ok(row.unavailable.every(x=>x.hint&&!row.verified.some(s=>s.id===x.id)));
+    assert.deepEqual(await read(1),row);
+});

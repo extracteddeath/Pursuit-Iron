@@ -96,6 +96,18 @@ Call builderDayChoices with {draft} for ranked candidate IDs and candidateCount 
 
 For the chest, biceps and triceps fixture, three days has eleven candidates. At 20 minutes zero passed. At 90 minutes four passed directly and PPL required recovery review. No visible builder changes were made in this pass.
 
+### Incremental verification and ranking on base 3673d79d
+
+Use builderDayChoices with draft, verifyDays and a positive integer verifyLimit. Each call checks at most that many additional splits. Repeat in the same engine instance until pending is empty. Without a limit the selected count is fully checked. While pending is nonempty, display checkedCount out of candidateCount and provisional fits from verified. Only the completed result supplies verifiedCount and recommended. A completed zero has recommended set to null. The preview cannot start or approve a plan.
+
+The host keeps up to four sets of summaries keyed by the draft settings, workspace revision and date. Switching selected days or split reuses those summaries. A check-in changes the revision. The host also checks for changed recovery context on history-dependent PPL trials. Rebuild the chosen draft through normal review before saving. Suggestions in unavailable are possible adjustments, never guarantees. Use the reported issue, deficits or capacity classification when present.
+
+Among splits with comparable building weeks, prioritize the weakest direct-to-preferred ratio across selected muscles, then mean coverage, capped at full credit. No extra points for surplus sets. Break ties by recovery conditions, template fit and longest session. Methods with no comparable targets keep their template-order position within the original recovery grouping. Each priority shows the direct count, preference and week behind its weakest result. Expose longestSeconds and required recovery review.
+
+In the advanced 90-minute chest, biceps and triceps fixture, Full Body Patterns ranked first. The three-day preview had 11 candidates and five fits including conditional PPL. A local run returned a cold preview in 125 ms, the first checked candidate in 4.57 s and all checks in 49.91 s across three batches. The completed repeat rounded to 0 ms. The original two uncached full checks took 41.92 and 42.22 s. This pass improves repeat and partial access. Cold full verification remains expensive. Avoid blocking the full picker on a complete sweep.
+
+Run node --test --test-name-pattern='day picker|split ranking|verified day choices|builder day counts' credit-host.test.mjs from rewrite-engine.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.

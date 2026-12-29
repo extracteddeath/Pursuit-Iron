@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Incremental split review
+
+Use builderDayChoices with verifyDays and verifyLimit for progressive results. Show checkedCount and pending while work remains. verifiedCount and recommended appear only on completion. See [day picker contract](docs/PRIORITY-VOLUME-PLAN.md) for ranking, rejection hints and timing. The shared host caches summaries per draft and revision. No UI or native issuance changes.
+
 ## Flexible PPL preference and builder counts
 
 Nine direct sets satisfy the advanced unpaired high-volume three-day PPL preference. Preserve higher hard minimums and authored prescriptions. The shared builderDayChoices method returns quick candidate counts and, on request, verified counts for one day selection. Zero fits is valid. See [the matrix and builder contract](docs/PRIORITY-VOLUME-PLAN.md). UI integration and independent native acceptance remain separate.

@@ -212,7 +212,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             v.weeks.length>1&&h(Weeks,{v,onPick:id=>{setWeekId(id);setErr(null);}}),
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),
             v.locked&&h(Note,null,v.locked),
-            v.underWay&&h('p',{className:'nx-ed-small'},'Week '+v.underWay+' is under way, so changes start with week '+v.week+'.'),
+            v.underWay&&h('p',{className:'nx-ed-small'},'Week '+v.underWay+' is under way. Its days still to come take the changes you make here.'),
             err&&h('div',{ref:note},h(Note,{tone:err.kept?undefined:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr(null)},'OK')]},err.why)),
             h('div',{className:'nx-ed-sum','data-day-sum':'','data-over':over?'':undefined},h('b',null,day.rows.length),day.rows.length===1?' lift':' lifts',h('b',null,day.sets),day.sets===1?' set':' sets',
                 day.minutes!==null&&h(Fragment,null,h('b',null,day.minutes),day.limitMinutes?' of '+day.limitMinutes+' min':' min')),

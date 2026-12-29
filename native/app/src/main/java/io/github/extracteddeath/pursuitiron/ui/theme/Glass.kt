@@ -154,7 +154,7 @@ private fun framesOnAndroid12(): () -> Int {
 }
 
 /** Every pop-up sheet of the app: Material's own, with its gestures and insets, in the system's look. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun GlassSheet(
     onDismissRequest: () -> Unit,

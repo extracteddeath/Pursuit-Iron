@@ -138,7 +138,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { copy = null },
             title = { Text("Restore ${c.title}?") },
-            text = { Text("This copy: ${c.detail}. On this phone now: ${uiState.workoutHistory.size} workouts · ${uiState.savedPrograms.size} programs. Everything here is replaced by the copy. What is here now is kept in the list first, so you can go back.") },
+            text = { Text("This copy: ${c.detail}. On this phone now: ${some(uiState.workoutHistory.size, "workout")} · ${some(uiState.savedPrograms.size, "program")}. Everything here is replaced by the copy. What is here now is kept in the list first, so you can go back.") },
             confirmButton = { TextButton(onClick = { copy = null; onRestoreCopy(c.id) }, modifier = Modifier.testTag("settings_copy_confirm")) { Text("Restore") } },
             dismissButton = { TextButton(onClick = { copy = null }) { Text("Cancel") } },
         )
@@ -1296,3 +1296,5 @@ fun InjuryJournalScreen(
         }
     }
 }
+
+private fun some(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"

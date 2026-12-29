@@ -19,6 +19,19 @@ def wait_for(what, pattern, wait=60):
     expect(what, pattern)
 
 
+def step(pattern):
+    """Taps the first control of these words that isn't greyed out."""
+    for n, text in seen():
+        if re.search(pattern, text):
+            box = n['bounds']
+            if any(m['bounds'] == box and m.get('enabled') == 'false' for m in nodes()):
+                continue
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', box))
+            shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(1)
+            return True
+    return False
+
+
 def swap_today():
     tap(TABS['today'])
     need(settle_on('#today_swap_.*'), 'no swap on Today')
@@ -45,12 +58,12 @@ def week_by_muscle():
         need(n < len(at), 'no muscle to change')
         press(at[n]['resource-id'].split('/')[-1] + '$', settle=3)
         shot(f'editor-muscle-{n}')
-        if press(r'^One set less of ', wait=4, settle=1) or press(r'^One set more of ', wait=2, settle=1):
+        if step(r'^One set more of '):
             shot('editor-muscle-changed')
             tap('#muscle_save', scroll=4, settle=1)
             time.sleep(12)
             shot('editor-muscle-saved')
-            if re.search(r'not saved yet|1 change', words()):
+            if re.search(r'Change sets', words()) and not re.search(r'Not changed', words()):
                 break
         back()
     if find('#term_weekly_range', wait=2):
@@ -83,7 +96,7 @@ def copies():
     shot('copies')
     need(tap('#settings_copy_day.*', settle=2), 'the copy does not open')
     shot('copy-restore')
-    need(tap('#settings_copy_confirm', settle=1), 'no Restore')
+    need(press(r'^Restore$', settle=1, last=True), 'no Restore')
     wait_for('the restore', r'Backup restored')
     shot('copy-restored')
     expect('what was here is kept', 'Before a restore')
@@ -116,14 +129,14 @@ def light():
     glass('light')
 
 
-def frames():
+def frames(label='with blur'):
     """How long frames take while a list scrolls behind the bar."""
     tap(TABS['exercises'])
     shell('dumpsys', 'gfxinfo', APP, 'reset')
     for _ in range(8):
         shell('input', 'swipe', '540', '1700', '540', '700', '300')
     text = shell('dumpsys', 'gfxinfo', APP)
-    print('FRAMES ' + ' / '.join(x.strip() for x in text.splitlines() if re.search(r'Total frames|Janky frames|percentile', x)), flush=True)
+    print(f'FRAMES {label} ' + ' / '.join(x.strip() for x in text.splitlines() if re.search(r'Total frames|Janky frames|percentile', x)), flush=True)
 
 
 def battery_saver():
@@ -132,6 +145,7 @@ def battery_saver():
     tap(TABS['today'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
     shot('bar-battery-saver')
+    frames('without')
     shell('settings', 'put', 'global', 'low_power', '0'); shell('cmd', 'battery', 'reset')
 
 

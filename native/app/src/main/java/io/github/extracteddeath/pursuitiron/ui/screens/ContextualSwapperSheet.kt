@@ -400,7 +400,7 @@ private fun EngineOptions(options: List<SwapOption>?, modifier: Modifier, onPick
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(option.name, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (option.planned) "Your program's lift" else listOfNotNull(option.muscle, option.last?.text?.let { "last $it" }).joinToString(" · ").ifEmpty { option.equipment.joinToString(" · ") { it.replace('_', ' ') } },
+                        if (option.planned) "Your program's lift" else listOfNotNull(option.muscle ?: option.equipment.joinToString(" · ") { it.replace('_', ' ') }.ifEmpty { null }, option.last?.text?.let { "last $it" } ?: "new to you").joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

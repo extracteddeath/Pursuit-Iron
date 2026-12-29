@@ -325,7 +325,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
         !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
     const credits=new Map(eligible.map(o=>[o.id,new Map(o.credits)]));
     const credit=(o,id)=>credits.get(o.id).get(id)??0;
-    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    let rows=seed.rows,audit=auditRows(input,model,rows);
     let checked=0;
     const moves=[];
     for(let step=0;step<6;step++){
@@ -364,7 +364,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
         if(!best)break;
         const next=rows.map(r=>r.optionId===best.add.id?{...r,sets:r.sets+best.up}:
             r.optionId===best.drop.id?{...r,sets:r.sets-best.down}:r);
-        const review=auditConstructedWeek(input,next);
+        const review=auditRows(input,model,next);
         if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
         moves.push({dayId:best.add.dayId,added:best.add.id,removed:best.drop.id,
             addedSets:best.up,removedSets:best.down,secondsDelta:best.delta});
@@ -378,7 +378,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
 // Evidence only. A nearest partial allocation is not an executable week,
 // and its blockers describe this roster rather than proving infeasibility.
 function diagnoseStrandedCapacity(input,model,seed){
-    const audit=auditConstructedWeek(input,seed.rows);
+    const audit=auditRows(input,model,seed.rows);
     const counts=new Map(seed.rows.map(r=>[r.optionId,r.sets]));
     const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
     const targets=new Map(model.targets.map(t=>[t.id,t]));
@@ -432,7 +432,7 @@ function exchangeStrandedVisits(input,model,seed,{timeLimited=false}={}){
     const movable=o=>!o.requiredSets&&!o.retained&&!o.balanceProtected&&
         !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length;
     const credit=(o,id)=>o.credits.find(([k])=>k===id)?.[1]??0;
-    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    let rows=seed.rows,audit=auditRows(input,model,rows);
     const moves=[];
     let checked=0;
     for(let step=0;step<3;step++){
@@ -473,7 +473,7 @@ function exchangeStrandedVisits(input,model,seed,{timeLimited=false}={}){
         if(!best)break;
         const next=rows.filter(r=>r.optionId!==best.drop.id).concat({optionId:best.add.id,sets:best.n})
             .sort((a,b)=>order(a.optionId,b.optionId));
-        const review=auditConstructedWeek(input,next);
+        const review=auditRows(input,model,next);
         // An interim failure may contain only the previously unmet dose
         // ledgers; all other independently calculated constraints must pass.
         if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
@@ -561,7 +561,7 @@ function balanceWorkload(input,model,result){
     }
     if(!moves)return result;
     const rows=options.filter(o=>n(o)>0).map(o=>({optionId:o.id,sets:n(o)}));
-    const audit=auditConstructedWeek(input,rows);
+    const audit=auditRows(input,model,rows);
     const before=result.proposal.audit;
     if(audit.status!=='pass'||audit.workingSets!==before.workingSets||
         audit.ledgers.some((t,i)=>t.id!==before.ledgers[i].id||
@@ -614,8 +614,9 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         for(const [key,credit] of o.credits){
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
             if(next>ceiling(t))return null;
-            minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
-            if(emphasis.has(key))focusGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));
+            if(old<t.min){minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
+                if(emphasis.has(key))focusGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));}
+            if(old>=t.preferred)continue;
             if(capacityBalanced&&t.preferred>0){
                 // Concave normalized utility: initial useful sets earn
                 // more than late sets on already well-covered muscles.
@@ -788,7 +789,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(awards<MAX_AWARDS)onStranded?.(rows,stats);
         return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
     }
-    const audit=auditConstructedWeek(input,rows);
+    const audit=auditRows(input,model,rows);
     if(audit.status!=='pass')return unresolved('INDEPENDENT_AUDIT_FAILED',{...stats,audit});
     return {status:'constructed_for_review',proposal:{rows,audit},evidence:stats};
 }
@@ -797,7 +798,12 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
  * This checks the declared construction constraints, NOT recovery, reps,
  * progression, equipment eligibility or other yet-unimplemented policies. */
 export function auditConstructedWeek(input,rows){
-    const model=normalize(input);
+    return auditRows(input,normalize(input),rows);
+}
+
+// Internal callers already validated this contract. Recompute every total
+// from the selected rows, without using the allocator's running counters.
+function auditRows(input,model,rows){
     if(!model||!Array.isArray(rows))return {status:'fail',issues:['INVALID_CONTRACT']};
     const {days,targets,options,pairs}=model,issues=[];
     const byId=new Map(options.map(o=>[o.id,o])),seen=new Map();
@@ -835,10 +841,14 @@ export function auditConstructedWeek(input,rows){
     // Authored work may pass a muscle's ceiling (constructCandidate).
     const requiredCredit=new Map();
     for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
+    const totals=new Map();
+    for(const [id,n] of seen){
+        const o=byId.get(id);
+        for(const [key,c] of o.credits)totals.set(key,(totals.get(key)??0)+n*c);
+        for(const [key,c] of o.extensionCredits)totals.set(key,(totals.get(key)??0)+c);
+    }
     const ledgers=targets.map(t=>{
-        const actual=sum(options.map(o=>(seen.get(o.id)??0)*
-            (o.credits.find(([key])=>key===t.id)?.[1]??0)+
-            (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
+        const actual=totals.get(t.id)??0;
         if(actual<t.min||actual>(t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });

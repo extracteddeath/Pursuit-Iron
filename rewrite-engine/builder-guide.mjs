@@ -3,7 +3,8 @@
 // Read-only: it explains a draft (builder-request.mjs) and never builds one.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
-import {previewDayMuscles} from './automatic-intent.mjs';
+import {FULL_BODY_PATTERN_ROTATION} from './automatic-topologies.mjs';
+import {previewDayMuscles,matchesRequiredPattern} from './automatic-intent.mjs';
 import {BUILDER_SPLITS,builderDays,editBuilderTopology} from './browser-builder-choices.mjs';
 import {ADV_DEFAULTS,builderDraftEquipment,builderDraftExclusions,effectiveBuilderLifts} from './builder-request.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
@@ -33,6 +34,16 @@ export function builderSplitChoices(draft){
     const focus=Object.keys(mus).filter(k=>mus[k]===1);
     const direct=new Set(available.flatMap(e=>Object.keys(e.muscles??{}).filter(m=>e.muscles[m].credit===1)));
     const missing=focus.filter(k=>!direct.has(k));
+    // Only rule out patterns with no eligible compound. The full builder
+    // still checks the particular placement, sets and remaining barbell slots.
+    const patternIssue=()=>{
+        for(const [i,needs] of FULL_BODY_PATTERN_ROTATION.slice(0,S.days).entries()){
+            for(const need of needs)if(!available.some(e=>matchesRequiredPattern(e,need)))
+                return 'Day '+(i+1)+' requires a '+need.replaceAll('_',' ')+
+                    ' compound exercise. Check your equipment, exclusions and workout rules.';
+        }
+        return '';
+    };
     const ranked=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(S.days)).map(k=>{
         const method=named(k),p=placeLifts(k,S.days,effectiveBuilderLifts({...draft,state:{...S,split:k}}));
         const seeded=editBuilderTopology({split:null,anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:6}]},k,S.days).anchors;
@@ -45,7 +56,8 @@ export function builderSplitChoices(draft){
         const hits=focus.reduce((sum,m)=>sum+Math.min(2,groups.filter(g=>g.includes(m)&&direct.has(m)).length),0);
         const issue=!gear.size?'Select equipment':!available.length?'No eligible exercises':!seeded.length&&p.refused.length?'Reduce main lift frequency or change split':
             limit?'Day '+limit.id.slice(1)+' exceeds your barbell limit':unavailable?(exercise(unavailable.exerciseId)?.name??'Required lift')+' unavailable · check gym or exclusions':
-            missing.length?'No direct option for '+missing.map(muscleName).join(', '):method&&S.kind===2?'Check Auto Coach compatibility':'';
+            missing.length?'No direct option for '+missing.map(muscleName).join(', '):method&&S.kind===2?'Check Auto Coach compatibility':
+            k==='full_body_patterns'?patternIssue():'';
         const target=S.days<=3?S.days:2;
         const score=(k===recommendedSplit(S.days)?3:0)-Math.abs(upper-target)-Math.abs(lower-target)-(issue?40:0)-(method?12:0)
             +(S.goal!==0&&upper>=2&&lower>=2?3:0)+(S.exp===0&&k==='full_body'?4:0)+hits*2-thin*4
@@ -53,7 +65,7 @@ export function builderSplitChoices(draft){
         return {id:k,name:publicSplitName(k),method,days:p.days.map(d=>builderDayLabel(d.intent)),score,issue,
             reason:issue||(method?'Method sets its own lifts':upper+' bench days · '+lower+' squat days')+(focus.length?' · '+hits+' priority matches':'')};
     }).sort((a,b)=>b.score-a.score);
-    return ranked.map((x,i)=>({...x,recommended:i===0&&x.score>-10}));
+    return ranked.map((x,i)=>({...x,recommended:i===0&&!x.issue&&x.score>-10}));
 }
 
 const liftLabel=a=>{
@@ -89,4 +101,51 @@ export function builderLiftChoices(draft){
         refused:plan.refused.length?{title:"Doesn't fit "+title,text:plan.refused.map(r=>LIFTS.find(l=>l.key===r.key).name+': '+r.reason).join(' · ')+'. Lower its days per week or pick another split.'}:null,
         fit:!plan.refused.length&&fits?{title:'Fits '+title,text:fits.replace(/^./,x=>x.toUpperCase())+'.'}:null,
         summary:on.length?on.map(l=>l.name+' '+chosen[l.key].n+'×').join(' · '):'Main lifts, importance and days per week'};
+}
+
+// This is a preview of generated work. Keep the evidence that determined
+// order, including the weakest building week for each selected priority.
+export function splitFit(credits,priorities){
+    const weeks=credits.weeks??[];
+    const building=weeks.filter(w=>['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase));
+    const seconds=weeks.flatMap(w=>w.sessionFit.map(d=>d.seconds));
+    const prioritySets=priorities.map(muscle=>{
+        const rows=building.map(w=>w.directTargets.find(t=>t.muscle===muscle));
+        if(!rows.length||rows.some(t=>!t||!(t.preferred>0)||t.additionalWholeSets===null))return {muscle};
+        const low=rows.reduce((a,b)=>a.direct/a.preferred<=b.direct/b.preferred?a:b);
+        return {muscle,direct:low.direct,preferred:low.preferred,week:building[rows.indexOf(low)].weekNumber};
+    });
+    return {longestSeconds:seconds.length&&seconds.every(n=>Number.isFinite(n)&&n>0)?Math.max(...seconds):null,prioritySets};
+}
+
+export function rankVerifiedSplits(entries){
+    // Keep methods without comparable building weeks in their original
+    // positions. Their missing evidence should not disable other comparisons.
+    const comparable=e=>e.prioritySets.length&&e.prioritySets.every(t=>t.preferred>0);
+    const base=(a,b)=>Number(!!a.requiresRecoveryReview)-Number(!!b.requiresRecoveryReview)||
+        b.score-a.score||(a.longestSeconds??Infinity)-(b.longestSeconds??Infinity);
+    const ordered=[...entries].sort(base);
+    const fractions=e=>e.prioritySets.map(t=>Math.min(1,t.direct/t.preferred));
+    const worst=e=>Math.min(...fractions(e));
+    const mean=e=>fractions(e).reduce((a,b)=>a+b,0)/e.prioritySets.length;
+    const ranked=ordered.filter(comparable).sort((a,b)=>worst(b)-worst(a)||mean(b)-mean(a)||base(a,b));
+    let i=0;
+    return ordered.map(e=>comparable(e)?ranked[i++]:e);
+}
+
+export function splitAuditHint(v){
+    const muscle=v.muscle?muscleName(v.muscle):'a muscle';
+    const hints={
+        DAY_OVER_TIME:'Review the session cap or spread the work over more days.',
+        DAY_MISSING_PATTERN:'Check equipment and exclusions for the missing movement, or try another split.',
+        DAY_MUSCLE_OVERLOAD:'Spread '+muscle+' work across more sessions.',
+        WEEK_MUSCLE_LOW:'Check exercise availability and weekly work for '+muscle+'.',
+        WEEK_FOCUS_BELOW_TARGET:'Review the priority work for '+muscle+' or try another split.',
+        WEEK_NO_DIRECT_WORK:'Check equipment and exclusions for direct '+muscle+' exercises.',
+        WEEK_PUSH_PULL_BALANCE:'Try a split with a more even mix of pushing and pulling.',
+        WEEK_QUAD_HAM_BALANCE:'Try a split that balances quad and hamstring work.',
+        WEEK_DAY_BALANCE:'Try a split that spreads sets more evenly across the week.',
+        BLOCK_ROSTER_CHANGED:'Review block settings or choose a split with a stable exercise list.'
+    };
+    return hints[v.rule]??'Review the flagged week or try a different split.';
 }

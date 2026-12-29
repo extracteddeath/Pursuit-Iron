@@ -1,3 +1,4 @@
+import {flexibleCurlGoal} from './curl-bias.mjs';
 // Prospective review, not a migration. Historical ledgers and load history stay intact.
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {regionalCredit} from './catalog-contract.mjs';
@@ -67,7 +68,7 @@ export function reviewPlanCredits(plan){
     const weeks=[],cache=new Map();
     for(const w of plan.weeks){
         if(!Array.isArray(w?.sessions))return fail('INVALID_WEEK');
-        const actions=new Map();
+        const actions=new Map(),preferences=new Map();
         const totals=new Map(),lifts=[],unknown=[],slots=new Set(),floors=new Map();
         const get=k=>{if(!totals.has(k))totals.set(k,empty());return totals.get(k);};
         const ledgers=w.audit?.ledgers;
@@ -78,6 +79,7 @@ export function reviewPlanCredits(plan){
             const key=t.id.slice(7);
             if(!key||floors.has(key)||!Number.isSafeInteger(t.min)||t.min<0)return fail('INVALID_DIRECT_FLOOR');
             floors.set(key,t.min);
+            if(Number.isSafeInteger(t.preferred)&&t.preferred>=t.min)preferences.set(key,t.preferred);
             get(key);
         }
         for(const day of w.sessions){
@@ -113,7 +115,25 @@ export function reviewPlanCredits(plan){
                 shortfall:min===undefined||unknown.length?null:Math.max(0,Math.ceil(min/1000)-m.direct)}];
         }));
         const directByAction=Object.fromEntries([...actions].map(([k,a])=>[k,Object.fromEntries(a)]));
-        weeks.push({weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,
+        // Count exercises for transparency. Only audited time determines time fit.
+        const minutes=plan.preferences?.minutes;
+        const sessionFit=w.sessions.map(day=>{
+            const measures=w.audit?.days?.filter(d=>d.dayId===day.dayId)??[];
+            const seconds=measures.length===1&&Number.isSafeInteger(measures[0].seconds)&&measures[0].seconds>0?
+                measures[0].seconds:null;
+            const limit=Number.isSafeInteger(minutes)&&minutes>0?minutes*60:null;
+            return {dayId:day.dayId,exerciseCount:day.exercises.length,
+                workingSets:day.exercises.reduce((n,e)=>n+e.sets,0),seconds,limit,
+                withinTime:seconds===null||limit===null?null:seconds<=limit};
+        });
+        // A scaled preference of 14.003 is a target of 14. Only a hard floor rounds up.
+        const directTargets=[...preferences].map(([muscle,n])=>{
+            const goal=muscle==="biceps"?flexibleCurlGoal(plan,w):Infinity;
+            const preferred=Math.max(Math.ceil(floors.get(muscle)/1000),Math.min(goal,Math.round(n/1000)));
+            const direct=muscles[muscle].direct;
+            return {muscle,preferred,direct,additionalWholeSets:unknown.length?null:Math.max(0,preferred-direct)};
+        });
+        weeks.push({sessionFit,directTargets,weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,
             weekInBlock:w.weekInBlock??null,muscles,directByAction,lifts,unknown,hasDirectFloors:floors.size>0});
     }
     return {status:'credit_review_ready',policy:'prospective-direct-v1',planId:plan.id,weeks,

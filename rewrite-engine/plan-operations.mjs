@@ -5878,8 +5878,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             let w=originalWeek;
             if(generatedPairReview){
                 w=reviewGeneratedPairs(originalWeek,constructionInput.catalog,generatedPairMode)??originalWeek;
-                generatedPairReview.weeks.push({absoluteWeek:w.absoluteWeek,groups:w===originalWeek?0:w.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0),
-                    workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
+                generatedPairReview.weeks.push({absoluteWeek:w.absoluteWeek,groups:w.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0),
+                    workingSets:w.audit.workingSets,savedSeconds:w.audit.days.reduce((n,d)=>n+(d.savedSeconds??0),0)});
             }
             const old=source?.weeks[i];
             if(personalPrescriptionRetention&&old){

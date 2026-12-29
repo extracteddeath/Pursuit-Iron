@@ -94,3 +94,17 @@ test('matched weeks expose action shifts, above-floor losses and withheld compar
     b.weeks.push(a.weeks[0]);
     assert.equal(comparePlanCredits(a,b).reason,'WEEK_COUNT_CHANGED');
 });
+
+test('nine exercises can meet the direct target exactly at the time limit',()=>{
+    const ids=['barbell_bench','db_curl','rope-pushdown','machine-shrug','hammer','pec-deck','seated_leg_curl','leg_extension','standing_calf'];
+    const w=week(ids.map(id=>slot(id,2)),[{id:'direct.triceps',min:2000,preferred:2003}]);
+    w.audit.days=[{dayId:'d',seconds:4500}];
+    const read=()=>review({preferences:{minutes:75},weeks:[w]}).weeks[0];
+    assert.equal(read().sessionFit[0].exerciseCount,9);
+    assert.equal(read().sessionFit[0].withinTime,true);
+    assert.equal(read().directTargets[0].additionalWholeSets,0);
+    w.audit.days[0].seconds++;
+    assert.equal(read().sessionFit[0].withinTime,false);
+    delete w.audit.days;
+    assert.equal(read().sessionFit[0].withinTime,null);
+});

@@ -15,7 +15,7 @@ import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCata
 import {reviewInjuryAdjustment,commitInjuryAdjustment,latestUndoableInjuryAdjustment,latestUndoableInjuryLoadAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
-import {referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext,reviewPRNotifications} from './performance-records.mjs';
+import {warmFinishedWorkout,referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext,reviewPRNotifications} from './performance-records.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
 import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
@@ -636,6 +636,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         readView,
         readTrainingScreen,
         async rehearsalSource(){return store.read();},
+        // History, records and strength replay every finished workout, once each
+        // time the app is opened. Done here one at a time, with pause() between,
+        // so the first of those screens doesn't hold the page still.
+        async warmHistory(pause){
+            for(const snapshot of [...(await readSaved()).finishedWorkouts??[]].reverse()){warmFinishedWorkout(snapshot);await pause();}
+        },
         // A controller over an in-memory copy of the workspace as it is now:
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).

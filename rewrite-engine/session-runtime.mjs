@@ -19,6 +19,7 @@ import {loadHundredths,loadAtOrBelow,resolveLoadInventory,validDeferredInventory
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
+import {entryText,isSharedEntry} from './history-sharing.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -2005,11 +2006,20 @@ export function workoutReceipts(state){
 // The replay of the same bytes always gives the same answer, so an exact match
 // already replayed here is returned as a fresh copy. Active workouts, and any
 // snapshot whose replay differs from it, are replayed every time.
-const replayed=new Map(),REPLAYED_LIMIT=600;
+const replayed=new Map(),REPLAYED_LIMIT=600,exact=new WeakMap();
 export function restoreWorkout(snapshot){
-    if(snapshot?.status!=='finished')return replayWorkout(snapshot);
-    const bytes=JSON.stringify(snapshot),known=replayed.get(bytes);
-    if(known)return ok(JSON.parse(bytes),known);
+    // The workout under way, as the store saved it: frozen, so once its replay
+    // gave exactly itself it always will. Anything else is replayed every time.
+    if(snapshot?.status!=='finished'){
+        const known=isSharedEntry(snapshot)?exact.get(snapshot):undefined;
+        if(known)return ok(snapshot,known);
+        const result=replayWorkout(snapshot);
+        if(isSharedEntry(snapshot)&&result.status==='session_ready'&&JSON.stringify(result.state)===entryText(snapshot))exact.set(snapshot,result.reason);
+        return result;
+    }
+    const bytes=entryText(snapshot),known=replayed.get(bytes);
+    // A saved workout is frozen (history-sharing.mjs): its replay is itself.
+    if(known)return ok(isSharedEntry(snapshot)?snapshot:JSON.parse(bytes),known);
     const result=replayWorkout(snapshot);
     if(result.status==='session_ready'&&JSON.stringify(result.state)===bytes){
         if(replayed.size>=REPLAYED_LIMIT)replayed.delete(replayed.keys().next().value);

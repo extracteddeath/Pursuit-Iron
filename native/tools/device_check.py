@@ -383,6 +383,9 @@ shot('you-after')
 expect('history kept', r'1\D+workouts? logged')
 
 tap(TABS['progress'])
+# Strength standards card on Overview (build 1186), as on the web.
+shot('progress-strength')
+expect('strength standards', 'Strength standards')
 tap('Body')
 tap('Add measurement', scroll=4)
 tap('Waist (in)', scroll=2); adb('shell', 'input', 'text', '33.5'); back()

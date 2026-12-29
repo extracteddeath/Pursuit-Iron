@@ -24,7 +24,14 @@ data class LiftLevel(
   val ratio: Float?, val weakest: Boolean, val nextLevel: String?, val toGo: Int?,
   /** Set when the level is read through a related lift, which it names. */
   val related: String?,
+  /** 0 Untrained … 5 Elite: the step on the six-step ladder. */
+  val levelIndex: Int = 0,
 )
+
+/** The engine's score after each workout with a standard lift, 0–100. */
+data class ScorePoint(val at: Long, val score: Int)
+/** A level's band on the 0–100 score. */
+data class ScoreBand(val name: String, val from: Int, val to: Int)
 
 data class ClubLift(val label: String, val estimated: Double?, val lifted: Double?)
 
@@ -38,6 +45,10 @@ data class StrengthView(
   /** Every lift with a level, one row each. */
   val levels: List<LiftLevel>,
   val clubComplete: Boolean, val clubEstimated: Int, val clubLifted: Int, val club: List<ClubLift>,
+  /** "male" or "female": who the lifts are compared with. */
+  val reference: String? = null,
+  /** Score over time: the points, the change since the first, and the level bands. */
+  val trend: List<ScorePoint> = emptyList(), val trendChange: Int? = null, val bands: List<ScoreBand> = emptyList(),
 )
 
 /** What the lifter told the app. Null leaves the engine's value alone. */
@@ -65,10 +76,12 @@ suspend fun SharedEngine.strength(): StrengthView? {
       exerciseId = it.str("exerciseId") ?: "", name = it.str("name") ?: "", load = it.num("load") ?: 0.0, level = it.str("level") ?: "",
       score = it.value("score")?.intOrNull ?: 0, within = it.value("within")?.floatOrNull ?: 0f, ratio = it.value("ratio")?.floatOrNull,
       weakest = it.value("weakest")?.booleanOrNull ?: false, nextLevel = next.str("level"), toGo = next.value("toGo")?.intOrNull, related = it.str("related"),
+      levelIndex = it.value("levelIndex")?.intOrNull ?: 0,
     )
   } }
   val missing = r.arr("missing").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
   val club = r["club"].obj()
+  val trend = r["trend"].obj()
   return StrengthView(
     score = r.value("score")?.intOrNull, level = r.str("level"),
     needsBodyWeight = "body_weight" in missing, needsSex = "reference" in missing,
@@ -77,6 +90,10 @@ suspend fun SharedEngine.strength(): StrengthView? {
     clubComplete = club.value("complete")?.booleanOrNull ?: false,
     clubEstimated = club.num("estimated")?.toInt() ?: 0, clubLifted = club.num("lifted")?.toInt() ?: 0,
     club = club.arr("rows").map { x -> x.obj().let { ClubLift(it.str("label") ?: "", it.num("estimated"), it.num("lifted")) } },
+    reference = r.str("reference"),
+    trend = trend.arr("points").map { x -> x.obj().let { ScorePoint(it.num("at")?.toLong() ?: 0L, it.num("score")?.toInt() ?: 0) } },
+    trendChange = trend.num("change")?.toInt(),
+    bands = trend.arr("bands").map { x -> x.obj().let { ScoreBand(it.str("name") ?: "", it.num("from")?.toInt() ?: 0, it.num("to")?.toInt() ?: 0) } },
   )
 }
 

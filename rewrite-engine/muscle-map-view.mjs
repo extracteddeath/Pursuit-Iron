@@ -4,6 +4,7 @@
 // and the program audit: 1 for a lift's target muscle, less for a helper. Back
 // shows as lats, upper back and lower back. Read-only; both apps render it as is.
 import {weekDose,muscleRange} from './program-audit.mjs';
+import {splitCredit} from './muscle-rows.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {sessionTitle,phaseTitle} from './today-view.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
@@ -66,7 +67,7 @@ export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises
         const range=plan&&week?muscleRange(plan.preferences??{},week.phase,key):null,p=planned[key],d=done[key];
         const plan1=p?.sets??0,done1=d?.sets??0;
         return {key,label:LABEL[key],range:range?{min:range.min,max:range.max}:null,
-            planned:week?{sets:plan1,level:level(plan1,range),text:setsText(plan1)+(range?` · range ${range.min}–${range.max}`:''),
+            planned:week?{sets:plan1,...splitCredit(p?.lifts),level:level(plan1,range),text:setsText(plan1)+(range?` · range ${range.min}–${range.max}`:''),
                 lifts:(p?.lifts??[]).map(l=>liftRow(l,titles.get(l.dayId)??null))}:null,
             done:{sets:done1,soFar:soFarDose?soFarDose[key]?.sets??0:null,level:doneLevel(done1,soFarDose?soFarDose[key]?.sets??0:null,range),
                 text:week?`${done1} of ${soFarDose[key]?.sets??0} so far · ${setsText(plan1)} this week`:setsText(done1)+(range?` · range ${range.min}–${range.max}`:''),
@@ -78,7 +79,7 @@ export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises
         width:BODY_SIZE.width,height:BODY_SIZE.height,
         figures:[['front','Front'],['back','Back']].map(([id,label])=>({id,label,outline:BODY_ART[id].outline,muscles:regions(id)})),
         muscles,levels:Object.entries(MAP_LEVELS).map(([id,label])=>({id,label})),doneLevels:Object.entries(DONE_LEVELS).map(([id,label])=>({id,label})),
-        note:'A set counts in full for a lift\'s main muscle and in part for the muscles that help.'};
+        note:'Direct sets, then +n for the sets other lifts add to the muscle.'};
 }
 
 // One read for both apps, on one workspace revision. today: the phone's own

@@ -110,6 +110,8 @@ fun TodayScreen(
     insight: iron.shared.TodayInsight?,
     /** What the next workout trains and where it leaves each muscle's week (shared todayPlanView). */
     todayPlan: iron.shared.TodayPlan? = null,
+    /** The engine's line over the workout (program, days, week of the block, phase), as the web's Today. */
+    engineOver: String? = null,
     onToggleOutline: () -> Unit,
     preview: SessionPreview?,
     /** The engine is still building this program. */
@@ -129,9 +131,11 @@ fun TodayScreen(
 ) {
     var previewOpen by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
+    // The engine's program shows the workout with its rest note (the insight), as the web's Today does, not a rest-day card (audit, Dec 29).
+    val restDayCard = uiState.isRestDayPreview && engineOver == null
     if (previewOpen) SessionPreviewSheet(
         title = uiState.workoutTitle, exercises = uiState.workoutExercises, preview = preview, inProgress = uiState.hasActiveWorkout,
-        restDay = uiState.isRestDayPreview,
+        restDay = restDayCard,
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
         onSwap = onSwap,
@@ -157,7 +161,7 @@ fun TodayScreen(
         ) {
             item {
                 TodayTopHeader(
-                    isRestDay = uiState.isRestDayPreview,
+                    isRestDay = restDayCard,
                     collapseFraction = headerCollapse,
                     onOpenSearch = onOpenSearch,
                     onOpenCoach = onOpenCoach,
@@ -182,7 +186,7 @@ fun TodayScreen(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            if (uiState.isRestDayPreview) {
+                            if (restDayCard) {
                                 RestDayHeroCard(
                                     programName = uiState.activeProgram.name,
                                     weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
@@ -199,6 +203,7 @@ fun TodayScreen(
                                     onPreview = { previewOpen = true },
                                     onStartShorter = onStartShorter,
                                     onDiscard = { discarding = true },
+                            engineOver = engineOver,
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedContentScope = animatedContentScope,
                                 )
@@ -233,7 +238,7 @@ fun TodayScreen(
                 }
             } else {
                 item {
-                    if (uiState.isRestDayPreview) {
+                    if (restDayCard) {
                         RestDayHeroCard(
                             programName = uiState.activeProgram.name,
                             weekLabel = "Week ${uiState.selectedWeek} of ${uiState.activeProgram.durationWeeks}",
@@ -250,16 +255,17 @@ fun TodayScreen(
                             onPreview = { previewOpen = true },
                             onStartShorter = onStartShorter,
                             onDiscard = { discarding = true },
+                            engineOver = engineOver,
                             sharedTransitionScope = sharedTransitionScope,
                             animatedContentScope = animatedContentScope,
                         )
                     }
                 }
 
-                if (insight != null && !uiState.hasActiveWorkout && !uiState.isRestDayPreview) item { InsightCard(insight) }
+                if (insight != null && !uiState.hasActiveWorkout && !restDayCard) item { InsightCard(insight) }
 
                 item {
-                    if (uiState.isRestDayPreview) {
+                    if (restDayCard) {
                         RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory))
                     } else {
                         FeelingReadinessCard(
@@ -401,6 +407,7 @@ private fun ActiveWorkoutHeroCard(
     onStartShorter: (Int) -> Unit,
     onPreview: () -> Unit,
     onDiscard: () -> Unit,
+    engineOver: String? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedContentScope: AnimatedContentScope? = null,
 ) {
@@ -442,7 +449,7 @@ private fun ActiveWorkoutHeroCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = "${uiState.activeProgram.name.uppercase()} · W${uiState.selectedWeek}/${uiState.activeProgram.constraints.blockWeeks}$volTag",
+                        text = engineOver?.uppercase() ?: "${uiState.activeProgram.name.uppercase()} · W${uiState.selectedWeek}/${uiState.activeProgram.constraints.blockWeeks}$volTag",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         maxLines = 1,
@@ -1082,6 +1089,8 @@ private fun ThisWeekStripCard(
                             )
                             Text(
                                 text = when {
+                                    // As the web's strip: the workout under way reads so (audit, Dec 29).
+                                    day.isToday && uiState.hasActiveWorkout && !uiState.isQuickWorkout -> "In progress"
                                     day.isToday -> "Next"
                                     day.isDone -> "Done"
                                     else -> ""

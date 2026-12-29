@@ -74,15 +74,23 @@ def preview_swap():
         rows = [t for _, t in seen() if re.search(r'new to you|last ', t)]
         need(n < len(rows), 'no lift the program takes')
         press('^' + re.escape(rows[n]) + '$', settle=1)
+        done = False
         for _ in range(45):
-            if re.search(r' in your program, week', words()):
+            now = words()
+            done = bool(re.search(r' in your program, week', now))
+            if done:
+                break
+            refused = re.search(r"[^|]*(wouldn't|couldn't|can't) [^|]*", now)
+            if refused:
+                print('REFUSED ' + refused.group(0).strip(), flush=True)
+                time.sleep(4)
                 break
             time.sleep(1)
-        else:
-            shot(f'swap-program-refused-{n}')
-            open_swap(); press(r'^Also update program$', settle=2)
-            continue
-        break
+        if done:
+            break
+        shot(f'swap-program-refused-{n}')
+        open_swap()
+        press(r'^Also update program$', settle=2)
     shot('program-swapped')
     need(press(r'^Undo$', settle=1), 'no Undo for the program')
     wait_for('the program undo', r' is back')

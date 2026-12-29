@@ -205,7 +205,8 @@ const field=op=>({edit_program_prescription:'prescriptionEdit',edit_program_rest
 // Up to 32 single-week steps as one save. A step the engine refuses drops its
 // whole week, which stays as planned; the rest is reviewed again.
 // Weeks without the lift come in as kept.
-async function saveWeeks(session,plan,items,label,kept=[]){
+// must: the week on screen; when it can't take the change, no other week gets it.
+async function saveWeeks(session,plan,items,label,kept=[],must=null){
     for(let left=items.filter(x=>x.steps.length);left.length;){
         while(left.reduce((n,x)=>n+x.steps.length,0)>32){const x=left.at(-1);kept.push({week:x.week,why:'too many changes for one save'});left=left.slice(0,-1);}
         if(!left.length)break;
@@ -219,6 +220,7 @@ async function saveWeeks(session,plan,items,label,kept=[]){
             for(const x of left.slice(1))kept.push({week:x.week,why:editorWhy(r?.reason)});left=left.slice(0,1);
             if(left[0].steps.length>1)return no(r?.reason??'REFUSED',limitWhy(r,plan));continue;}
         const bad=left.find(x=>(k+=x.steps.length)>i),d=one?r:{reason:r.detail.reason,detail:r.detail.detail};
+        if(bad.week===must)return no(d.reason??'REFUSED',limitWhy(d,plan));
         kept.push({week:bad.week,why:limitWhy(d,plan),reason:d.reason});left=left.filter(x=>x!==bad);
     }
     return kept.length?{...no(kept[0].reason??'KEPT_AS_PLANNED',kept[0].why),kept}:no('NOTHING_TO_CHANGE','Already set that way');
@@ -240,7 +242,7 @@ export async function setProgramTargets(session,{scope='block',sets,reps,rir,res
         if(to.sets!==q.e.sets||!same(to.reps,p.reps)||to.rir!==p.rir)steps.push({operation:'edit_program_prescription',prescriptionEdit:{...id,...to}});
         items.push({week:w.absoluteWeek,steps});
     }
-    const done=await saveWeeks(session,x.plan,items,x.name+' updated',kept);
+    const done=await saveWeeks(session,x.plan,items,x.name+' updated',kept,x.week.absoluteWeek);
     if(scope==='week'||done.status!=='program_changed')return done;
     // Haiden, Dec 29: "The edited program still doesn't match". The days still
     // to come in the week under way take the new targets too (week-swaps.mjs).

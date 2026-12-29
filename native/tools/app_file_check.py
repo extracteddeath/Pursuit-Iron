@@ -132,7 +132,7 @@ def restore(name, workouts):
     tap('#settings_restore_row', settle=3)
     need(press(r'^Choose file$', settle=6), 'no Choose file')
     pick(r'^pursuit-iron-backup.*json$')
-    saved('the restore', rf'^Backup restored · {workouts} workouts$')
+    saved('the restore', rf'^Backup restored · {workouts} workouts?$')
     shot(name)
     time.sleep(75)  # a program the file didn't carry is built again
 

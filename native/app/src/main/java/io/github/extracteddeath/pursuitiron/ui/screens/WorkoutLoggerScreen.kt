@@ -107,9 +107,6 @@ import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.NextLift
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Bolt
 import io.github.extracteddeath.pursuitiron.model.ShortSession
@@ -1333,7 +1330,8 @@ private fun WorkoutBottomBar(
 
     Surface(color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Box(
-            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+            // The screen around it already keeps clear of the phone's own bar.
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Button(

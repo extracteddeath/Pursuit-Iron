@@ -36,6 +36,10 @@ def log_set():
             tap('Increase Weight · lb', settle=1)
         need(tap('#active_set_log_button', wait=5, settle=4), 'no Log button')
     press(r'^Allow$', wait=2)
+    box = {k: next((list(map(int, re.findall(r'\d+', n['bounds']))) for n in nodes() if (n.get('resource-id') or '').endswith(k)), None)
+           for k in ('notice_bar', 'workout_next_exercise')}
+    if all(box.values()) and box['notice_bar'][3] > box['workout_next_exercise'][1]:
+        problems.append('the message covers the button to the next lift')
 
 
 def sets(place):

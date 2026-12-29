@@ -395,7 +395,8 @@ fun PursuitIronRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { NoticeHost(snackbarHostState) },
+                    // Over a workout a message sits above the button to the next lift, as on the web.
+                    snackbarHost = { NoticeHost(snackbarHostState, if (currentOverlay == ActiveOverlay.WorkoutLogger) Modifier.padding(bottom = 74.dp) else Modifier) },
                 ) { innerPadding ->
                     Box(
                         modifier = Modifier

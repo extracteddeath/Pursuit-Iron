@@ -674,7 +674,7 @@ export class WorkoutAdapter extends Adapter{
         }
         const t=cand?.target;
         if(!t||cand.kind!=='working')return null;
-        const tip=methodTip({method:ex.method,range:ex.range,target:t});
+        const tip=methodTip({method:ex.method,range:ex.range,target:t,held:ex.iss?.injuryAmplifierHold?.type??null});
         return {...tip,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
     }
     levelVals(ex,list,a){

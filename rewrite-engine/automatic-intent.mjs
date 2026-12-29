@@ -1,3 +1,4 @@
+import {withVisitFloor,visitFloorActive} from './construct-week.mjs';
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {brachialisCurl,isCurl} from './curl-bias.mjs';
@@ -1861,7 +1862,20 @@ export function reviewCurlMix(reference,candidate,input){
     }
     return {accepted:true,weeks:before-after};
 }
+// Last resort, after every other construction and fallback here has
+// refused: a day short of its minimum visits only because every floor and
+// preferred dose is already met (the second week of a peak taper on a core
+// and hips day) may take a visit for the day itself. Every ceiling, time and
+// barbell bound and the audit are unchanged, and a plan that builds without
+// it is never rebuilt (Glute Focus five days on a strength cycle, Dec 29).
+const dayVisitsShort=r=>JSON.stringify(r?.detail??null).includes('"MINIMUM_DAY_VISITS_UNRESOLVED"');
 export function planAutomaticCycle(input,options={}){
+    const result=planAutomaticCycleSearch(input,options);
+    if(result?.status==='cycle_constructed_for_review'||!dayVisitsShort(result))return result;
+    const floor=withVisitFloor(()=>planAutomaticCycleSearch(input,options));
+    return floor?.status==='cycle_constructed_for_review'?floor:result;
+}
+function planAutomaticCycleSearch(input,options={}){
     if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
     const {trapEmphasis,...base}=input;
     if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');
@@ -2006,7 +2020,7 @@ function planAutomaticCycleBodyRest(input,options={}){
 // last few answers are kept. Callers get their own copy.
 const BUILT=new Map(),BUILT_LIMIT=24;
 function planAutomaticCycleOnce(input,options={}){
-    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true]);
+    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true,visitFloorActive()]);
     let result=BUILT.get(key);
     if(result)BUILT.delete(key);else result=structuredClone(buildAutomaticCycle(input,options));
     BUILT.set(key,result);

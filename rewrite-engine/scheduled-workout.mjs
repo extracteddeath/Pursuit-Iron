@@ -49,6 +49,7 @@ import {sessionWithWeekEdits} from './week-swaps.mjs';
 import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {readInjuryJournal} from './injury-journal.mjs';
+import {injuryAmplifierHold} from './injury-parts.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
 import {reviewGymBinding,readGymRegistry,reviewUnconfiguredWorkoutBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
@@ -1120,10 +1121,12 @@ function startWorkout(workspace,request,shadow){
             const setupSeconds=warmupSetupSeconds(e,warmups.targets);
             if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
             timingExercises.push({...e,setupSeconds});
+            const manualInjuryHold=p.advancedTechnique?injuryAmplifierHold(workspace,identity.exerciseId,p.advancedTechnique.type):null;
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                 progressionContext:reviewed.context,...(reviewed.manualEffort?{manualEffort:structuredClone(reviewed.manualEffort)}:{}),
-                targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
-                    protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+                targets:[...warmups.targets,...targets],...(p.advancedTechnique&&!manualInjuryHold?{technique:{
+                    protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{}),
+                ...(manualInjuryHold?{injuryAmplifierHold:manualInjuryHold}:{})});
             reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
             continue;
         }
@@ -1828,6 +1831,8 @@ function startWorkout(workspace,request,shadow){
         if(holdReview.status!=='hold_review')
             return fail('AMPLIFIER_EXPOSURE_HOLD_REVIEW_REQUIRED',{slotId:e.slotId,review:holdReview});
         const amplifierHold=holdReview.hold;
+        // An active injury on the lift's area skips its planned extension (Dec 29).
+        const injuryHold=p.advancedTechnique&&!amplifierHold?injuryAmplifierHold(workspace,identity.exerciseId,p.advancedTechnique.type):null;
         const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -1866,8 +1871,8 @@ function startWorkout(workspace,request,shadow){
             ...(injuryReturn?{injuryReturn:structuredClone(injuryReturn)}:{}),
             ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(reviewed.reason==='REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION'?{omittedProductiveCalibration:structuredClone(reviewed.calibration)}:{}),
-            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
-                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry&&!injuryHold?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold&&!injuryHold?{technique:{
+                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{}),...(injuryHold?{injuryAmplifierHold:injuryHold}:{})});
         // Fixed stock is an inventory fact, not a different progression
         // method. Expose the exact replay-checked receipt behind this review
         // for both straight and positional methods, including changed

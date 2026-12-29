@@ -164,7 +164,20 @@ export function explainBuilderFailure(r,minutes=null){
     const short=minutes!==null&&minutes<40?' Try fewer main lifts, another training day or a longer cap. Your cap stays at '+minutes+' min.':'';
     const info=describeBuilderConstructionFailure(r),cause=r?.detail,slot=cause?.detail;
     if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (displayName(EXERCISES.find(e=>e.id===slot.exerciseId))??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Strength lifts, available equipment and exclusions.'+short;
-    if(info?.deficits?.length){const d=info.deficits[0];return 'Week '+info.week+' fell short on '+(MUSCLE_LABEL[d.id.split('.').pop()]??words(d.id))+': '+d.achieved+' of '+d.required+' sets in the closest attempt. '+
-        (info.capacityClassification==='time_saturated_attempt'?'Review time per session.':'Review priorities, exercise exclusions or split.')+' Your draft is saved.'+short;}
+    if(info?.deficits?.length){
+        // Name muscles as the app shows them: the whole-back ledger stands
+        // for its parts (Lats, Upper back), never "Back" (Haiden, Dec 24).
+        const muscle=d=>d.id.split('.').pop();
+        const named=info.deficits.filter(d=>muscle(d)!=='back');
+        const list=named.length?named:info.deficits.map(d=>({...d,id:'direct.lats'}));
+        // Many muscles with none of their work: the main lifts filled the
+        // sessions, so the time cap is the cause, not priorities or exclusions.
+        const empty=[...new Set(list.filter(d=>d.id.startsWith('direct.')&&d.achieved===0).map(muscle))];
+        const crowded=empty.length>=3;
+        const timeCause=crowded||info.capacityClassification==='time_saturated_attempt';
+        const advice=timeCause?(minutes!==null&&minutes<=60?'Try a longer session cap, another training day or fewer main lifts.':'Review time per session.'):'Review priorities, exercise exclusions or split.';
+        const what=crowded?'had no time left for the minimum work on '+empty.length+' muscles ('+empty.slice(0,3).map(m=>MUSCLE_LABEL[m]??words(m)).join(', ')+(empty.length>3?' and others':'')+') after the main lifts. ':
+            'fell short on '+(MUSCLE_LABEL[muscle(list[0])]??words(list[0].id))+': '+list[0].achieved+' of '+list[0].required+' sets in the closest attempt. ';
+        return 'Week '+info.week+' '+what+advice+' Your draft is saved.'+(timeCause?'':short);}
     return (describeBuilderReviewRefusal(r)?.message??'Review your choices and try again.')+short;
 }

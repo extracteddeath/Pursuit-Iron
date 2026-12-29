@@ -13,7 +13,7 @@ import {planCycle} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
-import {memo,nameOf} from './pure-memo.mjs';
+import {memo,nameOf,copyOf} from './pure-memo.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -1186,7 +1186,7 @@ export function reviewProductiveChestCandidate(reference,candidate,input){
 // One try of the builder, kept: an edit asks for the same tries again and again
 // (each day size, each session length, then once more to prove the result).
 // The answer is shared, not copied: no caller changes it.
-const keptTries=memo(48,{copy:false});
+const keptTries=memo(240,{copy:false,short:true});
 function planStrictAutomaticCycle(input,options={}){
     const {catalog,...asked}=input;
     return keptTries(JSON.stringify([asked,options,input[PLAIN_CORE_DAY]===true,visitFloorActive()])+nameOf(catalog),()=>tryStrictAutomaticCycle(input,options));
@@ -1194,7 +1194,7 @@ function planStrictAutomaticCycle(input,options={}){
 function tryStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
-        return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+        return {...planCycle(compiled.contract,{shared:true}),assumptions:compiled.assumptions,
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     };
     const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment});
@@ -2146,13 +2146,13 @@ function planAutomaticCycleOnce(input,options={}){
     const key=keyOf(options),{allowConstrainedReview,...other}=options,strictKey='strict'+keyOf(other);
     let result=BUILT.get(key)??BUILT.get(strictKey);
     if(result)BUILT.delete(key);else{
-        const built=buildAutomaticCycle(input,options);result=structuredClone(built);
+        const built=buildAutomaticCycle(input,options);result=copyOf(built);
         if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);watcher?.(strictKey,result);}
         watcher?.(key,result);
     }
     BUILT.set(key,result);
     if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);
-    return structuredClone(result);
+    return copyOf(result);
 }
 function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false,personalPhaseSource=null}={}){
     if(personalPhaseSource!==null){
@@ -2163,7 +2163,7 @@ function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstr
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         const jointPeak=personalPhaseSource.phase==='strength_accumulation'&&input.phases[0].phase==='peak'&&
             personalPhaseSource.reviewedPairEdit===true&&input.carryPairPredecessor===true;
-        return {...planCycle(compiled.contract,{reviewedPersonalPairPeakTaper:jointPeak}),assumptions:compiled.assumptions,
+        return {...planCycle(compiled.contract,{reviewedPersonalPairPeakTaper:jointPeak,shared:true}),assumptions:compiled.assumptions,
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     }
     let strict=input?.visitBalance==='session_budget_v1'?planBudgetedCycle(input,{focusedChestPhaseExperiment}):

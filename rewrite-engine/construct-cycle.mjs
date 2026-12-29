@@ -1,5 +1,6 @@
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
-import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
+import {constructWeek,auditConstructedWeek,visitFloorActive} from './construct-week.mjs';
+import {memo,nameOf} from './pure-memo.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
@@ -137,7 +138,19 @@ function primerDays(order,kept){
     for(const d of kept){while(i<order.length&&JSON.stringify(order[i])!==JSON.stringify(d))i++;if(i===order.length)return false;i++;}
     return kept.length>0&&kept.length<=order.length;
 }
-export function constructCycle(input,options={}){
+// The tries of a plan ask for the same cycle many times over (each day size and
+// session length, and each later step that proves the one before); it is built
+// once. sharedCycle's answer is the kept one: read it, never change it.
+const keptCycles=memo(64,{copy:false,short:true});
+export function sharedCycle(input,options={}){
+    if(!Array.isArray(input?.catalog))return buildCycle(input,options);
+    const {catalog,...rest}=input;
+    // A block's weeks mostly share one list of visits, by far the longest part.
+    const asked={...rest,blocks:rest.blocks?.map?.(b=>({...b,weeks:b?.weeks?.map?.(w=>({...w,visits:nameOf(w?.visits)}))}))};
+    return keptCycles(JSON.stringify([asked,options,visitFloorActive()])+nameOf(catalog),()=>buildCycle(input,options));
+}
+export const constructCycle=(input,options={})=>structuredClone(sharedCycle(input,options));
+function buildCycle(input,options){
     const steady=constructCycleOnce(input,options,true);
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
     return constructCycleOnce(input,options,false);

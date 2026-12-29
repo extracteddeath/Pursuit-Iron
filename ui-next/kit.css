@@ -105,6 +105,7 @@
 .nx-outlook .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--schh)}
 .nx-outlook .row:first-of-type{margin-top:6px}
 .nx-outlook .name{min-width:0}
+.nx-queue .d{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
 .nx-tplan .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .nx-tplan .mu{padding:8px 0 6px;border-top:1px solid var(--schh)}
 .nx-tplan .mu:first-of-type{margin-top:8px}

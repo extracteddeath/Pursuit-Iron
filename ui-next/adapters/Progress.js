@@ -144,6 +144,8 @@ export class ProgressAdapter extends Adapter{
                 pick:()=>this.setState({pwPick:i}),ph:(w.planned/pwMax*100).toFixed(1)+'%',dh:(w.done/pwMax*100).toFixed(1)+'%',
                 c:i>cur?'var(--schh)':w.done>=w.planned&&w.planned>0?'var(--suc)':i===cur?'var(--p)':'var(--amb)'})),
             badge:(()=>{const w=pw.weeks[pick];if(pick>cur)return ['planned','var(--sch)','var(--osv)'];const d=w.done-w.planned;
+                // The week under way isn't short of its plan until it ends (build 1183, as Android).
+                if(pick===cur&&d<0)return ['so far','var(--sch)','var(--osv)'];
                 return [d===0?'on plan':d>0?'+'+d+' vs plan':d+' vs plan',d>=0?'var(--sucC)':'var(--ambC)',d>=0?'var(--oSucC)':'var(--oAmbC)'];})()}:null;
         // First logged sets of lifts with no record yet: where each one starts.
         const recorded=new Set([...groups.values()].map(g=>g.ex).filter(Boolean));
@@ -152,11 +154,14 @@ export class ProgressAdapter extends Adapter{
         const layout={progWeeks,starts,muscle:{map:this.d.map,mode:st.mapMode,setMode:k=>this.setState({mapMode:k}),open:st.muscle??null,onOpen:k=>this.setState({muscle:k}),
                 onLift:id=>this.ctx.go('LiftDetail',{exerciseId:id})},
             vault,prChips,vaultCount:allGroups.length,tab,setTab:k=>this.setState({tab:k}),
-            standards:()=>this.ctx.go('StrengthStandards'),logWeight:()=>this.ctx.go('Body'),
+            standards:()=>this.ctx.go('StrengthStandards'),logWeight:()=>this.ctx.go('Body'),allHistory:()=>this.ctx.go('HistoryList'),
             lift:id=>()=>this.ctx.go('LiftDetail',{exerciseId:id}),
             weighIns:weights.slice(-6).reverse().map(x=>({v:num(x.value)+' '+unit,d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})})),
             bwAvg:(()=>{const cut=(weights.at(-1)?.at??0)-7*86400000,w=weights.filter(x=>x.at>cut);return w.length?num(Math.round(w.reduce((a,x)=>a+x.value,0)/w.length*10)/10)+' '+unit:'';})(),
-            scoreN:stdOk&&Number.isFinite(str.standards.overall)?Math.round(str.standards.overall):null,scoreTier:stdOk?str.standards.overallLevel??'':''};
+            scoreN:stdOk&&Number.isFinite(str.standards.overall)?Math.round(str.standards.overall):null,scoreTier:stdOk?str.standards.overallLevel??'':'',
+            // The club card shows once a squat, bench or deadlift is logged, and the score row once
+            // standards exist; your details are asked for only in You (Haiden's audit, Dec 29).
+            clubAny:!!(actualClub.hasAny||estimatedClub.hasAny),scoreOk:!!stdOk,showStarts:!!st.allStarts,moreStarts:()=>this.setState({allStarts:!st.allStarts})};
         return {
             layout,loading:this.loading,
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),

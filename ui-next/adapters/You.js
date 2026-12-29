@@ -51,7 +51,7 @@ export class YouAdapter extends Adapter{
         const wr=weak&&st.selected?.find(x=>x.scope===weak.scope);
         const R=n=>Math.round(n);
         const Y=this.d.you??youStats(),cnt=n=>n===null?'—':num(n);
-        const stats3=[[cnt(Y.workouts),'workouts'],[cnt(Y.records),Y.records===1?'all-time PR':'all-time PRs'],[weeksText(Y.bestStreakWeeks),'best streak']];
+        const stats3=[[cnt(Y.workouts),Y.workouts===1?'workout':'workouts'],[cnt(Y.records),Y.records===1?'all-time PR':'all-time PRs'],[weeksText(Y.bestStreakWeeks),'best streak']];
         const person=readProfile(),displayName=typeof person?.name==='string'&&person.name.trim()?person.name.trim().slice(0,60):'You';
         const rows=[
             {t:'Personal details',v:'Edit',href:'Onboarding.dc.html?profile=1'},
@@ -67,15 +67,15 @@ export class YouAdapter extends Adapter{
         const last=Y.lastWorkoutAt!==null?new Date(Y.lastWorkoutAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):null;
         const layout={
             settings:go('Settings'),editProfile:go('Onboarding',{profile:'1'}),standards:go('StrengthStandards'),
-            tiles:[{v:cnt(Y.workouts),l:'workouts logged'},{v:cnt(Y.workingSets),l:'working sets'},
-                {v:weeksText(Y.currentStreakWeeks),l:'current streak'},{v:cnt(Y.records),l:'all-time PRs'}],
+            tiles:[{v:cnt(Y.workouts),l:Y.workouts===1?'workout logged':'workouts logged'},{v:cnt(Y.workingSets),l:Y.workingSets===1?'working set':'working sets'},
+                {v:weeksText(Y.currentStreakWeeks),l:'current streak'},{v:cnt(Y.records),l:Y.records===1?'all-time PR':'all-time PRs'}],
             std:{score:ready?st.overall:null,ratios:ready&&bwDisplay?(st.selected??[]).slice(0,3).map(x=>({lift:exerciseName(s,x.identity.exerciseId).replace(/^(Barbell|Back) /,''),
                 ratio:(x.sourceLoad/bwDisplay).toFixed(2)+'×',tier:x.level??''})):[]},
             mile:{count:num(n)+' / '+num(target)+' workouts',progress:Y.milestone.progress,
                 tiles:[{v:num(target),l:'workouts milestone'},{v:weeksText(Y.bestStreakWeeks),l:'longest streak'},
                     {v:bestE?num(bestE.value):'—',l:bestE?'best e1RM · '+bestE.lift:'best e1RM'}]},
             rows:[
-                {badge:'WH',icon:'history',t:'Workout history',s:n?num(n)+' workouts'+(last?' · last '+last:''):'No workouts yet',trail:'Open',go:go('HistoryList')},
+                // Workout history lives in Progress › History only (Haiden's audit, Dec 29).
                 {badge:'GY',icon:'lift',t:'Gyms and equipment',s:gym?gym.label+' active':'Set up your gym',trail:'Configure',go:go('Gyms')},
                 {badge:'BW',icon:'scale',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
                 {badge:'IJ',icon:'injury',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},

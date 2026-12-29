@@ -943,11 +943,11 @@ try{
     });
     await page.waitForFunction(()=>{
         const host=document.querySelector('#exact-coach-mount');
-        return !!host?.querySelector('[data-route="Coach"]')&&host.innerText.includes('6 / 6')&&host.innerText.includes('working sets / resolved target');
+        return !!host?.querySelector('[data-route="Coach"]')&&host.innerText.includes('6 / 6')&&host.innerText.includes('sets done of the sets planned');
     },{timeout:30000});
     const mountedCoach=await page.evaluate(async()=>{
         const d=globalThis.__doseCycle,text=d.coachHost.innerText;
-        return {exactRecovery:text.includes('6 / 6'),resolvedTarget:text.includes('working sets / resolved target'),
+        return {exactRecovery:text.includes('6 / 6'),resolvedTarget:text.includes('sets done of the sets planned'),
             noWrites:d.before===JSON.stringify(await d.store.read())};
     });
     assert.deepEqual(mountedCoach,{exactRecovery:true,resolvedTarget:true,noWrites:true});

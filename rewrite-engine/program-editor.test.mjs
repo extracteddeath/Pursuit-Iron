@@ -27,7 +27,8 @@ test('the page: what a day trains, each lift, and the equipment in groups',{time
     assert.deepEqual(v.blocks.map(b=>b.title),['Hypertrophy','Strength','Peak']);
     for(const d of v.days){
         assert.ok(d.hits.length&&!d.hits.some(h=>h.label==='Back'),'back shows as its parts');
-        for(const h of d.hits)assert.ok(Math.abs(h.from.reduce((n,l)=>n+l.sets*l.credit,0)-h.sets)<.06,h.label+' adds up to its lifts');
+        // Direct sets, as Today and Plan count them (Haiden's audit, Dec 29): the lifts that train it as a main muscle.
+        for(const h of d.hits)assert.ok(h.from.every(l=>l.direct)&&h.from.reduce((n,l)=>n+l.sets,0)===h.sets,h.label+' adds up to its lifts');
         assert.equal(d.sets,d.rows.reduce((n,r)=>n+r.sets,0));
     }
     const main=v.days[0].rows[0],row=v.days[0].rows[1];

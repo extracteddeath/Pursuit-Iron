@@ -10,6 +10,8 @@ import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {gearKind,GEAR_KIND_WORD} from '../../rewrite-engine/gym-gear.mjs';
+import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 import {exerciseGroup,EXERCISE_GROUPS,regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
 
@@ -61,7 +63,8 @@ export class ExercisesAdapter extends Adapter{
         // Upper back, Lats and Lower back, never "Back" (shared with Android).
         const groupOf=e=>exerciseGroup(e)??'Other';
         const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(regionOf(e,m)).toLowerCase());
-            const eq=(e.equipment??[]).filter(x=>!['bench','rack'].includes(x))[0];return [ms.join(' · '),eq?(/^machine/.test(eq)?'Machine':/^cable/.test(eq)?'Cable':words(eq)):'Bodyweight'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
+            // The gear as a kind, as Android's library shows it (gym-gear.mjs), never its raw id.
+            return [ms.join(' · '),GEAR_KIND_WORD[gearKind(e)]].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
         const fl=[...(this.ctx.wide?['All','Today','Favorites']:['All','Recent','Favorites']),...EXERCISE_GROUPS];
         const {gym,here}=discoveryGymContext(this.gyms,s.workspaceRevision);
@@ -104,7 +107,7 @@ export class ExercisesAdapter extends Adapter{
             excludedExerciseIds:v?.plan?.preferences?.excludedExerciseIds??[],allowBodyweight:v?.plan?.preferences?.allowBodyweight!==false}):null;
         const alts=(alternativeReview?.candidates??[]).slice(0,4).map(c=>({c,e:all.find(e=>e.id===c.exerciseId)}));
         const muscleChips=Object.entries(selEx?.muscles??{}).map(([m,c])=>({t:words(regionOf(selEx,m)),bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
-        const sel=selEx?{n:selEx.name,m:meta(selEx),ab:abbr(selEx.name),e1:selectedBest?String(Math.round(selectedBest)):'—',top:selectedTop?String(selectedTop):'—',
+        const sel=selEx?{n:displayName(selEx),m:meta(selEx),ab:abbr(selEx.name),e1:selectedBest?String(Math.round(selectedBest)):'—',top:selectedTop?String(selectedTop):'—',
             plan:freq.get(selEx.id)?freq.get(selEx.id)+'×/wk':'—',cues:'',mus:muscleChips.map(x=>[x.t,x.bg==='var(--p)'?1:0]),pin:setup.map(f=>[f.key,f.value])}:{};
         return {
             q:st.q,search:e=>this.setState({q:e.target.value,sel:-1,selId:null}),setQ:e=>this.setState({q:e.target.value,sel:0,selId:null}),
@@ -114,10 +117,10 @@ export class ExercisesAdapter extends Adapter{
                 ...fl.map(l=>({l,p:l===st.f?'true':'false',r:l===st.f?'12px':'999px',bg:l===st.f?'var(--p)':'var(--sch)',fg:l===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:l,sel:-1,selId:null})}))],
             fl:[{t:nf?'Filters · '+nf:'Filters',on:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
                 ...fl.map(t=>({t,on:t===st.f?'true':'false',r:t===st.f?'12px':'999px',bg:t===st.f?'var(--p)':'var(--sch)',fg:t===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:t,sel:0,selId:null})}))],
-            list:shown.map((e,i)=>({id:e.id,n:e.name,m:meta(e),ab:abbr(e.name),cat:groupOf(e),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],
+            list:shown.map((e,i)=>({id:e.id,n:displayName(e),m:meta(e),ab:abbr(e.name),cat:groupOf(e),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],
                 e1:best.get(e.id)?String(Math.round(best.get(e.id))):'',star:()=>void favFlip(e.id),open:()=>this.setState({sel:i,selId:e.id,variant:null,tab:0})})),
             selId:selEx?.id??null,snackMsg:st.snack?.msg??'',busy:this.busy,
-            vis:shown.map((e,i)=>({n:e.name,m:meta(e),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id))+' '+scopeInfo.get(latestScope.get(e.id)).unit:'—',tint:tints[i%3],
+            vis:shown.map((e,i)=>({n:displayName(e),m:meta(e),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id))+' '+scopeInfo.get(latestScope.get(e.id)).unit:'—',tint:tints[i%3],
                 cur:e.id===selEx?.id?'true':'false',bg:e.id===selEx?.id?'var(--pc)':'transparent',rad:e.id===selEx?.id?'20px':'16px',pick:()=>this.setState({sel:i,selId:e.id,tab:0,variant:null})})),
             sheet:st.sel>=0&&!!selEx,sel,d:sel,close:()=>this.setState({sel:-1,selId:null}),unit,
             setupHead:gym?'Setup at '+gym.label:'Setup',
@@ -138,7 +141,7 @@ export class ExercisesAdapter extends Adapter{
             pinChips:setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):'Nothing pinned yet',
             mus:muscleChips,cues:[],
             hist:sessions.map(x=>({d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),e:external&&x.estimate?Math.round(x.estimate):'—',s:x.sets.map(a=>a.load+' '+a.unit+' × '+a.reps)})),
-            alts:alts.map(({e,c})=>({n:e.name,m:meta(e)+' · Preserves source targets · Review before swap',
+            alts:alts.map(({e,c})=>({n:displayName(e),m:meta(e)+' · Preserves source targets · Review before swap',
                 s:c.setup?(c.setup.requiresLoadConfirmation?'Confirm loads':'Registered'):'Setup unverified',exerciseId:e.id})),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
             dead0:()=>this.ctx.go('ExerciseEditor',{name:st.q}),dead1:()=>selEx?.id?.startsWith('custom:')?this.ctx.go('ExerciseEditor',{exerciseId:selEx.id}):this.ctx.go('ExerciseEditor'),

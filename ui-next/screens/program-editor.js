@@ -207,7 +207,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const r=sheet?.r,close=()=>setSheet(null),over=day.minutes!==null&&day.limitMinutes!==null&&day.minutes>day.limitMinutes;
     const item=(title,sub,go,data)=>h(Li,{key:title,role:'button',tabIndex:0,style:{cursor:'pointer'},title,sub,onClick:go,trail:h(Icon,{name:'chev'}),...data});
     return h('div',{className:'nx-screen','data-program-editor':''},
-        h(DetailBar,{title:v.name,sub:v.phase+' · week '+v.week+' of '+v.weeks.length,onBack:back}),
+        h(DetailBar,{title:v.name,sub:'Block '+v.block+' · '+v.phase+' · week '+v.weekInBlock+' of '+v.blockWeeks,onBack:back}),
         h(Scroll,null,
             v.weeks.length>1&&h(Weeks,{v,onPick:id=>{setWeekId(id);setErr(null);}}),
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),

@@ -3188,6 +3188,106 @@ function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit
     }
     return base;
 }
+// When both presses are anchored and the only fly is capped, distribute
+// isolation work across the existing press days. Carry enough direct work
+// into strength without changing the taper or adding a pressing exposure.
+function bridgeChestDose(input,base,options,defs){
+    const [growth,strength,peak]=input.phases;
+    if(input.phases.length!==3||input.split!=='ulppl'||!input.allowTricepsOnLower||
+        growth.phase!=='hypertrophy_accumulation'||growth.weeklyVolumeRamp==='flat'||
+        strength.phase!=='strength_accumulation'||peak.phase!=='peak')return base;
+    const original=base.proposal.weeks;
+    if(!growth.anchors?.length||growth.weeks+strength.weeks+peak.weeks!==original.length||
+        original.some(w=>!w.audit.ledgers.some(t=>t.id==='direct.chest')))return base;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,
+        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
+    const before=audit(base.proposal);
+    if(!before.violations.length||before.violations.some(v=>v.rule!=='WEEK_FOCUS_BELOW_TARGET'||
+        v.muscle!=='chest'||v.phase!==growth.phase))return base;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const [h,s]=policy.contract.blocks;
+    const visitMaps=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>new Map(w.visits.map(v=>[v.id,v]))));
+    if(visitMaps.length!==original.length||original.some((w,i)=>w.rows.some(r=>!visitMaps[i].has(r.optionId))))return base;
+    const ex=v=>defs.get(v.exerciseId);
+    const available=(block,used)=>block.weeks[0].visits.filter(v=>v.role==='hypertrophy_isolation'&&
+        !ex(v).custom&&!ex(v).flags.barbell&&block.weeks.every((_,i)=>{
+            const j=i+(block===h?0:growth.weeks),item=visitMaps[j].get(v.id);
+            return item&&item.exerciseId===v.exerciseId&&!item.requiredSets&&!item.balanceProtected&&
+                !item.reviewedRestSeconds&&!item.amplifier&&!item.pairedGroup&&!item.exposure&&!item.percentage&&
+                item.progressionSelection?.source==='auto'&&original[j].rows.some(r=>r.optionId===v.id)===used;
+        }));
+    const active=available(h,true),choices=available(h,false),heavy=available(s,true),alternatives=available(s,false);
+    const chest=v=>ex(v).muscles.chest?.role==='primary';
+    const presses=new Set(growth.anchors.filter(a=>ex(a).movementFamily==='horizontal_press').map(a=>a.dayId));
+    const fly=active.find(v=>chest(v)&&presses.has(v.dayId)&&original[0].rows.some(r=>r.optionId===v.id&&r.sets===v.maximumSets));
+    if(!fly||presses.size<2)return base;
+    const axes=['systemic','axial','lowerBack','grip','shoulder','elbow','knee'];
+    const lighter=(v,a)=>v.dayId===a.dayId&&v.exclusiveGroup===a.exclusiveGroup&&
+        ex(a).movementFamily===ex(v).movementFamily&&ex(a).fatigue.shoulder<ex(v).fatigue.shoulder&&
+        axes.every(k=>ex(a).fatigue[k]<=ex(v).fatigue[k]);
+    const raises=heavy.filter(v=>ex(v).movementFamily==='lateral_raise');
+    const arms=heavy.filter(v=>ex(v).muscles.triceps?.role==='primary'&&
+        heavy.some(o=>o!==v&&o.dayId===v.dayId&&ex(o).muscles.triceps?.role==='primary'));
+    const load=(rows,m,k)=>rows.reduce((n,r)=>n+ex(m.get(r.optionId)).fatigue[k]*r.sets,0);
+    function* proposals(){
+        for(const replace of choices.filter(v=>lighter(fly,v)&&chest(v)))
+        for(const add of choices.filter(v=>v.exerciseId===replace.exerciseId&&v.dayId!==fly.dayId&&presses.has(v.dayId)))
+        for(const arm of arms)
+        for(const lower of alternatives.filter(v=>v.exerciseId===arm.exerciseId&&
+            input.days.some(d=>d.id===v.dayId&&['legs','lower'].includes(d.intent))))
+        for(const bridge of alternatives.filter(v=>v.dayId===arm.dayId&&v.exerciseId===add.exerciseId))
+        for(const raise of raises)
+        for(const relief of alternatives.filter(v=>lighter(raise,v)))
+            yield {replace,add,arm,lower,bridge,raise,relief};
+    }
+    let tried=0;
+    for(const {replace,add,arm,lower,bridge,raise,relief} of proposals()){
+        if(++tried>8)break;
+        const rows=original.map((w,i)=>{
+            const next=w.rows.map(({optionId,sets})=>({optionId,sets}));
+            if(w.blockId===growth.id){
+                const target=w.audit.ledgers.find(t=>t.id==='direct.chest');
+                const prior=next.find(r=>r.optionId===fly.id);
+                const gain=Math.max(0,Math.round((target.preferred-target.actual)/1000));
+                const count=Math.max(add.minimumVisitSets,gain);
+                prior.optionId=replace.id;
+                prior.sets+=gain-count;
+                next.push({optionId:add.id,sets:count});
+            }else if(w.blockId===strength.id){
+                next.find(r=>r.optionId===arm.id).optionId=lower.id;
+                next.find(r=>r.optionId===raise.id).optionId=relief.id;
+                next.push({optionId:bridge.id,sets:bridge.minimumVisitSets});
+            }
+            return next;
+        });
+        if(!rows.every((rs,i)=>axes.every(k=>load(rs,visitMaps[i],k)<=load(original[i].rows,visitMaps[i],k))))continue;
+        const built=reconstructPriorityCycle(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review')continue;
+        const after=audit(built.proposal);
+        if(after.violations.length||!built.proposal.weeks.every((w,i)=>{
+            if(w.blockId===peak.id)return JSON.stringify(w.sessions)===JSON.stringify(original[i].sessions);
+            const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            return original[i].audit.ledgers.every(t=>{
+                const n=ledger.get(t.id);
+                return n&&n.max===t.max&&n.min>=t.min&&n.preferred>=t.preferred&&
+                    (!/^(direct|fractional|region)\./.test(t.id)||n.actual>=t.actual);
+            })&&Object.entries(before.weeks[i].muscles).every(([m,t])=>
+                ['sets','direct','days','directDays'].every(k=>after.weeks[i].muscles[m]?.[k]>=t[k]));
+        }))continue;
+        built.proposal.weeks.forEach((w,i)=>{
+            w.evidence={...original[i].evidence,...w.evidence};
+            if(w.blockId===growth.id)w.evidence.chestDistribution={from:fly.id,slots:[replace.id,add.id]};
+            if(w.blockId===strength.id)w.evidence.strengthBridge={added:bridge.id,transfer:[arm.id,lower.id],replacement:[raise.id,relief.id]};
+        });
+        return {...base,proposal:built.proposal};
+    }
+    return base;
+}
 // Add at most one set per priority on an existing exposure, starting when a direct
 // shortfall persists through the end of a building block. Never assume
 // pairing savings. Reconstruct the entire cycle, including phase changes.
@@ -3201,6 +3301,8 @@ function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
     if(!focus.length)return base;
     const original=base.proposal.weeks,defs=new Map(input.catalog.map(e=>[e.id,e])),trials=[];
     if(!firstMuscle){
+        const bridged=bridgeChestDose(input,base,options,defs);
+        if(bridged!==base)return bridged;
         const repaired=repairBalance(input,base,options,defs);
         if(repaired!==base)return repaired;
     }

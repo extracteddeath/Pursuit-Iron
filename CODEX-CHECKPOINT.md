@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Eighteen-week builder comparison
+
+See [chest progression](docs/PRIORITY-VOLUME-PLAN.md#chest-progression-across-phases). The shared host generated, audited, saved and reopened a 10/5/3 ULPPL cycle. The focused cycle test and five technique-window checks passed locally. The reference still differs in set counts and lift placement. Check phase-specific anchors and optional peak work next. Android bundle and device acceptance remain open.
+
 ## Weekly shortfalls and automatic technique timing
 
 See [weekly shortfalls](docs/PRIORITY-VOLUME-PLAN.md#single-weekly-shortfalls) and [automatic extensions](docs/PRIORITY-VOLUME-PLAN.md#block-specific-automatic-extensions). The construction sweep reached 70 of 72 strict passes. Local focused checks passed 11 construction and 5 technique cases. The latter isolate timing and eligibility, not full cycle acceptance. Verify builder exposure, native bundle and device execution separately.

@@ -4,6 +4,14 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Chest progression across phases
+
+The 18-week builder regression uses an advanced five-day ULPPL cycle, 90 minutes, full equipment, balanced volume, two barbell movements per day at most, no supersets or bodyweight, chest and arm priorities, two bench exposures (one incline), squat, deadlift and overhead press. This is a generated comparison with the revised reference, not a transcription.
+
+On the 3963cc6d baseline, direct chest work stayed at 11 sets and the strict audit failed in weeks 5 through 10. Adding work only during growth violated direct chest continuity in week 11. Adding a strength isolation alone then failed day balance. For this pattern, distribute chest isolation across existing press days, carry a minimum visit into strength and move a redundant triceps isolation to an eligible lower day. Replace a raise with a lower shoulder cost variant. Respect lower-day consent, equipment, set and clock limits. Reject any loss in direct or weighted volume or frequency, any higher modeled weekly fatigue axis or any changed peak session. The search is limited to eight trials.
+
+The generated direct chest series becomes 11/11/12/12/13/13/14/14/15/15 and then eight per strength week. Each arm priority still lacks one preferred set in weeks nine and ten. Reopen the saved cycle and check every week, including the final four two-set lifts. The generated weekly totals start at 100, reach 121, hold at 69 in strength and taper through 35/28/8. The reference opens at 106, holds 76 in strength and opens peak at 28 plus an optional six. Remaining work includes matching block-specific lift placement, handling the optional speed day separately and verifying primer timing, rest and tests. No physical recovery measurements are inferred.
+
 ## Single weekly shortfalls
 
 For eligible automatic three- and four-day hypertrophy plans, try a targeted correction when all strict violations identify one muscle and one rule. A weekly minimum or priority gap can use another set on an existing isolation or a new isolation on a day already training that muscle. A frequency gap needs a new direct exposure. Try a shorter setup, move spare isolation work or offset fatigue with a compatible variant. Screen up to 180 combinations and reconstruct up to 12 complete cycles. Preserve direct and weighted muscle volume, frequency, ledger limits, session caps and the seven weekly fatigue measures.

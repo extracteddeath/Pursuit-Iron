@@ -272,11 +272,17 @@ tap('Discard', settle=1)
 expect('after discarding', 'Workout discarded')  # the message leaves by itself
 shot('today-discarded')
 expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b')
-# The shorter one, straight from the menu, is the one that gets finished.
+# A shorter one, straight from the menu, is the one that gets finished. A lift
+# whose progression the lifter picked keeps all its sets, so a length may now be
+# too short for the day (short-session.mjs); the walk takes whichever is offered.
 tap('#today_workout_more_button', settle=3)
-at = next((n for n in nodes() if re.match(r'Start 45 min · \d+ sets', n.get('text') or '')), None)
+shot('lengths-after-discard')
+at = next((n for n in nodes() if re.match(r'Start \d+ min · \d+ sets', n.get('text') or '')), None)
 if at is None:
-    problems.append('no 45 minute workout to start')
+    print('-- no shorter workout offered:', [n.get('text') for n in nodes() if (n.get('text') or '').startswith('Start ')], flush=True)
+    back()
+    tap('#today_start_workout_button', settle=12)
+    expect('the whole workout', r'0/\d+ sets', 'Warm up first')
 else:
     kept = re.search(r'(\d+) sets', at['text']).group(1)
     tap(at['text'], settle=12)

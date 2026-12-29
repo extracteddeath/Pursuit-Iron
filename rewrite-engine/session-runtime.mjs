@@ -445,7 +445,7 @@ function issueWorkoutWithPolicy(input,replaying){
             !key(q.sourceExerciseId)||q.sourceExerciseId===q.replacementExerciseId||
             q.source?.slotId!==q.slotId||q.source.exerciseId!==q.sourceExerciseId||
             q.replacement?.exerciseId!==q.replacementExerciseId||ex.identity.exerciseId!==q.replacementExerciseId||
-            JSON.stringify({...q.source,exerciseId:q.replacementExerciseId})!==JSON.stringify(q.replacement)||
+            JSON.stringify(substitutedRow(q.source,q.replacement))!==JSON.stringify({...q.source,exerciseId:q.replacementExerciseId})||
             q.replacement.prescription?.role!==ex.role||ex.targets.filter(t=>t.kind==='working').length!==q.replacement.sets||
             ex.strengthScheme||ex.percentageProtocol||ex.technique||ex.manualEffort||
             q.audit?.beforeSets!==q.audit?.afterSets||!int(q.audit?.afterSets,1,1000)||
@@ -1099,6 +1099,21 @@ function reviewLiveRosterOmissionInternal(state,q,allowPartial){
 // manual exposure, never a mutation of the immutable issued prescription.
 // Shared eligibility for discovery and replay. An option that would fail
 // the runtime's exact catalog constraints must not be advertised in the logger.
+// A one-workout swap keeps the planned row but its lift; a loaded lift for a
+// bodyweight one also takes its own loading and progression
+// (exercise-alternatives.mjs swapLoading). Returns the replacement with those
+// put back to the source's, to compare with the source; or null.
+function substitutedRow(source,replacement){
+    const a=source?.prescription,b=replacement?.prescription;
+    if(!a||!b||a.loadingMode===b.loadingMode)return replacement;
+    const from=EXERCISES.find(e=>e.id===source.exerciseId),to=EXERCISES.find(e=>e.id===replacement.exerciseId);
+    if(from?.flags?.bodyweight!==true||to?.flags?.bodyweight!==false||a.loadingMode!=='bodyweight'||a.progressionMethod!=='ladder'||
+        b.loadingMode!=='external_load'||!['double','dynamic','linear'].includes(b.progressionMethod)||
+        b.progressionSelection?.status!=='method_selected'||b.progressionSelection.source!=='auto'||b.progressionSelection.method!==b.progressionMethod)return null;
+    const p={...b};
+    for(const k of ['loadingMode','progressionMethod','progressionSelection','repFlex'])if(a[k]===undefined)delete p[k];else p[k]=a[k];
+    return {...replacement,prescription:Object.fromEntries(Object.keys(a).map(k=>[k,p[k]]).concat(Object.keys(p).filter(k=>!(k in a)).map(k=>[k,p[k]])))};
+}
 export function compatibleLiveSubstitution(source,replacement){
     const original=EXERCISES.find(e=>e.id===source?.identity?.exerciseId);
     return !!original&&!!replacement&&original.id!==replacement.id&&

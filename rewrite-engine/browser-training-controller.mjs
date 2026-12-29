@@ -32,7 +32,7 @@ import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
-import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld,takesLoading,swapLoading} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -1604,7 +1604,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(p.continuous||p.customCatalogSnapshots||!custom||!bindings.some(b=>b.exerciseId===exerciseId))return refused('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
                 construction.input.catalog=[...construction.input.catalog,custom.entry];
             }
-            if(!automatic)visit.exerciseId=exerciseId;
+            if(!automatic){
+                // A loaded lift for a bodyweight one progresses by load (swapLoading).
+                const from=construction.input.catalog.find(e=>e.id===row.exerciseId),to=construction.input.catalog.find(e=>e.id===exerciseId);
+                const loading=takesLoading(from,to)?swapLoading(row,to,week.phase,weeks.length):null;
+                if(takesLoading(from,to)&&!loading)return refused('LOADING_CHANGE_UNAVAILABLE');
+                visit.exerciseId=exerciseId;
+                if(loading){visit.loadingMode=loading.loadingMode;visit.progressionSelection=structuredClone(loading.progressionSelection);}
+            }
             const weekIds=weeks.map(x=>x.id);
             return reviewPlanOperation(w,{operation:'swap_exercise',sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:weekIds,

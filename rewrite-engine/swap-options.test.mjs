@@ -3,7 +3,8 @@
 // alternatives. The right options for swaps should be showing up", and Cable
 // Lateral Raise wasn't offered. Swaps demanded the same barbell and one-arm
 // type, every minor muscle credit, and a rep range that covered the
-// prescription exactly. Now loading (bodyweight or not) stays, an isolation
+// prescription exactly. Now loading stays (except that since Dec 29 a loaded lift may take
+// a bodyweight lift's place: bodyweight-swap.test.mjs), an isolation
 // slot never takes a compound lift, the primary muscles keep their dose, reps
 // may be two off, and the week's audit still checks time, barbell cap and
 // every muscle's weekly range.

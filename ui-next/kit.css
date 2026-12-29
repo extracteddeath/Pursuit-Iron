@@ -772,3 +772,22 @@
 .nx-term-what{margin:0;font-size:16px;line-height:23px}
 .nx-term-ex{border-radius:20px;background:var(--pc);color:var(--opc);padding:14px 16px;line-height:21px}
 .nx-term-ex .ov{color:var(--opc);margin-bottom:4px}
+
+/* Android 17 system look (Haiden, Dec 29: "It should be like the system UI"):
+   the bottom bar and pop-up sheets blur what is behind them until it can't be
+   read, under a mostly solid tint of the theme. No outline, no shine; controls
+   on them stay solid. The numbers are tokens.json "glass", which Android's
+   ui/theme/Glass.kt reads the same (models/glass.test.mjs checks both). Without
+   blur, or with transparency turned down, they are the solid colour. */
+.nx{--g-blur:32px;--g-corner:28px;--g-bar:color-mix(in srgb,var(--sch) 82%,transparent);--g-sheet:color-mix(in srgb,var(--sl) 90%,transparent);--g-dim:rgba(0,0,0,.32)}
+.nx[data-mode="dark"]{--g-sheet:color-mix(in srgb,var(--scl) 86%,transparent);--g-dim:rgba(0,0,0,.55)}
+.nx-scrim{background:var(--g-dim)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
+  .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+}}
+@media (max-width:839.98px){
+  .nx-nav .bar{box-shadow:0 6px 16px rgba(0,0,0,.18)}
+  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
+    .nx-nav .bar{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+  }}
+}

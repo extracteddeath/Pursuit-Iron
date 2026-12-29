@@ -2432,13 +2432,14 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** What can take a lift's place in the program the builder's preview shows; banned lifts left out. */
-    suspend fun previewSwapOptions(dayId: String, slotId: String): List<iron.shared.CreationSwapOption> = withContext(Dispatchers.Default) {
+    suspend fun previewSwapOptions(dayId: String, slotId: String): iron.shared.CreationSwapOptions = withContext(Dispatchers.Default) {
         runCatching {
             val state = _uiState.value
-            val request = io.github.extracteddeath.pursuitiron.engine.EngineBuilder.request(state.builderDraft, state.userProfile.experience) ?: return@runCatching emptyList()
+            val request = io.github.extracteddeath.pursuitiron.engine.EngineBuilder.request(state.builderDraft, state.userProfile.experience)
+                ?: return@runCatching iron.shared.CreationSwapOptions(emptyList())
             val engine = engineWithGym(state)
             engine.creationSwapOptions(fitted(engine, request, state), dayId, slotId)
-        }.getOrDefault(emptyList())
+        }.getOrDefault(iron.shared.CreationSwapOptions(emptyList()))
     }
 
     /** Swaps a lift on the builder's preview; the program is made with it. */

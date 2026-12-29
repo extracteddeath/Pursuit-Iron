@@ -99,7 +99,10 @@ enum class ExerciseCategory(val label: String) {
     Today("Today"),
     Favorites("Favorites"),
     Chest("Chest"),
-    Back("Back"),
+    // Upper back, Lats and Lower back, never "Back" (shared with the web).
+    UpperBack("Upper back"),
+    Lats("Lats"),
+    LowerBack("Lower back"),
     Legs("Legs"),
     Shoulders("Shoulders"),
     Arms("Arms"),

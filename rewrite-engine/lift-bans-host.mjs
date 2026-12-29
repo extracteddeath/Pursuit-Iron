@@ -167,6 +167,14 @@ export async function applyLiftSwaps(sess,swaps){
 export async function creationSwapOptionsOn(sc,{dayId,slotId}={},bans=[]){
     const ed=await programEditorOf(sc,{});
     if(ed.status!=='program_editor_ready')return {status:'swap_options_unavailable',reason:ed.reason??'NO_PROGRAM',options:[]};
+    // A swap made while creating a program covers the slot's whole block, so a
+    // lift that not every week of its block holds can't be swapped there: say
+    // so now, not after one is picked (Android walk, Dec 28: Front Raise).
+    const plan=(await sc.read())?.view?.plan,week=plan?.weeks.find(w=>w.id===ed.weekId);
+    const exerciseId=week?.sessions.find(d=>d.dayId===dayId)?.exercises.find(e=>e.slotId===slotId)?.exerciseId;
+    const blockWeeks=plan?.weeks.filter(w=>w.blockId===week?.blockId&&w.status==='planned')??[];
+    if(exerciseId&&!blockWeeks.every(w=>w.sessions.find(d=>d.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===exerciseId)))
+        return {status:'swap_options_ready',options:[],why:plain('unissued block swap')};
     const o=await programSwapOptions(sc,{weekId:ed.weekId,dayId,slotId}),out=new Set(bans);
     return o.status==='swap_options_ready'?{...o,options:o.options.filter(c=>!out.has(c.exerciseId))}:o;
 }

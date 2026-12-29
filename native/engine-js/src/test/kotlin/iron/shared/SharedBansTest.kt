@@ -23,7 +23,7 @@ class SharedBansTest {
       val first = engine.previewProgram(request) as PlanPreview.Ready
       val day = first.weeks.weeks.first().days.first()
       val (slotId, exerciseId) = day.slots.first { (slot, id) -> slot.isNotEmpty() && id != "barbell_bench" && id != "back_squat" }
-      val options = engine.creationSwapOptions(request, day.dayId, slotId)
+      val options = engine.creationSwapOptions(request, day.dayId, slotId).options
       assertTrue(options.isNotEmpty())
       val pick = options.first()
       val swapped = engine.previewProgram(request.copy(liftSwaps = listOf(LiftSwap(day.dayId, slotId, pick.exerciseId)))) as PlanPreview.Ready

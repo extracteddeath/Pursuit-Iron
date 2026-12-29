@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import iron.shared.CreationSwapOption
+import iron.shared.CreationSwapOptions
 import iron.shared.LiftSwapResult
 import iron.shared.PlanWeeks
 
@@ -51,7 +52,7 @@ internal data class PickedLift(val dayId: String, val slotId: String, val exerci
 internal fun BuilderLiftsCard(
     plan: PlanWeeks,
     swaps: List<LiftSwapResult>,
-    loadOptions: suspend (dayId: String, slotId: String) -> List<CreationSwapOption>,
+    loadOptions: suspend (dayId: String, slotId: String) -> CreationSwapOptions,
     onSwap: (dayId: String, slotId: String, exerciseId: String) -> Unit,
     onUndoSwap: (Int) -> Unit,
     onBan: (exerciseId: String, name: String) -> Unit,
@@ -117,7 +118,7 @@ internal fun BuilderLiftsCard(
         }
     }
     picked?.let { lift ->
-        var options by remember(lift) { mutableStateOf<List<CreationSwapOption>?>(null) }
+        var options by remember(lift) { mutableStateOf<CreationSwapOptions?>(null) }
         LaunchedEffect(lift) { options = loadOptions(lift.dayId, lift.slotId) }
         ModalBottomSheet(onDismissRequest = { onPick(null) }) {
             // A sheet is its own window, so the app's test ids are switched on here too.
@@ -127,10 +128,11 @@ internal fun BuilderLiftsCard(
             ) {
                 Text(lift.name, style = MaterialTheme.typography.titleLarge)
                 Text("Swap it for · closest first", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                when (val list = options) {
+                when (val found = options) {
                     null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    else -> if (list.isEmpty()) Text("Nothing can take its place in this program.", style = MaterialTheme.typography.bodyMedium)
-                    else list.forEach { o ->
+                    // The engine's reason when nothing can be offered, as on the web.
+                    else -> if (found.options.isEmpty()) Text(found.why ?: "Nothing can take its place in this program.", style = MaterialTheme.typography.bodyMedium)
+                    else found.options.forEach { o ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable { onSwap(lift.dayId, lift.slotId, o.exerciseId); onPick(null) }

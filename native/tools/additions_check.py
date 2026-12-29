@@ -56,6 +56,8 @@ def preview_swap():
     shot('today')
     tap('#today_preview_button', settle=4)
     shot('preview')
+    expect('main lifts say why they stay', r'Main lift, stays in your program')
+    expect('and where to pick them', r'Main lifts stay the same all program')
     open_swap()
     shot('swap-today-only')
     expect('the choice', 'Today only', 'Also update program', r'For this workout only')
@@ -124,8 +126,12 @@ def week_by_muscle():
         shot(f'editor-muscle-{n}')
         if step(r'^One set more of '):
             shot('editor-muscle-changed')
-            tap('#muscle_save', scroll=4, settle=1)
-            time.sleep(12)
+            tap('#muscle_save', scroll=4, settle=0)
+            began = time.time()
+            while time.time() - began < 90 and (time.time() - began < 3 or 'Checking the program' in words()):
+                pass
+            print(f'a set change took about {time.time() - began:.0f} s, as the screen shows it')
+            time.sleep(3)
             shot('editor-muscle-saved')
             if re.search(r'Change sets', words()) and not re.search(r'Not changed', words()):
                 break

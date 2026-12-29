@@ -10,7 +10,7 @@ import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
-import {weekSwapDayOpen} from './week-swaps.mjs';
+import {weekSwapDayOpen,sessionWithWeekEdits} from './week-swaps.mjs';
 import {weekDose} from './program-audit.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
@@ -229,7 +229,13 @@ export async function setProgramTargets(session,{scope='block',sets,reps,rir,res
         if(to.sets!==q.e.sets||!same(to.reps,p.reps)||to.rir!==p.rir)steps.push({operation:'edit_program_prescription',prescriptionEdit:{...id,...to}});
         items.push({week:w.absoluteWeek,steps});
     }
-    return saveWeeks(session,x.plan,items,x.name+' updated',kept);
+    const done=await saveWeeks(session,x.plan,items,x.name+' updated',kept);
+    if(scope==='week'||done.status!=='program_changed')return done;
+    // Haiden, Dec 29: "The edited program still doesn't match". The days still
+    // to come in the week under way take the new targets too (week-swaps.mjs).
+    return withThisWeek(done,await thisWeek(session,x,(w,d,e)=>{const p=e.prescription;
+        return {action:'targets',weekId:w.id,dayId:d.dayId,slotId:e.slotId,sets:sets==null?e.sets:Math.max(1,e.sets+sets-x.row.sets),
+            reps:reps?[...reps]:[...p.reps],rir:rir==null?p.rir:Math.max(0,p.rir+rir-p0.rir),restSeconds:restSeconds??p.restSeconds};}));
 }
 // Drag a lift to another place in its day (to: 0-based), this week to the
 // block's end. It moves past accessories only, one place at a time in the
@@ -244,7 +250,14 @@ export async function moveProgramLift(session,{to,scope='block',...where}={}){
         items.push({week:w.absoluteWeek,steps:Array.from({length:Math.abs(b-a)},()=>({operation:'reorder_exercises',
             exerciseOrder:{weekId:w.id,dayId:q.d.dayId,slotId:q.e.slotId,direction:b>a?1:-1}}))});
     }
-    return saveWeeks(session,x.plan,items,x.name+' moved',kept);
+    const done=await saveWeeks(session,x.plan,items,x.name+' moved',kept);
+    if(scope==='week'||done.status!=='program_changed')return done;
+    // The days still to come in the week under way take the new order too.
+    // The day's order as the week just changed now has it, where it holds the same lifts.
+    const moved=(await session.read())?.view?.plan?.weeks.find(w=>w.id===x.week.id)?.sessions.find(d=>d.dayId===x.day.dayId)?.exercises.map(q=>q.slotId)??[];
+    return withThisWeek(done,await thisWeek(session,x,(w,d)=>{
+        const ids=d.exercises.map(q=>q.slotId);
+        return moved.length===ids.length&&ids.every(id=>moved.includes(id))?{action:'order',weekId:w.id,dayId:d.dayId,order:[...moved]}:null;}));
 }
 // What can take a lift's place for the rest of the block, best match first,
 // with only lifts the default gym has the equipment for.
@@ -288,6 +301,29 @@ async function swapThisWeek(session,x,exerciseId){
     }
     return {week:w.absoluteWeek,days,kept};
 }
+// The same change for each day still to come in the week under way (the
+// block's week before the one changed) that holds the lift, as that day will
+// be done (its earlier edits made): edit(week,day,row) is the week edit.
+async function thisWeek(session,x,edit){
+    const plan=(await session.read())?.view?.plan,w=plan?.weeks.find(q=>q.status==='issued'&&q.blockId===x.week.blockId&&q.absoluteWeek<x.week.absoluteWeek);
+    const days=[],kept=[];
+    if(!w)return {days,kept};
+    for(const d0 of w.sessions){
+        if(!weekSwapDayOpen(plan,w,d0.dayId))continue;
+        const cur=(await session.read())?.view?.plan??plan,d=sessionWithWeekEdits(cur,w,d0);
+        const e=d.exercises.find(q=>q.slotId===x.row.slotId&&q.exerciseId===x.row.exerciseId);
+        const q=e?edit(w,d,e):null;
+        if(!q)continue;
+        const s=await session.read(),r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',weekSwapEdit:q});
+        if(r?.status==='operation_unchanged')continue;
+        const a=r?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}):null;
+        if(a?.status==='transaction_committed')days.push(sessionTitle(d));
+        else kept.push({week:w.absoluteWeek,why:'on '+sessionTitle(d)+', '+editorWhy(r?.reason??a?.reason??'REFUSED')});
+    }
+    return {week:w.absoluteWeek,days,kept};
+}
+const withThisWeek=(done,now)=>!now.days.length&&!now.kept.length?done:{...done,weeks:now.days.length?[now.week,...done.weeks]:done.weeks,
+    thisWeek:now.days,kept:[...now.kept,...done.kept],operationId:now.days.length?null:done.operationId};
 // Hands a lift's sets, reps and effort for one week back to the program.
 export async function resetProgramTargets(session,where={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);

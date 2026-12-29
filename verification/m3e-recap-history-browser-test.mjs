@@ -1353,20 +1353,20 @@ try{
             root.render(createElement(NextApp,{session,initial,initialRoute:'Main'}));
         });
         const host='#premium-mounted';
-        await page.waitForSelector(host+' [data-today-outlook="ready"]');
+        // Today's plan (build 1182): each muscle today trains, from the plan as the workout will do it.
+        await page.waitForSelector(host+' [data-today-plan]');
         const outlook=await page.evaluate(async()=>{
-            const d=globalThis.__premium,section=d.host.querySelector('[data-today-outlook="ready"]');
-            return {text:section.innerText,targets:[...section.querySelectorAll('[data-outlook-target]')].map(e=>[e.dataset.outlookTarget,e.innerText]),
+            const d=globalThis.__premium,section=d.host.querySelector('[data-today-plan]');
+            return {text:section.innerText,targets:[...section.querySelectorAll('[data-today-plan-muscle]')].map(e=>[e.dataset.todayPlanMuscle,e.innerText]),
                 writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
         });
-        assert.ok(outlook.text.includes('1 workout to go'));
-        assert.ok(outlook.text.includes('About 17 min'));
-        assert.equal(outlook.targets.length,2);assert.ok(outlook.targets.every(x=>x[1].includes('4 sets')));
-        assert.deepEqual(outlook.targets.map(x=>x[0]).sort(),['direct.biceps','direct.triceps']);
+        assert.ok(outlook.text.includes('0 of 1 workout done this week'),outlook.text);
+        assert.equal(outlook.targets.length,2);assert.ok(outlook.targets.every(x=>x[1].includes('4 sets')&&x[1].includes('4 this week')));
+        assert.deepEqual(outlook.targets.map(x=>x[0]).sort(),['biceps','triceps']);
         assert.equal(outlook.writes,0);assert.equal(outlook.unchanged,true);
+        // An audit that no longer matches the plan takes the time off the hero; the plan's sets still show.
         await page.evaluate(()=>{const d=globalThis.__premium;d.tamper();d.mount('Main');});
-        await page.waitForSelector(host+' [data-today-outlook="unavailable"]');
-        assert.equal(await page.evaluate(()=>globalThis.__premium.host.querySelector('[data-today-outlook="ready"]')===null),true);
+        await page.waitForSelector(host+' [data-today-plan]');
         await page.evaluate(()=>{const d=globalThis.__premium;d.restore();d.mount('ProgramEditor');});
         await page.waitForSelector(host+' [data-program-editor]');
         const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};

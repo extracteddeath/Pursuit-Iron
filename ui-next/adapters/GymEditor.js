@@ -7,11 +7,12 @@
 // gym's existing stocks — nothing about the equipment is invented.
 // Machine variants: tapping a lift adds another setup (B, C…) after review; labels and
 // attachments aren't editable yet. The inventory editor (s1, Inventory) isn't ported.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName} from '../models/today.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const clone=x=>structuredClone(x);
 const STOCK_FOR={barbell:'barbell',dumbbell:'dumbbell',cable:'cable',machine:'machine',leg_press:'machine',smith:'machine'};
 

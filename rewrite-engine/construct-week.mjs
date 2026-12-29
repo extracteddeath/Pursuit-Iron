@@ -775,10 +775,10 @@ export function auditConstructedWeek(input,rows){
     // Authored work may pass a muscle's ceiling (constructCandidate).
     const requiredCredit=new Map();
     for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
+    const placed=options.filter(o=>seen.has(o.id));
     const ledgers=targets.map(t=>{
-        const actual=sum(options.map(o=>(seen.get(o.id)??0)*
-            (o.credits.find(([key])=>key===t.id)?.[1]??0)+
-            (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
+        const actual=sum(placed.map(o=>seen.get(o.id)*(o.credits.find(([key])=>key===t.id)?.[1]??0)+
+            (o.extensionCredits.find(([key])=>key===t.id)?.[1]??0)));
         if(actual<t.min||actual>(t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });

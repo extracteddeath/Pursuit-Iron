@@ -4,6 +4,7 @@
 // readHistory, machine variants from the gym registry. Favourite uses
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {LiftExtras} from '../screens/lift-extras.js';
@@ -95,9 +96,9 @@ export class ExercisesAdapter extends Adapter{
         const favFlip=async id=>{if(!id)return;const on=favs.has(id);
             const prev=(this.screen.exerciseFavorites??[]).find(f=>f.exerciseId===id);
             const rv=await this.run(()=>this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'exercise_favorite',value:{exerciseId:id,favorite:!on},previousEventId:prev?.eventId??null}),{refresh:false});
-            if(!/review/.test(rv?.status??'')){this.snack('Not changed · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+            if(!/review/.test(rv?.status??'')){this.snack('Not changed · '+plainReason(rv?.reason??''));return;}
             const r=await this.run(()=>this.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));
-            if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));
+            if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+plainReason(r?.reason??''));
             else this.snack(on?'Removed from favourites':'Added to favourites. Auto Coach never swaps favourites.');};
         const flipFav=()=>favFlip(selEx?.id);
         const sessions=selectedSessions.slice(0,6);

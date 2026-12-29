@@ -128,7 +128,7 @@ test('Coach excludes only replay-verified clock interrupted slots from weekly ad
             apply('complete',{rowId:row.id,actual:{load:50,reps:6,rir:0,unit:'lb'}});
             if(i===1&&j===0){
                 const anchor=captureWorkoutClock(s,{elapsedMs:1000,wallMs:wall+1000,timebaseId:'a'}).anchor;
-                const q=reviewWorkoutClockRecovery(s,anchor,{elapsedMs:2000,wallMs:wall+600000,timebaseId:'b'},'restart_remaining');
+                const q=reviewWorkoutClockRecovery(s,anchor,{elapsedMs:2000,wallMs:wall+45*60000,timebaseId:'b'},'restart_remaining');
                 assert.equal(q.status,'workout_clock_recovery_review');
                 apply('recover_clock',{at:q.at,recovery:q,approved:true});
             }

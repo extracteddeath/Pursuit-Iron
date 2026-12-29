@@ -74,6 +74,18 @@ export async function usedMachineFirst(session,options){
     return options.map((o,i)=>[o,i]).sort(([a,i],[b,j])=>uses(b)-uses(a)||i-j).map(([o])=>o);
 }
 
+/**
+ * The engine's options, each lift once. The engine lists a cable lift for every
+ * attachment and machine it can use; in a list to pick from those read as
+ * repeats. perMachine keeps one for each machine, whose name tells them apart.
+ * The machine the lift uses first is the one kept; the list keeps its order.
+ */
+export async function eachLiftOnce(session,options,{perMachine=false}={}){
+    const key=o=>perMachine?o.exerciseId+'|'+o.gymId+'|'+o.equipmentInstanceId:o.exerciseId,kept=new Map();
+    for(const o of await usedMachineFirst(session,options))if(!kept.has(key(o)))kept.set(key(o),o);
+    return [...new Set((options??[]).map(key))].map(k=>kept.get(k));
+}
+
 /** A new machine (machineId null), which the next workout then uses, or one renamed. weights: {minimum,maximum,increment} in the gym's unit. */
 export async function saveLiftMachine(session,newId,{exerciseId,machineId=null,label,weights=null}={}){
     const name=typeof label==='string'?label.trim():'';

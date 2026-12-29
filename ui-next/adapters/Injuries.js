@@ -3,6 +3,7 @@
 // ({action:'report'|'resolve', report, injuryId, previousEventId}) →
 // acceptInjuryChange. Reopen = a new report on the same injury after its
 // resolve event, keeping the last protection.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 
 const REG={shoulder:'Shoulder',elbow:'Elbow',wrist:'Wrist',hip:'Hip',knee:'Knee',ankle:'Ankle',neck:'Neck',upper_back:'Upper back',lower_back:'Lower back',chest:'Chest',core:'Core'};
@@ -17,9 +18,9 @@ export class InjuriesAdapter extends Adapter{
     async load(){const r=await this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev}));this.d=r?.status==='injury_dashboard_ready'?r:null;this.err=this.d?null:r?.reason;this.forceUpdate();}
     async change(action,injuryId,previousEventId,report){
         const rv=await this.run(()=>this.session.reviewInjuryChange({workspaceRevision:this.screen.workspaceRevision,action,report:report??null,injuryId,previousEventId}),{refresh:false});
-        if(!rv?.approvalFingerprint&&!rv?.fingerprint){this.setState({deadMsg:'Not changed · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' ')});return;}
+        if(!rv?.approvalFingerprint&&!rv?.fingerprint){this.setState({deadMsg:'Not changed · '+plainReason(rv?.reason??rv?.status??'')});return;}
         const r=await this.run(()=>this.session.acceptInjuryChange({fingerprint:rv.approvalFingerprint??rv.fingerprint,accepted:true}));
-        if(/unresolved|refus/.test(r?.status??''))this.setState({deadMsg:'Not changed · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
+        if(/unresolved|refus/.test(r?.status??''))this.setState({deadMsg:'Not changed · '+plainReason(r?.reason??'')});
         await this.load();
     }
     renderVals(){

@@ -48,6 +48,9 @@ const WHY=Object.freeze({
     SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED:'this week\'s phase keeps its lifts',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});
 export const editorWhy=r=>WHY[r]??words(r);
 const limitWhy=(r,plan)=>{if(/RETAINED_SET_BOUND_CONFLICT/.test(JSON.stringify(r?.detail??null)))return 'that is more sets than this lift can have in a workout';
+    // Built again with it, a week can't give another muscle its sets any more.
+    const short=/"absoluteWeek":(\d+),"result":\{"status":"search_unresolved","reason":"MINIMUM_DOSE_UNRESOLVED"/.exec(JSON.stringify(r?.detail??null));
+    if(short)return 'week '+short[1]+' would have no room left for another muscle\'s weekly minimum';
     const t=(r?.detail?.issues??[]).find(x=>/^TIME:/.test(x));
     return t?'the workout would run past your '+(plan?.preferences?.minutes?plan.preferences.minutes+'-minute ':'')+'session length':editorWhy(r?.reason??r?.status);};
 

@@ -984,8 +984,8 @@ fun PursuitIronRoot(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // The lift being trained: what hurts is told here, as in the web's lift sheet.
-                    if (uiState.hasActiveWorkout && inspectedEx.id == uiState.activeExercise.id) item {
+                    // The lift being trained, from before its first set on: what hurts is told here, as in the web's lift sheet.
+                    if ((uiState.activeOverlay == ActiveOverlay.WorkoutLogger || uiState.hasActiveWorkout) && inspectedEx.id == uiState.activeExercise.id) item {
                         androidx.compose.material3.OutlinedButton(
                             onClick = {
                                 viewModel.closeExerciseSheet()

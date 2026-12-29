@@ -24,9 +24,14 @@ def go():
     need(tap('#workout_next_exercise', wait=5, settle=3), 'no button')
 
 
+def logged():
+    return next((t for _, t in seen() if re.match(r'\d+/\d+ sets$', t)), '')
+
+
 def log_set():
+    was = logged()
     need(tap('#active_set_log_button', wait=5, settle=4), 'no Log button')
-    if any('Enter the weight you used' in t for _, t in seen()):
+    if logged() == was:  # no weight yet: the logger asks for one
         for _ in range(9):
             tap('Increase Weight · lb', settle=1)
         need(tap('#active_set_log_button', wait=5, settle=4), 'no Log button')

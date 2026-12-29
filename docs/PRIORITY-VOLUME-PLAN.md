@@ -4,6 +4,26 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Single weekly shortfalls
+
+For eligible automatic three- and four-day hypertrophy plans, try a targeted correction when all strict violations identify one muscle and one rule. A weekly minimum or priority gap can use another set on an existing isolation or a new isolation on a day already training that muscle. A frequency gap needs a new direct exposure. Try a shorter setup, move spare isolation work or offset fatigue with a compatible variant. Screen up to 180 combinations and reconstruct up to 12 complete cycles. Preserve direct and weighted muscle volume, frequency, ledger limits, session caps and the seven weekly fatigue measures.
+
+Against 5d66ee36 the 72-draft sweep improved from 67 to 70 strict passes. All 67 retained their reported gaps and rounded minutes. These intermediate four-week cases use balanced volume, full equipment, no bodyweight or supersets. All three still disclose preference gaps.
+
+| Split and priorities | Result | Longest session |
+| --- | --- | --- |
+| Three-day Upper/Lower, 65 min, chest and quads | Spread core work across two days. Chest rises from eight to ten direct sets. | 3860 seconds |
+| Three-day Full Body, 70 min, chest, biceps and triceps | Direct side delts rise from five to six sets. | 4170 seconds |
+| Three-day Full Body, 70 min, chest and biceps | Direct triceps rise from four sets on one day to six across two. | 4160 seconds |
+
+Upper/Lower still fails for three days at 65 minutes with back and biceps, and four days at 60 minutes with chest and quads. At the same caps the picker verified Full Body Patterns and PPL for the former with shortfalls, and Torso/Limbs for the latter with preferences met. Leave split changes to the athlete.
+
+## Block-specific automatic extensions
+
+Use optional inclusive startWeek and endWeek on automaticTechniques, numbered from one in each block. Use slotIds to distinguish separate appearances of the same lift. Eligibility still requires the ordinary effort, priority, time and recovery checks. Previously configured automatic policies keep their candidate pool. Newly supported partials for seated calf raise, rear delt fly and lying dumbbell extension require explicit slots in automatic mode.
+
+The revised 10/5/3 reference is a comparison case, not a global prescription. Check the 106-set opening week, 76-set strength bridge and 28-set peak opening with an optional six-set speed day separately. Do not project opening totals onto the test week. The single-lift regression verifies a weeks 6–10 extension window, with no additional working sets. Full roster generation, optional pre-work singles, exact single drops and myo-rep match sets, and the final rest-to-test calendar remain independent acceptance items.
+
 ## Repeated rows and upper-back excess
 
 Only consider this exchange on automatic three-day Full Body accumulation when upper-back credit exceeds the ceiling every week, pushes lag pulls, and the strict audit has no other issues. Leave explicit regional priorities alone. Require three row days before replacing one repeated row with a lat-focused vertical pull on a day without one. Restore rear-delt work on that day, free time with a lower-setup variant and put additional chest work on another existing chest day. Screen at most 96 combinations and rebuild at most 12 cycles.

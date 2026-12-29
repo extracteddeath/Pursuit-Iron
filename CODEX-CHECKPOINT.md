@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Weekly shortfalls and automatic technique timing
+
+See [weekly shortfalls](docs/PRIORITY-VOLUME-PLAN.md#single-weekly-shortfalls) and [automatic extensions](docs/PRIORITY-VOLUME-PLAN.md#block-specific-automatic-extensions). The construction sweep reached 70 of 72 strict passes. Local focused checks passed 11 construction and 5 technique cases. The latter isolate timing and eligibility, not full cycle acceptance. Verify builder exposure, native bundle and device execution separately.
+
 ## Three-day regional balance
 
 [Repeated rows](docs/PRIORITY-VOLUME-PLAN.md#repeated-rows-and-upper-back-excess) improved the 85-minute Full Body draft. Local results against 4ca77b52 were 67 of 72 strict passes, with unchanged gaps and rounded minutes for all 66 previous passes. Ten focused tests passed. Shared host entry replayed under Node. Android and remote CI remain unverified. The 65-minute Upper/Lower draft is the last push/pull failure. Four other profiles still fail volume or frequency checks.

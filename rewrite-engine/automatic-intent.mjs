@@ -2887,14 +2887,17 @@ function repairBalance(input,base,options,defs){
     const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
     const review=audit(base.proposal),issues=review.violations;
     const balance=issues.find(v=>v.rule==='WEEK_PUSH_PULL_BALANCE');
-    if(!balance)return base;
-    const muscle=balance.push<balance.pull?'chest':'back';
+    const gap=!balance&&issues[0];
+    if(!balance&&(!gap||![3,4].includes(input.days.length)||
+        !['WEEK_ONCE_A_WEEK','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET'].includes(gap.rule)||
+        issues.some(v=>v.rule!==gap.rule||v.muscle!==gap.muscle)))return base;
+    const muscle=gap?gap.muscle:balance.push<balance.pull?'chest':'back';
     const excess=v=>v.rule==='WEEK_MUSCLE_HIGH'&&v.muscle==='upper_back';
     const regional=issues.some(excess);
     if(regional&&(input.split!=='full_body'||input.days.length!==3||muscle!=='chest'||
         preferences.musclePriorities?.upper_back||preferences.musclePriorities?.lats||
         !weeks.every((_,i)=>issues.some(v=>excess(v)&&v.week===i+1))))return base;
-    if(issues.some(v=>!excess(v)&&(v.rule!=='WEEK_PUSH_PULL_BALANCE'||
+    if(!gap&&issues.some(v=>!excess(v)&&(v.rule!=='WEEK_PUSH_PULL_BALANCE'||
         (v.push<v.pull)!==(muscle==='chest'))))return base;
     const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
     if(compiled.status!=='automatic_intent_compiled')return base;
@@ -2905,6 +2908,7 @@ function repairBalance(input,base,options,defs){
     const mutable=(v,allowRow=false)=>v&&!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&!v.amplifier&&
         !v.exposure&&!v.percentage&&(!v.pairedGroup||(allowRow&&v.pairedGroup==='upper_back_row'))&&
         v.progressionSelection?.source==='auto';
+    if(gap)return exchangeBalanceWork({base,policy:policy.contract,visits,counts,defs,mutable,audit,review,limits,gap});
     const existing=[],extra=[];
     for(const v of visits[0].values()){
         const ex=defs.get(v.exerciseId),used=counts[0].has(v.id);
@@ -2979,7 +2983,7 @@ function repairBalance(input,base,options,defs){
 
 // Tight weeks: use a faster variant to make room locally, or move isolation
 // work to that day from another existing exposure. Never invent rest savings.
-function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit,review,limits,regional}){
+function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit,review,limits,regional,gap}){
     const weeks=base.proposal.weeks,first=visits[0],ids=[...counts[0].keys()];
     if(!counts.every(c=>c.size===ids.length&&ids.every(id=>c.has(id)&&first.has(id))))return base;
     const ex=v=>defs.get(v.exerciseId);
@@ -3005,6 +3009,84 @@ function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit
     relief.sort(([a,b],[c,d])=>(b.activeSeconds-a.activeSeconds)-(d.activeSeconds-c.activeSeconds));
     const load=(rows,m,k)=>rows.reduce((sum,r)=>sum+r.sets*ex(m.get(r.optionId)).fatigue[k],0);
     let attempts=0;
+    function accept(rows,evidence){
+        const built=reconstructPriorityCycle(policy,rows);
+        if(built.status!=='cycle_constructed_for_review')return null;
+        const next=audit(built.proposal);
+        if(next.violations.length)return null;
+        if(!built.proposal.weeks.every((w,i)=>{
+            const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            return Object.entries(review.weeks[i].muscles).every(([m,t])=>{
+                const n=next.weeks[i].muscles[m];
+                return n&&n.direct>=t.direct&&n.sets>=t.sets&&n.days>=t.days&&n.directDays>=t.directDays;
+            })&&weeks[i].audit.ledgers.every(t=>{
+                const n=ledger.get(t.id);
+                return n&&n.min>=t.min&&n.preferred===t.preferred&&n.max===t.max&&
+                    (!/^(direct|fractional)\./.test(t.id)||n.actual>=t.actual)&&
+                    (!t.id.startsWith('fatigue.')||n.actual<=t.actual);
+            });
+        }))return null;
+        built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,balanceExchange:evidence};});
+        return {...base,proposal:built.proposal};
+    }
+    if(gap){
+        // Fix one diagnosed cause at a time. Prefer a set on an existing
+        // exposure. A new isolation must be available throughout the block.
+        const focus=gap.muscle,frequency=gap.rule==='WEEK_ONCE_A_WEEK';
+        const direct=(v,m)=>ex(v).muscles[m]?.role==='primary';
+        const days=m=>new Set(ids.map(id=>first.get(id)).filter(v=>direct(v,m)).map(v=>v.dayId));
+        const trained=days(focus);
+        const isolations=variants.filter(v=>v.role==='hypertrophy_isolation')
+            .sort((a,b)=>ex(a).fatigue.systemic-ex(b).fatigue.systemic||order(a.id,b.id));
+        const targets=[...old.filter(v=>direct(v,focus)&&!frequency&&v.role==='hypertrophy_isolation'),
+            ...isolations.filter(v=>direct(v,focus)&&trained.has(v.dayId)!==frequency)];
+        const easier=old.flatMap(v=>isolations.filter(a=>a.dayId===v.dayId&&compatible(v,a)&&
+            v.role===a.role&&a.restSeconds===v.restSeconds&&ex(a).fatigue.elbow<ex(v).fatigue.elbow)
+            .map(a=>[v,a]));
+        let screened=0;
+        for(const target of targets.slice(0,8)){
+            const fresh=!counts[0].has(target.id);
+            if(frequency&&!fast.some(([v])=>v.dayId===target.dayId))continue;
+            const offsets=frequency?easier.filter(([v])=>direct(v,focus)):relief;
+            for(const [from,to] of fast.slice(0,4)){
+                // If the added work cannot fit, move spare isolation sets
+                // onto the day freed by the shorter setup. Retain both days.
+                const moves=[null];
+                if(from.dayId!==target.dayId)for(const src of old){
+                    if(src.dayId!==target.dayId||src.role!=='hypertrophy_isolation'||src===target)continue;
+                    const dst=isolations.find(a=>a.dayId===from.dayId&&compatible(src,a));
+                    if(dst)moves.push([src,dst]);
+                }
+                for(const move of moves)for(const offset of [null,...offsets.slice(0,6)])
+                for(const elbow of move?[null,...easier.filter(([v])=>ex(v).movementFamily===ex(move[0]).movementFamily).slice(0,4)]:[null]){
+                    if(++screened>180)return base;
+                    const replacements=[[from,to],offset,elbow].filter(Boolean);
+                    const swaps=new Map(replacements.map(([v,a])=>[v.id,a.id]));
+                    if(swaps.size!==replacements.length||swaps.has(target.id)||move&&swaps.has(move[0].id))continue;
+                    const rows=[];
+                    for(const [i,w] of weeks.entries()){
+                        const m=visits[i],trial=w.rows.map(r=>({optionId:swaps.get(r.optionId)??r.optionId,
+                            sets:r.sets+Number(r.optionId===target.id)}));
+                        if(fresh)trial.push({optionId:target.id,sets:m.get(target.id).minimumVisitSets});
+                        if(move){
+                            const [src,dst]=move,donor=trial.find(r=>r.optionId===src.id);
+                            const sets=m.get(dst.id).minimumVisitSets;
+                            if(donor.sets<=m.get(src.id).minimumVisitSets)break;
+                            donor.sets=Math.max(m.get(src.id).minimumVisitSets,donor.sets-sets);
+                            trial.push({optionId:dst.id,sets});
+                        }
+                        if(!axes.every(k=>load(trial,m,k)<=load(w.rows,m,k)))break;
+                        rows.push(trial);
+                    }
+                    if(rows.length!==weeks.length)continue;
+                    if(++attempts>12)return base;
+                    const result=accept(rows,{swaps:Object.fromEntries(swaps),added:target.id,transfer:move?.map(v=>v.id)??[]});
+                    if(result)return result;
+                }
+            }
+        }
+        return base;
+    }
     if(regional){
         // Only redistribute an audited excess. A second row line is an
         // automatic catalog grouping, never permission to edit a manual pair.
@@ -3100,25 +3182,8 @@ function exchangeBalanceWork({base,policy,visits,counts,defs,mutable,extra,audit
             }
             if(rows.length!==weeks.length)continue;
             if(++attempts>12)return base;
-            const built=reconstructPriorityCycle(policy,rows);
-            if(built.status!=='cycle_constructed_for_review')continue;
-            const next=audit(built.proposal);
-            if(next.violations.length)continue;
-            if(!built.proposal.weeks.every((w,i)=>{
-                const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
-                return Object.entries(review.weeks[i].muscles).every(([m,t])=>{
-                    const n=next.weeks[i].muscles[m];
-                    return n&&n.direct>=t.direct&&n.sets>=t.sets&&n.days>=t.days&&n.directDays>=t.directDays;
-                })&&weeks[i].audit.ledgers.every(t=>{
-                    const n=ledger.get(t.id);
-                    return n&&n.min>=t.min&&n.preferred===t.preferred&&n.max===t.max&&
-                        (!/^(direct|fractional)\./.test(t.id)||n.actual>=t.actual)&&
-                        (!t.id.startsWith('fatigue.')||n.actual<=t.actual);
-                });
-            }))continue;
-            built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,
-                balanceExchange:{swaps:Object.fromEntries(swaps),added:add.id,transfer:move?.map(v=>v.id)??[]}};});
-            return {...base,proposal:built.proposal};
+            const result=accept(rows,{swaps:Object.fromEntries(swaps),added:add.id,transfer:move?.map(v=>v.id)??[]});
+            if(result)return result;
         }
     }
     return base;

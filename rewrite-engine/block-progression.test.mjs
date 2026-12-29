@@ -49,8 +49,7 @@ test('six logged workouts, recovery feedback, reviewed reduction and cold replay
     }
     const e=await call('reviewAdaptiveWeek'),row=e.rows.find(x=>x.target===target);
     assert.equal(row.repeatedMiss,true);
-    // Six calf sets a week since the Builder's 4-set weekly floor (Dec 29) only fills a gap.
-    assert.deepEqual(row.history,[6,6,6]);
+    assert.deepEqual(row.history,[7,7,7]);
     const feedback=[{target,planId:e.planId,planRevision:e.planRevision,weekId:e.weekId,recovery:'poor',discomfort:'none'}];
     const before=await call('planCreditReview'),saved=raw;
     assert.equal((await call('reviewBlockProgression',{target})).delta,0);

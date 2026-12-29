@@ -1157,7 +1157,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // lift may end with lengthened partials, myo-reps or a drop set where
         // the day's time allows. Never a barbell, bodyweight or compound lift
         // (technique-policy), and an injured lift skips it when issued.
-        if(input.visitBalance==='session_budget_v1'&&input.amplifiers==='on'&&!p.automaticTechniques&&
+        if(input.visitBalance==='session_budget_v1'&&input.amplifiers==='on'&&!p.automaticTechniques&&methodPolicyForSplit(input.split).mode!=='pursuit_interpretation'&&
             ['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)&&p.weeks>=4&&input.athlete.experience!=='novice'){
             phases.at(-1).automaticTechniques={enabled:true,source:'builder',startWeek:Math.floor(p.weeks/2)+1,endWeek:p.weeks,
                 weeklyMaximum:6,dailyMaximum:2,maximumAffectedDailyMilliSets:10000,experience:input.athlete.experience,
@@ -1984,7 +1984,31 @@ function planWithDayFloor(input,options){
     const floor=withVisitFloor(()=>planAutomaticCycleSearch(input,options));
     return floor?.status==='cycle_constructed_for_review'?floor:result;
 }
-export function planAutomaticCycle(input,options={}){return planWithDayFloor(input,options);}
+// The same prescription, apart from a Builder amplifier: which isolation's
+// last set ends with one depends on the week's whole roster, so adding a lift
+// can move it (Haiden's amplifiers pick, Dec 29). The planner's priority
+// passes keep every set, load and rest as before; the amplifier is an extra.
+function samePrescription(a,b){
+    const plain=p=>{if(p?.techniqueContext?.source!=='automatic')return p;const {advancedTechnique,techniqueContext,...rest}=p;return rest;};
+    return JSON.stringify(plain(a))===JSON.stringify(plain(b));
+}
+export function planAutomaticCycle(input,options={}){
+    const result=planWithDayFloor(input,options);
+    // The 4-set weekly floor never costs a Builder plan its program audit: a
+    // 2-day dumbbell Full Body at 60 minutes built with the floor trained
+    // quads on one day only and still left lats under 4 sets, where the plan
+    // without it passes. Such a plan is built without the floor and says so
+    // (assumptions.weeklyFloorUnmet, recorded as weeklyFloor 'off').
+    if(input?.weeklyFloor!=='on'||input.visitBalance!=='session_budget_v1'||options.personalPhaseSource||
+        result?.status!=='cycle_constructed_for_review'||REPLAY_FIELDS.some(k=>input[k]?.length))return result;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
+        allowBodyweight:input.allowBodyweight,...(input.gripPause?{gripPause:input.gripPause}:{})};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    const fails=r=>auditProgram({...r.proposal,preferences},input.catalog,{limits}).violations.length>0;
+    if(!fails(result))return result;
+    const off=planWithDayFloor({...input,weeklyFloor:'off'},options);
+    return off?.status==='cycle_constructed_for_review'&&!fails(off)?{...off,assumptions:{...off.assumptions,weeklyFloorUnmet:true}}:result;
+}
 // Search existing isolation slots only. A minor credit can complement direct
 // training, never replace it or authorize a new primary exposure.
 function exchangePriorityWork(policy,base,defs,focus){
@@ -2448,7 +2472,7 @@ function priorityBlock(input,base,options){
                 weeks[i].sessions.every(s=>s.exercises.every(e=>{
                     const next=issued.get(e.slotId);
                     return next?.exerciseId===e.exerciseId&&next.sets===e.sets&&
-                        JSON.stringify(next.prescription)===JSON.stringify(e.prescription);
+                        samePrescription(next.prescription,e.prescription);
                 }))&&
                 weeks[i].audit.ledgers.every(t=>actual.get(t.id)?.actual>=t.actual&&actual.get(t.id).preferred===t.preferred);
         }))continue;
@@ -3131,7 +3155,7 @@ function repairBalance(input,base,options,defs){
                 rows[i].every(r=>lifts.get(r.optionId)?.sets===r.sets)&&before.sessions.every(s=>s.exercises.every(e=>{
                 const now=lifts.get(e.slotId);
                 return now?.exerciseId===e.exerciseId&&now.sets===e.sets+(changes[i][e.slotId]??0)&&
-                    JSON.stringify(now.prescription)===JSON.stringify(e.prescription);
+                    samePrescription(now.prescription,e.prescription);
             }))&&before.audit.ledgers.every(t=>{
                 const n=ledger.get(t.id);
                 return n&&n.preferred===t.preferred&&n.min>=t.min&&n.max===t.max&&
@@ -3519,7 +3543,7 @@ function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
             return w.blockId===old.blockId&&w.rows.length===old.rows.length&&old.sessions.every(s=>s.exercises.every(e=>{
                 const now=lifts.get(e.slotId);
                 return now?.exerciseId===e.exerciseId&&now.sets===e.sets+Number(changed(old)&&e.slotId===slot)&&
-                    JSON.stringify(now.prescription)===JSON.stringify(e.prescription);
+                    samePrescription(now.prescription,e.prescription);
             }))&&old.audit.ledgers.every(t=>{
                 const n=ledger.get(t.id);
                 return n&&n.preferred===t.preferred&&n.min>=t.min&&n.max===t.max&&

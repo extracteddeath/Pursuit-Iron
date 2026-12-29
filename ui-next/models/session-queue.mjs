@@ -62,6 +62,8 @@ export function queueSession(session,{today=()=>new Date().toDateString(),now=()
         if(name==='read')return o=>{if(o?.check===true&&!ahead)return check();if(o?.fresh===true&&!ahead)screen=null;return read(ahead?2:1);};
         if(DIRECT.test(name))return (...a)=>fn.apply(session,a);
         if(VIEWS.has(name))return (...a)=>view(name,a,ahead?2:1);
+        // A copy of the data changes nothing either, and an automatic one can wait its turn.
+        if(name==='exportBackup')return (...a)=>enqueue(ahead?2:1,()=>fn.apply(session,a));
         if(ahead)return async()=>({status:'read_ahead_only',reason:'READ_AHEAD_ONLY'});
         if(/^read/.test(name))return (...a)=>enqueue(1,()=>fn.apply(session,a));
         // A review only looks: nothing is saved until it is accepted.

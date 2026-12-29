@@ -74,8 +74,11 @@ export function reviewLiveAdjustment(state,slotId){
     // (load x (30 + reps + reserve)) and solve it for the next set's reps at
     // the planned reserve. One step is at most 10% heavier, on a weight the
     // equipment makes. Where no heavier weight fits, aim for more reps, up
-    // to the top of the rep range.
-    if(!action&&int(source.target.reps,1,100)&&source.actual.reps>=source.target.reps&&source.actual.rir>policy.rir){
+    // to the top of the rep range. Reps past the range's top at the planned
+    // reserve count too: 16 reps on 8–12 at 2 in reserve is too light
+    // (Haiden's engine audit, Dec 29).
+    if(!action&&int(source.target.reps,1,100)&&source.actual.reps>=source.target.reps&&
+        (source.actual.rir>policy.rir||source.actual.rir>=policy.rir&&source.actual.reps>policy.reps[1])){
         const want=Math.floor(base*(30+source.actual.reps+source.actual.rir)/(30+pending.target.reps+policy.rir));
         const heavier=loadAtOrBelow(inventory.loads,Math.min(want,Math.floor(base*1100/1000)));
         const more=Math.min(policy.reps[1],source.actual.reps+source.actual.rir-policy.rir);

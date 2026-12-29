@@ -137,7 +137,7 @@ fun ProgramBuilderScreen(
     onExclude: (String) -> Unit = {},
     onInclude: (String) -> Unit = {},
     /** The preview's lifts: what can take one's place, swapping it, taking a swap back and banning it. */
-    loadSwapOptions: suspend (String, String) -> List<iron.shared.CreationSwapOption> = { _, _ -> emptyList() },
+    loadSwapOptions: suspend (String, String) -> iron.shared.CreationSwapOptions = { _, _ -> iron.shared.CreationSwapOptions(emptyList()) },
     onSwapLift: (String, String, String) -> Unit = { _, _, _ -> },
     onUndoSwap: (Int) -> Unit = {},
     onBanLift: (String, String) -> Unit = { _, _ -> },

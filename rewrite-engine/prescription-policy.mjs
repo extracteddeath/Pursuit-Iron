@@ -253,8 +253,13 @@ export function reviewedProgramPrescription(week,session,row,catalog,choice,{all
     const methodOnly=!!row?.prescription&&choice?.method!==undefined&&choice.method!==row.prescription.progressionMethod&&
         choice.sets===row?.sets&&validBand(choice.reps)&&choice.reps.every((n,i)=>n===row.prescription.reps[i])&&choice.rir===row.prescription.rir;
     const bounds=(methodOnly?personalMethodSwitchBounds(week,session,row,catalog,{allowReviewedRest}):null)??manualProgramPrescriptionBounds(week,session,row,catalog);
+    // Reps the row already has are not a new choice: a swapped-in lift keeps
+    // the program's rep range even where its own band is narrower (Hammer or
+    // Behind-the-Back Cable Curl in a Machine Curl slot), and an effort or
+    // rest change, or giving the targets back, must not be refused for it.
+    const sameReps=validBand(row?.prescription?.reps)&&validBand(choice?.reps)&&choice.reps.every((n,i)=>n===row.prescription.reps[i]);
     if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||
-        choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1]||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1]||
+        !sameReps&&(choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1])||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1]||
         choice.method!==undefined&&!bounds.methods.includes(choice.method))return null;
     if(bounds.effortOnly&&(choice.reps.some((n,i)=>n!==row.prescription.reps[i])||choice.sets!==row.sets||
         choice.rir<=row.prescription.rir||choice.method!==undefined&&choice.method!==row.prescription.progressionMethod))return null;

@@ -445,21 +445,21 @@ private fun ExerciseLibraryRow(
     val avatarShape = when (exercise.category) {
         ExerciseCategory.Legs -> ExpressiveBadgeShape.Cookie9
         ExerciseCategory.Chest, ExerciseCategory.Shoulders -> ExpressiveBadgeShape.Clover4
-        ExerciseCategory.Back -> ExpressiveBadgeShape.Sunny
+        ExerciseCategory.UpperBack, ExerciseCategory.Lats, ExerciseCategory.LowerBack -> ExpressiveBadgeShape.Sunny
         ExerciseCategory.Arms, ExerciseCategory.Core -> ExpressiveBadgeShape.Pill
         else -> ExpressiveBadgeShape.Cookie9
     }
     val avatarBg = when (exercise.category) {
         ExerciseCategory.Legs -> MaterialTheme.colorScheme.primaryContainer
         ExerciseCategory.Chest, ExerciseCategory.Shoulders -> extended.amberContainer
-        ExerciseCategory.Back -> extended.amplifierContainer
+        ExerciseCategory.UpperBack, ExerciseCategory.Lats, ExerciseCategory.LowerBack -> extended.amplifierContainer
         ExerciseCategory.Arms, ExerciseCategory.Core -> extended.successContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val avatarFg = when (exercise.category) {
         ExerciseCategory.Legs -> MaterialTheme.colorScheme.onPrimaryContainer
         ExerciseCategory.Chest, ExerciseCategory.Shoulders -> extended.onAmberContainer
-        ExerciseCategory.Back -> extended.onAmplifierContainer
+        ExerciseCategory.UpperBack, ExerciseCategory.Lats, ExerciseCategory.LowerBack -> extended.onAmplifierContainer
         ExerciseCategory.Arms, ExerciseCategory.Core -> extended.onSuccessContainer
         else -> MaterialTheme.colorScheme.primary
     }

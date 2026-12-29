@@ -55,9 +55,12 @@ suspend fun SharedEngine.programLiftFlags(): List<ProgramFlags> = result("progra
     lifts(it.list("banned")), lifts(it.list("notInGym")), it.str("note"))
 }
 
+/** The swap choices for a lift, and the engine's reason when there are none (a lift not every week of its block holds). */
+data class CreationSwapOptions(val options: List<CreationSwapOption>, val why: String? = null)
+
 /** What can take the place of the lift at [slotId] on [dayId] in the program [request] builds; banned lifts left out. */
-suspend fun SharedEngine.creationSwapOptions(request: BuilderRequest, dayId: String, slotId: String): List<CreationSwapOption> {
+suspend fun SharedEngine.creationSwapOptions(request: BuilderRequest, dayId: String, slotId: String): CreationSwapOptions {
   val r = result("creationSwapOptions", buildJsonObject { put("draft", request.toJson()); put("dayId", dayId); put("slotId", slotId) })
-  if (r.str("status") != "swap_options_ready") return emptyList()
-  return r.list("options").map { CreationSwapOption(it.str("exerciseId").orEmpty(), it.str("name").orEmpty(), it.str("muscle"), it.int("sets")) }
+  if (r.str("status") != "swap_options_ready") return CreationSwapOptions(emptyList())
+  return CreationSwapOptions(r.list("options").map { CreationSwapOption(it.str("exerciseId").orEmpty(), it.str("name").orEmpty(), it.str("muscle"), it.int("sets")) }, r.str("why"))
 }

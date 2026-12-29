@@ -58,7 +58,7 @@ object SampleWorkout {
                 "Pause 1 second at full scapular retraction.",
                 "Keep chest glued to the pad.",
             ),
-            category = ExerciseCategory.Back,
+            category = ExerciseCategory.UpperBack,
             isFavorite = true,
             sets = listOf(
                 ExerciseSet("rw1", 1, "8–12 @ 90", 90, 14, rir = 1, targetRir = 2, lastWeightLbs = 90, lastReps = 11, isLogged = true, isPr = true, note = "PR · e1RM 132"),

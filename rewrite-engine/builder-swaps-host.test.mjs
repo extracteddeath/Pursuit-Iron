@@ -37,5 +37,8 @@ test('swaps added one at a time give the program a fresh build gives, and the re
     // Taking a swap back builds again from the choices.
     const back=await call('previewPlanFromDraft',{...D,liftSwaps:swaps.slice(1)});
     assert.deepEqual(back.liftSwaps.length,1);
-    assert.ok(!lifts(back)[0].includes(swaps[0].exerciseId)||day.preview.some(x=>x.exerciseId===swaps[0].exerciseId));
+    // Its day has the lift it replaced again (another day may hold the swap
+    // lift on its own: the curl mix can move a day's choices).
+    const again=back.weeks[0].days.find(d=>d.dayId===day.dayId).preview.map(x=>x.exerciseId);
+    assert.ok(again.includes(day.preview[2].exerciseId)&&!again.includes(swaps[0].exerciseId),again.join(','));
 });

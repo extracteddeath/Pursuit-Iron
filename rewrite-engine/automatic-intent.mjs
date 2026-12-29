@@ -1,5 +1,7 @@
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
+import {brachialisCurl,isCurl} from './curl-bias.mjs';
+import {weekDose,muscleRange,AUDIT_MUSCLES,auditProgram} from './program-audit.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
@@ -228,6 +230,7 @@ function matching(ex,intent,lowerTriceps){
     return direct.some(m=>allowed.includes(m))||
         (lowerTriceps&&['lower','legs'].includes(intent)&&!ex.flags?.compound&&direct.includes('triceps'));
 }
+const CURL_TURN=15;
 function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
@@ -336,6 +339,14 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         ex.movementFamily==='horizontal_pull'&&wants('back')?(ex.legacyPart==='lats'&&ex.muscles.back?.credit===1?'lat_biased_horizontal_pull':'upper_back_row'):
         ex.movementFamily==='squat'&&wants('quads')?(ex.legacyPattern==='lunge'?'unilateral_squat':'bilateral_squat'):null;
     const pairedGroup=(ex,day)=>coached&&day&&day.maximumSeconds>3600?longCompound(ex):null;
+    // Biceps and brachialis (Haiden, Dec 28): every second day that trains
+    // biceps ranks brachialis curls (hammer, reverse, neutral grip) first, so
+    // a week with more than one curl day holds both kinds.
+    const bicepsDays=days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('biceps')).map(d=>d.id);
+    // curlMix 'first': the first, third... biceps day instead (a second
+    // try when the second day's turn moves another muscle).
+    const turnParity=input.curlMix==='first'?0:1;
+    const curlTurn=(ex,day)=>(input.curlMix===true||input.curlMix==='first')&&day&&bicepsDays.indexOf(day.id)%2===turnParity&&brachialisCurl(ex)?CURL_TURN:0;
     // A focused small muscle on a day of more than an hour may take two
     // distinct variants (a curl and a hammer curl, a pushdown and an
     // overhead extension, a shrug and a Kelso shrug, wrist flexion and
@@ -540,7 +551,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -1776,6 +1787,80 @@ export function reviewTrapAllocation(reference,candidate,emphasis){
     }
     return gain>0?{accepted:true,gain}:reject('NO_GAIN');
 }
+// Biceps and brachialis curls (Haiden, Dec 28 2026: "Yes, add the check"):
+// a Builder week with five or more direct curl sets should hold both a
+// biceps curl and a brachialis curl (hammer, reverse, neutral grip) where
+// the gym and bans allow. The plan is built as before; where a week holds
+// one kind only, it is built again with brachialis curls first on every
+// second biceps day (else the first, third...), and kept only if no muscle
+// in any week leaves its range, falls further below it or gives up more than
+// a set, and no audit rule
+// it passed now fails ("Nothing should be looked at independently", Dec 24).
+// Decided on every construction of the recipe, so a replay decides alike.
+const CURL_MIX_SETS=5;
+export function oneKindCurlWeeks(result,catalog){
+    if(result?.status!=='cycle_constructed_for_review')return 0;
+    const byId=new Map(catalog.map(e=>[e.id,e]));
+    return result.proposal.weeks.filter(w=>{
+        const curls=(w.sessions??[]).flatMap(s=>s.exercises).map(e=>[byId.get(e.exerciseId),e.sets]).filter(([ex])=>ex&&isCurl(ex));
+        const all=curls.reduce((n,[,k])=>n+k,0),brach=curls.filter(([ex])=>brachialisCurl(ex)).reduce((n,[,k])=>n+k,0);
+        return all>=CURL_MIX_SETS&&(brach===0||brach===all);
+    }).length;
+}
+const SHOULDER_HEADS=['front_delts','side_delts','rear_delts'];
+// On the plan's own budget (exercise cap, coverage share), so a try costs
+// one construction; the review decides against the plan without it.
+function withCurlMix(input,reference,focusedChestPhaseExperiment){
+    // Only recipes made with the mix ('review', new Builder plans): a program
+    // saved before it replays exactly as it was built.
+    if(input.curlMix!=='review'||reference?.status!=='cycle_constructed_for_review'||!oneKindCurlWeeks(reference,input.catalog))return reference;
+    const tried=[];
+    for(const turn of [true,'first']){
+        const candidate=planStrictAutomaticCycle({...input,curlMix:turn},{focusedChestPhaseExperiment});
+        const review=reviewCurlMix(reference,candidate,input);
+        if(review.accepted){delete candidate.budgetedInput;
+            return {...candidate,assumptions:{...candidate.assumptions,curlMix:{accepted:true,turn,weeks:review.weeks}}};}
+        tried.push(review.reason);
+    }
+    return {...reference,assumptions:{...reference.assumptions,curlMix:{accepted:false,reasons:tried}}};
+}
+export function reviewCurlMix(reference,candidate,input){
+    const reject=reason=>({accepted:false,reason});
+    if(reference?.status!=='cycle_constructed_for_review'||candidate?.status!=='cycle_constructed_for_review')return reject('UNRESOLVED');
+    const old=reference.proposal.weeks,next=candidate.proposal.weeks;
+    if(old.length!==next.length)return reject('WEEKS_CHANGED');
+    const before=oneKindCurlWeeks(reference,input.catalog),after=oneKindCurlWeeks(candidate,input.catalog);
+    if(after>=before)return reject('NO_GAIN');
+    const prefs={experience:input.athlete?.experience,volumeApproach:input.athlete?.volumeApproach,musclePriorities:input.athlete?.musclePriorities??{}};
+    const r1=x=>Math.round(x*10)/10;
+    // Every other rule of the program audit too (a muscle trained once a
+    // week, a missing pattern): nothing it passed may now fail.
+    const broken=r=>new Set(auditProgram({weeks:r.proposal.weeks,preferences:prefs},input.catalog).violations
+        .map(v=>JSON.stringify([v.rule,v.week??null,v.muscle??null,v.dayId??null,v.pattern??null])));
+    const had=broken(reference),fresh=[...broken(candidate)].filter(v=>!had.has(v));
+    if(fresh.length)return reject('AUDIT:'+JSON.parse(fresh[0]).filter(x=>x!==null).join(':'));
+    for(const [i,w] of old.entries()){
+        const v=next[i];
+        if(v.phase!==w.phase||v.blockId!==w.blockId)return reject('PHASE_CHANGED');
+        if(w.audit?.status==='pass'&&v.audit?.status!=='pass')return reject('AUDIT_CHANGED');
+        const a=weekDose(w,input.catalog),b=weekDose(v,input.catalog);
+        const rows=AUDIT_MUSCLES.map(m=>[m,a[m]?.sets??0,b[m]?.sets??0,muscleRange(prefs,w.phase,m)]);
+        // Shoulders as the review shows them: the three heads together.
+        const heads=rows.filter(([m])=>SHOULDER_HEADS.includes(m)),ranged=heads.filter(([,,,r])=>r);
+        if(ranged.length)rows.push(['shoulders',r1(heads.reduce((n,x)=>n+x[1],0)),r1(heads.reduce((n,x)=>n+x[2],0)),
+            {min:r1(ranged.reduce((n,x)=>n+x[3].min,0)),max:r1(ranged.reduce((n,x)=>n+x[3].max,0))}]);
+        for(const [m,was,now,range] of rows){
+            // A different curl, not less work: no muscle gives up more than
+            // a set a week (a biceps focus lost 4 peak sets otherwise).
+            if(now<was-1.01)return reject('DROPPED:'+m+':'+w.week);
+            if(!range)continue;
+            if(was>=range.min-.01&&now<range.min-.01)return reject('BELOW_RANGE:'+m+':'+w.week);
+            if(was<range.min-.01&&now<was-.01)return reject('FURTHER_BELOW:'+m+':'+w.week);
+            if(was<=range.max+.01&&now>range.max+.01)return reject('ABOVE_RANGE:'+m+':'+w.week);
+        }
+    }
+    return {accepted:true,weeks:before-after};
+}
 export function planAutomaticCycle(input,options={}){
     if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
     const {trapEmphasis,...base}=input;
@@ -1943,6 +2028,7 @@ function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstr
     let strict=input?.visitBalance==='session_budget_v1'?planBudgetedCycle(input,{focusedChestPhaseExperiment}):
         planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});
     if(strict.budgetedInput){input=strict.budgetedInput;delete strict.budgetedInput;}
+    if(input?.visitBalance==='session_budget_v1')strict=withCurlMix(input,strict,focusedChestPhaseExperiment);
     if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
         strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;
     // Short sessions: the reviewed shortfall plan keeps the Builder rules

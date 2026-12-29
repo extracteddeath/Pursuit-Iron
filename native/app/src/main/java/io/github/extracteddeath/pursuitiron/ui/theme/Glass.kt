@@ -54,6 +54,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -167,6 +169,7 @@ fun GlassSheet(
     val corner = GlassTokens.SHEET_CORNER_DP.dp
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        modifier = Modifier.semantics { testTagsAsResourceId = true }, // a sheet is a window of its own
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = corner, topEnd = corner),
         containerColor = solid,

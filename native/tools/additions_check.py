@@ -32,6 +32,14 @@ def step(pattern):
     return False
 
 
+def today():
+    """Today, from its top."""
+    tap(TABS['today'])
+    for _ in range(4):
+        shell('input', 'swipe', '540', '900', '540', '1900', '250')
+    time.sleep(1)
+
+
 def open_swap():
     if not find('#preview_start_button', wait=2):
         need(tap('#today_preview_button', scroll=2, settle=4), 'no Preview on Today')
@@ -42,7 +50,7 @@ def open_swap():
 
 
 def preview_swap():
-    tap(TABS['today'])
+    today()
     need(find('#today_preview_button', wait=60, scroll=2), 'no Preview on Today')
     time.sleep(8)
     shot('today')
@@ -84,9 +92,9 @@ def preview_swap():
 
 def start():
     """One tap on Start opens the workout, with no list in between."""
-    tap(TABS['today'])
+    today()
     need(find('#today_start_workout_button', wait=30, scroll=2), 'no Start')
-    time.sleep(15)
+    time.sleep(20)
     adb('logcat', '-c')
     tap('#today_start_workout_button', settle=0)
     need(find('#workout_lineup_button', wait=60), 'the workout did not open')
@@ -162,7 +170,8 @@ def glass(mode):
     tap(TABS['today'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
     shot(f'bar-{mode}')
-    need(tap('#today_preview_button', scroll=2, settle=5), 'no Preview')
+    today()
+    need(tap('#today_preview_button', settle=5), 'no Preview')
     shot(f'sheet-{mode}')
     back()
     tap(TABS['progress'])

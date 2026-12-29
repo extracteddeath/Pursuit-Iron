@@ -1709,27 +1709,32 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             result.fold(
-                onSuccess = { backup ->
-                    val prev = _uiState.value
-                    val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
-                    val (restored, engineBefore) = withContext(Dispatchers.Default) {
-                        val before = runCatching { host.workspace(getApplication()) }.getOrNull()
-                        backup.engineWorkspace?.let { w -> runCatching { host.replaceWorkspace(getApplication(), w) }.onFailure { android.util.Log.w("PursuitEngine", "backup's engine workspace", it) } }
-                        linkedOnly(backup.state) to before
-                    }
-                    clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
-                    _uiState.value = restored
-                    afterEngineSwitch()
-                    postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") {
-                        viewModelScope.launch {
-                            withContext(Dispatchers.Default) { runCatching { host.replaceWorkspace(getApplication(), engineBefore) } }
-                            _uiState.value = prev
-                            afterEngineSwitch()
-                        }
-                    }
-                },
+                onSuccess = { backup -> putBack(backup) },
                 onFailure = { e -> postNotice((e as? BackupException)?.message ?: "Couldn't read that file") },
             )
+        }
+    }
+
+    private suspend fun putBack(backup: io.github.extracteddeath.pursuitiron.data.SavedState) {
+        val prev = _uiState.value
+        val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
+        val (restored, engineBefore) = withContext(Dispatchers.Default) {
+            val before = runCatching { host.workspace(getApplication()) }.getOrNull()
+            // The programs and progress live in the engine's part. When it can't be opened the
+            // one here stays, so the rest stays too rather than a half that says it was restored.
+            val opened = backup.engineWorkspace?.let { w -> runCatching { host.replaceWorkspace(getApplication(), w) }.onFailure { android.util.Log.w("PursuitEngine", "backup's engine workspace", it) }.isSuccess } ?: true
+            (if (opened) linkedOnly(backup.state) else null) to before
+        }
+        if (restored == null) { postNotice("The training data in this backup can't be opened here, so nothing was changed"); return }
+        clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
+        _uiState.value = restored
+        afterEngineSwitch()
+        postNotice("Backup restored · ${restored.workoutHistory.size} workout${if (restored.workoutHistory.size == 1) "" else "s"}", "Undo") {
+            viewModelScope.launch {
+                withContext(Dispatchers.Default) { runCatching { host.replaceWorkspace(getApplication(), engineBefore) } }
+                _uiState.value = prev
+                afterEngineSwitch()
+            }
         }
     }
 

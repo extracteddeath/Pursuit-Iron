@@ -1917,7 +1917,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
         reviewAdaptiveWeek:readAdaptive,
-        ...blockProgressionHost(session,readAdaptive,EXERCISES),
+        ...blockProgressionHost(session,readAdaptive,EXERCISES,now),
         reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
         reviewProgramOptions:request=>withRecovery(request,q=>programOptions(q,reviewDraft)),
         reviewWeeklyOptimization:(request,ordinaryReview=null)=>withRecovery(request,async q=>{

@@ -4,6 +4,16 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Coordinated trials
+
+Use reviewBlockProgression with targets (one to four unique direct muscle IDs), current feedback and optional allowCompoundReplacement. The single target interface remains available. Performance gates are independent. Poor recovery prevents increases. A reduction requires evidence from the affected lift. Completed work, already scheduled changes, manual choices and future dose dependencies remain protected.
+
+Search up to 128 combinations per weekly roster against the same clock and recovery budgets. Try up to three highest-slack combinations through prescription reconstruction per roster. Return a hold when the search cannot verify the complete set of earned edits. This bounded search cannot prove a split impossible.
+
+Optional swaps use the default registered gym and the same movement family. Preserve direct, regional and secondary coverage. Reject added fatigue in any catalog category, existing duplicates, discouraged lifts and progressing slots. The only time saving comes from the builder's standard 70-second unilateral allowance becoming a 35-second bilateral allowance. Keep setup and rest intact. Catalog fatigue scores are estimates. Loads require separate review.
+
+One approval covers the visible compound replacement in every remaining planned week of the same automatic block and the immediate week's set edits. The replacement and prescriptions are reconstructed and saved in one transaction. Later set changes require new observations and approval. Conditional projections do not change later prescriptions.
+
 ## Block progression
 
 Call reviewAdaptiveWeek for the observed muscle targets and current revision. Pass a direct target and current muscle feedback to reviewBlockProgression. The host replays finished workouts from its own workspace, up to twelve consecutive same-phase weeks. It accepts no caller-supplied history or dose. Use the existing feedback fields planId, planRevision, weekId, target, recovery and discomfort. To request an increase, also set availableTime and wantsDoseExperiment to true.

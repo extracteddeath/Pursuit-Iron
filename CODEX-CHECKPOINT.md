@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Coordinated block review
+
+See [coordinated trials](docs/PRIORITY-VOLUME-PLAN.md#coordinated-trials). The shared draft can review multiple muscles and an optional compound replacement together. Test rewrite-engine/coordinated-block.test.mjs and block-progression.test.mjs. The feature is absent from the web 1187, Android 1187 and open 1188 host interfaces. Port changes selectively into the current plan operations and shared host files. Preserve the later app fixes and rerun the Android build before delivery.
+
 ## Individual muscle progression
 
 See [block progression](docs/PRIORITY-VOLUME-PLAN.md#block-progression). The shared host reviews the remaining accumulation weeks and requires a fresh explicit approval for the immediate week. The focused tests are in rewrite-engine/block-progression.test.mjs. No UI, device verification or release.

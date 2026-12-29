@@ -2875,12 +2875,85 @@ function retryFullBody(input,base,options){
     const candidate=planWithSessionFallbacks({...input,[compactFull]:true},options);
     return candidate.status==='cycle_constructed_for_review'&&!check(candidate).violations.length?candidate:base;
 }
+// Add one set only on an existing exposure, starting when a direct
+// shortfall persists through the end of a building block. Never assume
+// pairing savings. Reconstruct the entire cycle, including phase changes.
+function fillPriorityRoom(input,base,options){
+    if(base.status!=='cycle_constructed_for_review'||input.visitBalance!=='session_budget_v1'||
+        input.allocation||input.predecessorWeek||input.coverageSharePermille||options.personalPhaseSource||
+        input.timedPriority||REPLAY_FIELDS.some(k=>input[k]?.length)||
+        input.phases.some(p=>p.pairs?.length||p.exerciseIntents?.length||p.automaticTechniques||p.reviewedRestChoices?.length))return base;
+    const focus=Object.keys(input.athlete.musclePriorities??{}).filter(m=>
+        ['high','primary','specialization'].includes(input.athlete.musclePriorities[m]));
+    if(!focus.length)return base;
+    const original=base.proposal.weeks,defs=new Map(input.catalog.map(e=>[e.id,e])),trials=[];
+    for(const p of input.phases){
+        if(!['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))continue;
+        const weeks=original.filter(w=>w.blockId===p.id);
+        if(!weeks.length||weeks.length!==p.weeks)continue;
+        for(const m of focus){
+            const gaps=weeks.map(w=>{
+                const t=w.audit.ledgers.find(t=>t.id==='direct.'+m);
+                const limit=m==='biceps'&&input.split==='ppl'&&input.days.length===3?FLEXIBLE_PPL_CURL_GOAL:Infinity;
+                return t?Math.min(limit,Math.round(t.preferred/1000))-t.actual/1000:0;
+            });
+            const start=gaps.findLastIndex(g=>g<1)+1;
+            if(start===weeks.length)continue;
+            const gap=Math.min(...gaps.slice(start)),from=weeks[start].absoluteWeek;
+            for(const s of weeks[start].sessions)for(const e of s.exercises){
+                const ex=defs.get(e.exerciseId);
+                if(!ex||ex.custom||ex.muscles[m]?.role!=='primary'||ex.muscles[m].credit!==1||
+                    p.anchors?.some(a=>a.dayId===s.dayId&&a.exerciseId===e.exerciseId))continue;
+                const cap=input.days.find(d=>d.id===s.dayId)?.maximumSeconds;
+                if(!weeks.slice(start).every(w=>{
+                    const lift=w.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
+                    return lift?.exerciseId===e.exerciseId&&lift.prescription.progressionSelection?.source==='auto'&&
+                        lift.sets<Math.min(5,p.maximumAccessorySets??5)&&w.audit.days.find(d=>d.dayId===s.dayId)?.seconds+
+                        lift.activeSeconds+lift.prescription.restSeconds<=cap;
+                }))continue;
+                trials.push({from,block:p.id,slot:e.slotId,m,gap,stress:ex.fatigue.systemic});
+            }
+        }
+    }
+    if(!trials.length)return base;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,
+        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    for(const {block,slot,m,from} of trials.sort((a,b)=>b.gap-a.gap||a.stress-b.stress||order(a.slot,b.slot)).slice(0,6)){
+        const changed=w=>w.blockId===block&&w.absoluteWeek>=from;
+        const rows=original.map(w=>w.rows.map(r=>({optionId:r.optionId,sets:r.sets+Number(changed(w)&&r.optionId===slot)})));
+        const next=reconstructPriorityCycle(policy.contract,rows);
+        if(next.status!=='cycle_constructed_for_review')continue;
+        if(!next.proposal.weeks.every((w,i)=>{
+            const old=original[i],ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            const lifts=new Map(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e])));
+            return w.blockId===old.blockId&&w.rows.length===old.rows.length&&old.sessions.every(s=>s.exercises.every(e=>{
+                const now=lifts.get(e.slotId);
+                return now?.exerciseId===e.exerciseId&&now.sets===e.sets+Number(changed(old)&&e.slotId===slot)&&
+                    JSON.stringify(now.prescription)===JSON.stringify(e.prescription);
+            }))&&old.audit.ledgers.every(t=>{
+                const n=ledger.get(t.id);
+                return n&&n.preferred===t.preferred&&n.min>=t.min&&n.max===t.max&&
+                    (!/^(direct|fractional)\./.test(t.id)||n.actual>=t.actual+Number(changed(old)&&t.id==='direct.'+m)*1000);
+            });
+        }))continue;
+        if(auditProgram({...next.proposal,preferences},input.catalog,{limits}).violations.length)continue;
+        next.proposal.weeks.forEach((w,i)=>{w.evidence={...original[i].evidence,...w.evidence,
+            ...(changed(w)?{prioritySet:{muscle:m,slot}}:{})};});
+        return {...base,proposal:next.proposal};
+    }
+    return base;
+}
 export function planAutomaticCycle(input,options={}){
     if(input?.trapEmphasis===undefined){
         const ordinary=planWithSessionFallbacks(input,options);
-        if(input?.phases?.length>1)return optimizePriorityCycle(input,ordinary,options);
+        if(input?.phases?.length>1)return fillPriorityRoom(input,optimizePriorityCycle(input,ordinary,options),options);
         const baseline=retryFullBody(input,priorityBlock(input,ordinary,options),options);
-        return improveLowerCoverage(input,improveDirectCurls(input,baseline,options),options);
+        return fillPriorityRoom(input,improveLowerCoverage(input,improveDirectCurls(input,baseline,options),options),options);
     }
     const {trapEmphasis,...base}=input;
     if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');

@@ -1655,9 +1655,17 @@ test('two-day novice compound fallback passes strict review and survives creatio
         adv:{blockWeeks:4,equipment:'dumbbell',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
     const picker=(await call('builderDayChoices',{draft,verifyDays:2})).result.choices.find(x=>x.days===2);
     assert.deepEqual(picker.verified.map(x=>x.id),['full_body']);
+    const quality=picker.verified[0].quality;
+    assert.equal(quality.strictAudit,'passed');
+    assert.equal(quality.priorityStatus,'shortfall');
+    assert.deepEqual(quality.gaps.find(t=>t.muscle==='chest'&&t.week===1),
+        {muscle:'chest',week:1,direct:4,preferred:7,missing:3});
+    assert.deepEqual((await call('previewPlanFromDraft',draft)).result.quality,quality);
     const created=await call('createPlanFromDraft',draft);
     assert.equal(created.result.status,'transaction_committed');
+    assert.deepEqual(created.result.quality,quality);
     host=await createSharedEngine({...config,raw:created.saved});
+    assert.deepEqual((await call('planQualityReview')).result,quality);
     const credits=(await call('planCreditReview')).result;
     assert.equal(credits.weeks.length,4);
     for(const w of credits.weeks){
@@ -1665,4 +1673,28 @@ test('two-day novice compound fallback passes strict review and survives creatio
         assert.equal(w.lifts.filter(x=>EXERCISE_MAP.get(x.exerciseId).movementFamily==='horizontal_pull').length,2);
         assert.equal(w.lifts.filter(x=>EXERCISE_MAP.get(x.exerciseId).movementFamily==='horizontal_press').length,2);
     }
+});
+
+test('priority room increases late direct work without lowering earlier targets or changing the roster',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'room-'+(++id)};
+    let host=await createSharedEngine(config);
+    const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:1,days:4,len:90,split:'upper_lower',mus:{biceps:1}},
+        adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+    const choices=reviewBuilderRequest(draft).choices;
+    const a=(await call('auditPlanFromDraft',draft)).result;
+    assert.deepEqual(a.violations,[]);
+    assert.equal(a.quality.strictAudit,'passed');
+    assert.equal(a.quality.priorityStatus,'met');
+    assert.deepEqual(a.weeks.map(w=>w.muscles.biceps.direct),[9,9,10,10]);
+    assert.ok(a.weeks.every(w=>w.days.every(d=>d.minutes<=90)));
+    assert.deepEqual((await call('previewPlanFromChoices',choices)).result.quality,a.quality);
+    const saved=await call('createPlanFromChoices',choices);
+    assert.equal(saved.result.status,'transaction_committed');
+    assert.deepEqual(saved.result.quality,a.quality);
+    host=await createSharedEngine({...config,raw:saved.saved});
+    assert.deepEqual((await call('planQualityReview')).result,a.quality);
+    const credits=(await call('planCreditReview')).result;
+    assert.deepEqual(credits.weeks.map(w=>w.muscles.biceps.direct),[9,9,10,10]);
 });

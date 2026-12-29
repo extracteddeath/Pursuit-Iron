@@ -4,6 +4,14 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Shared program quality
+
+Apply the same strict audit to every builder family, including drafts with limited time. Preserve the existing constrained review separately. Report direct priority gaps in hypertrophy and mixed accumulation weeks using the credit review's own rounded preferences, floors and flexible curl rule. Missing evidence is unverified. Strength and taper weeks do not inherit hypertrophy targets. A strict pass can coexist with a direct shortfall. Keep custom creation and explicit recovery approvals available.
+
+Before finalizing eligible automatic programs, search up to six existing slots for one additional direct set from the first sustained deficit through the block's end. Prefer larger deficits and lower systemic fatigue. Keep days, other lifts, rest and prescriptions fixed. Reconstruct the complete cycle with the normal time, fatigue and dose limits, then reject any trial that changes preferred targets, lowers minimums, loses direct or weighted volume or fails the strict audit. A higher subsequent minimum can result from a higher prior dose. Authored pairings, manual choices, recovery transfers, locked weeks, custom allocations and personal phase sources retain their existing paths. The additional search is bounded and does not guarantee all preferences.
+
+The intermediate full-equipment four-day Upper/Lower biceps case at 90 minutes moves from 9/9/9/9 to 9/9/10/10. One extra preacher curl set costs 125 seconds in weeks three and four. The two-day dumbbell case at 60 minutes still has four direct chest and six direct biceps sets. Its weekly gaps remain visible after reopening. The shared JavaScript checks ran in a standalone V8 module harness during a workspace outage. Independent Kotlin generation and the Android bundle were not verified.
+
 ## Reproducible baseline at be039250
 
 Use synthetic advanced high-volume Push/Pull/Legs with three days, 90 minutes per visit, chest, biceps and triceps prioritized, bodyweight and supersets disabled. Use four weeks of hypertrophy followed by four of mixed accumulation. Compare the flexible draft with daily 16:00 UTC availability starting 2026-12-28 for 56 days. These dates test the scheduler and are not user availability.

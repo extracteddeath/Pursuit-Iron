@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Shared program quality
+
+The shared builder now returns a strict audit summary and per-week direct priority gaps with preview, creation, verified fits and audits. Use planQualityReview after reopening. See [priority volume](docs/PRIORITY-VOLUME-PLAN.md#shared-program-quality) for eligibility and limits. Check the standard Node suite and native bundle before a release. The local executor was offline during this pass.
+
 ## Home and novice equipment review
 
 The intermediate three-day home profile now verifies Upper/Lower across four weeks. The novice two-day dumbbell profile still has zero verified splits at 35 minutes. The compound-first retry verifies Full Body at 60 minutes. See the equipment review for the volume tradeoff. See [equipment review](docs/PRIORITY-VOLUME-PLAN.md#equipment-review) for the timing and eligibility checks. Shared engine only. Independent native generation remains unverified.

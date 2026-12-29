@@ -900,8 +900,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                             ...(info?{week:info.week,deficits:info.deficits,capacity:info.capacityClassification}:{})}};
                     }else{
                         const plan=result.proposal.plan;
-                        const issue=auditProgram(plan,EXERCISES).violations[0];
-                        if(!issue)check={fit:{id,name,score,...splitFit(reviewPlanCredits(plan),priorities)}};
+                        const audit=auditProgram(plan,EXERCISES),issue=audit.violations[0];
+                        if(!issue){
+                            const credits=reviewPlanCredits(plan);
+                            check={fit:{id,name,score,...splitFit(credits,priorities),quality:programQuality(plan,audit,credits)}};
+                        }
                         else{
                             const proposal=flexible?await helpers.reviewWeeklyOptimization({draft:option},result):null;
                             check=proposal?.draft?.flexibleCurlRecovery?
@@ -1534,14 +1537,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         createPlanFromDraft:async draft=>{
             const r=await reviewDraft(draft);
             if(r?.status!=='operation_review')return r;
-            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            const quality=programQuality(r.proposal.plan);
+            const accepted=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            return accepted.status==='transaction_committed'?{...accepted,quality}:accepted;
         },
         // The program a builder draft would create, week by week in planWeeks'
         // shape, or why it can't be built. Nothing is saved.
         previewPlanFromDraft:async draft=>{
             const r=await reviewDraft(draft);
             if(r?.status!=='operation_review')return r;
-            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready',quality:programQuality(r.proposal.plan)};
         },
         // The live logger, the same engine calls the web logger makes:
         // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
@@ -1885,7 +1890,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         createPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
-            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            const quality=programQuality(r.proposal.plan);
+            const accepted=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            return accepted.status==='transaction_committed'?{...accepted,quality}:accepted;
         },
         // The program these choices would create, week by week in planWeeks'
         // shape. Nothing is saved; creating it afterwards builds the same one.
@@ -1899,6 +1906,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The same review for a builder draft (the Android builder's request).
         cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await reviewDraft(draft),week,byHead),
         // Read-only projections. Existing plan and historical ledgers are immutable.
+        planQualityReview:async()=>{
+            const plan=(await session.read())?.view?.plan;
+            return plan?.weeks?.length?programQuality(plan):{status:'quality_review_unavailable',reason:'PLAN_REQUIRED'};
+        },
         planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);
@@ -1937,7 +1948,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                     if(comparison.status==='credit_comparison_ready'&&edits.length)
                         return {status:'weekly_optimization_proposal',draft,edits,comparison,before:gaps(a),after:gaps(b),
                             timing:b.weeks.map(w=>w.sessionFit),blocked:[],mayAutoApply:false,
-                            splitFit:splitFit(b,Object.keys(q.draft.state.mus).filter(m=>q.draft.state.mus[m]===1)),
+                            splitFit:{...splitFit(b,Object.keys(q.draft.state.mus).filter(m=>q.draft.state.mus[m]===1)),quality:programQuality(plan,undefined,b)},
                             setupSecondsSaved:plan.weeks.map((w,i)=>{
                                 const setup=week=>week.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.setupSeconds,0);
                                 return setup(original.weeks[i])-setup(w);
@@ -1978,19 +1989,23 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await reviewDraft(draft);
             if(r?.status!=='operation_review')return r;
             const share=r.proposal.transition?.coverageSharePermille;
-            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+            const plan=r.proposal.plan,constrained=r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null);
+            const audit=auditProgram(plan,EXERCISES,{constrained});
+            return {...audit,quality:programQuality(plan,constrained?undefined:audit)};
         },
         auditPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             const share=r.proposal.transition?.coverageSharePermille;
-            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+            const plan=r.proposal.plan,constrained=r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null);
+            const audit=auditProgram(plan,EXERCISES,{constrained});
+            return {...audit,quality:programQuality(plan,constrained?undefined:audit)};
         },
         previewPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             const plan=r.proposal.plan;
-            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready',quality:programQuality(r.proposal.plan)};
         }
     };
     return {
@@ -2012,4 +2027,33 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         created:()=>created,
         methods:()=>[...Object.keys(helpers),...Object.keys(session).filter(k=>typeof session[k]==='function')].sort()
     };
+}
+
+// Strict audit findings and preferred direct work are separate. A lack
+// of spare minutes can excuse a preference miss, never erase the gap.
+export function programQuality(plan,audit=auditProgram(plan,EXERCISES),credits=reviewPlanCredits(plan)){
+    const priorities=new Set(plan.preferences?.focus??[]);
+    for(const [m,p] of Object.entries(plan.preferences?.musclePriorities??{}))
+        if(['high','primary','specialization'].includes(p))priorities.add(m);
+    const gaps=[],unknown=[];
+    let checked=0;
+    for(const w of credits.weeks){
+        if(!['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase))continue;
+        for(const muscle of priorities){
+            const t=w.directTargets.find(x=>x.muscle===muscle);
+            if(!t||!(t.preferred>0)||t.additionalWholeSets===null){
+                unknown.push({week:w.weekNumber,muscle});continue;
+            }
+            checked++;
+            if(t.additionalWholeSets>0)gaps.push({week:w.weekNumber,muscle,direct:t.direct,
+                preferred:t.preferred,missing:t.additionalWholeSets});
+        }
+    }
+    const rules=[...new Set(audit.violations.map(v=>v.rule))];
+    const incomplete=credits.status!=='credit_review_ready'||!credits.weeks.length||
+        credits.weeks.length!==plan.weeks.length||credits.weeks.some(w=>w.unknown.length||!w.sessionFit.length||
+            w.sessionFit.some(d=>d.withinTime!==true));
+    return {strictAudit:rules.length?'failed':incomplete?'unverified':'passed',rules,
+        priorityStatus:gaps.length?'shortfall':incomplete||unknown.length?'unverified':checked?'met':'not_applicable',
+        checked,gaps,unknown};
 }

@@ -3,12 +3,15 @@
 // Throws an error with a code when the replacement would change a receipt
 // that only a separately reviewed operation may change.
 import {verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
-import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 export async function reviewWorkspaceReplacement(prior,next,restoring=false){
-        const adopting=restoring&&next.freshBackupAdoption!==undefined&&
+        // A reviewed restore on a device that started with this app may bring
+        // another device's records and receipts, or this device's own from
+        // before that. The device's authority itself never changes.
+        const adopting=restoring&&prior.engineAuthority?.kind==='fresh'&&prior.initialTransferAssembly===undefined&&
             JSON.stringify(prior.engineAuthority)===JSON.stringify(next.engineAuthority)&&
-            await verifyFreshAuthorityGenesis(prior)&&await verifyBrowserEngineAuthority(next);
+            await verifyBrowserEngineAuthority(next);
         if(!adopting&&JSON.stringify(prior.freshBackupAdoption)!==JSON.stringify(next.freshBackupAdoption))
             fail('BACKUP_ADOPTION_RECEIPT_IMMUTABLE');
         const oldMigration=prior.legacyLibraryMaterialization;

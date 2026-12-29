@@ -31,6 +31,9 @@ export const BUILDER_GOAL_PHASE=Object.freeze(['hypertrophy_accumulation','stren
 // The goal's preset cycle (cycle kind) when no blocks were edited.
 export const BUILDER_CYCLES=Object.freeze([[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4],['peak',2]]]);
 // Named methods run one hypertrophy block of their own length.
+// How a template opens. Most fit the usual hypertrophy cycle; these methods
+// can't be built as one, so they open as the program they are.
+export const TEMPLATE_START=Object.freeze({strength_fb:{kind:0,goal:1},sbd_power:{kind:0,goal:1},academy_prep:{kind:0,goal:1},upper_lower_alt:{kind:0,goal:0}});
 export const NAMED_WEEKS=Object.freeze({five_three_one:4,five31_beginner:4,jt:3});
 const OPERATIONS=['create_program','create_cycle','create_continuous'];
 const EXPERIENCE=['novice','intermediate','advanced'];

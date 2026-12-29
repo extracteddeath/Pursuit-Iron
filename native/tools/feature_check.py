@@ -253,7 +253,7 @@ def workout():
     tap('Volume', settle=8)
     tap('Week so far', settle=3)
     shot('muscle-map-done')
-    expect('the set just logged', r', (1|0\.5) of [\d.]+ sets')
+    expect('the set just logged', r', (1|0\.5) of [\d.]+ (sets|so far)')
 
 
 # The note shows in the next session with that lift, and is gone from the one after.

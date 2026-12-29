@@ -25,7 +25,9 @@ def lift_page(name):
     tap(TABS['exercises'])
     need(tap('#exercises_search_input', wait=5, settle=2), 'no lift search')
     shell('input', 'text', name.replace(' ', '%s')); time.sleep(3)
-    back()  # the keyboard
+    # Only when the keyboard shows: Back would leave the library without it.
+    if 'mInputShown=true' in shell('dumpsys', 'input_method'):
+        back()
     need(press(f'^{re.escape(name)}$', settle=6, last=True), f'{name} in the library')
 
 

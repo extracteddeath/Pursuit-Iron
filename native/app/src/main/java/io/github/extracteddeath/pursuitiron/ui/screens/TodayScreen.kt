@@ -100,6 +100,8 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 fun TodayScreen(
     uiState: PursuitUiState,
     blockDone: Boolean,
+    /** Draws a card when the training engine can't start, else nothing. */
+    engineProblem: @Composable () -> Unit = {},
     onStartWorkout: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenCoach: () -> Unit,
@@ -165,13 +167,16 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
-                TodayTopHeader(
-                    isRestDay = restDayCard,
-                    collapseFraction = headerCollapse,
-                    onOpenSearch = onOpenSearch,
-                    onOpenCoach = onOpenCoach,
-                    coachStatus = coachStatus,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TodayTopHeader(
+                        isRestDay = restDayCard,
+                        collapseFraction = headerCollapse,
+                        onOpenSearch = onOpenSearch,
+                        onOpenCoach = onOpenCoach,
+                        coachStatus = coachStatus,
+                    )
+                    engineProblem()
+                }
             }
 
             if (!uiState.hasProgram) {

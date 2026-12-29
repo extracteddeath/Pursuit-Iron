@@ -34,6 +34,7 @@ enum class ActiveOverlay {
     GymsAndEquipment,
     WorkoutHistory,
     Schedule,
+    About,
 }
 
 /** [engineId] is the engine's name for the answer (rewrite-engine/feel-view.mjs). */

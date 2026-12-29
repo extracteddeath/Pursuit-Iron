@@ -2,7 +2,7 @@ import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {verifyFinishedWorkoutRemovalJournal} from './finished-workout-removal-journal.mjs';
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
 import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
-import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair,readFreestyleRoutines} from './scheduled-workout.mjs';
@@ -175,6 +175,10 @@ async function replacementCoverage(before,after){
     }
     return rows;
 }
+// A device that started with this app (not one that carried an original
+// archive over) can take in any other device's backup. What it holds itself is
+// replaced, so the review counts it and the restore needs a safety copy of it.
+const adoptsBackups=w=>w?.engineAuthority?.kind==='fresh'&&w.initialTransferAssembly===undefined;
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyCsvHistoryImports(current))return fail('INVALID_CURRENT_CSV_REFERENCE_HISTORY');
@@ -195,25 +199,27 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(readFreestyleRoutines(current).status!=='freestyle_routines_ready')return fail('INVALID_CURRENT_FREESTYLE_ROUTINE_REGISTRY');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
-    // Only a pristine destination may adopt a foreign verified authority.
     // The original archive/receipt travels as read-only evidence; the
-    // destination's existing fresh fence stays unchanged.
+    // destination's existing fresh fence stays unchanged. Setting something up
+    // first (a unit, a gym, a program) never locks someone out of their backup.
     const incoming=imported.workspace;
-    const adoptFresh=current.engineAuthority?.kind==='fresh'&&incoming.engineAuthority!==undefined&&
-        JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)&&
-        await verifyFreshAuthorityGenesis(current);
+    const sameDevice=JSON.stringify(current.engineAuthority)===JSON.stringify(incoming.engineAuthority);
+    const adoptFresh=adoptsBackups(current)&&incoming.engineAuthority!==undefined&&!sameDevice;
+    // This device's own earlier copy, from before it took in another device's
+    // backup or since: the safety copy of that restore has to go back too.
+    const ownCopy=adoptsBackups(current)&&sameDevice;
     const legacyAuthority=incoming.engineAuthority?.kind==='fresh'?
         incoming.freshBackupAdoption?.legacyAuthority:
         incoming.engineAuthority;
     // An inactive transfer's exact assembly may not be restored at an
     // artificial later revision or used to replace a different workspace.
-    if(!adoptFresh&&(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
+    if(!adoptFresh&&!ownCopy&&(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
         incoming.initialTransferAssembly!==undefined&&current.initialTransferAssembly===undefined))
         return fail('RESTORE_INITIAL_TRANSFER_ASSEMBLY_MISMATCH');
     if(current.initialTransferAssembly!==undefined&&current.engineAuthority===undefined)
         return fail('INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION');
     if(current.engineAuthority!==undefined){
-        if(!adoptFresh&&(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
+        if(!adoptFresh&&!ownCopy&&(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
             JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
             JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage)||
             JSON.stringify(current.freshBackupAdoption)!==JSON.stringify(incoming.freshBackupAdoption)))
@@ -254,7 +260,7 @@ export async function restoreWorkspaceBackup(store,{backup,password,review,appro
             // Exact source and destination receipts are bound to review;
             // retain the local origin owner, not the foreign device marker.
             const adoption=fresh.proposal.freshDeviceAdoption;
-            if(!await verifyFreshAuthorityGenesis(current)||
+            if(!adoptsBackups(current)||
                 JSON.stringify(adoption.sourceAuthority)!==JSON.stringify(next.engineAuthority)||
                 JSON.stringify(adoption.destinationAuthority)!==JSON.stringify(current.engineAuthority))
                 return fail('FRESH_DEVICE_ADOPTION_STALE');

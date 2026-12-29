@@ -33,7 +33,7 @@ import {setCardBar,setCardRir,setCardE1rm,standardBarInventory} from '../models/
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad,reviewLiveSequence} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
-import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
+import {rankExercises,exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
 import {loggerClockValues} from '../models/logger-clock.mjs';
 import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models/logger-strength.mjs';
@@ -82,6 +82,12 @@ const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set 
 const SCALE_KEY='pi:effort-scale';
 const savedScale=()=>{try{return globalThis.localStorage?.getItem(SCALE_KEY)==='rpe'?'rpe':'rir';}catch{return 'rir';}};
 const saveScale=k=>{try{globalThis.localStorage?.setItem(SCALE_KEY,k);}catch{}return k;};
+// Drop sets and the like follow a hard last set.
+const canAmp=ex=>{const last=ex.rows.filter(r=>r.kind==='working').at(-1);
+    return last?.status==='performed'&&!ex.rows.some(r=>r.kind==='extension')&&last.actual?.rir!=null&&last.actual.rir<=2;};
+// A rep range, or the one number when both ends are the same.
+const span=r=>r[0]===r.at(-1)?String(r[0]):r.join('–');
+const initials=n=>n.split(/[\s-]+/).filter(x=>/^[A-Za-z]/.test(x)).slice(0,2).map(x=>x[0].toUpperCase()).join('');
 // Gear a bodyweight lift needs that the gym doesn't list.
 const GEAR_NAME={pullup_bar:'pull-up bar',pullup:'pull-up bar',dip:'dip station'};
 const storedPos=k=>{try{return globalThis.localStorage?.getItem(k)??null;}catch{return null;}};
@@ -827,7 +833,7 @@ export class WorkoutAdapter extends Adapter{
         const fits=await this.gymFits();
         const options=await eachLiftOnce(this.session,(r?.options??[]).filter(fits),{perMachine:true});
         const started=ex.rows.some(x=>x.status==='performed');
-        const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
+        const why={LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER:'This workout already has an added, swapped or left out lift, and a swap can’t go on top of that yet.',LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
         this.setState({swap:{...this.state.swap,loading:false,options,sets:r?.sets,preserved:r?.preservedSets??0,
             err:r?.status==='live_substitution_options_ready'?(r.options.some(fits)?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+plainReason(r?.reason))}});
     }
@@ -1003,14 +1009,20 @@ export class WorkoutAdapter extends Adapter{
         if(!w)return {swRevT:'Review swap',swGoT:'Swap for today',alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
         const o=w.options[w.sel],unit=o?.unit??'lb';
         const loadsTxt=o?.bodyweight?'none':o&&o.loads&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
+        // Adding or swapping lists every lift that fits, often dozens: it can be searched, and once one
+        // is picked only that one stays, so its weight is right under it (tap it again to change).
+        const lifts=!w.mode||w.mode==='add',q=(w.q??'').trim(),picked=lifts&&w.sel!==null;
+        const listed=picked?[w.sel]:lifts&&q?this.swapFound(w.options,q):w.options.map((_,i)=>i);
         const field=k=>({v:w.raw[k]??'',set:e=>setW({raw:{...w.raw,[k]:e.target.value}})});
         return {
             scopes:[],
-            alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.barbellLimit?barbellLimitOptionText(x.barbellLimit):null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
-                start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':!w.options?.length?'':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swQOn:lifts&&!picked&&!w.loading&&w.options.length>8,swQ:w.q??'',swSetQ:e=>setW({q:e.target.value}),swQPh:'Search '+w.options.length+' lifts',
+            alts:listed.map(i=>[w.options[i],i]).map(([x,i])=>({rank:w.mode==='add'?initials(x.name):i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
+                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.barbellLimit?barbellLimitOptionText(x.barbellLimit):null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?span(x.reps)+' reps':null].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                start:i===w.sel?(lifts?'Change':'selected'):'',pick:()=>setW({sel:lifts&&i===w.sel?null:i,raw:{}})})),
+            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':q&&!listed.length?'No lift matches “'+q+'”.':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+(o?'':'Pick one, then a starting weight. ')+'3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':!w.options?.length?'':q&&!listed.length?'No lift matches “'+q+'”.':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt==='none'?'Your bodyweight, no added weight':loadsTxt?'This equipment can load '+loadsTxt:'',
+            swapFoot:w.mode==='add'?'Today only. Nothing in your plan changes.':'Today only. Logged sets stay with '+ex.n+'; nothing in your plan changes.',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:o?.bodyweight?{v:'0',set:()=>{}}:field('load'),
             swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':
                 w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+(o?.bodyweight?' at bodyweight':' at '+w.review.choice.load+' '+unit)+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
@@ -1019,6 +1031,12 @@ export class WorkoutAdapter extends Adapter{
             swapErrOn:!!w.err,swapErr:w.err??'',
             ...this.customVals(w)
         };
+    }
+    // The places of the options that match, best first: by name, muscle or gear, as in Exercises.
+    swapFound(options,q){
+        const own=(this.screen?.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean),ids=new Set(options.map(o=>o.exerciseId));
+        const entries=[...own,...EXERCISES.filter(e=>!own.some(o=>o.id===e.id))].filter(e=>ids.has(e.id));
+        return rankExercises(entries,q.toLowerCase()).flatMap(e=>options.flatMap((o,i)=>o.exerciseId===e.id?[i]:[]));
     }
     // Add exercise › New custom lift: a lift of their own, based on one that can be
     // added here, set up on that lift's equipment in this gym, then added (shared
@@ -1114,9 +1132,9 @@ export class WorkoutAdapter extends Adapter{
             whyOpen:!!st.whyOpen,whyAria:st.whyOpen?'true':'false',whyRot:st.whyOpen?'90deg':'0deg',toggleWhy:()=>this.setState({whyOpen:!st.whyOpen}),
             progDesc:PROGD[ex.method]??'',whyText:(this.coachTip(ex,best,ex.rows.indexOf(nextW),[])??{}).d??'',
             whyRows:[{k:'Method',v:ex.method?(METHODS[ex.method]??words(ex.method)):'—'},{k:'Last time',v:(()=>{const l=nextW&&ex.prev[nextW.id]?.actual;return l?l.reps+' @ '+num(l.load)+' · RIR '+(l.rir??'–'):'—';})()},
-                {k:'Range',v:ex.range?ex.range.join('–')+' reps':'—'},{k:'Today',v:nextW?(nextW.target.reps+' @ '+num(nextW.target.load)+' · plan RIR '+nextW.target.rir):'All sets logged'}],
+                {k:'Range',v:ex.range?span(ex.range)+' reps':'—'},{k:'Today',v:nextW?(nextW.target.reps+' @ '+num(nextW.target.load)+' · plan RIR '+nextW.target.rir):'All sets logged'}],
             stats:(()=>{const w=ex.rows.filter(r=>r.kind==='working');const rirs=w.map(r=>r.target.rir).filter(Number.isInteger);const lo=Math.min(...rirs),hi=Math.max(...rirs);
-                return [{v:ex.range?ex.range.join('–'):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
+                return [{v:ex.range?span(ex.range):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
             records,...trend,hist,histEmpty:!sess.length,
             infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(regionOf(ex.cat,m)),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
             infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
@@ -1167,6 +1185,7 @@ export class WorkoutAdapter extends Adapter{
             typeRemove:async()=>{if(tf.manualWarmup){const r=await this.ev('edit_manual_warmup',{warmupChange:{action:'remove',slotId:tf.identity.slotId,rowId:tf.id}});if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});return;}
                 const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
                 if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});},
+            addAmps:canAmp(ex),
             addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
                 pick:async()=>{const s=this.screen,at={workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId};
                     let rv=await this.run(()=>this.session.reviewLiveSetAddition(at),{refresh:false});
@@ -1186,8 +1205,7 @@ export class WorkoutAdapter extends Adapter{
                         pick:async()=>{const r=await this.ev('edit_manual_warmup',{warmupChange:{action:'add',slotId:ex.slotId,target:{load:ld,reps:added<2?8:added<3?5:3,rir:null,restSeconds:60,unit:first.target.unit}}});
                             if(!this.fail(r,'Warm-up not added'))this.setState({sheet:null});}}];})(),
                 {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()},
-                ...(()=>{const w=ex.rows.filter(r=>r.kind==='working');const last=w.at(-1);
-                    if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension')||!(last.actual?.rir!=null&&last.actual.rir<=2))return [];
+                ...(()=>{if(!canAmp(ex))return [];
                     const role=ex.iss?.role;
                     return [['drop_set','D','Drop set','Lighter weight right after your last set'],['rest_pause','RP','Rest-pause','Two short clusters at the same weight, ~15 s apart'],...(role==='hypertrophy_isolation'?[['myo_reps','M','Myo reps','Short mini-sets after your last set']]:[]),
                         ['lengthened_partials','P','Lengthened partials','Stretched-range reps to finish']].map(([t,k,n,d])=>({k,t:n,d:d+' · within 30 s',tint:'var(--sch)',tfg:'var(--os)',pick:()=>void this.openAmp(ex,t)}));})()],
@@ -1249,7 +1267,7 @@ export class WorkoutAdapter extends Adapter{
         const DT=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
         const w=ex.rows.filter(r=>r.kind==='working'),rirs=w.map(r=>(r.target??r.issuedTarget)?.rir).filter(Number.isInteger);
         const lo=Math.min(...rirs),hi=Math.max(...rirs),t0=(w[0]?.target??w[0]?.issuedTarget);
-        const reps=ex.range?ex.range.join('–'):String(Array.isArray(t0?.reps)?t0.reps.join('–'):t0?.reps??'—');
+        const reps=ex.range?span(ex.range):String(Array.isArray(t0?.reps)?t0.reps.join('–'):t0?.reps??'—');
         const load=t0?.load!=null?' × '+num(t0.load)+' '+unit:'';
         const rx=w.length+' × '+reps+load+(rirs.length?' @ '+(lo===hi?lo:lo+'–'+hi)+' RIR':'');
         // Warm-up calculator: engine presets on this exercise's own stock.

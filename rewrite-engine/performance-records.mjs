@@ -238,6 +238,8 @@ export function reviewFinishedPerformance(snapshots,options,onReplay){
 // bounded controller-local cache, never accept caller-provided receipts.
 // Aggregate the complete current history on every invocation; no cached
 // PRs, provenance, or partial history can become authority.
+// Works out one finished workout's receipts ahead of the views that read them all.
+export function warmFinishedWorkout(snapshot){receiptsOf(snapshot);}
 export function createStrictFinishedPerformanceReader(){
     const retained=new Map(),maxEntries=256,maxCharacters=4*1024*1024;
     let characters=0;
@@ -252,7 +254,7 @@ export function createStrictFinishedPerformanceReader(){
         const present=new Set(snapshots.map(s=>s?.workoutId));
         for(const id of retained.keys())if(!present.has(id))remove(id);
         for(const snapshot of snapshots){
-            const id=snapshot?.workoutId,source=JSON.stringify(snapshot),entry=retained.get(id);
+            const id=snapshot?.workoutId,source=entryText(snapshot),entry=retained.get(id);
             if(ids.has(id))return finish({status:'performance_unresolved',reason:'WORKOUT_REPLAY_REQUIRED'});
             if(entry&&entry.source===source){
                 reused++;ids.add(id);receipts.push(...entry.receipts);continue;
@@ -266,7 +268,7 @@ export function createStrictFinishedPerformanceReader(){
             if(r.status!=='receipts_ready')return finish({status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'});
             const projected=r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)}));
             receipts.push(...projected);
-            if(source!==JSON.stringify(replay.state)){
+            if(replay.state!==snapshot&&source!==JSON.stringify(replay.state)){
                 mismatch??=replay.state.workoutId;continue;
             }
             const size=source.length+JSON.stringify(projected).length;

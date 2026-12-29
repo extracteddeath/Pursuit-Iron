@@ -3239,7 +3239,7 @@ export function reviewScheduledPerformance(workspace,options,onReplay){
     let mismatch=null;
     const strict=options?.requireExactHistory===true;
     const result=reviewFinishedPerformance(snapshots,options,strict?(snapshot,state)=>{
-        if(mismatch===null&&JSON.stringify(snapshot)!==JSON.stringify(state))mismatch=snapshot.workoutId;
+        if(mismatch===null&&snapshot!==state&&JSON.stringify(snapshot)!==JSON.stringify(state))mismatch=snapshot.workoutId;
         if(typeof onReplay==='function')onReplay(snapshot,state);
     }:onReplay);
     if(result.status!=='performance_review')return result;

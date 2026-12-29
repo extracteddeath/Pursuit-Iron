@@ -19,18 +19,29 @@ export function nameOf(value){
     let n=names.get(value);
     if(n===undefined){
         const text=JSON.stringify(value);n=texts.get(text);
-        if(!n){texts.set(text,n=digest(text));if(texts.size>4)texts.delete(texts.keys().next().value);}
+        if(!n){texts.set(text,n=digest(text));if(texts.size>12)texts.delete(texts.keys().next().value);}
         names.set(value,n);
     }
     return n;
 }
-export function memo(limit,{copy=true}={}){
+// structuredClone for the plain data plans are made of, several times quicker.
+export function copyOf(v){
+    if(v===null||typeof v!=='object')return v;
+    if(Array.isArray(v)){const out=new Array(v.length);for(let i=0;i<v.length;i++)out[i]=copyOf(v[i]);return out;}
+    if(Object.getPrototypeOf(v)!==Object.prototype)return structuredClone(v);
+    const out={};
+    for(const k of Object.keys(v))out[k]=copyOf(v[k]);
+    return out;
+}
+// short: keep a digest of a long question, not its text.
+export function memo(limit,{copy=true,short=false}={}){
     const kept=new Map();
-    return (key,make)=>{
+    return (asked,make)=>{
+        const key=short?digest(asked):asked;
         let r=kept.get(key);
         if(r===undefined)r=make();else kept.delete(key);
         kept.set(key,r);
         if(kept.size>limit)kept.delete(kept.keys().next().value);
-        return copy?structuredClone(r):r;
+        return copy?copyOf(r):r;
     };
 }

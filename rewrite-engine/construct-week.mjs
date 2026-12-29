@@ -92,9 +92,30 @@ export function withVisitFloor(run){
     visitFloorFallback=true;
     try{return run();}finally{visitFloorFallback=false;}
 }
-// The same week is asked for by several tries of a plan; it is built once.
-const keptWeeks=memo(400);
+const unfloor=input=>({...input,targets:input.targets.map(t=>{
+    if(!Number.isInteger(t.floorMin))return t;
+    const {floorMin,floorPreferred,...rest}=t;
+    const min=Math.min(rest.min,floorMin);
+    return {...rest,min,preferred:Math.max(min,Math.min(rest.preferred,floorPreferred??rest.preferred))};
+})});
 export function constructWeek(input){
+    // The Builder's 4-set weekly floor only fills a gap: a week whose own
+    // minimums already give every floored muscle 4 sets is built exactly as
+    // it would be without the floor. Raising a minimum the week meets anyway
+    // still changed which accessories fit (ULPPL at 60 minutes traded a rear
+    // delt fly for front delt work).
+    if(Array.isArray(input?.targets)&&input.targets.some(t=>Number.isInteger(t.floorMin))){
+        const own=constructWeekPlain(unfloor(input));
+        if(own.status==='constructed_for_review'){
+            const actual=new Map(own.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
+            if(input.targets.every(t=>!Number.isInteger(t.floorMin)||(actual.get(t.id)??0)>=t.min))return own;
+        }
+    }
+    return constructWeekPlain(input);
+}
+// The same week is asked for by several tries of a plan; it is built once.
+const keptWeeks=memo(600);
+function constructWeekPlain(input){
     return keptWeeks(JSON.stringify(input)+visitFloorFallback,()=>buildWeek(input));
 }
 function buildWeek(input){
@@ -113,11 +134,7 @@ function buildWeek(input){
     // every major muscle keeps the week's own minimums instead (phase-policy
     // floorMin); its time and every other bound stay as they are.
     if(input.targets.some(t=>Number.isInteger(t.floorMin))){
-        const own=constructWeek({...input,targets:input.targets.map(t=>{
-            if(!Number.isInteger(t.floorMin))return t;
-            const {floorMin,floorPreferred,...rest}=t;
-            return {...rest,min:floorMin,preferred:Math.max(floorMin,floorPreferred??rest.preferred)};
-        })});
+        const own=constructWeekPlain(unfloor(input));
         if(own.status==='constructed_for_review')return {...own,evidence:{...own.evidence,weeklyFloorUnmet:true}};
     }
     // planAutomaticCycle's last resort (see withVisitFloor).

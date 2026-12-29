@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,7 @@ fun YouScreen(
     onOpenSettings: () -> Unit,
     onOpenGyms: () -> Unit,
     onOpenTools: () -> Unit,
+    onOpenTerms: () -> Unit,
     onOpenStrengthStandards: () -> Unit,
     onOpenInjuryJournal: () -> Unit,
     onLogBodyweight: () -> Unit,
@@ -282,7 +284,7 @@ fun YouScreen(
                         trailingText = "Configure",
                         onClick = onOpenGyms,
                         testTag = "you_gyms_row",
-                        shape = groupedCardShape(0, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(0, 6, outer = 24.dp, inner = 6.dp),
                     )
                     val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs
                     ActionListRow(
@@ -293,7 +295,7 @@ fun YouScreen(
                         trailingText = "Log",
                         onClick = onLogBodyweight,
                         testTag = "you_bodyweight_row",
-                        shape = groupedCardShape(1, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(1, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "IJ",
@@ -305,7 +307,7 @@ fun YouScreen(
                         testTag = "you_injury_row",
                         badgeContainer = if (activeInjuriesCount > 0) extended.dangerContainer else MaterialTheme.colorScheme.surfaceVariant,
                         badgeContent = if (activeInjuriesCount > 0) extended.onDangerContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        shape = groupedCardShape(2, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(2, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "TL",
@@ -315,7 +317,17 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenTools,
                         testTag = "you_tools_row",
-                        shape = groupedCardShape(3, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(3, 6, outer = 24.dp, inner = 6.dp),
+                    )
+                    ActionListRow(
+                        badgeText = "TT",
+                        icon = Icons.Filled.Info,
+                        title = "Training terms",
+                        subtitle = "RIR, e1RM, weekly range and more, explained",
+                        trailingText = "Open",
+                        onClick = onOpenTerms,
+                        testTag = "you_terms_row",
+                        shape = groupedCardShape(4, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "ST",
@@ -325,7 +337,7 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenSettings,
                         testTag = "you_settings_row",
-                        shape = groupedCardShape(4, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(5, 6, outer = 24.dp, inner = 6.dp),
                     )
                 }
             }

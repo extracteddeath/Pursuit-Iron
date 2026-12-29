@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyPath
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
+import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -207,6 +208,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(map.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TermChips("weekly_range" to null, "direct_sets" to null)
         }
     }
     map.muscles.find { it.key == open }?.let { m -> MuscleSheet(map, m, onLift = { open = null; onLift(it) }, onClose = { open = null }) }

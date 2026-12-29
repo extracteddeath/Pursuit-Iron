@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.SessionLength
 import iron.shared.SessionPreview
@@ -81,6 +82,8 @@ fun SessionPreviewSheet(
     onStart: (Int?) -> Unit,
     onInspect: (String) -> Unit,
     onSwap: (WorkoutExercise) -> Unit,
+    /** The slots the engine can swap for this workout. */
+    swappable: Set<String>,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -114,9 +117,10 @@ fun SessionPreviewSheet(
             if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
-                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.slotId), if (preview == null || inProgress || restDay) null else ({ onSwap(ex) })) { onInspect(ex.id) }
+                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
                 }
             }
+            if (!inProgress) TermChips("rir" to null, "rest" to null)
             if (length != null) Text(
                 "Today only. Keeps your main lifts and focus muscles first, with the same rest.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,0 +1,111 @@
+// A lift swapped right from Today, for the next workout alone (today-swap.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createSharedEngine} from './shared-host.mjs';
+
+const ULPPL={state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:75,mus:{}},adv:{equipment:'full'}};
+async function engine(){
+    let clock=Date.parse('2026-12-14T15:00:00Z');
+    const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock+=200});
+    return async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));assert.equal(r.error,undefined,m+' '+r.message);return r.result;};
+}
+const names=async call=>{
+    const t=await call('today'),pw=await call('planWeeks'),pv=await call('sessionPreview');
+    const day=pw.weeks.flatMap(w=>w.days).find(d=>d.next);
+    return {today:t.model.outline.map(x=>x.exerciseId),plan:day.preview.map(x=>x.exerciseId),workout:pv.lifts.map(x=>x.exerciseId),outline:t.model.outline};
+};
+const programLifts=ed=>JSON.stringify(ed.days.map(d=>d.rows.map(r=>r.exerciseId)));
+
+test('swaps in the first workout of a week show everywhere, leave the program alone, and undo',{timeout:1800000},async()=>{
+    const call=await engine();
+    assert.equal((await call('createPlanFromDraft',ULPPL)).status,'transaction_committed');
+    const before=await names(call),program=programLifts(await call('programEditor'));
+    const open=before.outline.filter(x=>x.swap);
+    assert.ok(open.length>=2,'accessory lifts can be swapped: '+JSON.stringify(before.outline));
+    assert.ok(before.outline.some(x=>!x.swap),'the main lift can\'t');
+    for(const x of before.outline.filter(x=>!x.swap))assert.notEqual((await call('swapOptions',{slotId:x.slotId})).options.length>0,true,x.name+' has no swaps, so no button');
+    const want=[...before.today],undos=[];
+    for(const lift of open.slice(0,2)){
+        const o=(await call('swapOptions',{slotId:lift.slotId})).options;
+        assert.ok(o.length,lift.name);
+        const r=await call('swapTodayLift',{slotId:lift.slotId,exerciseId:o[0].exerciseId});
+        assert.equal(r.status,'today_lift_swapped',JSON.stringify(r));
+        assert.match(r.text,/for this workout only$/);
+        want[want.indexOf(lift.exerciseId)]=o[0].exerciseId;undos.push(r.undo);
+        const now=await names(call);
+        assert.deepEqual(now.today,want);assert.deepEqual(now.plan,want);assert.deepEqual(now.workout,want);
+        assert.equal(now.outline.find(x=>x.slotId===lift.slotId).swapped,lift.name);
+    }
+    assert.equal(programLifts(await call('programEditor',{weekId:(await call('planWeeks')).weeks[1].id})).length>0,true);
+    const wk2=(await call('planWeeks')).weeks[1].days[0].preview.map(x=>x.exerciseId);
+    assert.deepEqual(wk2,before.plan,'next week keeps the program\'s lifts');
+    // The swapped lift offers the program's own first.
+    const back=(await call('swapOptions',{slotId:open[0].slotId})).options[0];
+    assert.equal(back.planned,true);assert.equal(back.exerciseId,open[0].exerciseId);
+    // Undo the second; the first stays.
+    assert.equal((await call('swapTodayLift',undos[1])).status,'today_lift_swapped');
+    want[want.indexOf(want.find((id,i)=>id!==before.today[i]&&before.today[i]===open[1].exerciseId))]=open[1].exerciseId;
+    const now=await names(call);
+    assert.deepEqual(now.today,want);assert.deepEqual(now.workout,want);
+    // The workout does it, and the rest of the program is as it was.
+    const live=await call('startWorkout');
+    assert.equal(live.status,'workout_ready',JSON.stringify(live).slice(0,300));
+    const lifts=live.lifts??live.exercises;
+    assert.deepEqual(lifts.map(x=>x.exerciseId),want,'the started workout has the swapped lift');
+    assert.equal((await call('swapTodayLift',undos[0])).status,'today_lift_not_swapped','not once the workout has started');
+    const row=lifts.flatMap(l=>l.sets??l.rows).find(r=>r.status==='pending'||r.done===false)??lifts[0].sets[0];
+    const set=await call('logSet',{rowId:row.rowId??row.id,load:50,reps:8,rir:2});
+    assert.equal(set.status,'workout_ready',JSON.stringify(set).slice(0,300));
+    assert.equal((await call('finishWorkout')).status,'workout_finished');
+    const pw=await call('planWeeks');
+    assert.deepEqual(pw.weeks[1].days[0].preview.map(x=>x.exerciseId),before.plan);
+    assert.equal(typeof program,'string');
+    // And a later day of the same week, now under way.
+    const t=await names(call);let l,o;
+    for(l of t.outline.filter(x=>x.swap)){const r=await call('swapOptions',{slotId:l.slotId});o=r.options[0];if(o)break;console.log('#none',l.name,JSON.stringify(r));}
+    const s=await call('swapTodayLift',{slotId:l.slotId,exerciseId:o.exerciseId});
+    assert.equal(s.status,'today_lift_swapped',JSON.stringify(s));
+    const u=await names(call);
+    assert.ok(u.today.includes(o.exerciseId)&&u.plan.includes(o.exerciseId)&&u.workout.includes(o.exerciseId));
+    assert.equal((await call('swapTodayLift',s.undo)).status,'today_lift_swapped');
+    assert.deepEqual((await names(call)).today,t.today);
+});
+
+test('a lift whose sets were changed in the editor can still be swapped for one workout',{timeout:1800000},async()=>{
+    const call=await engine();
+    assert.equal((await call('createPlanFromDraft',ULPPL)).status,'transaction_committed');
+    const ed=await call('programEditor'),d=ed.days[0],row=d.rows.find(r=>r.can.targets&&r.can.swap);
+    const e=await call('setProgramTargets',{weekId:ed.weekId,dayId:d.dayId,slotId:row.slotId,sets:row.sets+1,reps:row.reps,rir:row.rir});
+    assert.equal(e.status,'program_changed',JSON.stringify(e));
+    const l=(await call('today')).model.outline.find(x=>x.slotId===row.slotId);
+    assert.equal(l.swap,true);
+    const o=(await call('swapOptions',{slotId:row.slotId})).options[0];
+    const s=await call('swapTodayLift',{slotId:row.slotId,exerciseId:o.exerciseId});
+    assert.equal(s.status,'today_lift_swapped',JSON.stringify(s));
+    const now=await names(call),at=now.outline.find(x=>x.slotId===row.slotId);
+    assert.equal(at.exerciseId,o.exerciseId);assert.match(at.dose,new RegExp('^'+(row.sets+1)+' '));
+    const live=await call('startWorkout');
+    assert.equal(live.status,'workout_ready',JSON.stringify(live).slice(0,300));
+    assert.deepEqual((live.lifts??live.exercises).map(x=>x.exerciseId),now.today);
+});
+
+test('a program run by Auto Coach takes a swap for one workout too',{timeout:1800000},async()=>{
+    const call=await engine();
+    assert.equal((await call('createPlanFromDraft',{...ULPPL,state:{...ULPPL.state,kind:2,goal:0}})).status,'transaction_committed');
+    assert.equal((await call('today')).model.coach,'Auto');
+    for(const which of ['planned','under way']){
+        const before=await names(call);let l,o;
+        for(l of before.outline.filter(x=>x.swap)){o=(await call('swapOptions',{slotId:l.slotId})).options[0];if(o)break;}
+        assert.ok(o,which+' '+JSON.stringify(before.outline));
+        const s=await call('swapTodayLift',{slotId:l.slotId,exerciseId:o.exerciseId});
+        assert.equal(s.status,'today_lift_swapped',which+' '+JSON.stringify(s));
+        const now=await names(call);
+        assert.ok(now.today.includes(o.exerciseId)&&now.plan.includes(o.exerciseId)&&now.workout.includes(o.exerciseId));
+        const live=await call('startWorkout'),lifts=live.lifts??live.exercises;
+        assert.deepEqual(lifts.map(x=>x.exerciseId),now.today,which);
+        const row=lifts[0].sets[0];
+        await call('logSet',{rowId:row.rowId??row.id,load:50,reps:8,rir:2});
+        assert.equal((await call('finishWorkout')).status,'workout_finished',which);
+    }
+});

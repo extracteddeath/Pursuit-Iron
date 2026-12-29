@@ -7,10 +7,14 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import io.github.extracteddeath.pursuitiron.ui.components.LocalTrainingTerms
 import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
+import io.github.extracteddeath.pursuitiron.ui.components.TrainingTermsSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -196,7 +200,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Test tags double as resource ids, so native/tools/device_check.py can find controls.
                 Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale) {
+                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value) {
                         PursuitIronRoot(
                             uiState = uiState,
                             viewModel = viewModel,
@@ -523,6 +527,8 @@ fun PursuitIronRoot(
                         onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                         onSetReminder = viewModel::setReminder,
+                        autoCopies = viewModel.autoBackupPlan.collectAsStateWithLifecycle().value,
+                        onRestoreCopy = viewModel::restoreAutoBackup,
                         onImportHistory = { historyFileLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) },
                     )
 
@@ -1196,6 +1202,7 @@ private fun MainTabHost(
                     onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
                     onDiscard = viewModel::discardWorkout,
                     onSwap = { ex -> viewModel.openSwapper(SwapperMode.SwapInPreview, sourceExerciseName = ex.name, workoutExerciseId = ex.slotId) },
+                    outline = engineToday?.outline?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && !uiState.hasActiveWorkout }.orEmpty(),
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },
                     onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
@@ -1273,18 +1280,23 @@ private fun MainTabHost(
                 },
             )
 
-            AppTab.You -> YouScreen(
+            AppTab.You -> {
+            var termsOpen by remember { mutableStateOf(false) }
+            if (termsOpen) TrainingTermsSheet { termsOpen = false }
+            YouScreen(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 you = viewModel.engineYou.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },
+                onOpenTerms = { termsOpen = true },
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onOpenInjuryJournal = { viewModel.openOverlay(ActiveOverlay.InjuryJournal) },
                 onLogBodyweight = { viewModel.openBodyweightSheet(true) },
                 onOpenHistory = { viewModel.openOverlay(ActiveOverlay.WorkoutHistory) },
             )
+            }
         }
     }
 }

@@ -107,6 +107,10 @@ import iron.shared.setCoachProposalSize
 import iron.shared.undoCoachDecision
 import iron.shared.strength
 import iron.shared.sessionPreview
+import iron.shared.swapTodayLift
+import iron.shared.autoBackupPlan
+import iron.shared.previewMuscleSets
+import iron.shared.trainingTerms
 import iron.shared.warmups
 import iron.shared.syncProfile
 import io.github.extracteddeath.pursuitiron.engine.lifterDetails
@@ -315,7 +319,6 @@ data class PursuitUiState(
     val isRestDayPreview: Boolean = false,
     /** The time the workout under way was shortened to; null for all of it. */
     val workoutMinutes: Int? = null,
-    val todaySwaps: io.github.extracteddeath.pursuitiron.engine.TodaySwaps? = null,
     /** A progression change chosen mid-workout; the engine takes it once the workout is over. */
     val pendingProgression: iron.shared.ProgressionChange? = null,
     val selectedMood: ReadinessMood = ReadinessMood.Normal,
@@ -977,6 +980,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             open
         },
         review = { withContext(Dispatchers.Default) { runCatching { engine().reviewEditorDraft() }.getOrNull() } },
+        previewMuscle = { muscle, sets -> withContext(Dispatchers.Default) { runCatching { engine().previewMuscleSets(muscle, sets) }.getOrNull() } },
         save = {
             val r = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).saveEditorDraft() }.getOrNull() }
                 ?: iron.shared.EditorChange("program_not_changed", why = "It wasn't saved. Try again in a moment.")
@@ -1149,7 +1153,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         if (state.enginePlans[state.activeProgramId] != planId) return
         val (logged, unplaced) = io.github.extracteddeath.pursuitiron.engine.EngineTargets.logged(state.workoutExercises)
         if (logged.isEmpty() && !liveStarted) return
-        _uiState.update { it.copy(todaySwaps = null, engineOwes = "finish") }
+        _uiState.update { it.copy(engineOwes = "finish") }
         viewModelScope.launch(Dispatchers.Default) {
             runCatching { endInEngine(state, logged) }
                 .also { _uiState.update { it.copy(engineOwes = null) } }
@@ -1294,7 +1298,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         amplifierRestJob?.cancel()
         clockJob?.cancel()
         val inEngine = before.engineHasWorkout || before.isQuickWorkout && liveStarted
-        _uiState.update { it.fresh(it.workoutTitle, emptyList()).copy(activeOverlay = ActiveOverlay.None, showFinishEarlySheet = false, todaySwaps = null, engineOwes = if (inEngine) "discard" else it.engineOwes) }
+        _uiState.update { it.fresh(it.workoutTitle, emptyList()).copy(activeOverlay = ActiveOverlay.None, showFinishEarlySheet = false, engineOwes = if (inEngine) "discard" else it.engineOwes) }
         // Undo brings the sets back to the logger, and the engine's workout starts again from them.
         if (inEngine) viewModelScope.launch(Dispatchers.Default) {
             liveLock.withLock { runCatching { engine().let { if (it.liveWorkout() != null) it.discardLive() } } }
@@ -1306,7 +1310,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     workoutTitle = before.workoutTitle, workoutExercises = before.workoutExercises, activeExerciseIndex = before.activeExerciseIndex,
                     activeSetIndex = before.activeSetIndex, workoutClockSeconds = before.workoutClockSeconds, activeSessionId = before.activeSessionId,
-                    engineWorkoutPlanId = before.engineWorkoutPlanId, workoutMinutes = before.workoutMinutes, todaySwaps = before.todaySwaps,
+                    engineWorkoutPlanId = before.engineWorkoutPlanId, workoutMinutes = before.workoutMinutes,
                 ).withRecords()
             }
             if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
@@ -1350,7 +1354,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         if (state.hasActiveWorkout) { openOverlay(ActiveOverlay.WorkoutLogger); return }
         if (!state.hasProgram) { startQuickWorkout(); return }
-        val shown = state.copy(todaySwaps = null).withEngineToday(today)
+        val shown = state.withEngineToday(today)
         if (shown === state) {
             // Only the engine runs a program's workouts, as on the web; the phone has no plan of its own.
             val id = state.activeProgramId
@@ -1395,18 +1399,20 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             // A shorter workout leaves some lifts out entirely.
-            val swaps = state.todaySwaps?.takeIf { it.isFor(today) }?.lifts.orEmpty()
             val exercises = shown.workoutExercises.filter { short == null || minutes == null || it.slotId in short }.mapNotNull { ex ->
                 val lift = lifts[ex.plannedAs ?: ex.id.substringAfter(':')]
                 io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id), io.github.extracteddeath.pursuitiron.engine.EngineGym.loadStep(state.activeGym, lift), lift, state.activeGym.barWeights.barbellLbs)
                     .let { if (keep == null) it else it.keeping(keep[ex.id] ?: 0) }
-                    ?.let { planned -> swaps[ex.id]?.let { io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(planned, it, lifts[it.exerciseId]) } ?: planned }
             }
                 .map { WorkoutHistory.withLast(it, state.workoutHistory) }
             _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId, minutes) }
             openOverlay(ActiveOverlay.WorkoutLogger)
         }
     }
+
+    // The words the app uses, explained (shared training-terms.mjs); null until the engine has started.
+    private val _trainingTerms = MutableStateFlow<iron.shared.TrainingTerms?>(null)
+    val trainingTerms: StateFlow<iron.shared.TrainingTerms?> = _trainingTerms.asStateFlow()
 
     private var clockJob: Job? = null
     private var restPauseJob: Job? = null
@@ -1452,6 +1458,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .drop(1)
                 .debounce(400L)
                 .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
+        }
+        viewModelScope.launch {
+            _engineStatus.first { it is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready }
+            _trainingTerms.value = withContext(Dispatchers.Default) { runCatching { engine().trainingTerms() }.getOrNull() }
+            readAutoBackups()
+            _uiState.map { it.copy(workoutClockSeconds = 0, restSecondsRemaining = 0, restPauseSecondsRemaining = 0, snackbarNotice = null) }
+                .distinctUntilChanged().debounce(8_000L).collect { keepAutoBackup() }
         }
     }
 
@@ -1678,7 +1691,64 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     resolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
                 }.isSuccess
             }
+            if (ok) { withContext(Dispatchers.IO) { runCatching { autoBackups.lastFile = java.time.LocalDate.now().toString() } }; readAutoBackups() }
             postNotice(if (ok) "Backup saved" else "Couldn't write the backup file")
+        }
+    }
+
+    // Automatic copies (shared auto-backup-plan.mjs, files in data/AutoBackups.kt):
+    // the last state of each day the app is used, written once the app has been
+    // still for a while and never during a workout.
+    private val autoBackups = io.github.extracteddeath.pursuitiron.data.AutoBackups(java.io.File(application.filesDir, "auto_backups"))
+    private val autoBackupLock = kotlinx.coroutines.sync.Mutex()
+    private val _autoBackupPlan = MutableStateFlow<iron.shared.BackupPlan?>(null)
+    val autoBackupPlan: StateFlow<iron.shared.BackupPlan?> = _autoBackupPlan.asStateFlow()
+
+    private fun copyNow(kind: String, state: PursuitUiState, at: Long): iron.shared.BackupCopy {
+        val day = java.time.LocalDate.now().toString()
+        return iron.shared.BackupCopy(if (kind == "day") "day-$day" else "restore-$at", kind, day, at, state.workoutHistory.size, state.savedPrograms.size)
+    }
+    private suspend fun planBackups(copies: List<iron.shared.BackupCopy>, state: PursuitUiState? = null, at: Long? = null): iron.shared.BackupPlan {
+        val clock = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+        val times = copies.associate { it.id to java.time.Instant.ofEpochMilli(it.at).atZone(java.time.ZoneId.systemDefault()).format(clock) }
+        return engine().autoBackupPlan(copies, java.time.LocalDate.now().toString(), autoBackups.lastFile, times, at, state?.workoutHistory?.size ?: 0, state?.savedPrograms?.size ?: 0)
+    }
+    private suspend fun readAutoBackups() = withContext(Dispatchers.IO) { runCatching { planBackups(autoBackups.copies()) }.onSuccess { _autoBackupPlan.value = it } }
+    private suspend fun writeCopy(kind: String, state: PursuitUiState, at: Long) {
+        val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
+        autoBackups.put(copyNow(kind, state, at), StateStore.encode(state, at, host.workspace(getApplication())))
+        autoBackups.keepOnly(planBackups(autoBackups.copies()).keep)
+    }
+    private suspend fun keepAutoBackup() {
+        val state = _uiState.value
+        if (state.hasActiveWorkout || state.engineOwes != null || _draftChanges.value != null || _engineStatus.value !is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) return
+        autoBackupLock.withLock {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    if (planBackups(autoBackups.copies(), state, now).due) writeCopy("day", state, now)
+                }.onFailure { android.util.Log.w("PursuitBackup", "automatic copy", it) }
+            }
+            readAutoBackups()
+        }
+    }
+
+    /** Puts an automatic copy back. What is here now is kept as a copy first, and Undo puts it back at once. */
+    fun restoreAutoBackup(id: String) {
+        if (_uiState.value.hasActiveWorkout) { postNotice("Finish or discard the workout you have open first"); return }
+        viewModelScope.launch {
+            val backup = autoBackupLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val saved = StateStore.readBackup(autoBackups.read(id)!!, System.currentTimeMillis())
+                        writeCopy("restore", _uiState.value, System.currentTimeMillis())
+                        saved
+                    }.onFailure { android.util.Log.w("PursuitBackup", "restoring a copy", it) }.getOrNull()
+                }
+            }
+            if (backup == null) { postNotice("This copy can't be read, so nothing was changed"); return@launch }
+            putBack(backup)
+            readAutoBackups()
         }
     }
 
@@ -1692,27 +1762,29 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             result.fold(
-                onSuccess = { backup ->
-                    val prev = _uiState.value
-                    val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
-                    val (restored, engineBefore) = withContext(Dispatchers.Default) {
-                        val before = runCatching { host.workspace(getApplication()) }.getOrNull()
-                        backup.engineWorkspace?.let { w -> runCatching { host.replaceWorkspace(getApplication(), w) }.onFailure { android.util.Log.w("PursuitEngine", "backup's engine workspace", it) } }
-                        linkedOnly(backup.state) to before
-                    }
-                    clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
-                    _uiState.value = restored
-                    afterEngineSwitch()
-                    postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") {
-                        viewModelScope.launch {
-                            withContext(Dispatchers.Default) { runCatching { host.replaceWorkspace(getApplication(), engineBefore) } }
-                            _uiState.value = prev
-                            afterEngineSwitch()
-                        }
-                    }
-                },
+                onSuccess = { backup -> putBack(backup) },
                 onFailure = { e -> postNotice((e as? BackupException)?.message ?: "Couldn't read that file") },
             )
+        }
+    }
+
+    private suspend fun putBack(backup: io.github.extracteddeath.pursuitiron.data.SavedState) {
+        val prev = _uiState.value
+        val host = io.github.extracteddeath.pursuitiron.engine.EngineHost
+        val (restored, engineBefore) = withContext(Dispatchers.Default) {
+            val before = runCatching { host.workspace(getApplication()) }.getOrNull()
+            backup.engineWorkspace?.let { w -> runCatching { host.replaceWorkspace(getApplication(), w) }.onFailure { android.util.Log.w("PursuitEngine", "backup's engine workspace", it) } }
+            linkedOnly(backup.state) to before
+        }
+        clockJob?.cancel(); stopRest(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
+        _uiState.value = restored
+        afterEngineSwitch()
+        postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") {
+            viewModelScope.launch {
+                withContext(Dispatchers.Default) { runCatching { host.replaceWorkspace(getApplication(), engineBefore) } }
+                _uiState.value = prev
+                afterEngineSwitch()
+            }
         }
     }
 
@@ -2716,19 +2788,30 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // A swap from Today or its preview is the engine's (rewrite-engine/today-swap-host.mjs):
+    // it holds for that workout alone, and Today, Plan, the preview and the
+    // workout all read it from there.
+    private fun swapToday(slotId: String, exerciseId: String, undoing: String? = null) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.Default) { runCatching { engine().swapTodayLift(slotId, exerciseId) }.getOrNull() }
+            refreshEngineToday()
+            val undo = r?.undo
+            when {
+                r?.swapped != true -> postNotice(r?.why ?: "The engine couldn't make this swap. Try again.")
+                undoing != null -> postNotice("$undoing is back")
+                undo != null -> postNotice(r.text, "Undo") { swapToday(undo.slotId, undo.exerciseId, undoing = r.from) }
+            }
+        }
+    }
+
     /** Swaps to a lift the engine takes, so the program counts it. */
     fun applyEngineSwap(option: iron.shared.SwapOption) {
         val st = _uiState.value.swapperState ?: return
-        val today = _engineToday.value
         if (st.mode == SwapperMode.SwapInPreview) {
             val slot = st.workoutExerciseId ?: return
-            val program = today?.program ?: return
-            val before = _uiState.value.todaySwaps
-            _uiState.update { s ->
-                val kept = s.todaySwaps?.takeIf { it.isFor(today) }?.lifts.orEmpty()
-                s.copy(swapperState = null, todaySwaps = io.github.extracteddeath.pursuitiron.engine.TodaySwaps(program.planId.orEmpty(), program.week, today.title, kept + (slot to option)))
-            }
-            postNotice("${option.name} for this workout", "Undo") { _uiState.update { it.copy(todaySwaps = before) } }
+            _uiState.update { it.copy(swapperState = null) }
+            postNotice("Swapping in ${option.name}…")
+            swapToday(slot, option.exerciseId)
             return
         }
         viewModelScope.launch {

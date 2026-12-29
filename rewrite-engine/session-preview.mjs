@@ -7,6 +7,7 @@ import {exerciseName,doseText,sessionTitle,METHODS,methodKey} from './today-view
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {reviewShortSession} from './short-session.mjs';
+import {todaySwappable,swappedFrom} from './today-swap.mjs';
 
 const TOO_SHORT=['PROTECTED_WORK_EXCEEDS_TIME_BUDGET','NO_PRODUCTIVE_WORK_FITS'];
 export const PREVIEW_MINUTES=Object.freeze([45,30,20]);
@@ -27,7 +28,8 @@ export async function readSessionPreview(session,{minutes=PREVIEW_MINUTES,live=(
     const plan=s.view.plan,week=plan?.weeks?.find(w=>w.id===next.weekId);
     const overheadSeconds=week?.audit?.days?.find(d=>d.dayId===day.dayId)?.overheadSeconds??420; // warm-up and set-up
     const total=overheadSeconds+day.exercises.reduce((n,e)=>n+seconds(e,e.sets),0)-saved;
-    const lifts=day.exercises.map((e,i)=>({n:i+1,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(s,e.exerciseId),sets:e.sets,dose:doseText(e),
+    const swappable=todaySwappable(s);
+    const lifts=day.exercises.map((e,i)=>({n:i+1,swap:swappable.has(e.slotId),swapped:swappedFrom(s,e),slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(s,e.exerciseId),sets:e.sets,dose:doseText(e),
         rir:Number.isFinite(e.prescription?.rir)?e.prescription.rir:null,restSeconds:e.prescription.restSeconds,seconds:seconds(e,e.sets),
         method:METHODS[methodKey(e.prescription)]??null}));
     const catalog=plan?planCustomCatalog(plan,EXERCISES)??EXERCISES:EXERCISES;

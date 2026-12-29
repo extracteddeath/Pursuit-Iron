@@ -12,6 +12,7 @@ import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
 import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
 import {weekDose} from './program-audit.mjs';
+import {weekMuscles} from './editor-muscles.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
@@ -56,7 +57,7 @@ const plannedBlock=(plan,week)=>plan.weeks.filter(w=>w.blockId===week.blockId&&w
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
 // The muscle a lift is for, by the names the volume views use.
-function mainMuscle(ex){
+export function mainMuscle(ex){
     const m=Object.entries(ex?.muscles??{}).filter(([,c])=>c.role==='primary').map(([k])=>k)[0];
     if(m!=='back')return LABEL[m]??null;
     return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
@@ -73,7 +74,7 @@ function dayHits(sessions,catalog){
     return hits.map(h=>({...h,strong:h.sets>=most*.6}));
 }
 // The best working set of each lift's most recent workout.
-async function lastSets(session,screen,ids){
+export async function lastSets(session,screen,ids){
     const out=new Map(),want=new Set(ids);
     for(let offset=0;want.size&&offset<150;offset+=50){
         const page=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset,limit:50});
@@ -111,7 +112,7 @@ function equipmentView(plan,gear,week,day,catalog){
         without:[!have.has('bands')&&'Bands',p.allowBodyweight===false&&'Bodyweight lifts',p.allowSupersets===false&&'Supersets'].filter(Boolean),
         barbell:Number.isInteger(p.barbellCap)&&barbell!==null?{today:barbell,most:p.barbellCap}:null};
 }
-async function defaultGear(session,screen){
+export async function defaultGear(session,screen){
     const d=await session.readGymDashboard?.({workspaceRevision:screen.workspaceRevision}),r=d?.registry;
     return d?.status==='gym_registry_ready'?gymGear(r.gyms.find(g=>g.id===r.defaultGymId)):null;
 }
@@ -164,6 +165,8 @@ export async function programEditorOf(session,{weekId=null}={}){
     });
     const blocks=[...new Set(plan.weeks.map(w=>w.blockId))].map((id,i)=>{const ws=plan.weeks.filter(w=>w.blockId===id);
         return {id,n:i+1,title:phaseTitle(ws[0].phase),from:ws[0].absoluteWeek,to:ws.at(-1).absoluteWeek};});
+    const whyLocked=locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
+            week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null;
     return {status:'program_editor_ready',planId:plan.id,name:plan.preferences?.name??'Program',blocks,
         weeks:plan.weeks.map(w=>({id:w.id,week:w.absoluteWeek,blockId:w.blockId,phase:phaseTitle(w.phase),deload:w.phase==='recovery',status:w.status,
             next:w.id===next.id,sets:w.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)})),
@@ -171,8 +174,7 @@ export async function programEditorOf(session,{weekId=null}={}){
         // The week as Today and Plan count it: within its block (Haiden's audit, Dec 29).
         block:blocks.findIndex(b=>b.id===week.blockId)+1,weekInBlock:week.weekInBlock,blockWeeks:plan.weeks.filter(w=>w.blockId===week.blockId).length,
         // Why nothing on this week can change, in the lifter's words; null when it can.
-        locked:locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
-            week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null,
+        locked:whyLocked,
         // The week under way, when the page opens on the one after it.
         underWay:!locked&&week.status==='planned'&&next!==week&&next.status!=='planned'&&next.absoluteWeek===week.absoluteWeek-1?next.absoluteWeek:null,
         workoutOpen:locked,
@@ -180,6 +182,8 @@ export async function programEditorOf(session,{weekId=null}={}){
         // only while a program of one block is untouched; Change anything does the rest.
         moves:!locked&&blocks.length===1&&!plan.continuous&&!plan.archivedBlocks?.length&&plan.weeks.every(w=>w.status==='planned'&&!w.reviewedPairEdit&&!w.reviewedExerciseOrder&&
             !w.exerciseSwapSelections?.length&&!w.protectedSlotIds?.length&&w.sessions.every(d=>!d.executionGroups?.length&&d.exercises.every(e=>!e.reviewedPrescription&&!e.prescription.restAdjustment))),
+        // Each muscle's week, with the lifts behind it (editor-muscles.mjs).
+        muscles:weekMuscles({plan,week,days,catalog,locked:whyLocked}),
         days};
 }
 

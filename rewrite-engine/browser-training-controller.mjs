@@ -1,5 +1,5 @@
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
-import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {sessionWithWeekSwap,weekSwapDayOpen} from './week-swaps.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -1537,7 +1537,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
-            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            // The next day of a week under way takes a swap for that workout (week-swaps.mjs).
+            const openDay=weekSwapDayOpen(p,week,dayId);
+            if(!row||week.status!=='planned'&&!openDay)return refused('PLANNED_EXERCISE_REQUIRED');
             const saved=await restoreSavedConstruction(p,catalog);
             if(saved.status!=='saved_construction_ready')return saved;
             const input=saved.construction.input;
@@ -1562,6 +1564,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const scopedCatalog=[...input.catalog,...personal.map(s=>s.entry)];
             const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,
                 equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
+                ...(openDay?{openDayOfIssuedWeek:true}:{}),
                 ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
             if(review.status!=='swap_review_ready')return review;
             return {...review,candidateNames:Object.fromEntries(scopedCatalog.filter(e=>e.id.startsWith('custom:')).map(e=>[e.id,e.name])),gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),

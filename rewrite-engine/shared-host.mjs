@@ -65,7 +65,12 @@ import {loggerClockValues} from './logger-clock-view.mjs';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {noteLastsOf} from './lift-notes-view.mjs';
 import {createEditorDraft} from './editor-draft.mjs';
+import {setMuscleSets} from './editor-muscle-sets.mjs';
+import {muscleWithSets} from './editor-muscles.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {trainingTerms} from './training-terms.mjs';
+import {backupList,copyDue} from './auto-backup-plan.mjs';
+import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -731,7 +736,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const useDraft=q=>q?.draft===true||q?.draft!==false&&editorDraft.open;
     const ed=q=>useDraft(q)&&editorDraft.open?editorDraft.session():session;
     const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
-    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts};
+    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,setMuscleSets};
     const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
     // Read-only reviews of the same choices at the same workspace revision are
     // the same program, so the preview and its cycle review build it once.
@@ -1258,6 +1263,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         unpairProgramLifts:q=>edit('unpairProgramLifts',q),
         programLiftMoves:q=>programLiftMoves(ed(q),bare(q)??{}),
         changeProgramLifts:q=>edit('changeProgramLifts',q),
+        // The week by muscle: new sets for the lifts behind one, and what they'd come to first.
+        setMuscleSets:q=>edit('setMuscleSets',q),
+        previewMuscleSets:({muscle,sets}={})=>({status:'muscle_sets_preview',muscle:muscleWithSets(muscle,sets??{})}),
         startEditorDraft:()=>editorDraft.start(),
         reviewEditorDraft:()=>editorDraft.review(),
         saveEditorDraft:()=>editorDraft.save(),
@@ -1265,24 +1273,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         discardEditorDraft:()=>editorDraft.discard(),
         rebaseEditorDraft:()=>editorDraft.rebase(),
         editorDraftState:()=>({status:'editor_draft_state',open:editorDraft.open,changes:editorDraft.count}),
-        // What the engine takes in place of one lift of the next workout, best first.
-        // The lift done goes to recordWorkout as {slotId, swappedTo, sets}.
-        swapOptions:async({slotId}={})=>{
-            const s=await session.read(),n=s?.view?.nextSession;
-            if(s?.status!=='training_screen_ready'||!n)return {status:'swap_options_unavailable',reason:s?.reason??'NO_NEXT_SESSION',options:[]};
-            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId});
-            if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',options:[]};
-            const options=[];
-            for(const c of r.candidates.slice(0,20)){
-                const v=await session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}});
-                if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
-                    equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
-            }
-            const source=n.session.exercises?.find(e=>e.slotId===slotId);
-            const p=source?.prescription,reps=p?.reps;
-            const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;
-            return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(source?.exerciseId,options,
-                {repRange,protectedLift:!!p?.strengthScheme})};
+        // What the engine takes in place of one lift of the next workout, best
+        // first, and the swap itself, for that workout alone (today-swap-host.mjs).
+        swapOptions:(o={})=>todaySwapOptions(session,o),
+        swapTodayLift:(o={})=>swapTodayLift(session,o),
+        // The words the app uses, explained (training-terms.mjs).
+        trainingTerms:async()=>trainingTerms(),
+        // Automatic backups: the list as both apps show it, which copies stay,
+        // and whether today's copy is due (auto-backup-plan.mjs). The host keeps the files.
+        autoBackupPlan:async({copies=[],today=null,lastFile=null,times={},at=null,workouts=0,programs=0}={})=>{
+            const last=copies.filter(c=>c.kind==='day').sort((a,b)=>b.at-a.at)[0]??null;
+            return {...backupList({copies,today,lastFile,times}),due:Number.isFinite(at)&&copyDue({last,today,at,workouts,programs})};
         },
         // The host's program switcher: select a plan the engine holds.
         selectPlan:async({planId}={})=>selectPlan(session,planId),

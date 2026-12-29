@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.IconButton
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.engine.slotId
@@ -120,6 +122,8 @@ fun TodayScreen(
     onStartShorter: (Int) -> Unit,
     onDiscard: () -> Unit,
     onSwap: (WorkoutExercise) -> Unit,
+    /** The engine's rows of the next workout: which lifts can be swapped for it, and what a swapped one stands in for. Empty during a workout. */
+    outline: List<iron.shared.TodayOutlineItem> = emptyList(),
     onQuickWorkout: () -> Unit,
     onBuildProgram: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -138,7 +142,7 @@ fun TodayScreen(
         restDay = restDayCard,
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
-        onSwap = onSwap,
+        onSwap = onSwap, swappable = outline.filter { it.swap }.mapNotNull { it.slotId }.toSet(),
         onDismiss = { previewOpen = false },
     )
     if (discarding) DiscardWorkoutDialog(uiState.loggedSetsCount, onDiscard = { discarding = false; onDiscard() }, onKeep = { discarding = false })
@@ -226,6 +230,7 @@ fun TodayScreen(
                                 building = building,
                                 onToggleExpand = onToggleOutline,
                                 onInspectExercise = onInspectExercise,
+                                outline = outline, onSwap = onSwap,
                             )
                             todayPlan?.takeIf { it.muscles.isNotEmpty() }?.let { TodayPlanCard(it) }
                             ThisWeekStripCard(
@@ -283,6 +288,7 @@ fun TodayScreen(
                         building = building,
                         onToggleExpand = onToggleOutline,
                         onInspectExercise = onInspectExercise,
+                        outline = outline, onSwap = onSwap,
                     )
                 }
 
@@ -824,6 +830,8 @@ private fun SessionOutlineCard(
     building: Boolean,
     onToggleExpand: () -> Unit,
     onInspectExercise: (String) -> Unit,
+    outline: List<iron.shared.TodayOutlineItem>,
+    onSwap: (WorkoutExercise) -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -877,6 +885,7 @@ private fun SessionOutlineCard(
                         val exLogged = ex.sets.count { it.isLogged }
                         val exTotal = ex.sets.size
                         val isComplete = exTotal > 0 && exLogged == exTotal
+                        val row = outline.find { it.slotId == ex.slotId }
                         Surface(
                             onClick = { onInspectExercise(ex.id) },
                             shape = groupedCardShape(idx, uiState.workoutExercises.size, outer = 18.dp, inner = 5.dp),
@@ -888,7 +897,7 @@ private fun SessionOutlineCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                                    .padding(start = 18.dp, end = if (outline.any { it.swap }) 6.dp else 18.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -922,7 +931,7 @@ private fun SessionOutlineCard(
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = ex.progressionMethod,
+                                        text = row?.swapped?.let { "In for $it this workout" } ?: ex.progressionMethod,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -943,6 +952,10 @@ private fun SessionOutlineCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                // A swap for this workout alone, as on the web's Today; gone once the workout has started.
+                                if (row?.swap == true) IconButton(onClick = { onSwap(ex) }, modifier = Modifier.size(44.dp).testTag("today_swap_${ex.slotId}")) {
+                                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name} for this workout", tint = MaterialTheme.colorScheme.primary)
+                                } else if (outline.any { it.swap }) Spacer(modifier = Modifier.width(44.dp))
                             }
                         }
                     }

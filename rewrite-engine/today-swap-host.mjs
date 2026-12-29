@@ -1,0 +1,71 @@
+// The lifts that can take one's place in the next workout, and the swap itself,
+// for both apps (today-swap.mjs says which lifts have a swap button).
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {rankReviewedSwaps} from './substitution-purpose.mjs';
+import {gearAllows} from './gym-gear.mjs';
+import {defaultGear,lastSets,mainMuscle} from './program-editor-host.mjs';
+import {bannedIdsOf} from './lift-bans-host.mjs';
+import {exerciseName} from './today-view.mjs';
+import {plannedLift} from './today-swap.mjs';
+
+// The engine answers one thing at a time, and Today reads several when it
+// opens: an answer refused only for that is asked again.
+async function free(ask){
+    let r;for(let i=0;i<40;i++){r=await ask();if(r?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(x=>setTimeout(x,150));}
+    return r;
+}
+const no=(reason,why)=>({status:'today_lift_not_swapped',reason:reason??'SWAP_REFUSED',why});
+const WHY={
+    SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'That lift doesn\'t fit this workout.',
+    SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED:'That lift would make the workout run past its time.',
+    WEEK_SWAP_DAY_NOT_OPEN:'This workout has started already.',
+    ACTIVE_WORKOUT_LOCK:'Finish the workout you have open first.',
+};
+const why=r=>WHY[r]??'The engine couldn\'t make this swap.';
+
+// What the engine takes in place of one lift of the next workout, best first.
+// A lift already swapped starts with the one the program has.
+export async function todaySwapOptions(session,{slotId}={}){
+    const none=reason=>({status:'swap_options_unavailable',reason,options:[]});
+    const s=await free(()=>session.read()),n=s?.view?.nextSession;
+    if(s?.status!=='training_screen_ready'||!n)return none(s?.reason??'NO_NEXT_SESSION');
+    const r=await free(()=>session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId}));
+    if(r?.status!=='swap_review_ready')return none(r?.reason??'SWAP_REFUSED');
+    // Lifts the gym has the equipment for and the lifter hasn't banned, as the editor's list.
+    const byId=new Map(EXERCISES.map(e=>[e.id,e])),gear=await free(()=>defaultGear(session,s)),banned=new Set(await bannedIdsOf(session)),
+        fits=id=>!banned.has(id)&&(!gear||!byId.has(id)||gearAllows(byId.get(id),gear));
+    const last=await lastSets(session,s,r.candidates.map(c=>c.exerciseId));
+    const option=id=>({exerciseId:id,name:exerciseName(s,id),equipment:[...(byId.get(id)?.equipment??[])],
+        muscle:mainMuscle(byId.get(id)),last:last.get(id)??null});
+    const shown=n.session.exercises.find(e=>e.slotId===slotId),planned=plannedLift(s.view.plan,n,slotId);
+    const taken=new Set(n.session.exercises.map(e=>e.exerciseId)),options=[];
+    for(const c of r.candidates.filter(c=>!taken.has(c.exerciseId)&&fits(c.exerciseId)).slice(0,20)){
+        const v=await free(()=>session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}}));
+        if(v?.status==='session_substitution_review')options.push(option(c.exerciseId));
+    }
+    const p=planned?.prescription??shown?.prescription,reps=p?.reps;
+    const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;
+    const ranked=rankReviewedSwaps(planned?.exerciseId??shown?.exerciseId,options,{repRange,protectedLift:!!p?.strengthScheme});
+    const back=planned&&shown&&planned.exerciseId!==shown.exerciseId?[{...option(planned.exerciseId),planned:true}]:[];
+    return {status:'swap_options_ready',slotId,options:[...back,...ranked]};
+}
+
+// Swaps one lift of the next workout. undo is the call that takes it back.
+export async function swapTodayLift(session,{slotId,exerciseId}={}){
+    const s=await free(()=>session.read()),n=s?.view?.nextSession;
+    if(s?.status!=='training_screen_ready'||!n)return no(s?.reason??'NO_NEXT_SESSION','There is no workout to swap a lift in.');
+    if(s.view.activeWorkout||s.freestyleView?.activeWorkout)return no('ACTIVE_WORKOUT_LOCK',WHY.ACTIVE_WORKOUT_LOCK);
+    const from=n.session.exercises.find(e=>e.slotId===slotId)?.exerciseId;
+    if(!from)return no('LIFT_NOT_FOUND','That lift isn\'t in this workout any more.');
+    if(from===exerciseId)return no('SAME_LIFT','That lift is already in this workout.');
+    const r=await free(()=>session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',
+        weekSwapEdit:{action:'set',weekId:n.weekId,dayId:n.session.dayId,slotId,exerciseId}}));
+    const a=r?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}):null;
+    if(a?.status!=='transaction_committed')return no(r?.reason??a?.reason,why(r?.reason??a?.reason));
+    const after=(await free(()=>session.read()))?.view?.nextSession?.session?.exercises.find(e=>e.slotId===slotId)?.exerciseId;
+    if(after!==exerciseId)return no('SWAP_NOT_SHOWN',why());
+    const planned=plannedLift(s.view.plan,n,slotId)?.exerciseId;
+    return {status:'today_lift_swapped',slotId,exerciseId,name:exerciseName(s,exerciseId),from:exerciseName(s,from),
+        text:exerciseId===planned?exerciseName(s,exerciseId)+' is back in this workout':exerciseName(s,exerciseId)+' for this workout only',
+        undo:{slotId,exerciseId:from}};
+}

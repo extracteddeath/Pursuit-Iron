@@ -125,3 +125,16 @@ test('GZCLP secondary exact stages, earned increment, hard misses and reviewed r
     const skipped=make(2,'miss');skipped.working[2].status='skipped';assert.equal(reviewGzclpProgression(skipped).reason,'GZCLP_COMPARABLE_COMPLETE_WORK_REQUIRED');
     console.log('M3E_GZCLP_SECONDARY_STAGE_REVIEW',JSON.stringify({stages:[10,8,6],sets:3,earned:true,hold:true,missTransitions:true,reset:true,skippedRefused:true,ambiguousRefused:true}));
 });
+test('a light lift can still go up by the smallest plate pair (65 lb overhead press, +5 lb)',()=>{
+    const light=(tier,extra,increment=5)=>{
+        const p=compilePercentagePrescription({scheme:'gzclp',...(tier==='t2'?{tier}:{}),stage:1,blockId:'b1',week:1,weeks:1,phase:'strength_accumulation'});
+        return reviewGzclpProgression({protocol:p,basis:{kind:'working_weight',unit:'lb',load:65},inventory,increment,
+            working:p.rows.map(t=>({position:t.position,status:'performed',target:{owner:'prescription'},issuedTarget:{load:65,reps:t.reps,rir:t.rir},
+                actual:{load:65,unit:'lb',reps:t.reps+extra,rir:t.rir}}))});
+    };
+    assert.equal(light('t1',3).nextLoad,70);assert.equal(light('t2',2).nextLoad,70);
+    // Still earned: a small rep surplus holds, as at any weight.
+    assert.equal(light('t1',1).reason,'GZCLP_HOLD_CAPACITY_OR_STOCK');assert.equal(light('t2',1).reason,'GZCLP_HOLD_CAPACITY_OR_STOCK');
+    // A step bigger than one plate pair on a light lift is still refused.
+    assert.equal(light('t1',3,10).reason,'GZCLP_BOUNDED_INCREMENT_REQUIRED');
+});

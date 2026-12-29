@@ -3,6 +3,10 @@ import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
 const fail=reason=>({status:'gzclp_unresolved',reason});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+// The largest step one exposure may add: 5% of the working weight, but never less than
+// the smallest plate pair (5 lb, 2.5 kg), so a light lift can still go up by GZCLP's own
+// +5 lb (65 lb overhead press: Haiden's engine audit, Dec 29). Hundredths.
+const maxStep=(base,unit)=>Math.max(Math.floor(base*5/100),unit==='lb'?500:250);
 // A review of a completed exact exposure, not an automatic rewrite.
 // Never infer failed reps from skipped rows, manual edits or pain.
 export function reviewGzclpProgression({protocol,working,basis,inventory,increment,resetLoad}={}){
@@ -48,7 +52,7 @@ export function reviewGzclpProgression({protocol,working,basis,inventory,increme
             reason='GZCLP_HOLD_EFFORT_SHORTFALL';
         }else{
             const step=loadHundredths(increment);
-            if(!step||step>(stock.unit==='lb'?1000:500)||step*100>base*5)
+            if(!step||step>(stock.unit==='lb'?1000:500)||step>maxStep(base,stock.unit))
                 return fail('GZCLP_BOUNDED_INCREMENT_REQUIRED');
             const next=nextLoadAbove(stock.loads,base);
             const estimates=working.map(r=>estimateStrengthNumerator(r.actual));
@@ -90,12 +94,12 @@ function reviewSecondary({protocol,working,base,stock,increment,resetLoad}){
     }else{
         if(resetLoad!==undefined)return fail('GZCLP_RESET_NOT_AVAILABLE');
         const step=loadHundredths(increment),next=nextLoadAbove(stock.loads,base);
-        if(!step||step>(stock.unit==='lb'?1000:500)||step*100>base*5)
+        if(!step||step>(stock.unit==='lb'?1000:500)||step>maxStep(base,stock.unit))
             return fail('GZCLP_BOUNDED_INCREMENT_REQUIRED');
         // Higher-repetition estimates are unreliable. Require an actual
         // two-rep surplus on every set at adequate known reserve instead.
         const surplus=working.every(r=>r.actual.reps>=r.issuedTarget.reps+2&&r.actual.reps<=20&&r.actual.rir<=4);
-        if(surplus&&next!==null&&next<=base+step&&next*100<=base*105){
+        if(surplus&&next!==null&&next<=base+step&&next<=base+maxStep(base,stock.unit)){
             load=next;reason='GZCLP_EARNED_INCREMENT';
         }else reason='GZCLP_HOLD_CAPACITY_OR_STOCK';
     }

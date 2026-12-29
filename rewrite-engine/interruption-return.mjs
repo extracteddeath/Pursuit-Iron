@@ -107,6 +107,8 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
             (scheme&&s.strengthSetKind!==priorScheme.rows[i].kind)))
             return fail('INTERRUPTION_CLEAN_BASELINE_REQUIRED',e.slotId);
         const top=loadAtOrBelow(stock.loads,Math.floor(loadHundredths(rows[0].load)*reduction/1000));
+        // No lighter top set in stock: there is nothing to step back to (never read null as 0).
+        if(top===null||top<=0)return fail('INTERRUPTION_STOCK_STEP_UNAVAILABLE',e.slotId);
         const targets=rows.map((s,i)=>{
             const row=scheme?.rows[i],limit=Math.floor(loadHundredths(s.load)*reduction/1000);
             const load=loadAtOrBelow(stock.loads,row?.kind==='backoff'?Math.min(limit,Math.floor(top*900/1000)):limit);
@@ -117,7 +119,7 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
             const capacity=estimateStrengthNumerator(rows[i]);
             return capacity===null||loadHundredths(t.load)*(30+t.reps+t.rir)>capacity;
         }))return fail('INTERRUPTION_STRENGTH_CAPACITY_REQUIRED',e.slotId);
-        if(targets.some((t,i)=>!t.load||t.load*100<rows[i].load*(slotGap>=42?75:80)||t.load>=rows[i].load)||
+        if(targets.some((t,i)=>!t.load||loadHundredths(t.load)*100<loadHundredths(rows[i].load)*(slotGap>=42?75:80)||loadHundredths(t.load)>=loadHundredths(rows[i].load))||
             (!scheme&&p.progressionMethod!=='dynamic'&&new Set(targets.map(t=>t.load)).size!==1))
             return fail('INTERRUPTION_STOCK_STEP_UNAVAILABLE',e.slotId);
         adjustments.push({slotId:e.slotId,referenceId:r.receiptId,days:slotGap,reductionPermille:reduction,targets});

@@ -61,12 +61,13 @@ function mainMuscle(ex){
     if(m!=='back')return LABEL[m]??null;
     return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
 }
-// What a day trains: sets per muscle, biggest first, with the lifts that add
-// up to each number. Back shows as its parts. Under half a set is left out.
+// What a day trains: direct sets per muscle (sets of lifts that train it as a
+// main muscle), biggest first, as Today and Plan count them (Haiden's audit,
+// Dec 29), with the lifts behind each number. Back shows as its parts.
 function dayHits(sessions,catalog){
     const dose=weekDose({sessions},catalog);
-    const hits=ORDER.filter(k=>dose[k]?.sets>=.5).map(k=>({muscle:k,label:LABEL[k],sets:dose[k].sets,
-        from:dose[k].lifts.map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct}))}))
+    const hits=ORDER.filter(k=>dose[k]?.direct>=.5).map(k=>({muscle:k,label:LABEL[k],sets:dose[k].direct,
+        from:dose[k].lifts.filter(l=>l.direct).map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct}))}))
         .sort((a,b)=>b.sets-a.sets);
     const most=hits[0]?.sets??0;
     return hits.map(h=>({...h,strong:h.sets>=most*.6}));
@@ -167,6 +168,8 @@ export async function programEditorOf(session,{weekId=null}={}){
         weeks:plan.weeks.map(w=>({id:w.id,week:w.absoluteWeek,blockId:w.blockId,phase:phaseTitle(w.phase),deload:w.phase==='recovery',status:w.status,
             next:w.id===next.id,sets:w.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)})),
         weekId:week.id,week:week.absoluteWeek,phase:phaseTitle(week.phase),
+        // The week as Today and Plan count it: within its block (Haiden's audit, Dec 29).
+        block:blocks.findIndex(b=>b.id===week.blockId)+1,weekInBlock:week.weekInBlock,blockWeeks:plan.weeks.filter(w=>w.blockId===week.blockId).length,
         // Why nothing on this week can change, in the lifter's words; null when it can.
         locked:locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
             week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null,

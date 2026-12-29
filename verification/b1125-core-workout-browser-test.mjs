@@ -66,7 +66,7 @@ try{
 
     // Finish early and save; History keeps it after a reload.
     await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
-    await open();await tap(/^Progress$/);await until(/Strength Score\s*\n?\s*Tap to view all ratios/);
+    await open();await tap(/^Progress$/);await until(/Working sets per week/);
     await tap(/^Body$/);await until(/180/);
     await tap(/^History$/);await until(/1 sets? · |Logged/,30000);
     assert.match(await text(),/Logged/,'the saved workout is in History');

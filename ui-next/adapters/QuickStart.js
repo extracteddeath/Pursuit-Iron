@@ -45,6 +45,8 @@ export class QuickStartAdapter extends Adapter{
             st:{s0:S.s===0,s1:S.s===1,s2:false,s3:false},stl:[],
             a:{b0:()=>this.setState({s:1,routine:null,adding:true,review:null})},
             routines,
+            // Today promises lifts or a routine: say where routines come from until one is saved (Haiden's audit, Dec 29).
+            emptySub:routines.length?'Choose lifts and start':'Choose lifts and start. Save it as a routine when you finish, and it shows here.',
             gymSub:S.routine?S.routine.name+' · saved routine':(S.picked[0]?.o.gymLabel??'Your gym')+' · '+S.picked.length+' exercise'+(S.picked.length===1?'':'s'),
             addTitle:S.routine?'Starts from your saved routine':S.picked.length?'Add more or start':'Add your first exercise',
             addLbl:S.adding?'Done adding':'Add exercise',toggleAdd:()=>this.setState({adding:!S.adding}),

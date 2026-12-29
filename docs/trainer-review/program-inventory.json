@@ -1,0 +1,406 @@
+{
+  "sources": {
+    "topology": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/automatic-topologies.mjs",
+    "choices": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/browser-builder-choices.mjs",
+    "methods": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/modules/next-engine/method-policy.js",
+    "request": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/builder-request.mjs",
+    "strategy": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/coach-phase.mjs",
+    "continuous": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/continuous-policy.mjs",
+    "gallery": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/gallery.json",
+    "web": "https://github.com/extracteddeath/Pursuit-Iron/blob/67f4c585a4360a29ad98eb5490f38802ccb5e96d/ui-next/adapters/Builder.js",
+    "webTemplates": "https://github.com/extracteddeath/Pursuit-Iron/blob/67f4c585a4360a29ad98eb5490f38802ccb5e96d/ui-next/adapters/ProgramLibrary.js",
+    "nativeCatalog": "https://github.com/extracteddeath/Pursuit-Iron/blob/a9a7ba32f47b9f432b7579eced2f5672cb926ee1/native/app/src/main/java/io/github/extracteddeath/pursuitiron/model/ProgramModels.kt",
+    "nativeEditor": "https://github.com/extracteddeath/Pursuit-Iron/blob/a9a7ba32f47b9f432b7579eced2f5672cb926ee1/native/app/src/main/java/io/github/extracteddeath/pursuitiron/engine/EngineBuilder.kt",
+    "nativeTemplates": "https://github.com/extracteddeath/Pursuit-Iron/blob/a9a7ba32f47b9f432b7579eced2f5672cb926ee1/native/app/src/main/java/io/github/extracteddeath/pursuitiron/ui/screens/ProgramTemplatesAndSwitcher.kt",
+    "nativeGuide": "https://github.com/extracteddeath/Pursuit-Iron/blob/a9a7ba32f47b9f432b7579eced2f5672cb926ee1/native/engine-js/src/main/kotlin/iron/shared/SharedBuilderGuide.kt",
+    "guide": "https://github.com/extracteddeath/Pursuit-Iron/blob/5206c507a3c4bea1ec9f35eb465b210b7b660b38/rewrite-engine/builder-guide.mjs"
+  },
+  "modes": {
+    "create_program": "CustomProgram",
+    "create_cycle": "TrainingCycle",
+    "create_continuous": "AutoCoach"
+  },
+  "goals": {
+    "Hypertrophy": "hypertrophy_accumulation",
+    "Strength": "strength_accumulation",
+    "Powerbuilding": "mixed_accumulation",
+    "GeneralFitness": "foundation (native only)"
+  },
+  "blockPhases": ["foundation","hypertrophy_accumulation","mixed_accumulation","strength_accumulation","intensification","peak","maintenance","recovery"],
+  "continuousPresets": ["guided","auto_coach"],
+  "webCycleDefaults": {
+    "Hypertrophy": [["hypertrophy_accumulation",5],["mixed_accumulation",4]],
+    "Strength": [["hypertrophy_accumulation",4],["strength_accumulation",4],["peak",2]],
+    "Powerbuilding": [["hypertrophy_accumulation",5],["strength_accumulation",4],["peak",2]]
+  },
+  "coachStrategies": {
+    "hypertrophy": ["hypertrophy_accumulation"],
+    "strength": ["strength_accumulation","intensification","peak"],
+    "powerbuilding": ["hypertrophy_accumulation","strength_accumulation","peak"]
+  },
+  "nativeCycles": [
+    {"id":"powerbuilding","purpose":"Build muscle, convert it to strength, then express it with phase-specific sets, reps and effort targets.","phases":[{"id":"pb_1","name":"Hypertrophy","weeks":6,"focus":"Volume"},{"id":"pb_2","name":"Strength","weeks":5,"focus":"Intensity"},{"id":"pb_3","name":"Peak","weeks":3,"focus":"Peak"}]},
+    {"id":"strength_peak","purpose":"Build a strength base, intensify, then realize it with lower-volume high-specificity work.","phases":[{"id":"sp_1","name":"Base","weeks":4,"focus":"Accumulate"},{"id":"sp_2","name":"Intensify","weeks":4,"focus":"Intensity"},{"id":"sp_3","name":"Realize","weeks":2,"focus":"Peak"}]},
+    {"id":"beginner_foundation","purpose":"Build technique and tolerance first, then muscle, then a mixed strength block.","phases":[{"id":"bf_1","name":"Foundation","weeks":4,"focus":"Technique"},{"id":"bf_2","name":"Grow","weeks":5,"focus":"Hypertrophy"},{"id":"bf_3","name":"Strengthen","weeks":4,"focus":"Strength"}]},
+    {"id":"hypertrophy_spec","purpose":"Run two hypertrophy waves with the second block informed by actual performance in the first.","phases":[{"id":"hs_1","name":"Volume Wave 1","weeks":5,"focus":"Hypertrophy"},{"id":"hs_2","name":"Volume Wave 2","weeks":5,"focus":"Overreach"}]},
+    {"id":"custom_cycle","purpose":"Customize phase names, week durations, and block ordering to match your calendar.","phases":[{"id":"cust_1","name":"Hypertrophy","weeks":6,"focus":"Volume"},{"id":"cust_2","name":"Strength","weeks":5,"focus":"Load"},{"id":"cust_3","name":"Peak","weeks":3,"focus":"Specificity"}]}
+  ],
+  "splits": [
+    {"id":"full_body","native":"FullBody","label":"Full Body","named":false,"order":{"2":["full","full"],"3":["full","full","full"],"4":["full","full","full","full"],"5":["full","full","full","full","full"],"6":["full","full","full","full","full","full"]}},
+    {"id":"full_body_patterns","native":"FullBodyPatterns","label":"Full Body Patterns","named":false,"order":{"2":["full","full"],"3":["full","full","full"],"4":["full","full","full","full"],"5":["full","full","full","full","full"],"6":["full","full","full","full","full","full"]},"rule":"Two compound movement-pattern visits per day follow the within-week rotation."},
+    {"id":"upper_lower","native":"UpperLower","label":"Upper / Lower","named":false,"order":{"2":["upper","lower"],"3":["upper","lower","upper"],"4":["upper","lower","upper","lower"],"5":["upper","lower","upper","lower","upper"],"6":["upper","lower","upper","lower","upper","lower"]}},
+    {"id":"upper_lower_alt","native":"UpperLowerAlternate","label":"Upper / Lower Alternate","named":false,"order":{"3":["upper","lower","upper"]}},
+    {"id":"phul","native":"PHUL","label":"Power / Hypertrophy Upper-Lower","named":true,"order":{"4":["upper","lower","upper","lower"]},"purpose":"heavy upper/lower sessions followed by higher-rep upper/lower sessions","rule":"Mixed block, two power then two hypertrophy days; primary strength anchors on days 1–2 only, secondary allowed."},
+    {"id":"phat","native":"PHAT","label":"Power / Hypertrophy 5-Day","named":true,"order":{"5":["upper","lower","back_day","legs","chest"]},"purpose":"two strength-biased sessions followed by three hypertrophy-biased sessions","rule":"Mixed block, two power then three hypertrophy days; primary strength anchors on days 1–2 only, secondary allowed."},
+    {"id":"five_three_one","native":"MainLiftWaves","label":"Main-Lift Waves","named":true,"order":{"4":["press_focus","deadlift_focus","bench_focus","squat_focus"]},"purpose":"one primary barbell lift anchoring each training day","rule":"Four-week strength block; press, deadlift, bench, squat, three T1 sets per day."},
+    {"id":"texas","native":"VolumeRecoveryIntensity","label":"Volume / Recovery / Intensity","named":true,"order":{"3":["strength_full","strength_full","strength_full"]},"purpose":"a three-day high-volume, lower-fatigue, and intensity undulation","rule":"One-week strength block; squat and bench each day, 5/2/1 sets across volume/recovery/intensity."},
+    {"id":"five31_beginner","native":"MainLiftWavesNovice","label":"Main-Lift Waves · Novice","named":true,"order":{"3":["squat_focus","bench_focus","deadlift_focus"]},"purpose":"three full-body sessions with two prioritized main-lift exposures per day","rule":"Four-week strength block; paired T1/T2 exposures, 3/5 sets."},
+    {"id":"rippler","native":"TieredWave","label":"Tiered Wave","named":true,"order":{"4":["squat_focus","bench_focus","deadlift_focus","press_focus"]},"purpose":"a four-day tiered strength structure with a changing intensity emphasis","rule":"Three-week strength wave; primary/secondary slots 5/3 sets with independent bases."},
+    {"id":"jt","native":"TieredPowerbuilding","label":"Tiered Powerbuilding","named":true,"order":{"4":["squat_focus","bench_focus","deadlift_focus","press_focus"]},"purpose":"a four-day tiered powerbuilding structure balancing heavy primary work with higher-volume secondary work","rule":"Three- or four-week strength wave; primary/secondary 6/3 sets with independent bases."},
+    {"id":"gzclp","native":"TieredLinear","label":"Tiered Linear Progression","named":true,"order":{"4":["squat_focus","bench_focus","deadlift_focus","press_focus"]},"purpose":"a four-day heavy-primary, secondary-volume, and accessory tier structure","rule":"One-week strength block; primary stage 1/2/3 gives 5/6/10 sets, secondary three."},
+    {"id":"strength_fb","native":"StrengthFullBody","label":"Strength Full Body","named":false,"order":{"3":["strength_full","strength_full","strength_full"]},"rule":"Strength, at least two weeks; distinct primary and secondary per day, 2–5 sets each."},
+    {"id":"academy_prep","native":"AcademyPrep","label":"Academy Prep","named":false,"order":{"3":["strength_full","strength_full","strength_full"],"4":["strength_full","strength_full","strength_full","full"]},"rule":"Strength Full Body rules on first three days; optional fourth full-body day."},
+    {"id":"sbd_power","native":"SbdPower","label":"SBD Power","named":false,"order":{"3":["squat_focus","bench_focus","deadlift_focus"],"4":["squat_focus","bench_focus","deadlift_focus","upper"]},"rule":"Strength, at least two weeks; squat/bench/deadlift four sets each, optional second bench three sets."},
+    {"id":"ppl","native":"PushPullLegs","label":"PPL","named":false,"order":{"3":["push","pull","legs"],"4":["push","pull","legs","push"],"5":["push","pull","legs","push","pull"],"6":["push","pull","legs","push","pull","legs"]}},
+    {"id":"ulppl","native":"ULPPL","label":"ULPPL","named":false,"order":{"5":["upper","lower","push","pull","legs"]}},
+    {"id":"pplul","native":"PPLUL","label":"PPLUL","named":false,"order":{"5":["push","pull","legs","upper","lower"]}},
+    {"id":"arnold","native":"Arnold","label":"Chest + Back / Shoulders + Arms / Legs","named":true,"order":{"6":["chest_back","shoulders_arms","legs","chest_back","shoulders_arms","legs"]},"purpose":"a six-day chest-and-back, shoulders-and-arms, and legs rotation"},
+    {"id":"hybrid","native":"Hybrid","label":"Hybrid","named":false,"order":{"5":["upper","lower","push","pull","legs"]}},
+    {"id":"bro","native":"BroSplit","label":"Bro Split","named":false,"order":{"5":["chest","back_day","shoulders","legs","arms"],"6":["chest","back_day","shoulders","legs","arms","legs"]}},
+    {"id":"glute_focus","native":"GlutesLowerDominant","label":"Glute Focus","named":false,"order":{"3":["glute","upper","glute"],"4":["glute","upper","glute","upper"],"5":["glute","upper","glute","upper","core_day"]}},
+    {"id":"torso_limbs","native":"TorsoLimbs","label":"Torso / Limbs","named":false,"order":{"4":["torso","limbs","torso","limbs"],"5":["torso","limbs","torso","limbs","torso"]}},
+    {"id":"ppla","native":"PplPlusArms","label":"PPLA","named":false,"order":{"4":["push","pull","legs","shoulders_arms"],"5":["push","pull","legs","upper","shoulders_arms"]}},
+    {"id":"ula","native":"UlPlusArms","label":"ULA","named":false,"order":{"5":["upper","lower","upper","lower","arms"]}}
+  ],
+  "authored": {
+    "id": "custom",
+    "frequencies": [3,4,5,6],
+    "intents": ["full","upper","lower","push","pull","legs","chest","back_day","shoulders","arms","chest_back","shoulders_arms","torso","limbs","glute","core_day"],
+    "order": "Exact user-supplied sequence required."
+  },
+  "nativeUnmapped": ["AnteriorPosterior","UpperFocused"],
+  "percentageOptions": [
+    {"id":"531","scheme":"531","tier":"t1","sets":3,"weeks":[4]},
+    {"id":"nsuns","scheme":"nsuns","tier":"t1","sets":9,"weeks":[1]},
+    {"id":"madcow","scheme":"madcow","tier":"t1","sets":5,"weeks":[1]},
+    {"id":"gvt","scheme":"gvt","tier":"t1","sets":10,"weeks":[1]},
+    {"id":"rippler","scheme":"rippler","tier":"t1","sets":5,"weeks":[3]},
+    {"id":"rippler-t2","scheme":"rippler","tier":"t2","sets":3,"weeks":[3]},
+    {"id":"jt","scheme":"jt","tier":"t1","sets":6,"weeks":[3,4]},
+    {"id":"jt-t2","scheme":"jt","tier":"t2","sets":3,"weeks":[3,4]},
+    {"id":"gzclp","scheme":"gzclp","tier":"t1","sets":5,"weeks":[1]},
+    {"id":"gzclp-t2","scheme":"gzclp","tier":"t2","sets":3,"weeks":[1]},
+    {"id":"531beg-main","scheme":"531beg","tier":"t1","sets":3,"weeks":[4]},
+    {"id":"531beg-fsl","scheme":"531beg","tier":"t2","sets":5,"weeks":[4]},
+    {"id":"texas-volume","scheme":"texas","tier":"t1","sets":5,"weeks":[1],"dayType":"tx_volume"},
+    {"id":"texas-recovery","scheme":"texas","tier":"t1","sets":2,"weeks":[1],"dayType":"tx_recovery"},
+    {"id":"texas-intensity","scheme":"texas","tier":"t1","sets":1,"weeks":[1],"dayType":"tx_intensity"}
+  ],
+  "nativeTemplates": [
+    {"id":"pursuit_cycle","label":"ULPPL Powerbuilding","purpose":"Upper, lower, push, pull and legs. Heavy main lifts, with accessories for size.","split":"ULPPL","mode":"AutoCoach","goal":"Powerbuilding","experience":"Intermediate","daysPerWeek":"5","blockWeeks":"5","sessionLength":"From40To60","barbellLimit":"MaxTwo","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"phat_5d","label":"Power / Hypertrophy 5-Day","purpose":"Two heavy days for the main lifts, then three days for size.","split":"PHAT","mode":"TrainingCycle","goal":"Powerbuilding","experience":"Intermediate","daysPerWeek":"5","blockWeeks":"6","sessionLength":"From60To90","barbellLimit":"MaxTwo","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"pplul_hypertrophy","label":"PPLUL Hypertrophy","purpose":"Push, pull, legs, upper and lower. Two blocks for size, one barbell lift a day.","split":"PPLUL","mode":"TrainingCycle","goal":"Hypertrophy","experience":"Intermediate","daysPerWeek":"5","blockWeeks":"6","sessionLength":"From60To90","barbellLimit":"MaxOne","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"arnold_6d","label":"Chest + Back / Shoulders + Arms / Legs","purpose":"Three days, twice a week.","split":"Arnold","mode":"TrainingCycle","goal":"Hypertrophy","experience":"Advanced","daysPerWeek":"6","blockWeeks":"6","sessionLength":"From60To90","barbellLimit":"MaxTwo","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"upper_lower_strength_4d","label":"Upper / Lower Strength","purpose":"Squat, bench and deadlift first, across two upper and two lower days.","split":"UpperLower","mode":"AutoCoach","goal":"Strength","experience":"Intermediate","daysPerWeek":"4","blockWeeks":"6","sessionLength":"From40To60","barbellLimit":"MaxTwo","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"glutes_lower_4d","label":"Glutes & Lower Dominant","purpose":"Glutes and hamstrings first, with two days for the upper body.","split":"GlutesLowerDominant","mode":"TrainingCycle","goal":"Hypertrophy","experience":"Intermediate","daysPerWeek":"4","blockWeeks":"6","sessionLength":"From40To60","barbellLimit":"MaxTwo","allowBodyweight":"true","allowSupersets":"true"},
+    {"id":"express_40","label":"Full Body Minimalist","purpose":"Three full-body days, planned to fit in 40 minutes each.","split":"FullBody","mode":"AutoCoach","goal":"GeneralFitness","experience":"Beginner","daysPerWeek":"3","blockWeeks":"4","sessionLength":"From20To40","barbellLimit":"MaxOne","allowBodyweight":"true","allowSupersets":"true","volumeStyle":"Minimalist"}
+  ],
+  "gallery": [
+    {"code":"PI-6RP4-C60F-ZR00-000F-3Q60-RM","title":"Push / Pull / Legs — 6 day","tags":["hypertrophy","6-day"]},
+    {"code":"PI-6RCM-C60F-ZR00-000E-JF50-4M","title":"Upper / Lower — 4 day","tags":["balanced","4-day"]},
+    {"code":"PI-6R32-840F-ZR00-000F-WTB0-10","title":"Full Body — 3 day","tags":["beginner-friendly","3-day"]},
+    {"code":"PI-6SCM-C60F-ZR00-000E-2970-D0","title":"PHUL — power & hypertrophy","tags":["strength","hypertrophy"]},
+    {"code":"PI-6T66-C60F-ZR00-000F-VP70-RW","title":"Arnold Split — 6 day","tags":["hypertrophy","6-day","classic"]},
+    {"code":"PI-6S5M-C60F-ZR00-000F-2GC0-4W","title":"Hybrid Strength + Size","tags":["strength","hypertrophy","5-day"]},
+    {"code":"PI-6R32-C408-0000-000F-AJP0-H4","title":"Bodyweight & Bands","tags":["no-gym","3-day"]},
+    {"code":"PI-6RCM-G601-1R00-000F-THR0-24","title":"Garage Gym","tags":["home","4-day","strength"]},
+    {"code":"PI-6RAJ-C400-1G00-000F-EW90-4M","title":"Dumbbell Upper / Lower — 2 day","tags":["home","2-day"]},
+    {"code":"PI-6R32-C400-0G00-000F-4CG0-S0","title":"One Pair of Dumbbells","tags":["home","3-day"]},
+    {"code":"PI-6RK4-C400-1G00-000F-46K0-JG","title":"Dumbbell Push / Pull / Legs","tags":["home","3-day"]},
+    {"code":"PI-B8P4-C680-0000-FWJV-04EE-0AP","title":"PPL — hamstring emphasis","tags":["coached","hypertrophy"]}
+  ],
+  "definitionContract": {
+    "identity": "Use namespace and exact source ID. Split IDs also identify web Templates presets. Display labels and matching sequences are insufficient to merge records.",
+    "purpose": "Named family purpose and special construction rules appear on split rows. Ordinary rows describe weekly distribution through their intent sequence. Other intended outcomes without a supplied definition remain pending.",
+    "eligibility": "Index split.order by requested days. Missing keys are unsupported. Exercise eligibility, stock, exclusions, required anchors and time still require construction review. Native template constraints are starting choices.",
+    "frequencyAndOrder": "order maps days per week to ordered intents. Keep repeated intents as separate scheduled days. custom uses authored day order.",
+    "phase": "Distinct namespaces for blockPhases, webCycleDefaults, nativeCycles and coachStrategies. Template selection is a starting request. Per-split rule takes precedence where a named block validator applies.",
+    "progression": "Common engine owns loading, effort, exercise selection and progression. Percentage options describe slot construction only. Exact progression, resets, renewal and device persistence per combination remain pending.",
+    "constraints": "Automatic hard cap applies to every generated day, including late weeks. Check barbell visits, equipment and explicit exclusions. Manual extras require a separate reviewed action with base, addition and total duration.",
+    "doseAndVariation": "Use catalog direct and fractional ledgers independently. Preserve locked roles and variation preferences; no inferred direct-set floor. Phase-specific per-family guidance requires further research and approval.",
+    "manualOwnership": "Keep explicitly chosen days, equipment, exercises and phases. State which selections a named method supports. On conflict, refuse or request a new reviewed choice before save. No silent replacement or backdating.",
+    "acceptance": {"directDose":"A01","extraDuration":"A02","optionalLifts":"A03","customEdit":"A04","protectedSwap":"A05","peak":"A06","integrated":"A07"},
+    "unknowns": "Rows establish definitions in source only. Missing fields mean unverified or unspecified. No per-row construction, serialized save or client equivalence is implied."
+  },
+  "syntheticReferences": [
+    {"case":"G00","split":"full_body","days":2,"expectedIntents":["full","full"],"variation":"Keep distinct authored day IDs even with identical intent. An explicit 75-minute limit binds both days."},
+    {"case":"G16","split":"phul","days":4,"expectedIntents":["upper","lower","upper","lower"],"variation":"Keep first two strength anchors and mixed phase. A five-day request cannot be saved as PHUL silently."},
+    {"case":"G33","split":"ulppl","days":5,"expectedIntents":["upper","lower","push","pull","legs"],"variation":"Exclude deadlift explicitly and set one barbell visit, 75 minutes. Require feasible review or explain conflict. Test explicit manual extras separately via A02."}
+  ],
+  "phaseAndDose": {
+    "sourceRevisions": {
+      "shared": "283f72f005bc8f9e2da609d74e7454c8b95bcecb",
+      "web": "d219f8e23b96160f5b29cf44606a1c820639e173",
+      "native": "1be17e8ce84e7dd43be3aeba3f73c39f1c13068e"
+    },
+    "sourcePaths": {
+      "construction": "rewrite-engine/automatic-intent.mjs",
+      "audit": "rewrite-engine/program-audit.mjs",
+      "coach": "rewrite-engine/coach-phase.mjs",
+      "eligibility": "rewrite-engine/browser-builder-choices.mjs",
+      "ownerTests": "rewrite-engine/focus-volume.test.mjs",
+      "reductionReview": "rewrite-engine/dose-reduction-review.test.mjs",
+      "nativeBundle": "native/engine-js/build.gradle.kts"
+    },
+    "phases": [
+      {
+        "id": "foundation",
+        "purpose": "Develop repeatable work and technique",
+        "preferredPermille": [
+          600,
+          750
+        ],
+        "auditVolumeFactor": 0.8,
+        "builderFocusContinuityPermille": 700,
+        "focusRamp": true,
+        "coachStrategyWeeks": null
+      },
+      {
+        "id": "hypertrophy_accumulation",
+        "purpose": "Accumulate muscle-targeted work",
+        "preferredPermille": [
+          650,
+          850
+        ],
+        "auditVolumeFactor": 1,
+        "builderFocusContinuityPermille": 700,
+        "focusRamp": true,
+        "coachStrategyWeeks": [
+          4,
+          12
+        ]
+      },
+      {
+        "id": "mixed_accumulation",
+        "purpose": "Combine strength exposures and accessory work",
+        "preferredPermille": [
+          650,
+          800
+        ],
+        "auditVolumeFactor": 0.95,
+        "builderFocusContinuityPermille": 700,
+        "focusRamp": true,
+        "coachStrategyWeeks": null
+      },
+      {
+        "id": "strength_accumulation",
+        "purpose": "Practice heavier lifts while retaining accessory work",
+        "preferredPermille": [
+          420,
+          420
+        ],
+        "auditVolumeFactor": 0.5,
+        "builderFocusContinuityPermille": 500,
+        "focusRamp": false,
+        "coachStrategyWeeks": [
+          3,
+          8
+        ]
+      },
+      {
+        "id": "intensification",
+        "purpose": "Increase strength specificity",
+        "preferredPermille": [
+          450,
+          400
+        ],
+        "auditVolumeFactor": 0.45,
+        "builderFocusContinuityPermille": 500,
+        "focusRamp": false,
+        "coachStrategyWeeks": [
+          3,
+          6
+        ]
+      },
+      {
+        "id": "peak",
+        "purpose": "Taper around the selected main lifts",
+        "preferredPermille": [
+          250,
+          150
+        ],
+        "auditVolumeFactor": 0.3,
+        "builderFocusContinuityPermille": 200,
+        "focusRamp": false,
+        "coachStrategyWeeks": [
+          1,
+          3
+        ]
+      },
+      {
+        "id": "maintenance",
+        "purpose": "Retain training with steady dose",
+        "preferredPermille": [
+          500,
+          500
+        ],
+        "auditVolumeFactor": 0.5,
+        "builderFocusContinuityPermille": 700,
+        "focusRamp": false,
+        "coachStrategyWeeks": null
+      },
+      {
+        "id": "recovery",
+        "purpose": "Reduce workload and recover",
+        "preferredPermille": [
+          400,
+          400
+        ],
+        "auditVolumeFactor": 0.4,
+        "builderFocusContinuityPermille": 400,
+        "focusRamp": false,
+        "coachStrategyWeeks": null
+      }
+    ],
+    "finiteCycle": {
+      "blocks": [
+        1,
+        8
+      ],
+      "weeksPerBlock": [
+        1,
+        104
+      ],
+      "maximumWeeksTotal": 104,
+      "defaults": "webCycleDefaults and nativeCycles above are separate client defaults. Validate authored ordering, length and method before issuance."
+    },
+    "methodLookup": "Use splits[].rule and ordered days. PHUL/PHAT require mixed blocks. Fixed named waves impose their own phase, length and anchors. Do not append a generic peak or convert Texas recovery day to a deload block.",
+    "ledgerFields": {
+      "direct": "Count unweighted planned working sets for catalogue primary targets. Keep completed actuals separate.",
+      "fractional": "Sum sets times catalog credit. A set can contribute to multiple muscles. Never add direct to fractional for a total.",
+      "directDays": "Distinct day IDs with primary work.",
+      "creditedDays": "Distinct days with exercise credit >= 0.5.",
+      "fatigue": "Separate load, effort, rests, performance and recovery evidence; no conversion of credit to fatigue units.",
+      "units": "Bounds and target curves use milli-sets and permille respectively. Display direct sets and weighted sets separately."
+    },
+    "referenceBands": {
+      "units": "fractional sets per building week, before scaling",
+      "novice": [
+        4,
+        8,
+        12
+      ],
+      "intermediate": [
+        6,
+        10,
+        16
+      ],
+      "advanced": [
+        6,
+        12,
+        20
+      ],
+      "approach": {
+        "minimalist": 0.75,
+        "balanced": 1,
+        "high_volume": 1.2
+      },
+      "directFractionOfScaledBand": {
+        "normalOrMaintenance": [
+          0.45,
+          0.65
+        ],
+        "highSpecializationPrimary": [
+          0.75,
+          0.8
+        ]
+      },
+      "smallBuilderMinPreferredScale": {
+        "front_delts": [
+          0,
+          0.6
+        ],
+        "core": [
+          0.4,
+          0.5
+        ],
+        "traps": [
+          0.4,
+          0.4
+        ],
+        "forearms": [
+          0.6,
+          0.6
+        ],
+        "neck": [
+          0.25,
+          0.25
+        ]
+      },
+      "directPresenceAudit": [
+        "biceps",
+        "triceps",
+        "side_delts",
+        "rear_delts",
+        "calves"
+      ]
+    },
+    "ramp": {
+      "appliesTo": "New session-budget Builder non-flat foundation, hypertrophy and mixed blocks without reviewed productive continuation. Positive direct/fractional targets of weight >= 3.",
+      "excludedMuscles": [
+        "lats",
+        "upper_back",
+        "front_delts",
+        "core",
+        "traps",
+        "forearms",
+        "neck"
+      ],
+      "excludedChestProfile": "Advanced high-volume, high chest, five-day ULPPL/PPLUL with barbell, bench, rack, dumbbell, cable, machine and incline bench has separate chest handling.",
+      "entry": "Round 0.9 × experience target × approach × focus multiplier / 1.18 to nearest half set. Focus multipliers 1.18, 1.34, 1.45.",
+      "exit": "Entry reference plus floor((block weeks − 1)/2) sets, bounded by target max. Convert to preferred-dose curve, retain ordinary lower curve and cap at 2000 permille. Allocation decides actual rows.",
+      "auditor": "W1b uses fractional target and credited sets in non-limited building weeks including strength. Requires a direct-work day with >=300 spare seconds. Violation when got < roundedPreferred − 1 + 0.01. No direct-work day can mask a W1b shortfall."
+    },
+    "ownership": {
+      "reduction": "Fresh review and matching fingerprint before applying fewer sets to future work.",
+      "manualOverCap": "Explicit own work can exceed an automatic cap. Show base + manual + total + excess seconds, with scope, prior history and deduplicated rows.",
+      "native": "Kotlin calls shared preview/create. Its local source at pinned native revision lacks focusRampCurves. Equivalent results on device are open."
+    },
+    "proposal": "Allow explicit separate biceps, triceps, trap and forearm direct floors with phase and week scope. Confirm attainable floor, preferred and ceiling independently of indirect credit. No universal numerical floor is proposed.",
+    "syntheticArmLedger": [
+      {
+        "benchSets": 8,
+        "extensionSets": 4,
+        "curlSets": 4,
+        "tricepsDirect": 4,
+        "tricepsCredited": 8,
+        "bicepsDirect": 4,
+        "directDays": 2,
+        "fixtureDirectFloor": 8,
+        "meetsFixtureFloor": false
+      },
+      {
+        "benchSets": 8,
+        "extensionSets": 6,
+        "curlSets": 6,
+        "tricepsDirect": 6,
+        "tricepsCredited": 10,
+        "bicepsDirect": 6,
+        "directDays": 2,
+        "fixtureDirectFloor": 8,
+        "meetsFixtureFloor": false
+      },
+      {
+        "benchSets": 8,
+        "extensionSets": 8,
+        "curlSets": 8,
+        "tricepsDirect": 8,
+        "tricepsCredited": 12,
+        "bicepsDirect": 8,
+        "directDays": 2,
+        "fixtureDirectFloor": 8,
+        "meetsFixtureFloor": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,93 @@
+Case,Journey,History,Prior workouts,Trigger,Stop point,Required correctness check,Pilot p95 ms or observe
+B01-H0,Cold Today,H0,0,Launch installed app offline with no active workout,First usable Today,Correct selected plan and current date,2000
+B01-H26,Cold Today,H26,130,Launch installed app offline with no active workout,First usable Today,Correct selected plan and current date,2000
+B01-H52,Cold Today,H52,260,Launch installed app offline with no active workout,First usable Today,Correct selected plan and current date,2000
+B01-H156,Cold Today,H156,780,Launch installed app offline with no active workout,First usable Today,Correct selected plan and current date,2000
+B02-H0,Warm Today,H0,0,Return from another tab,Usable Today,No stale schedule or hidden writes,300
+B02-H26,Warm Today,H26,130,Return from another tab,Usable Today,No stale schedule or hidden writes,300
+B02-H52,Warm Today,H52,260,Return from another tab,Usable Today,No stale schedule or hidden writes,300
+B02-H156,Warm Today,H156,780,Return from another tab,Usable Today,No stale schedule or hidden writes,300
+B03-H0,Resume,H0,0,Cold launch with a running rest clock,Logger accepts input,One active session and correct remaining rest,2000
+B03-H26,Resume,H26,130,Cold launch with a running rest clock,Logger accepts input,One active session and correct remaining rest,2000
+B03-H52,Resume,H52,260,Cold launch with a running rest clock,Logger accepts input,One active session and correct remaining rest,2000
+B03-H156,Resume,H156,780,Cold launch with a running rest clock,Logger accepts input,One active session and correct remaining rest,2000
+B04-H0,Set response,H0,0,Tap complete on one ordinary working set,First accurate visible response,Pending and saved states distinct,100
+B04-H26,Set response,H26,130,Tap complete on one ordinary working set,First accurate visible response,Pending and saved states distinct,100
+B04-H52,Set response,H52,260,Tap complete on one ordinary working set,First accurate visible response,Pending and saved states distinct,100
+B04-H156,Set response,H156,780,Tap complete on one ordinary working set,First accurate visible response,Pending and saved states distinct,100
+B05-H0,Set durability,H0,0,Complete one ordinary working set,Recoverable local acknowledgement,Forced restart restores exactly one correct set,500
+B05-H26,Set durability,H26,130,Complete one ordinary working set,Recoverable local acknowledgement,Forced restart restores exactly one correct set,500
+B05-H52,Set durability,H52,260,Complete one ordinary working set,Recoverable local acknowledgement,Forced restart restores exactly one correct set,500
+B05-H156,Set durability,H156,780,Complete one ordinary working set,Recoverable local acknowledgement,Forced restart restores exactly one correct set,500
+B06-H0,Rapid edits,H0,0,"Log, correct and Undo within 400 ms",Last durable acknowledgement,Last accepted revision restored once,observe
+B06-H26,Rapid edits,H26,130,"Log, correct and Undo within 400 ms",Last durable acknowledgement,Last accepted revision restored once,observe
+B06-H52,Rapid edits,H52,260,"Log, correct and Undo within 400 ms",Last durable acknowledgement,Last accepted revision restored once,observe
+B06-H156,Rapid edits,H156,780,"Log, correct and Undo within 400 ms",Last durable acknowledgement,Last accepted revision restored once,observe
+B07-H0,Rest timer,H0,0,"Run rest for 180 s, background and resume",Rest reconstructed,One clock and no full save for each tick,observe
+B07-H26,Rest timer,H26,130,"Run rest for 180 s, background and resume",Rest reconstructed,One clock and no full save for each tick,observe
+B07-H52,Rest timer,H52,260,"Run rest for 180 s, background and resume",Rest reconstructed,One clock and no full save for each tick,observe
+B07-H156,Rest timer,H156,780,"Run rest for 180 s, background and resume",Rest reconstructed,One clock and no full save for each tick,observe
+B08-H0,Finish workout,H0,0,Finish 26 working sets with warm-ups,Durable result and usable recap,Reconcile all input positions and actual effort,1500
+B08-H26,Finish workout,H26,130,Finish 26 working sets with warm-ups,Durable result and usable recap,Reconcile all input positions and actual effort,1500
+B08-H52,Finish workout,H52,260,Finish 26 working sets with warm-ups,Durable result and usable recap,Reconcile all input positions and actual effort,1500
+B08-H156,Finish workout,H156,780,Finish 26 working sets with warm-ups,Durable result and usable recap,Reconcile all input positions and actual effort,1500
+B09-H26,History correction,H26,130,Edit a set in the oldest stored week,Corrected summary ready,"Full replay agrees, stale preview rejected",observe
+B09-H52,History correction,H52,260,Edit a set in the oldest stored week,Corrected summary ready,"Full replay agrees, stale preview rejected",observe
+B09-H156,History correction,H156,780,Edit a set in the oldest stored week,Corrected summary ready,"Full replay agrees, stale preview rejected",observe
+B10-H26,Progress,H26,130,Open lifetime history and streaks,Usable first view,Totals include records outside latest 50,750
+B10-H52,Progress,H52,260,Open lifetime history and streaks,Usable first view,Totals include records outside latest 50,750
+B10-H156,Progress,H156,780,Open lifetime history and streaks,Usable first view,Totals include records outside latest 50,750
+B11-H0,Draft change,H0,0,Switch 60–90 to custom 90 then 75,Correct review state displayed,No stale acceptance and all modes survive reopen,observe
+B11-H26,Draft change,H26,130,Switch 60–90 to custom 90 then 75,Correct review state displayed,No stale acceptance and all modes survive reopen,observe
+B11-H52,Draft change,H52,260,Switch 60–90 to custom 90 then 75,Correct review state displayed,No stale acceptance and all modes survive reopen,observe
+B11-H156,Draft change,H156,780,Switch 60–90 to custom 90 then 75,Correct review state displayed,No stale acceptance and all modes survive reopen,observe
+B12-H0,Week generation,H0,0,Build 121-set five-day case and review,First fully reviewed option,Preserve 121 sets and exact time if feasible,2500
+B12-H26,Week generation,H26,130,Build 121-set five-day case and review,First fully reviewed option,Preserve 121 sets and exact time if feasible,2500
+B12-H52,Week generation,H52,260,Build 121-set five-day case and review,First fully reviewed option,Preserve 121 sets and exact time if feasible,2500
+B12-H156,Week generation,H156,780,Build 121-set five-day case and review,First fully reviewed option,Preserve 121 sets and exact time if feasible,2500
+B13-H0,Locked conflict,H0,0,Lock all costs at 27185 s with five 90-minute days,Actionable decision,"At least 185 seconds over, no hidden cuts",2500
+B13-H26,Locked conflict,H26,130,Lock all costs at 27185 s with five 90-minute days,Actionable decision,"At least 185 seconds over, no hidden cuts",2500
+B13-H52,Locked conflict,H52,260,Lock all costs at 27185 s with five 90-minute days,Actionable decision,"At least 185 seconds over, no hidden cuts",2500
+B13-H156,Locked conflict,H156,780,Lock all costs at 27185 s with five 90-minute days,Actionable decision,"At least 185 seconds over, no hidden cuts",2500
+B14-H0,Cycle review,H0,0,Build a later week with three extra 60 s rests,All distinct weeks checked,88 minutes becomes 91 and offending date identified,observe
+B14-H26,Cycle review,H26,130,Build a later week with three extra 60 s rests,All distinct weeks checked,88 minutes becomes 91 and offending date identified,observe
+B14-H52,Cycle review,H52,260,Build a later week with three extra 60 s rests,All distinct weeks checked,88 minutes becomes 91 and offending date identified,observe
+B14-H156,Cycle review,H156,780,Build a later week with three extra 60 s rests,All distinct weeks checked,88 minutes becomes 91 and offending date identified,observe
+B15-H0,Swap preview,H0,0,Change an accessory after one completed set,Eligible options with reasons,"Preserve logged set, recheck gym and time",500
+B15-H26,Swap preview,H26,130,Change an accessory after one completed set,Eligible options with reasons,"Preserve logged set, recheck gym and time",500
+B15-H52,Swap preview,H52,260,Change an accessory after one completed set,Eligible options with reasons,"Preserve logged set, recheck gym and time",500
+B15-H156,Swap preview,H156,780,Change an accessory after one completed set,Eligible options with reasons,"Preserve logged set, recheck gym and time",500
+B16-H0,Cache invalidation,H0,0,Disable destination attachment during week repair,Current review ready,No obsolete repair can commit,observe
+B16-H26,Cache invalidation,H26,130,Disable destination attachment during week repair,Current review ready,No obsolete repair can commit,observe
+B16-H52,Cache invalidation,H52,260,Disable destination attachment during week repair,Current review ready,No obsolete repair can commit,observe
+B16-H156,Cache invalidation,H156,780,Disable destination attachment during week repair,Current review ready,No obsolete repair can commit,observe
+B17-H0,Read-only preview,H0,0,Request next session twice then log a set,Updated preview,"No preview writes, new state after completion",observe
+B17-H26,Read-only preview,H26,130,Request next session twice then log a set,Updated preview,"No preview writes, new state after completion",observe
+B17-H52,Read-only preview,H52,260,Request next session twice then log a set,Updated preview,"No preview writes, new state after completion",observe
+B17-H156,Read-only preview,H156,780,Request next session twice then log a set,Updated preview,"No preview writes, new state after completion",observe
+B18-H26,Migration success,H26,130,First upgrade with supported disposable data,Correct plan usable after restart,No repeated import or missing overrides,observe
+B18-H52,Migration success,H52,260,First upgrade with supported disposable data,Correct plan usable after restart,No repeated import or missing overrides,observe
+B18-H156,Migration success,H156,780,First upgrade with supported disposable data,Correct plan usable after restart,No repeated import or missing overrides,observe
+B19-H26,Migration refusal,H26,130,Open incompatible legacy plan then reopen unchanged,Usable recovery choice,"Retain original, show precise refusal and count repeated work",observe
+B19-H52,Migration refusal,H52,260,Open incompatible legacy plan then reopen unchanged,Usable recovery choice,"Retain original, show precise refusal and count repeated work",observe
+B19-H156,Migration refusal,H156,780,Open incompatible legacy plan then reopen unchanged,Usable recovery choice,"Retain original, show precise refusal and count repeated work",observe
+B20-H0,Backup restore,H0,0,Restore disposable backup twice,Recovered state usable,No duplicated sessions or cross-profile data,observe
+B20-H26,Backup restore,H26,130,Restore disposable backup twice,Recovered state usable,No duplicated sessions or cross-profile data,observe
+B20-H52,Backup restore,H52,260,Restore disposable backup twice,Recovered state usable,No duplicated sessions or cross-profile data,observe
+B20-H156,Backup restore,H156,780,Restore disposable backup twice,Recovered state usable,No duplicated sessions or cross-profile data,observe
+B21-H0,Write failure,H0,0,Fail store write while completing a workout,Recoverable error visible,"No false saved state, restart from last durable revision",observe
+B21-H26,Write failure,H26,130,Fail store write while completing a workout,Recoverable error visible,"No false saved state, restart from last durable revision",observe
+B21-H52,Write failure,H52,260,Fail store write while completing a workout,Recoverable error visible,"No false saved state, restart from last durable revision",observe
+B21-H156,Write failure,H156,780,Fail store write while completing a workout,Recoverable error visible,"No false saved state, restart from last durable revision",observe
+B22-H0,Lost acknowledgement,H0,0,Kill process after persistence before UI acknowledgement,Recovered state usable,Retry does not duplicate completion,observe
+B22-H26,Lost acknowledgement,H26,130,Kill process after persistence before UI acknowledgement,Recovered state usable,Retry does not duplicate completion,observe
+B22-H52,Lost acknowledgement,H52,260,Kill process after persistence before UI acknowledgement,Recovered state usable,Retry does not duplicate completion,observe
+B22-H156,Lost acknowledgement,H156,780,Kill process after persistence before UI acknowledgement,Recovered state usable,Retry does not duplicate completion,observe
+B23-H0,Overlapping calls,H0,0,"Request analysis, then submit set and switch plan",Correct acknowledgement,No delayed write redirected to another plan,observe
+B23-H26,Overlapping calls,H26,130,"Request analysis, then submit set and switch plan",Correct acknowledgement,No delayed write redirected to another plan,observe
+B23-H52,Overlapping calls,H52,260,"Request analysis, then submit set and switch plan",Correct acknowledgement,No delayed write redirected to another plan,observe
+B23-H156,Overlapping calls,H156,780,"Request analysis, then submit set and switch plan",Correct acknowledgement,No delayed write redirected to another plan,observe
+B24-H0,Long-session memory,H0,0,"Repeat open, edit, review and close 50 times",Final idle state,"No stale listeners, timers or retained obsolete workspaces",observe
+B24-H26,Long-session memory,H26,130,"Repeat open, edit, review and close 50 times",Final idle state,"No stale listeners, timers or retained obsolete workspaces",observe
+B24-H52,Long-session memory,H52,260,"Repeat open, edit, review and close 50 times",Final idle state,"No stale listeners, timers or retained obsolete workspaces",observe
+B24-H156,Long-session memory,H156,780,"Repeat open, edit, review and close 50 times",Final idle state,"No stale listeners, timers or retained obsolete workspaces",observe

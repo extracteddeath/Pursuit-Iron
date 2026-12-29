@@ -72,7 +72,8 @@ export class ExercisesAdapter extends Adapter{
         const nf=activeCount();
         const ranked=filterExerciseCatalog(all,qq,fctx),rank=new Map(ranked.map((e,i)=>[e.id,i]));
         const vis=ranked.filter(e=>st.f==='All'||(st.f==='Recent'?recent.has(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f))
-            .sort((a,b)=>(qq?rank.get(a.id)-rank.get(b.id):0)||(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||a.name.localeCompare(b.name));
+            .sort((a,b)=>(qq?rank.get(a.id)-rank.get(b.id):0)||(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||
+                (here?(here.has(b.id)-here.has(a.id)):0)||a.name.localeCompare(b.name));
         const shown=vis.slice(0,80);
         const tints=['var(--pc)','var(--tc)','var(--sch)'];
         const selIdx=this.ctx.wide?(st.sel>=0?st.sel:0):st.sel;
@@ -112,15 +113,16 @@ export class ExercisesAdapter extends Adapter{
         return {
             q:st.q,search:e=>this.setState({q:e.target.value,sel:-1,selId:null}),setQ:e=>this.setState({q:e.target.value,sel:0,selId:null}),
             searchPh:'Search '+all.length+' exercises',empty:vis.length===0,none:vis.length===0,
-            countTxt:qq?vis.length+(vis.length===1?' match':' matches'):vis.length+(gym?' · '+gym.label:''),
+            // What the active gym can do, as Android's library says it (audit, Dec 29); a lift it can't do says so on its row.
+            countTxt:qq?vis.length+(vis.length===1?' match':' matches'):here&&gym?all.filter(e=>here.has(e.id)).length+' of '+all.length+' available in '+gym.label:String(vis.length),
             filters:[{l:nf?'Filters · '+nf:'Filters',p:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
                 ...fl.map(l=>({l,p:l===st.f?'true':'false',r:l===st.f?'12px':'999px',bg:l===st.f?'var(--p)':'var(--sch)',fg:l===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:l,sel:-1,selId:null})}))],
             fl:[{t:nf?'Filters · '+nf:'Filters',on:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
                 ...fl.map(t=>({t,on:t===st.f?'true':'false',r:t===st.f?'12px':'999px',bg:t===st.f?'var(--p)':'var(--sch)',fg:t===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:t,sel:0,selId:null})}))],
-            list:shown.map((e,i)=>({id:e.id,n:displayName(e),m:meta(e),ab:abbr(e.name),cat:groupOf(e),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],
+            list:shown.map((e,i)=>({id:e.id,n:displayName(e),m:meta(e)+(here&&gym&&!here.has(e.id)?' · not in '+gym.label:''),ab:abbr(e.name),cat:groupOf(e),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],
                 e1:best.get(e.id)?String(Math.round(best.get(e.id))):'',star:()=>void favFlip(e.id),open:()=>this.setState({sel:i,selId:e.id,variant:null,tab:0})})),
             selId:selEx?.id??null,snackMsg:st.snack?.msg??'',busy:this.busy,
-            vis:shown.map((e,i)=>({n:displayName(e),m:meta(e),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id))+' '+scopeInfo.get(latestScope.get(e.id)).unit:'—',tint:tints[i%3],
+            vis:shown.map((e,i)=>({n:displayName(e),m:meta(e)+(here&&gym&&!here.has(e.id)?' · not in '+gym.label:''),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id))+' '+scopeInfo.get(latestScope.get(e.id)).unit:'—',tint:tints[i%3],
                 cur:e.id===selEx?.id?'true':'false',bg:e.id===selEx?.id?'var(--pc)':'transparent',rad:e.id===selEx?.id?'20px':'16px',pick:()=>this.setState({sel:i,selId:e.id,tab:0,variant:null})})),
             sheet:st.sel>=0&&!!selEx,sel,d:sel,close:()=>this.setState({sel:-1,selId:null}),unit,
             setupHead:gym?'Setup at '+gym.label:'Setup',

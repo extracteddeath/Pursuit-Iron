@@ -9,6 +9,7 @@
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 import {importedWorkouts} from '../../rewrite-engine/history-file.mjs';
+import {plannedWorking} from '../../rewrite-engine/recap-view.mjs';
 
 const WD=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short'});
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -63,7 +64,7 @@ export class HistoryListAdapter extends Adapter{
         const names=w=>[this.title(w),...new Set(w.rows.map(r=>exerciseName(scr,r.identity.exerciseId)))].join(' ').toLowerCase();
         let rows=this.list.filter(w=>(!q||names(w).includes(q))&&(!S.month||w.finishedAt>=m0)&&(!S.prs||(w.recapEvidence?.records?.groups?.length??0)>0)&&
             (S.view!==1||!S.day||w.completedDate===S.day));
-        const toRow=w=>{const sets=w.rows.filter(r=>r.kind==='working'),done=sets.filter(r=>r.status==='performed').length;
+        const toRow=w=>{const sets=plannedWorking(w.rows),done=sets.filter(r=>r.status==='performed').length;
             const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;
             return {n:WD(w.finishedAt)+' '+new Date(w.finishedAt).getDate()+' · '+this.title(w),
                 d:(done<sets.length?done+' of '+sets.length+' sets · finished early':done+' sets')+(dur>=60000?' · '+Math.round(dur/60000)+' min':'')+(prs?' · '+prs+(prs===1?' PR':' PRs'):''),

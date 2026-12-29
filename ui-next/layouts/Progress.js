@@ -28,6 +28,40 @@ function Club(v){
             h('span',{className:'b'},h('span',{className:'t'},'Strength Score'+(L.scoreTier?' · '+L.scoreTier:'')),h('span',{className:'s'},v.scoreD||'Tap to view all ratios')),
             chev));
 }
+// Strength standards (the old app's card, Haiden, Dec 29): each lift on a six-step
+// ladder colored by its level, times bodyweight and the e1RM to the next level;
+// then the score over time over the level bands. Values from the shared strength view.
+const LEVEL_HUE=['#8c96a8','#6f9cff','#4cc2b4','#9bd36a','#ffb54c','#f06ba9'];
+function Standards(v){
+    const S=v.layout.stand;if(!S)return null;
+    const steps=(n,hue)=>h('div',{className:'nx-std-bar','aria-hidden':'true'},[0,1,2,3,4,5].map(i=>h('i',{key:i,style:{background:i<n?`color-mix(in srgb,${hue} 50%,var(--sch))`:i===n?hue:'var(--schh)'}})));
+    const W=320,H=120,pts=S.points,xs=i=>pts.length<2?W:8+i*(W-16)/(pts.length-1),ys=v=>H-4-Math.max(0,Math.min(100,v))/100*(H-8);
+    return h('section',{className:'nx-sec nx-std','data-progress-strength':''},
+        h('div',{className:'hd'},h('span',{className:'emph'},'Strength standards'),
+            h('span',{style:{display:'flex',gap:4}},
+                S.lifts.length>0&&h('button',{type:'button',className:'nx-icon','aria-label':'Share strength standards',onClick:S.share,'data-std-share':''},
+                    h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('circle',{cx:18,cy:5,r:3}),h('circle',{cx:6,cy:12,r:3}),h('circle',{cx:18,cy:19,r:3}),h('path',{d:'M8.6 13.5l6.8 4M15.4 6.5l-6.8 4'}))),
+                h('button',{type:'button',className:'nx-icon','aria-label':'Edit bodyweight, sex and age','data-std-edit':'',onClick:S.editDetails},
+                    h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},h('path',{d:'M4 20h4L19 9l-4-4L4 16v4z'}))))),
+        S.who&&h('div',{className:'s',style:{color:'var(--osv)',marginTop:-4}},S.who),
+        S.empty?h('div',{className:'nx-empty'},S.empty):S.lifts.map(x=>h('div',{key:x.id,className:'nx-std-row','data-std-lift':x.id},
+            h('div',{className:'nx-std-top'},h('span',{className:'n'},x.n),
+                h('span',null,h('b',{style:{color:LEVEL_HUE[x.step]}},x.level),x.ratio&&h('span',{className:'r'},' ',x.ratio))),
+            steps(x.step,LEVEL_HUE[x.step]),
+            (x.next||x.related)&&h('div',{className:'nx-std-next'},x.next,x.related?(x.next?' · ':'')+'from your '+x.related:''))),
+        !S.empty&&S.score!=null&&h('div',{className:'nx-std-trend'},
+            h('div',{className:'nx-std-th'},h('span',{className:'emph'},'Score over time'),
+                S.change!=null&&h('span',{className:'s'},(S.change>=0?'+':'')+S.change+' since you started')),
+            h('div',{className:'s'},(S.level??'')+' · '+S.score+'/100 now'),
+            pts.length>1?h('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':'Strength score over time, '+pts[0].score+' to '+pts[pts.length-1].score},
+                S.bands.map((b,i)=>h('rect',{key:i,x:0,width:W,y:ys(b.to),height:ys(b.from)-ys(b.to),fill:LEVEL_HUE[i],opacity:.12})),
+                S.bands.filter(b=>b.to>b.from).map((b,i)=>h('text',{key:'t'+i,x:W-6,y:ys(b.to)+12,textAnchor:'end',fontSize:10,fill:'var(--osv)'},b.name)),
+                h('polyline',{points:pts.map((p,i)=>xs(i)+','+ys(p.score)).join(' '),fill:'none',stroke:'var(--p)',strokeWidth:2.5,strokeLinejoin:'round'}),
+                h('circle',{cx:xs(pts.length-1),cy:ys(pts[pts.length-1].score),r:4.5,fill:'var(--p)'})):
+                h('div',{className:'nx-empty'},'The line starts after your next workout with these lifts.'),
+            S.lifts.length>0&&h('button',{type:'button',className:'nx-std-all','data-std-all':'',onClick:S.all},'See every lift and equipment'),
+            h('div',{className:'s',style:{color:'var(--osv)'}},'Each band is a level. Your score, 0 to 100, is how your best estimated 1RMs compare with strength standards for your bodyweight: untrained at 0, elite near 100.')));
+}
 function Vault(v){
     const L=v.layout;
     return h('section',{className:'nx-sec'},
@@ -131,7 +165,7 @@ function goHref(v,href){const m=String(href).match(/^([A-Za-z]+)\.dc\.html(?:\?(
 export function render(v){
     const L=v.layout,tab=L.tab;
     // The program's weeks first, then records and trends (Haiden's audit, Dec 29).
-    const ov=v.$wide?h('div',{className:'nx-2col'},h('div',null,Club(v),Weekly(v)),h('div',null,Vault(v),Trends(v))):h(Fragment,null,Club(v),Weekly(v),Vault(v),Trends(v));
+    const ov=v.$wide?h('div',{className:'nx-2col'},h('div',null,Club(v),Standards(v),Weekly(v)),h('div',null,Vault(v),Trends(v))):h(Fragment,null,Club(v),Standards(v),Weekly(v),Vault(v),Trends(v));
     return h(Fragment,null,
         h(Header,{title:'Progress'}),
         h(Scroll,null,

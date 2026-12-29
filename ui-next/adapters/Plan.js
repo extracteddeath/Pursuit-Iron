@@ -9,13 +9,13 @@ import {Sheet} from '../kit.js';
 import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
 import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
-import {muscleRows} from '../models/muscle-rows.mjs';
+import {muscleRows,setsWithCredit} from '../models/muscle-rows.mjs';
 import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog,ownLiftSeconds} from '../../rewrite-engine/own-lifts.mjs';
 import {sessionWithWeekSwap,weekLedgersWithWeekSwaps} from '../../rewrite-engine/week-swaps.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
-const MUS=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
+const MUS=[['chest','Chest'],['front_delts','Front delts'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
 export class PlanAdapter extends Adapter{
@@ -81,7 +81,7 @@ export class PlanAdapter extends Adapter{
         });
         const rows=muscleRows(week?weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat):[],MUS);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
-        const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:Math.round(r.dv)+(r.fv>=0.5?' +'+Math.round(r.fv):'')}));
+        const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:setsWithCredit(r.dv,r.fv)}));
         const sel=days[selIdx]??days[0];
         const chips=plan.weeks.map((w,i)=>{const on=i===wk,n=w.sessions.length,c=entries.filter(e=>e.weekId===w.id&&e.status==='completed').length;
             return {l:'W'+w.absoluteWeek,sel:on?'true':'false',r:on?'16px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',

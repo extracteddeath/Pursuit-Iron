@@ -5,6 +5,8 @@
 // Volume: the muscle map (readMuscleMap) and weekly working sets from history
 // vs the plan's sets. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
+import {createElement as h} from 'react';
+import {ShareCardSheet} from '../screens/share-card.js';
 import {consistencyModel} from '../models/consistency.mjs';
 import {Adapter} from '../board.js';
 import {strengthClubValues} from '../models/strength-values.mjs';
@@ -14,6 +16,8 @@ import {readMuscleMap} from '../../rewrite-engine/muscle-map-view.mjs';
 import {readPlanWeeks} from '../../rewrite-engine/plan-weeks.mjs';
 import {catalogOf} from '../../rewrite-engine/own-lifts-host.mjs';
 import {startingPoints} from '../../rewrite-engine/starting-points.mjs';
+import {strengthView,readStrengthSelected} from '../../rewrite-engine/strength-view.mjs';
+import {standardsCard} from '../models/strength-card.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -29,12 +33,13 @@ const monday=civilMonday;
 export class ProgressAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={tab:ctx.params?.tab??'ov',len:'in'};this.d={};this.loading=true;}
     mount(){void this.load();}
+    overlay(){const c=this.state.shareStd;return c?h(ShareCardSheet,{card:c,onClose:()=>this.setState({shareStd:null})}):null;}
     unmount(){this.loadGeneration=(this.loadGeneration??0)+1;}
     async load(){
         const generation=this.loadGeneration=(this.loadGeneration??0)+1;
         const current=()=>generation===this.loadGeneration;
         const now=new Date(),localToday=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
-        const [hist,perf,str,prof,volume,map,pw]=await Promise.all([
+        const [hist,perf,str,prof,volume,map,pw,sv]=await Promise.all([
             this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),
             this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev})),
             this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev})),
@@ -44,10 +49,15 @@ export class ProgressAdapter extends Adapter{
             }),
             this.fetch(async(rev,screen)=>readMuscleMap(this.session,{workspaceRevision:rev,screen,today:screen.view?.calendar?.today??localToday,isCurrent:current})),
             // The program's weeks, planned and done, as Android's chart draws them.
-            this.fetch(async(rev,screen)=>screen.view?.plan?readPlanWeeks(this.session,screen,await catalogOf(this.session,screen)):null)]);
+            this.fetch(async(rev,screen)=>screen.view?.plan?readPlanWeeks(this.session,screen,await catalogOf(this.session,screen)):null),
+            // Strength standards and score over time, as Android reads them (shared strength-view.mjs).
+            this.fetch(async rev=>{const profile=(await this.session.readProfileDashboard({workspaceRevision:rev}))?.profile;
+                const unit=profile?.settings?.unit==='kg'?'kg':'lb';
+                return strengthView(await readStrengthSelected(extra=>this.session.readStrengthDashboard({workspaceRevision:rev,displayUnit:unit,...extra})),profile);})]);
         if(!current())return;
         this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
             str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null,volume:volume?.status==='weekly_volume_ready'?volume:null,map,pw:pw?.status==='plan_weeks_ready'&&pw.weeks.length?pw:null};
+        this.d.sv=sv?.status==='strength_ready'?sv:null;
         this.loading=false;this.forceUpdate();
     }
     // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
@@ -161,7 +171,9 @@ export class ProgressAdapter extends Adapter{
             scoreN:stdOk&&Number.isFinite(str.standards.overall)?Math.round(str.standards.overall):null,scoreTier:stdOk?str.standards.overallLevel??'':'',
             // The club card shows once a squat, bench or deadlift is logged, and the score row once
             // standards exist; your details are asked for only in You (Haiden's audit, Dec 29).
-            clubAny:!!(actualClub.hasAny||estimatedClub.hasAny),scoreOk:!!stdOk,showStarts:!!st.allStarts,moreStarts:()=>this.setState({allStarts:!st.allStarts})};
+            clubAny:!!(actualClub.hasAny||estimatedClub.hasAny),scoreOk:false,showStarts:!!st.allStarts,moreStarts:()=>this.setState({allStarts:!st.allStarts}),
+            stand:standardsCard(this.d.sv,()=>this.ctx.go('StrengthStandards'),()=>this.ctx.go('StrengthStandards'),()=>{const c=standardsCard(this.d.sv);if(c)this.setState({shareStd:{kicker:'Pursuit Iron · Strength standards',
+                title:c.level?c.level+' · '+c.score+'/100':'Strength standards',line:c.who??'',weighedLine:'',rows:c.lifts.map(x=>({name:x.n,value:x.level+(x.ratio?' · '+x.ratio:'')}))}});})};
         return {
             layout,loading:this.loading,
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
@@ -178,12 +190,14 @@ export class ProgressAdapter extends Adapter{
             lenU:['in','cm'].map(t=>({t,on:st.len===t?'true':'false',bg:st.len===t?'var(--s)':'transparent',pick:()=>this.setState({len:t})})),meas,
             consistency:consistencyModel(workouts.map(w=>w.finishedAt),Date.now()),
             hist:workouts.slice(0,20).map(w=>{const ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
-                const lifts=new Set(w.rows.map(r=>r.identity.slotId)).size,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;
+                // The lifts logged, not the lifts planned (audit, Dec 29), as Android's history counts them.
+                const done=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'),lifts=new Set(done.map(r=>r.identity.slotId)).size,sets=done.length;
                 const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;
                 return {wd:WD(w.finishedAt),d:new Date(w.finishedAt).getDate(),n:ses?sessionTitle(ses):'Workout',
-                    s:lifts+' lifts · '+sets+' sets'+(dur>=60000?' · '+Math.round(dur/60000)+' min':''),pr:prs?prs+(prs===1?' PR':' PRs'):'',href:'Session.dc.html?workoutId='+encodeURIComponent(w.workoutId)};}),
+                    s:lifts+(lifts===1?' lift · ':' lifts · ')+sets+(sets===1?' set':' sets')+(dur>=60000?' · '+Math.round(dur/60000)+' min':''),pr:prs?prs+(prs===1?' PR':' PRs'):'',href:'Session.dc.html?workoutId='+encodeURIComponent(w.workoutId)};}),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
             dead0:()=>this.ctx.go('Body')
         };
     }
 }
+

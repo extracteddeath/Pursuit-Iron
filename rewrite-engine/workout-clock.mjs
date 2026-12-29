@@ -30,9 +30,11 @@ export function captureWorkoutClock(state,sample){
         timerIdentity:timerIdentity(state),timebaseId:sample.timebaseId,wallMs:sample.wallMs,
         elapsedMs:sample.elapsedMs}};
 }
+export const RECOVERED_GAP_MAX_MS=30*60000;
 // Duration is a read model of the same ordered workout events. No separate
-// persisted stopwatch or tick writes. Recovery excludes the unmeasured gap
-// since the last committed event; reset begins a new measurement epoch.
+// persisted stopwatch or tick writes. Recovery counts the gap since the last
+// committed event by the wall clock, at most RECOVERED_GAP_MAX_MS, and marks the
+// duration as estimated; reset begins a new measurement epoch.
 export function projectWorkoutDuration(state,logicalNow){
     if(!state||!Array.isArray(state.events)||!int(state.issuedAt,1,Number.MAX_SAFE_INTEGER)||
         !int(logicalNow,state.issuedAt,Number.MAX_SAFE_INTEGER))return null;
@@ -41,7 +43,9 @@ export function projectWorkoutDuration(state,logicalNow){
         if(finished)break;
         if(!int(event.at,at,logicalNow))return null;
         if(event.type==='recover_clock'){
-            if(!paused)incomplete=true;
+            // Reopened after the app was closed: the wall clock says how long, up to
+            // half an hour (a closed phone mid-workout). It stays marked as estimated.
+            if(!paused){incomplete=true;ms+=Math.min(event.at-at,RECOVERED_GAP_MAX_MS);}
         }else if(!paused)ms+=event.at-at;
         at=event.at;
         if(event.type==='pause_workout_duration'){if(paused)return null;paused=true;}

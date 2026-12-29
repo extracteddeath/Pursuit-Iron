@@ -1,6 +1,7 @@
 // The muscle map on Progress › Volume: tap a muscle on the body, or in the list
 // under it, for its lifts and this week's sets. Everything shown comes from
 // rewrite-engine/muscle-map-view.mjs, as on Android.
+import {setsWithCredit} from '../../rewrite-engine/muscle-rows.mjs';
 import {createElement as h} from 'react';
 import {Sheet} from '../kit.js';
 
@@ -16,7 +17,7 @@ export function MuscleMap({map,mode,setMode,onOpen}){
     const rows=map.muscles.filter(m=>m.range||m.done.sets>0||m.planned?.sets>0),used=new Set(map.muscles.map(m=>m[side].level));
     const levels=(side==='done'?map.doneLevels??map.levels:map.levels).filter(l=>used.has(l.id));
     const top=Math.max(1,...rows.map(m=>Math.max(m[side].sets,m.range?.max??0,m.done.soFar??0)))*1.05,pct=n=>(Math.min(n,top)/top*100).toFixed(1)+'%';
-    const right=m=>side==='planned'?(m.range?n1(m.planned.sets)+' / '+n0(m.range.min)+'–'+n0(m.range.max):n1(m.planned.sets)):
+    const right=m=>side==='planned'?(m.range?setsWithCredit(m.planned.direct,m.planned.credited)+' / '+n0(m.range.min)+'–'+n0(m.range.max):setsWithCredit(m.planned.direct,m.planned.credited)):
         m.done.soFar!=null?n1(m.done.sets)+' / '+n1(m.done.soFar):n1(m.done.sets);
     return h('section',{className:'nx-wk','data-muscle-map':side},
             h('div',{className:'hd'},h('span',{className:'emph'},'Muscle map'),h('span',{className:'s'},'Tap a muscle')),

@@ -81,7 +81,7 @@ test('a 2-day full body cycle that has no time for the floor says so, and a name
     const short=await cycle({goal:1,exp:0,split:'full_body',days:2,len:60});
     assert.equal(short.made.result?.status,'transaction_committed');
     for(const w of short.plan.weeks)for(const d of w.audit.days)assert.ok(d.seconds<=3600);
-    assert.match((await review(short.plan)).notes.find(n=>n.rule==='WEEKLY_FLOOR_SHORT')?.text??'',/ get under 4 sets a week: these sessions have no time for more\. A longer session or another training day adds them\.$/);
+    assert.match((await review(short.plan)).notes.find(n=>n.rule==='WEEKLY_FLOOR_SHORT')?.text??'',/ get under 4 sets a week: the days that train them have no time left\. A longer session adds them\.$/);
     const named=await cycle({goal:0,exp:0,split:'gzclp',days:4,len:60},0);
     assert.equal(named.made.result?.status,'transaction_committed');
     assert.match((await review(named.plan)).notes.find(n=>n.rule==='WEEKLY_FLOOR_SHORT')?.text??'',/ keeps its accessory work light, as the method is written, so .+ and .+ get under 4 sets a week\.$/);

@@ -90,7 +90,16 @@ for i in range(12):
             # Build 1178: a lift in the week view is the one tapped to swap; there is no second list.
             if find('Your lifts', wait=1):
                 problems.append('the review lists the lifts twice')
-            if tap('#builder_lift_d1_2', scroll=6, settle=3) and tap('#builder_swap_option_.*', wait=60, settle=2):
+            tapped = tap('#builder_lift_d1_2', scroll=6, settle=3)
+            swapped = tapped and tap('#builder_swap_option_.*', wait=60, settle=2)
+            said = ' '.join((n.get('text') or '') for n in nodes()) if tapped and not swapped else ''
+            if tapped and not swapped and re.search(r"can.t swap it", said):
+                # The engine says why this lift has no swap (a lift not in every week of
+                # its block): a right answer, so close the sheet and go on to Save.
+                shot('builder-no-swap')
+                print('-- the engine offers no swap for that lift, and says why', flush=True)
+                back()
+            elif swapped:
                 # The engine makes the swap on the program already built; the
                 # swaps card sits under the cycle review, so look down, then up.
                 time.sleep(15)
@@ -112,6 +121,7 @@ for i in range(12):
                     problems.append('the swap did not show')
             else:
                 problems.append('no lift to swap on the review')
+                back()
         else:
             problems.append('no program on the last step')
 shot('today-building')

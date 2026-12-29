@@ -247,7 +247,7 @@ fun ProgramEditorScreen(
                     }
                 }
                 v.locked?.let { item { Notice { Text(it, style = MaterialTheme.typography.bodyMedium) } } }
-                v.underWay?.let { item { Quiet("Week $it is under way, so changes start with week ${v.week}.") } }
+                v.underWay?.let { item { Quiet("Week $it is under way. Its days still to come take the changes you make here.") } }
                 problem?.let {
                     item {
                         Notice {

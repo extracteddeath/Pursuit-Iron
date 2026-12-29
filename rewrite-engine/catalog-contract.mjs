@@ -58,7 +58,17 @@ function ledgerName(target){
     if(!parts){const [kind,name,...extra]=target.split('.');parts={kind,name:extra.length?'':name};if(LEDGER_NAMES.size<5000)LEDGER_NAMES.set(target,parts);}
     return parts;
 }
+// What one set of a lift counts for one target, kept per lift: the catalog's
+// entries never change while a plan is built.
+const LIFT_CREDITS=new WeakMap();
 function contribution(ex,target){
+    let kept=LIFT_CREDITS.get(ex);
+    if(!kept)LIFT_CREDITS.set(ex,kept=new Map());
+    let amount=kept.get(target);
+    if(amount===undefined)kept.set(target,amount=creditOf(ex,target));
+    return amount;
+}
+function creditOf(ex,target){
     const {kind,name}=ledgerName(target);
     if(!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;

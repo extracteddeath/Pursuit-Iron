@@ -1941,7 +1941,30 @@ function planWithDayFloor(input,options){
     const floor=withVisitFloor(()=>planAutomaticCycleSearch(input,options));
     return floor?.status==='cycle_constructed_for_review'?floor:result;
 }
-export function planAutomaticCycle(input,options={}){return planWithDayFloor(input,options);}
+const planKey=(input,options)=>{const {catalog,...asked}=input;return JSON.stringify([asked,options])+nameOf(catalog);};
+// A host with a thread to spare (the web app's worker, plan-helper.mjs) builds
+// plans there. planAhead asks it and keeps the answer; the planAutomaticCycle
+// call that follows with the same question then has it at once. With no helper,
+// or no answer from it, that call builds the plan itself as always.
+const ahead=new Map();
+let helper=null;
+export function setPlanHelper(ask){helper=ask;ahead.clear();}
+export async function planAhead(input,options={}){
+    if(!helper||!input||typeof input!=='object'||input[PLAIN_CORE_DAY])return;
+    const key=planKey(input,options);
+    if(ahead.has(key))return;
+    const result=await helper(input,options);
+    if(!result)return;
+    ahead.set(key,result);
+    if(ahead.size>6)ahead.delete(ahead.keys().next().value);
+}
+export function planAutomaticCycle(input,options={}){
+    if(ahead.size&&input&&!input[PLAIN_CORE_DAY]){
+        const key=planKey(input,options),kept=ahead.get(key);
+        if(kept){ahead.delete(key);ahead.set(key,kept);return structuredClone(kept);}
+    }
+    return planWithDayFloor(input,options);
+}
 function planAutomaticCycleSearch(input,options={}){
     if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
     const {trapEmphasis,...base}=input;

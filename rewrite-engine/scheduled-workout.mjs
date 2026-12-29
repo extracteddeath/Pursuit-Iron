@@ -908,8 +908,11 @@ function startWorkout(workspace,request,shadow){
     const bindings=validateGymBindings(workspace,session,request.equipment);
     if(bindings.status==='gym_registry_unresolved')return fail(bindings.reason,bindings.detail);
     if(customRows.length&&bindings.status!=='gym_bindings_ready')return fail('CUSTOM_PLANNED_EXACT_GYM_REQUIRED');
-    const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
-        equipment:request.equipment,asOf:request.issuedAt});
+    // afterBreak: the lifter trains on with the usual weights and changes them in
+    // the workout. A break never ends a program (browser-training-screen.mjs).
+    if(request.afterBreak!==undefined&&request.afterBreak!==true)return fail('INVALID_AFTER_BREAK_REQUEST');
+    const interruption=request.afterBreak?{status:'interruption_not_required'}:
+        reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,equipment:request.equipment,asOf:request.issuedAt});
     if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);
     const returning=interruption.status==='interruption_review';
     if(customRows.length&&returning)return fail('CUSTOM_PLANNED_RETURN_REVIEW_REQUIRED');
@@ -1145,6 +1148,8 @@ function startWorkout(workspace,request,shadow){
                 registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
             if(discoverySlots?.includes(e.slotId)){
+                // This lift needs its own saved weights. The day's machines without
+                // any (gym_bindings_mixed) don't stand in its way.
                 // A missing working receipt must not masquerade as a fresh exposure.
                 // Only a uniquely replayed and reconciled abandoned calibration is ignored.
                 const lateEntry=protocol.week===2&&discoverySlots.length===1&&!discoverySequence?
@@ -1154,7 +1159,7 @@ function startWorkout(workspace,request,shadow){
                 const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
                 const firstWeekUnissued=protocol.week===1&&verifiedUnissuedFirstWeekSlot(workspace,plan,week,session.dayId,e.slotId,e.exerciseId,request.issuedAt);
                 if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
-                    returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1&&!lateEntry||
+                    returning||temporaryRequest||isUnconfiguredWorkoutIdentity(identity)||!['gym_bindings_ready','gym_bindings_mixed'].includes(bindings.status)||protocol.week!==1&&!lateEntry||
                     requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)||texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3||
                     rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!==(i===0?(lateEntry?'completed':firstWeekUnissued?'issued':'planned'):'planned'))||
                     planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&(!lateEntry||w.blockId!==protocol.blockId)&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
@@ -1185,7 +1190,7 @@ function startWorkout(workspace,request,shadow){
             if(!verifySameWorkoutPercentageBasis(workspace,basis,request.issuedAt)||basisHistory.some(x=>!verifySameWorkoutPercentageBasis(workspace,x.basis,request.issuedAt)))
                 return fail('SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED',e.slotId);
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
             // A percentage block requires consecutive exposures, not just

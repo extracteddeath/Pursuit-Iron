@@ -48,7 +48,8 @@ const review=(w,extra={})=>reviewPercentageRecalibration({workspace:w,plan:w.pla
 test('actual failed percentage exposure can resume after exact reviewed bounded recalibration',async()=>{
     const first=issue(setup(),0);assert.equal(first.status,'training_ready',JSON.stringify(first));
     const failed=finish(first.workspace,0,'miss');
-    assert.equal(issue(failed,1).detail.reviewed.reason,'PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
+    // The next week starts either way; lowering the max sooner stays a choice.
+    assert.equal(issue(failed,1).status,'training_ready');
     assert.equal(review(failed,{load:240}).reason,'BOUNDED_RECALIBRATION_LOAD_REQUIRED');
     assert.equal(review(failed,{load:230}).reason,'RECALIBRATION_NEXT_EXPOSURE_CAPACITY_REQUIRED');
     const r=await reviewPlanOperation(failed,op(failed));assert.equal(r.status,'operation_review',JSON.stringify(r));
@@ -165,7 +166,7 @@ test('flexible missed percentage session can be restored without manufacturing p
     const performed=structuredClone(w.coachingReceipts),sessions=w.plans[0].weeks.map(x=>x.sessions);
     w=await apply(w,calOp(w,{action:'skip',sessionId:skippedId,today:dates[1],reason:'work_schedule'}));
     assert.equal(w.plans[0].weeks[1].status,'completed');
-    assert.equal(issue(w,2).detail.reviewed.reason,'PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
+    assert.equal(issue(w,2).status,'training_ready');
     assert.deepEqual(w.coachingReceipts,performed);
     w=await apply(w,calOp(w,{action:'restore_skipped',sessionId:skippedId,today:dates[2]}));
     assert.equal(w.plans[0].weeks[1].status,'planned');

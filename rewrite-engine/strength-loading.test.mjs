@@ -75,6 +75,10 @@ test('percentage rows refuse unapproved basis, incompatible units and nonexisten
     assert.equal(reviewPercentageLoading(r).reason,'APPROVED_PERCENTAGE_BASIS_REQUIRED');
     r.basis.unit='lb';r.inventory={kind:'exact',unit:'lb',loads:[150,200]};
     assert.equal(reviewPercentageLoading(r).reason,'PERCENTAGE_LOAD_UNAVAILABLE');
+    // An empty bar stands in for a share below it, unless it is more than the max.
+    const light=max=>({...percentage(),basis:{...percentage().basis,load:max},inventory:{kind:'grid',unit:'lb',minimum:45,maximum:300,increment:5}});
+    assert.equal(reviewPercentageLoading(light(60)).targets[0].load,45);
+    assert.equal(reviewPercentageLoading(light(30)).reason,'PERCENTAGE_LOAD_UNAVAILABLE');
     r.inventory=percentage().inventory;r.rows[2].position=2;
     assert.equal(reviewPercentageLoading(r).reason,'INVALID_PERCENTAGE_ROW');
 });

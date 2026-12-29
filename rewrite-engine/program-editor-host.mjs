@@ -10,7 +10,7 @@ import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
-import {weekSwapDayOpen,sessionWithWeekEdits} from './week-swaps.mjs';
+import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
 import {weekDose} from './program-audit.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
@@ -142,9 +142,12 @@ export async function programEditorOf(session,{weekId=null}={}){
     const next=plan.weeks.find(w=>w.id===s.view.nextSession?.weekId)??plan.weeks.find(w=>w.status!=='completed')??plan.weeks.at(-1);
     const week=plan.weeks.find(w=>w.id===weekId)??plan.weeks.find(w=>w.status==='planned')??next,catalog=catalogFor(plan,s),locked=!!s.selectionLocked||!!s.view.activeWorkout;
     const own=d=>(plan.ownLifts??[]).filter(l=>l.dayId===d.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>({lift:l,row:ownLiftRow(plan,week,l,catalog)})).filter(x=>x.row);
-    const last=await lastSets(session,s,new Set(week.sessions.flatMap(d=>[...d.exercises.map(e=>e.exerciseId),...own(d).map(x=>x.lift.exerciseId)])));
-    const gear=await defaultGear(session,s),titles=week.sessions.map(sessionTitle);
-    const days=week.sessions.map((d,i)=>{
+    // The week under way as its days will be done: a day still to come takes the
+    // week's swaps and edits (week-swaps.mjs), as Today, Plan and the workout show it.
+    const shown=week.status==='issued'?week.sessions.map(d=>sessionWithWeekSwap(plan,week,d,EXERCISES)):week.sessions;
+    const last=await lastSets(session,s,new Set(shown.flatMap(d=>[...d.exercises.map(e=>e.exerciseId),...own(d).map(x=>x.lift.exerciseId)])));
+    const gear=await defaultGear(session,s),titles=shown.map(sessionTitle);
+    const days=shown.map((d,i)=>{
         const mine=own(d),seconds=week.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds,limit=week.constructionLimits?.days?.find(x=>x.dayId===d.dayId)?.maximumSeconds;
         const rows=[...d.exercises.map((e,k)=>rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last})),
             ...mine.map(({lift,row},k)=>({slotId:lift.slotId,exerciseId:lift.exerciseId,name:displayName(catalog.find(e=>e.id===lift.exerciseId))??exerciseName(s,lift.exerciseId),
@@ -165,7 +168,8 @@ export async function programEditorOf(session,{weekId=null}={}){
             next:w.id===next.id,sets:w.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)})),
         weekId:week.id,week:week.absoluteWeek,phase:phaseTitle(week.phase),
         // Why nothing on this week can change, in the lifter's words; null when it can.
-        locked:locked?'Finish your workout to change the program.':week.status!=='planned'?'Week '+week.absoluteWeek+' is '+(week.status==='completed'?'done':'under way')+', so its lifts stay as they are. Changes start with a later week.':null,
+        locked:locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
+            week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null,
         // The week under way, when the page opens on the one after it.
         underWay:!locked&&week.status==='planned'&&next!==week&&next.status!=='planned'&&next.absoluteWeek===week.absoluteWeek-1?next.absoluteWeek:null,
         workoutOpen:locked,
@@ -291,7 +295,10 @@ async function swapThisWeek(session,x,exerciseId){
     const days=[],kept=[];
     if(!w)return {days,kept};
     for(const d of w.sessions){
-        const row=d.exercises.find(e=>e.slotId===x.row.slotId&&e.exerciseId===x.row.exerciseId);
+        // The lift as this day will do it (a swap made for it this week
+        // already), so a lift swapped again is found (Haiden, Dec 29).
+        const shown=sessionWithWeekSwap(plan,w,d,EXERCISES).exercises.find(e=>e.slotId===x.row.slotId);
+        const row=[x.row.exerciseId,exerciseId].includes(shown?.exerciseId)?d.exercises.find(e=>e.slotId===x.row.slotId):null;
         if(!row||!weekSwapDayOpen(plan,w,d.dayId))continue;
         const s=await session.read(),r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',
             weekSwapEdit:{action:'set',weekId:w.id,dayId:d.dayId,slotId:row.slotId,exerciseId}});
@@ -311,7 +318,9 @@ async function thisWeek(session,x,edit){
     for(const d0 of w.sessions){
         if(!weekSwapDayOpen(plan,w,d0.dayId))continue;
         const cur=(await session.read())?.view?.plan??plan,d=sessionWithWeekEdits(cur,w,d0);
-        const e=d.exercises.find(q=>q.slotId===x.row.slotId&&q.exerciseId===x.row.exerciseId);
+        // Found as the day will do it (swapped this week or not); the edit is for the lift planned there.
+        const shown=sessionWithWeekSwap(cur,w,d0,EXERCISES).exercises.find(q=>q.slotId===x.row.slotId);
+        const e=shown?.exerciseId===x.row.exerciseId?d.exercises.find(q=>q.slotId===x.row.slotId):null;
         const q=e?edit(w,d,e):null;
         if(!q)continue;
         const s=await session.read(),r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',weekSwapEdit:q});

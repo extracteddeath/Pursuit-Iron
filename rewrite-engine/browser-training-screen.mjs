@@ -32,7 +32,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         return n.session.exercises.map(e=>row&&e.slotId===q.slotId?row:e);};
     function savedWeekSwap(){
         const plan=screen?.view?.plan,n=screen?.view?.nextSession,q=n?weekSwapFor(plan,n.weekId,n.session?.dayId):null;
-        return q&&liveWeekSwaps(plan).includes(q)&&n.session.exercises.some(e=>e.slotId===q.slotId)?{slotId:q.slotId,exerciseId:q.exerciseId}:undefined;
+        // By its fields: a swap that a program swapped before build 1176 holds (week-swaps.mjs) is made afresh each read.
+        return q&&liveWeekSwaps(plan).some(x=>x.weekId===q.weekId&&x.dayId===q.dayId&&x.slotId===q.slotId&&x.exerciseId===q.exerciseId)&&
+            n.session.exercises.some(e=>e.slotId===q.slotId)?{slotId:q.slotId,exerciseId:q.exerciseId}:undefined;
     }
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;

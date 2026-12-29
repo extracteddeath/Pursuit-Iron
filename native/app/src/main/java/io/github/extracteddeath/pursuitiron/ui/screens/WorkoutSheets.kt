@@ -731,7 +731,6 @@ fun SomethingHurtSheet(
 @Composable
 fun FinishEarlySheet(
     workoutTitle: String,
-    elapsedSeconds: Int,
     loggedSets: Int,
     totalSets: Int,
     volumeLbs: Int,
@@ -744,8 +743,9 @@ fun FinishEarlySheet(
     val extended = LocalPursuitColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val unlogged = (totalSets - loggedSets).coerceAtLeast(0)
-    val mins = elapsedSeconds / 60
-    val secs = elapsedSeconds % 60
+    val elapsed = LocalWorkoutClocks.current.value.workoutSeconds
+    val mins = elapsed / 60
+    val secs = elapsed % 60
 
     GlassSheet(
         onDismissRequest = onKeepGoing,

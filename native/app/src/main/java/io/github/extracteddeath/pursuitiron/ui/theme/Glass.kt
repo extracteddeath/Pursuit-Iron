@@ -8,12 +8,18 @@
 // The screen behind draws itself into a layer (glassSource); the bar and the
 // sheets draw that layer again, blurred, where they stand. Blur needs Android
 // 12, and Android can turn it off (battery saver, its own settings, a phone too
-// slow for it): then they are the solid color.
+// slow for it): then they are the solid color. The same when this phone's own
+// frames take too long to draw with it (GlassPace).
 
 package io.github.extracteddeath.pursuitiron.ui.theme
 
+import android.app.Activity
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.FrameMetrics
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.ColumnScope
@@ -75,7 +81,52 @@ val LocalGlassBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
 @Composable
 fun rememberGlassBackdrop(): GlassBackdrop? {
     val layer = rememberGraphicsLayer()
-    return if (systemBlurOn()) remember(layer) { GlassBackdrop(layer) } else null
+    return if (systemBlurOn() && !tooSlowForBlur()) remember(layer) { GlassBackdrop(layer) } else null
+}
+
+/**
+ * Counts how long the phone's graphics chip takes for each frame, a hundred at
+ * a time. When a quarter of them leave too little of the frame's time, the blur
+ * goes, and stays away until the app is started again.
+ */
+class GlassPace(private val budgetNanos: Long) {
+    private var frames = 0
+    private var slow = 0
+
+    /** Adds one frame; true once the blur is too much for this phone. */
+    fun tooSlow(gpuNanos: Long): Boolean {
+        if (gpuNanos <= 0) return false
+        frames++
+        if (gpuNanos > budgetNanos * 7 / 10) slow++
+        if (frames < FRAMES) return false
+        val over = slow * 4 >= frames
+        frames = 0; slow = 0
+        return over
+    }
+
+    companion object {
+        const val FRAMES = 100
+        internal var given by mutableStateOf(false)
+    }
+}
+
+@Composable
+private fun tooSlowForBlur(): Boolean {
+    if (Build.VERSION.SDK_INT >= 31 && !GlassPace.given) FramePace()
+    return GlassPace.given
+}
+
+@RequiresApi(31)
+@Composable
+private fun FramePace() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val pace = GlassPace((1_000_000_000L / (view.display?.refreshRate ?: 60f).coerceAtLeast(30f)).toLong())
+        val listen = Window.OnFrameMetricsAvailableListener { _, m, _ -> if (pace.tooSlow(m.getMetric(FrameMetrics.GPU_DURATION))) GlassPace.given = true }
+        window?.addOnFrameMetricsAvailableListener(listen, Handler(Looper.getMainLooper()))
+        onDispose { window?.removeOnFrameMetricsAvailableListener(listen) }
+    }
 }
 
 /** Android's own word on blur: false in battery saver, when turned off in its settings, and on phones that can't. */

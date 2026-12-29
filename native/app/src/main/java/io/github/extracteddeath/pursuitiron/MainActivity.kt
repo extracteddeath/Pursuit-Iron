@@ -17,6 +17,8 @@ import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
 import io.github.extracteddeath.pursuitiron.ui.components.TrainingTermsSheet
 import io.github.extracteddeath.pursuitiron.ui.screens.AboutScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.EngineProblemCard
+import io.github.extracteddeath.pursuitiron.ui.screens.LocalWorkoutClocks
+import io.github.extracteddeath.pursuitiron.ui.screens.rememberScreenState
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -191,7 +193,8 @@ class MainActivity : ComponentActivity() {
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         setContent {
             val viewModel = pursuitViewModel
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val (screenState, clocks) = rememberScreenState(viewModel.uiState.collectAsStateWithLifecycle())
+            val uiState by screenState
 
             PursuitIronTheme(
                 palette = uiState.themePalette,
@@ -207,7 +210,7 @@ class MainActivity : ComponentActivity() {
                 // The whole screen, for the glass of the sheets over it.
                 val backdrop = rememberGlassBackdrop()
                 Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.glassSource(backdrop)) {
-                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value, LocalGlassBackdrop provides backdrop) {
+                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value, LocalGlassBackdrop provides backdrop, LocalWorkoutClocks provides clocks) {
                         PursuitIronRoot(
                             uiState = uiState,
                             viewModel = viewModel,
@@ -1099,7 +1102,6 @@ fun PursuitIronRoot(
     if (uiState.showFinishEarlySheet) {
         FinishEarlySheet(
             workoutTitle = uiState.workoutTitle,
-            elapsedSeconds = uiState.workoutClockSeconds,
             loggedSets = uiState.loggedSetsCount,
             totalSets = uiState.totalSetsCount,
             volumeLbs = uiState.totalVolumeMovedLbs,

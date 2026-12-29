@@ -29,6 +29,7 @@ import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
 import {validWeekSwaps,weekSwapDayOpen,todaySwapDayOpen,sessionWithWeekSwap,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {isSharedEntry,canonicalEntry,sharedFingerprint} from './history-sharing.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -72,12 +73,25 @@ function writtenOut(v){
         return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+writtenOut(v[k])).join(',')+'}';
     return JSON.stringify(ordered(v));
 }
-function canonical(v){
+function inFull(v){
     try{return JSON.stringify(ordered(v));}
     catch(e){if(e!==BY_HAND)throw e;return writtenOut(v);}
 }
+// A saved piece never changes: its text is worked out once (history-sharing.mjs).
+// The workspace and its lists hold them; no other value does.
+const holdsSaved=v=>Array.isArray(v)?v.some(isSharedEntry):Object.values(v).some(x=>isSharedEntry(x)||Array.isArray(x)&&x.some(isSharedEntry));
+export function canonical(v){
+    if(v===null||typeof v!=='object')return inFull(v);
+    if(isSharedEntry(v))return canonicalEntry(v,inFull);
+    if(!holdsSaved(v))return inFull(v);
+    if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+    if(Object.getPrototypeOf(v)!==Object.prototype)throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');
+    return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+}
 const same=(a,b)=>a===b&&a!==undefined||canonical(a)===canonical(b);
 export async function fingerprint(v){
+    const known=sharedFingerprint(v);
+    if(known!==undefined)return known;
     const bytes=new TextEncoder().encode(canonical(v));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');

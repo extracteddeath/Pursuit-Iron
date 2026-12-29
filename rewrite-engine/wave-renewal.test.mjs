@@ -80,6 +80,7 @@ async function run(scheme,mode,tier='t1'){
     for(let i=0;i<3;i++){const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,mode);}
     return w;
 }
+const nextMax=async w=>{const r=await reviewPlanOperation(w,op(w,2));assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,400));return r.proposal.plan.trainingMaxBases.at(-1).load;};
 test('actual complete wave renewal retains prescription/history and issues the next opening week',async()=>{
     const trace=[];
     for(const scheme of ['rippler','jt']){
@@ -90,9 +91,9 @@ test('actual complete wave renewal retains prescription/history and issues the n
         const next=issue(a,3);assert.equal(next.status,'training_ready',JSON.stringify(next));
         const loads=next.workspace.activeWorkout.rows.map(r=>r.target.load);
         assert.deepEqual(loads,scheme==='rippler'?[175,190,200,190,175]:[175,200,220,235,210,190]);
-        assert.equal((await reviewPlanOperation(failed,op(failed,2))).detail.detail.reason,'WAVE_MINIMUM_REPS_REASSESSMENT_REQUIRED');
+        assert.equal(await nextMax(failed),225); // a missed wave goes on a tenth lighter (held-max.mjs)
         const missing={...strong,finishedWorkouts:strong.finishedWorkouts.slice(1)};
-        assert.equal((await reviewPlanOperation(missing,op(missing,2))).detail.reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
+        assert.equal(await nextMax(missing),250); // a wave that can't be read in full keeps its max
         trace.push({scheme,previous:250,earned:255,held:250,next:loads});
     }
     console.log('WAVE_RENEWAL_JOURNEYS',JSON.stringify(trace));
@@ -121,9 +122,9 @@ test('secondary Rippler and J&T waves require same tier and exact complete actua
         const next=issue(a,3);assert.equal(next.status,'training_ready',JSON.stringify(next));
         const expected=reviewPercentageLoading({basis:{...basis,load:255},inventory,rows:protocol(scheme,'b2',1,'t2').rows}).targets;
         assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>r.target.load),expected.map(t=>t.load));
-        assert.equal((await reviewPlanOperation(failed,op(failed,2))).detail.detail.reason,'WAVE_MINIMUM_REPS_REASSESSMENT_REQUIRED');
+        assert.equal(await nextMax(failed),225); // a missed wave goes on a tenth lighter (held-max.mjs)
         const missing={...strong,finishedWorkouts:strong.finishedWorkouts.slice(1)};
-        assert.equal((await reviewPlanOperation(missing,op(missing,2))).detail.reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
+        assert.equal(await nextMax(missing),250); // a wave that can't be read in full keeps its max
         trace.push({scheme,tier:'t2',sourceWorkouts:strong.finishedWorkouts.length,previous:250,earned:255,next:expected.map(t=>t.load),immutable:true});
     }
     console.log('M3E_SECONDARY_WAVE_RENEWAL',JSON.stringify(trace));

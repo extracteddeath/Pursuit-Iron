@@ -218,6 +218,7 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.WorkoutFocusEngine
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import io.github.extracteddeath.pursuitiron.model.needsWeight
 import io.github.extracteddeath.pursuitiron.ui.theme.ThemePalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -3123,6 +3124,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     else ex.copy(
                         sets = ex.sets.map { set ->
                             if (set.id != setId) set
+                            // Plus on a barbell lift with no weight yet starts at the empty bar.
+                            else if (deltaLbs > 0 && ex.usesBarbell && ex.needsWeight(set)) set.withLoad(ex.barWeightLbs.toDouble())
                             else set.withLoad((set.load + (if (deltaLbs < 0) -set.loadStepLbs else set.loadStepLbs)).coerceIn(0.0, 995.0))
                         },
                     )
@@ -3238,6 +3241,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleLogSet(setId: String) {
+        _uiState.value.activeExercise.let { ex -> if (ex.sets.any { it.id == setId && ex.needsWeight(it) }) return postNotice("Enter the weight you used") }
         val prevExercises = _uiState.value.workoutExercises
         val prevActiveSet = _uiState.value.activeSetIndex
         val prevProfiles = _uiState.value.recordProfiles

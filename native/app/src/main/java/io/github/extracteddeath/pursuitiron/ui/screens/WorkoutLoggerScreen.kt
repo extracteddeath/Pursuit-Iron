@@ -80,10 +80,12 @@ import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,6 +111,7 @@ import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.ProgressionEngine
 import io.github.extracteddeath.pursuitiron.model.ProgressionMethod
 import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
+import io.github.extracteddeath.pursuitiron.model.weightText
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.PrCelebrationBurstOverlay
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
@@ -214,8 +217,7 @@ fun WorkoutLoggerScreen(
     val liveMetrics = uiState.liveSessionMetrics
     val engineEval = uiState.activeEngineEvaluation
     val progress = if (uiState.totalSetsCount == 0) 0f else uiState.loggedSetsCount.toFloat() / uiState.totalSetsCount.toFloat()
-    val mins = uiState.workoutClockSeconds / 60
-    val secs = uiState.workoutClockSeconds % 60
+    val clocks = LocalWorkoutClocks.current
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
     val view = LocalView.current
@@ -242,16 +244,14 @@ fun WorkoutLoggerScreen(
     }
 
     // Fire crisp confirmation haptic when rest timer finishes (respecting restAlertHaptics)
-    var previousRestSeconds by remember { mutableIntStateOf(uiState.restSecondsRemaining) }
-    LaunchedEffect(uiState.restSecondsRemaining, uiState.restPillVisible) {
-        if (uiState.restPillVisible &&
-            previousRestSeconds > 0 &&
-            uiState.restSecondsRemaining == 0 &&
-            uiState.trainingPrefs.restAlertHaptics
-        ) {
-            haptics.confirm()
+    val restShown by rememberUpdatedState(uiState.restPillVisible)
+    val restHaptics by rememberUpdatedState(uiState.trainingPrefs.restAlertHaptics)
+    LaunchedEffect(clocks) {
+        var before = clocks.value.restSeconds
+        snapshotFlow { clocks.value.restSeconds }.collect { left ->
+            if (before > 0 && left == 0 && restShown && restHaptics) haptics.confirm()
+            before = left
         }
-        previousRestSeconds = uiState.restSecondsRemaining
     }
     val sharedHeroTitleModifier = if (sharedTransitionScope != null && animatedContentScope != null) {
         with(sharedTransitionScope) {
@@ -290,8 +290,7 @@ fun WorkoutLoggerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 SessionTimerPill(
-                                    mins = mins,
-                                    secs = secs,
+                                    clocks = clocks,
                                     isPaused = uiState.isWorkoutPaused,
                                     large = true,
                                     onTogglePause = { haptics.tick(); onToggleTimerPaused() },
@@ -442,7 +441,7 @@ fun WorkoutLoggerScreen(
                         )
                         if (uiState.restPillVisible) {
                             StickyRestTimerPill(
-                                restSecondsRemaining = uiState.restSecondsRemaining,
+                                clocks = clocks,
                                 nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                                 expanded = uiState.restPillExpanded,
                                 isRunning = uiState.isRestRunning,
@@ -495,8 +494,7 @@ fun WorkoutLoggerScreen(
                                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                                     ) {
                                         SessionTimerPill(
-                                            mins = mins,
-                                            secs = secs,
+                                            clocks = clocks,
                                             isPaused = uiState.isWorkoutPaused,
                                             large = false,
                                             onTogglePause = { haptics.tick(); onToggleTimerPaused() },
@@ -627,7 +625,7 @@ fun WorkoutLoggerScreen(
                     )
                     if (uiState.restPillVisible) {
                         StickyRestTimerPill(
-                            restSecondsRemaining = uiState.restSecondsRemaining,
+                            clocks = clocks,
                             nextTargetLabel = activeExercise.sets.getOrNull(uiState.activeSetIndex)?.let { "${scale.text(it.targetLabel)} · Goal ${scale.named(it.targetRirLow, it.targetRirHigh)}" } ?: "Next set",
                             expanded = uiState.restPillExpanded,
                             isRunning = uiState.isRestRunning,
@@ -1240,6 +1238,7 @@ private fun WorkoutLoggerBody(
             } else {
                 CompactSetRow(
                     set = set,
+                    weightText = activeExercise.weightText(set),
                     showLast = uiState.showLastInsteadOfTarget,
                     onClickRow = { haptics.tick(); onSelectSet(idx) },
                     onToggleLog = { if (!set.isLogged) haptics.confirm() else haptics.tick(); onToggleLogSet(set.id) },
@@ -1439,8 +1438,7 @@ private fun WorkoutBottomBar(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SessionTimerPill(
-    mins: Int,
-    secs: Int,
+    clocks: State<WorkoutClocks>,
     isPaused: Boolean,
     large: Boolean,
     onTogglePause: () -> Unit,
@@ -1450,7 +1448,7 @@ private fun SessionTimerPill(
     val borderStroke = if (isPaused) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)) else null
     val fgColor = if (isPaused) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground
     val iconColor = if (isPaused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val timeText = "%02d:%02d".format(mins, secs)
+    val timeText = clocks.value.workoutSeconds.let { "%02d:%02d".format(it / 60, it % 60) }
 
     Surface(
         shape = RoundedCornerShape(50),

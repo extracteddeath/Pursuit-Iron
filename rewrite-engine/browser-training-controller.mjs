@@ -508,6 +508,15 @@ function sharedStock(workspace,scope,selection){
         Object.keys(groupIdentities[i]).some(k=>b.identity[k]!==groupIdentities[i][k])))return null;
     return {groupIdentities,inventory,gymLabel:first.gymLabel,equipmentLabel:first.equipmentLabel};
 }
+// The next workout's lifts that were logged before, so their weight carries on.
+// Every prescription asks for "calibration or verified history", so this is what
+// tells a lift with no weight yet from the others.
+function liftsLoggedBefore(w,session){
+    const want=new Set(session.exercises.map(e=>e.exerciseId)),found=[],workouts=w.finishedWorkouts??[];
+    for(let i=workouts.length-1;i>=0&&want.size;i--)for(const r of workouts[i].rows??[])
+        if(r.kind==='working'&&r.status==='performed'&&want.delete(r.identity?.exerciseId))found.push(r.identity.exerciseId);
+    return found;
+}
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null,historyReadMetrics=null}={}){
     // One immutable snapshot result; no persistent cache or approval authority.
     let topologyDiscoveryCache=null,loggerHistoryCache=null,historyRecordCache=null;
@@ -543,6 +552,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         }
         const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
         const previousActuals=active?previousWorkoutActuals(w,active):null;
+        const upcoming=session?clone(sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,session,ownLiftCatalog(w)),ownLiftCatalog(w))):null;
         return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,draftEffort:draftEffortEvidence(w,active),actualEntryStock:actualEntryStock(w,active),
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
@@ -550,7 +560,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
                 // With a swap saved for this day of a week under way (week-swaps.mjs): the lift that will be done.
-                phase:week.phase,session:clone(sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,session,ownLiftCatalog(w)),ownLiftCatalog(w)))}:null,
+                phase:week.phase,session:upcoming}:null,
+            loggedBefore:upcoming?liftsLoggedBefore(w,upcoming):[],
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};

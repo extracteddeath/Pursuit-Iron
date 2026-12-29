@@ -1966,8 +1966,10 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val copied = prev.enginePending.any { (id, owed) -> id != programId && owed.sourceProgramId == programId }
         val planId = prev.enginePlans[programId].takeIf { !copied }
         _uiState.update { s ->
+            // Your programs closes, so the notice and its Undo aren't hidden under it.
             val left = s.copy(savedPrograms = s.savedPrograms.filterNot { it.id == programId },
-                enginePlans = if (copied) s.enginePlans else s.enginePlans - programId, enginePending = s.enginePending - programId)
+                enginePlans = if (copied) s.enginePlans else s.enginePlans - programId, enginePending = s.enginePending - programId,
+                showProgramSwitcherSheet = false)
             if (active) left.opened(next) else left
         }
         val removal = viewModelScope.launch(Dispatchers.Default) {

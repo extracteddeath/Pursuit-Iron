@@ -40,8 +40,14 @@ if tap('#no_program_templates', scroll=4):
     shot('templates')
     if tap('#split_filter_named', scroll=30):
         shot('templates-named')
-        expect('the named methods', 'Main-Lift Waves', 'Named method')
-        tap('#split_filter_splits')
+        expect('the named methods', 'Named method')
+        # The named methods are a longer list now: look down it, then back up.
+        if find('Main-Lift Waves', wait=1, scroll=6) is None:
+            problems.append('the named methods: no Main-Lift Waves')
+        for _ in range(6):
+            adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300')
+        time.sleep(1)
+        tap('#split_filter_splits', scroll=8)  # back at the top, down to the filters
         if tap('#template_split_ppl', scroll=6):
             shot('template-split')
             expect('the builder for that split', 'Create Cycle')
@@ -91,7 +97,8 @@ for i in range(12):
             if find('Your lifts', wait=1):
                 problems.append('the review lists the lifts twice')
             tapped = tap('#builder_lift_d1_2', scroll=6, settle=3)
-            swapped = tapped and tap('#builder_swap_option_.*', wait=60, settle=2)
+            # A lift the engine can't swap there has no option: the sheet says why.
+            swapped = tapped and find('#builder_swap_option_.*', wait=60) is not None and tap('#builder_swap_option_.*', wait=1, settle=2)
             said = ' '.join((n.get('text') or '') for n in nodes()) if tapped and not swapped else ''
             if tapped and not swapped and re.search(r"can.t swap it", said):
                 # The engine says why this lift has no swap (a lift not in every week of
@@ -148,10 +155,10 @@ shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 # Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
 if find('#today_plan', wait=5, scroll=6):
-    shot('today-plan')
-    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come')
+    # Read once the whole card is in view, down to its legend and This week.
     find('Quick workout', wait=3, scroll=3)
-    shot('today-week')
+    shot('today-plan')
+    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come', 'This week')
 else:
     problems.append("no Today's plan")
     print("!! no Today's plan", flush=True)
@@ -272,11 +279,17 @@ tap('Discard', settle=1)
 expect('after discarding', 'Workout discarded')  # the message leaves by itself
 shot('today-discarded')
 expect('after discarding', r'[1-9]\d* exercises', r'\bStart\b')
-# The shorter one, straight from the menu, is the one that gets finished.
+# A shorter one, straight from the menu, is the one that gets finished. A lift
+# whose progression the lifter picked keeps all its sets, so a length may now be
+# too short for the day (short-session.mjs); the walk takes whichever is offered.
 tap('#today_workout_more_button', settle=3)
-at = next((n for n in nodes() if re.match(r'Start 45 min · \d+ sets', n.get('text') or '')), None)
+shot('lengths-after-discard')
+at = next((n for n in nodes() if re.match(r'Start \d+ min · \d+ sets', n.get('text') or '')), None)
 if at is None:
-    problems.append('no 45 minute workout to start')
+    print('-- no shorter workout offered:', [n.get('text') for n in nodes() if (n.get('text') or '').startswith('Start ')], flush=True)
+    back()
+    tap('#today_start_workout_button', settle=12)
+    expect('the whole workout', r'0/\d+ sets', 'Warm up first')
 else:
     kept = re.search(r'(\d+) sets', at['text']).group(1)
     tap(at['text'], settle=12)
@@ -358,8 +371,8 @@ shot('library-search')
 tap('Barbell Bench Press', settle=6)
 tap('Charts', settle=3)
 began = time.time()
-# 45 × 5: the engine rounds the estimate to 53, the phone's own rule says 52.
-if find('53 lb', wait=90) is None:
+# 45 × 6: the engine's estimate is 54 (Epley), the phone's own rule said 52.
+if find('54 lb', wait=90) is None:
     problems.append('the lift sheet never showed the engine\'s records')
 print(f'-- the engine\'s records took {time.time() - began:.0f} s', flush=True)
 shot('lift-charts')
@@ -376,7 +389,11 @@ tap('Waist (in)', scroll=2); adb('shell', 'input', 'text', '33.5'); back()
 tap('Save measurement', scroll=3, settle=8)
 shot('measurements')
 expect('measurements', r'33\.5 in', 'Waist · ')
-tap('History', scroll=0)
+# History: the tab row scrolled away with Body, so back up to it first.
+for _ in range(5):
+    adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '300')
+time.sleep(1)
+tap('#progress_subtab_3', settle=3)
 shot('history')
 expect('consistency', 'Consistency', 'Last 10 weeks · 1 active day', '1d logged')
 tap(TABS['you'])
@@ -449,8 +466,8 @@ if tap('#builder_by_hand', settle=5):
     tap('Delete SekuFit', settle=3)
     shot('delete')
     tap('Delete', settle=2)
+    # The sheet closes on a delete, so its Undo shows.
     tap('Undo', settle=12)
-    back()
     shot('delete-undone')
     alive('programs by hand')
 

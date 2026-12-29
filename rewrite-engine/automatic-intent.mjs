@@ -2005,10 +2005,17 @@ function planAutomaticCycleBodyRest(input,options={}){
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
 const BUILT=new Map(),BUILT_LIMIT=24;
+// A cycle that builds without the short-session review is the same cycle with it
+// allowed, so one answer serves both.
+const STRICT_BUILD=new WeakSet();
 function planAutomaticCycleOnce(input,options={}){
-    const key=JSON.stringify([input,options,input?.[PLAIN_CORE_DAY]===true]);
-    let result=BUILT.get(key);
-    if(result)BUILT.delete(key);else result=structuredClone(buildAutomaticCycle(input,options));
+    const text=JSON.stringify([input,input?.[PLAIN_CORE_DAY]===true]),keyOf=o=>JSON.stringify(o)+text;
+    const key=keyOf(options),{allowConstrainedReview,...other}=options,strictKey='strict'+keyOf(other);
+    let result=BUILT.get(key)??BUILT.get(strictKey);
+    if(result)BUILT.delete(key);else{
+        const built=buildAutomaticCycle(input,options);result=structuredClone(built);
+        if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);}
+    }
     BUILT.set(key,result);
     if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);
     return structuredClone(result);
@@ -2030,7 +2037,7 @@ function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstr
     if(strict.budgetedInput){input=strict.budgetedInput;delete strict.budgetedInput;}
     if(input?.visitBalance==='session_budget_v1')strict=withCurlMix(input,strict,focusedChestPhaseExperiment);
     if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
-        strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;
+        strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400)){STRICT_BUILD.add(strict);return strict;}
     // Short sessions: the reviewed shortfall plan keeps the Builder rules
     // (compound on every day, three-set compounds, pattern floors, cap);
     // without them a 40-minute leg day was leg extension, back extension and

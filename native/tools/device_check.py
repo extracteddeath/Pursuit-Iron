@@ -73,6 +73,8 @@ for i in range(12):
         # The engine's ranking for the days picked, and one more main lift, then back to the goal's.
         time.sleep(3)
         if tap('#builder_lifts_toggle') and tap('#lift_ohp', scroll=8):
+            # The day plan sits under the lift list: scroll to it, wherever the list stopped.
+            find(r'Bench press · Overhead press', wait=4, scroll=4)
             shot('builder-lifts')
             expect('the added main lift and its day', r'Bench press · Overhead press')
             tap('#builder_lifts_reset', scroll=4)

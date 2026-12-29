@@ -321,6 +321,7 @@ fun PursuitIronRoot(
             onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
             onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
             onSkip = viewModel::skipOnboarding,
+            engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
         ) }
         return
     }

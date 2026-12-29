@@ -557,11 +557,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     }
     async function readView(request){return projectView(await store.read(),clone(request));}
     let clockView=null;
+    // For what only reads, over and over during a workout: no copy of the workspace.
+    const readSaved=async()=>store.readSaved?store.readSaved():store.read();
     // Home, Plan and Workout derive from one durable snapshot. A running
     // workout owns selection even if the screen requested a different plan.
     async function readTrainingScreen({planId,today}={}){
         clockView=null;
-        const w=await store.read();
+        const w=await readSaved();
         const activeId=w.activeWorkout?.issuance?.planId;
         if(w.activeWorkout?.issuance?.effortEvidencePolicy===undefined&&w.activeWorkout?.events?.some(e=>e.actual?.rirSource==='prefilled')){
             const replay=restoreWorkout(w.activeWorkout);
@@ -2075,7 +2077,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
         async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
         async reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample}={}){
-            const w=await store.read();
+            const w=await readSaved();
             if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)
                 return refused('WORKOUT_VIEW_STALE');
             const replay=restoreWorkout(w.activeWorkout);
@@ -2086,9 +2088,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(tuning.status!=='workout_tuning_review')return refused(tuning.reason);
             return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,live:tuning.live,rest:tuning.rest};
         },
-        async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
+        async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await readSaved(),sample);},
         async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);
-            return reviewScheduledRestAlert(await store.read(),sample,previous);},
+            return reviewScheduledRestAlert(await readSaved(),sample,previous);},
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},

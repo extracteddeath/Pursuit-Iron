@@ -34,7 +34,8 @@ import {exerciseDirectory} from './exercise-directory.mjs';
 import {GEAR_MARK,ALL_GEAR,GEAR_GROUPS,GEAR_PRESETS,coarseEquipment,gearExclusions} from './gym-gear.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
-import {fingerprint} from './plan-operations.mjs';
+import {fingerprint,canonical} from './plan-operations.mjs';
+import {copyWorkspace,keepWorkspace,normalizeWorkspace,shareWorkspace} from './history-sharing.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {needsMethodMax,setMethodMaxes} from './method-maxes.mjs';
@@ -120,10 +121,9 @@ async function checkActive(w){
 // Same envelope as the web store: {schemaVersion:1, workspace, fingerprint}.
 export async function encodeWorkspace(w){
     if(!valid(w))fail('INVALID_WORKSPACE_REPLACEMENT');
-    const digest=await fingerprint(w),workspace=JSON.parse(JSON.stringify(w));
-    if(await fingerprint(workspace)!==digest)fail('WORKSPACE_SERIALIZATION_CONFLICT');
+    const {workspace,text}=normalizeWorkspace(w,canonical,()=>fail('WORKSPACE_SERIALIZATION_CONFLICT')),digest=await fingerprint(workspace);
     await checkActive(workspace);
-    return {raw:JSON.stringify({schemaVersion:1,workspace,fingerprint:digest}),workspace,fingerprint:digest};
+    return {raw:'{"schemaVersion":1,"workspace":'+text+',"fingerprint":"'+digest+'"}',workspace:shareWorkspace(workspace,digest),fingerprint:digest};
 }
 export async function decodeWorkspace(raw){
     let envelope;
@@ -131,7 +131,7 @@ export async function decodeWorkspace(raw){
     const w=envelope?.workspace;
     if(envelope?.schemaVersion!==1||!valid(w)||await fingerprint(w)!==envelope.fingerprint)fail('WORKSPACE_INTEGRITY_CONFLICT');
     await checkActive(w);
-    return {raw,workspace:w,fingerprint:envelope.fingerprint};
+    return {raw,workspace:shareWorkspace(w,envelope.fingerprint),fingerprint:envelope.fingerprint};
 }
 
 // In-memory store with the web store's compare-and-swap contract. onCommit
@@ -139,7 +139,7 @@ export async function decodeWorkspace(raw){
 export async function createMemoryWorkspaceStore(raw,onCommit){
     let current=raw===null||raw===undefined?null:await decodeWorkspace(raw);
     const swap=async(expected,next,restoring)=>{
-        expected=structuredClone(expected);next=structuredClone(next);
+        expected=structuredClone(expected);next=keepWorkspace(next);
         if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
             !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
             fail('INVALID_WORKSPACE_CAS');
@@ -151,7 +151,9 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
         return true;
     };
     return {
-        async read(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return structuredClone(current.workspace);},
+        async read(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return copyWorkspace(current.workspace);},
+        // The saved workspace itself, frozen: for reading and for steps that copy it.
+        async readSaved(){if(!current)fail('WORKSPACE_NOT_INITIALIZED');return current.workspace;},
         async initializeEmpty({accepted}={}){
             if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
             if(current)return false;

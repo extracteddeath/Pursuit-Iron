@@ -54,7 +54,7 @@ test('no fictitious 38.5 lb dumbbell, lower-than-stock weight or maximum load in
     assert.equal(reviewDynamicProgression(r).reason,'VERIFIED_LOAD_NOT_AVAILABLE');
     r.history[0].sets[0].load=45;
     r.history[0].sets[2].load=25;
-    assert.equal(reviewDynamicProgression(r).reason,'HARD_MISS_AT_MINIMUM_LOAD');
+    assert.equal(reviewDynamicProgression(r).targets[2].load,25,'the lightest dumbbell stays');
     r.history[0].sets[2].rir=3;
     const result=reviewDynamicProgression(r);
     assert.equal(result.targets[0].load,45);

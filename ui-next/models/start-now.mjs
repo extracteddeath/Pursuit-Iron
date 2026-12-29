@@ -7,11 +7,12 @@
 // that (screens/start-ask.js).
 //
 //   {status:'started'}
-//   {status:'ask',ask:'load'|'injury'|'waves'|'peak',...}
+//   {status:'ask',ask:'load'|'injury'|'waves'|'peak'|'swap',...}   swap: its equipment is out of use
 //   {status:'page'}            needs the full page (a training max to set)
 //   {status:'refused',reason}
 import {calibrationRefusal,calibrationRequest,calibrationSlots} from './prep.mjs';
 import {resolveLoadInventory} from '../../rewrite-engine/load-inventory.mjs';
+import {todaySwappable} from '../../rewrite-engine/today-swap.mjs';
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Another command is running, or another screen's read made the review old.
@@ -46,6 +47,8 @@ export async function startNow(session,{minutes=null,loads={},injury={},waves=fa
         if(slot)return {status:'ask',ask:'load',lift:calibrationSlots(s,[slot])[0],unit:s.preferredUnit??'lb'};
         const back=injuryChoice(r);
         if(back)return {status:'ask',ask:'injury',screen:s,...back};
+        const out=r?.reason==='GYM_BINDING_REVIEW_REQUIRED'&&r.detail?.review?.reason==='ACTIVE_EQUIPMENT_INSTANCE_REQUIRED'?r.detail.slotId:null;
+        if(out)return todaySwappable(s).has(out)?{status:'ask',ask:'swap',lift:calibrationSlots(s,[out])[0]}:{status:'refused',reason:r.reason,review:r};
         if(r?.status!=='workout_start_review')
             return {status:PAGE.test(String(r?.reason))||PAGE.test(String(r?.detail?.reviewed?.reason))?'page':'refused',reason:r?.reason??r?.status??null,review:r};
         const w=r.waveRestorationReviews,p=r.request?.peakEvent,rd=r.request?.readiness;

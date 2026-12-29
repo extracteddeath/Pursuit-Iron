@@ -12,7 +12,8 @@ export function SwapButton({lift,onSwap}){
     return h('button',{type:'button',className:'nx-swap','data-today-swap':lift.slotId,'aria-label':'Swap '+lift.name,onClick:()=>onSwap(lift)},swapIcon());
 }
 const lastText=l=>l?'last '+(l.load>0?l.load+' '+l.unit+' × '+l.reps:l.reps+' reps'):'new to you';
-export function TodaySwapSheet({session,lift,onClose,onDone}){
+// why: said first when Start opened it (models/start-now.mjs).
+export function TodaySwapSheet({session,lift,why,onClose,onDone}){
     const [o,setO]=useState(null),[no,setNo]=useState({}),[busy,setBusy]=useState(null),[scope,setScope]=useState('today');
     useEffect(()=>{let live=true;todaySwapOptions(session,{slotId:lift.slotId}).then(x=>{if(live)setO(x);}).catch(()=>{if(live)setO({options:[]});});return ()=>{live=false;};},[]);
     const pick=async x=>{
@@ -23,6 +24,7 @@ export function TodaySwapSheet({session,lift,onClose,onDone}){
         else setNo(n=>({...n,[key]:r?.why??'The engine couldn\'t make this swap.'}));
     };
     return h(Sheet,{title:'Swap '+lift.name,onClose},
+        why&&h('p',{'data-swap-why':''},why),
         h(Segmented,{label:'What the swap changes',value:scope,onChange:v=>{if(!busy)setScope(v);},options:[{value:'today',label:'Today only'},{value:'program',label:'Also update program'}]}),
         h('p',{className:'nx-ed-small','data-swap-scope':scope},scope==='today'?'For this workout only, with the same sets. Your program stays as it is.':
             o?.program===false?'This is the last week of the block with this lift, so there are no later weeks to change.':'For this workout and the same day in the rest of this block, with the same sets.'),

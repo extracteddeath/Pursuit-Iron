@@ -24,6 +24,18 @@ import kotlinx.serialization.json.putJsonObject
 /** [exerciseId]: the lift the workout does in the slot (a swap saved for the day can make it another than the slot's own). */
 data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String, val exerciseId: String? = null)
 
+/**
+ * Today's plan (rewrite-engine/today-view.mjs todayPlanView): each muscle the
+ * next workout trains, with its direct sets today and the week's planned direct
+ * sets split into days done, today and days still to come; minimum is the
+ * week's minimum (0 when none). Bars share one scale across muscles.
+ */
+data class TodayPlanMuscle(
+  val key: String, val name: String, val today: Double, val done: Double, val later: Double,
+  val week: Double, val minimum: Double, val text: String, val weekText: String,
+)
+data class TodayPlan(val title: String, val week: String, val muscles: List<TodayPlanMuscle>, val scale: Double, val next: String?)
+
 /** One Monday–Sunday tile: kind is done, today, planned or empty. */
 data class TodayStripCell(val day: String, val label: String, val kind: String)
 
@@ -73,6 +85,7 @@ data class TodayView(
   val workspaceRevision: Long?,
   val feel: TodayFeel? = null,
   val insight: TodayInsight? = null,
+  val todayPlan: TodayPlan? = null,
 ) {
   val hasProgram: Boolean get() = program != null
 
@@ -119,6 +132,16 @@ data class TodayView(
           )
         },
         insight = (model["insight"] as? JsonObject)?.let { TodayInsight(it.str("t") ?: "", it.str("d") ?: "") },
+        todayPlan = (model["todayPlan"] as? JsonObject)?.let { t ->
+          TodayPlan(
+            title = t.str("title") ?: "Today's plan", week = t.str("week") ?: "",
+            muscles = t.arr("muscles").map { x -> x.obj().let {
+              TodayPlanMuscle(it.str("key") ?: "", it.str("name") ?: "", it.num("today"), it.num("done"), it.num("later"),
+                it.num("week"), it.num("minimum"), it.str("text") ?: "", it.str("weekText") ?: "")
+            } },
+            scale = t.num("scale").coerceAtLeast(1.0), next = t.str("next"),
+          )
+        },
       )
     }
 
@@ -127,6 +150,7 @@ data class TodayView(
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
     private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.bool(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
+    private fun JsonObject.num(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull ?: 0.0
   }
 }
 

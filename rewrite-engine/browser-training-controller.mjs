@@ -31,7 +31,7 @@ import {liftNotesView} from './lift-notes-view.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint,restoreSavedConstruction,automaticSwapWeeks} from './plan-operations.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld,takesLoading,swapLoading} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
@@ -1574,7 +1574,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 registeredCandidateSetups:bindings.map(b=>({...b,labels:historyEquipmentLabels(registry.registry,b)})),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
                 replacementScope:(saved.construction.kind==='automatic'?
-                    p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):
+                    automaticSwapWeeks(p,week.blockId,dayId,slotId,week):
                     p.weeks.filter(x=>x.blockId===week.blockId)).every(x=>x.status==='planned'&&
                         x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
                     (saved.construction.kind==='automatic'?'unissued_automatic_block':'entire_unissued_explicit_block'):null};
@@ -1587,7 +1587,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
             if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
             const automatic=saved.construction.kind==='automatic';
-            const weeks=p.weeks.filter(x=>x.blockId===week.blockId&&(!automatic||x.status==='planned'));
+            const weeks=automatic?automaticSwapWeeks(p,week.blockId,dayId,slotId,week):p.weeks.filter(x=>x.blockId===week.blockId);
             if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
                 return refused('UNISSUED_BLOCK_SWAP_REQUIRED');
             const construction=clone(saved.construction);

@@ -199,6 +199,11 @@ test('a set that beats its reps with more in reserve than planned gets a heavier
     // On the planned effort, or short of the reps: no increase.
     assert.notEqual(advice(complete(at(8),0,actual(8,2))).reason,'suggest_load_increase');
     assert.notEqual(advice(complete(at(8),0,actual(7,5))).reason,'suggest_load_increase');
+    // Past the range's top at the planned reserve: heavier too (16 reps on 8–12 at 2 in reserve).
+    for(const t of [8,10,12])assert.equal(advice(complete(at(t),0,actual(16,2))).reason,'suggest_load_increase',String(t));
+    assert.deepEqual(advice(complete(at(10),0,actual(16,2))).advice.to,{load:110,reps:10});
+    // At the range's top on the planned reserve: no increase.
+    assert.notEqual(advice(complete(at(12),0,actual(12,2))).reason,'suggest_load_increase');
 });
 test('double progression suggests no weight under its own unless the program turns lighter weights on',()=>{
     const off=start(),ex=off.issuance.exercises[0];delete ex.livePolicy.lighterLoads;

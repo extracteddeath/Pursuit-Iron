@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1186-rf6ddd1cde6fb7651",
-  "uiMilestone": "Build 1186 · Strength standards back on Progress, and 13 fixes from the screen audit"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1187-r1f541bc1595f91f0",
+  "uiMilestone": "Build 1187 · Engine fixes: heavier next set past the rep range, light-lift GZCLP steps, empty-bar warm-up, pain after a skipped week"
 }

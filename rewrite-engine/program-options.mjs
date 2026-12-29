@@ -184,14 +184,25 @@ export async function programOptions({draft,splits=[],schedule,blocked=[],observ
 
 // Flexible weeks have no timestamps. Compare peak workloads over contiguous
 // sessions, including transitions between weeks. Actual spacing is gated at start.
-export function flexiblePrioritySafe(original,plan){
+export function flexiblePrioritySafe(original,plan,two=null){
     const base=describe(original,null,[]);
     if(base.reason)return false;
-    const next=describe(plan,base,[],true);
-    if(next.reason||!next.weeks.every((w,i)=>w.direct.biceps>base.weeks[i].direct.biceps))return false;
+    const prior=two?describe(two,base,[],true):base;
+    if(prior.reason)return false;
+    // The requested draft sets the weekly workload ceiling. Also protect
+    // every muscle gain and short-window peak from the two-day alternative.
+    const reference={...prior,weeks:prior.weeks.map((w,i)=>({...w,stress:base.weeks[i].stress}))};
+    const next=describe(plan,reference,[],true);
+    if(next.reason||!next.weeks.every((w,i)=>w.direct.biceps>prior.weeks[i].direct.biceps))return false;
     const share=w=>curlShare(w.sessions.flatMap(s=>s.exercises),EXERCISES);
     for(const [i,w] of plan.weeks.entries()){
-        const a=share(original.weeks[i]),b=share(w);
+        const a=share((two??original).weeks[i]),b=share(w);
+        if(two){
+            const hours=w.evidence?.flexibleCurlHours;
+            if(!Number.isInteger(hours)||hours<48||w.sessions.length!==3||
+                !w.sessions.every(s=>share({sessions:[s]}))||
+                w.audit.days.reduce((n,d)=>n+d.seconds,0)+3*hours*3600>168*3600)return false;
+        }
         if(!a||!b||b.of<=a.of||b.sets<a.sets||b.of-b.sets<a.of-a.sets)return false;
     }
     function peak(loads,count){
@@ -205,7 +216,14 @@ export function flexiblePrioritySafe(original,plan){
         }
         return result;
     }
+    if(two)for(const count of [1,2])
+        if(above(peak(next.loads,count),peak(prior.loads,count)))return false;
     for(let count=1;count<=base.loads.length;count++)
         if(above(peak(next.loads,count),peak(base.loads,count)))return false;
     return true;
+}
+
+export function flexibleWorkloadDelta(two,three){
+    const before=describe(two,null,[]),after=describe(three,null,[]);
+    return after.weeks.map((w,i)=>Object.fromEntries(axes.map(k=>[k,w.stress[k]-before.weeks[i].stress[k]])));
 }

@@ -1286,7 +1286,7 @@ test('flexible PPL reviews a whole-week second exposure and persists its interva
     const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
     const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
         adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
-    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft});
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft,allowThirdCurlDay:false});
     assert.equal(saved,undefined);
     assert.equal(r.mayAutoApply,false);
     assert.equal(r.recovery.minimumHours,48);
@@ -1339,6 +1339,62 @@ test('flexible PPL reviews a whole-week second exposure and persists its interva
         assert.equal(start.result.status,'workout_ready');
         if(day===31)break;
         const exercise=day===27?start.result.exercises[0]:start.result.exercises.find(e=>e.exerciseId==='cable_curl');
+        const row=exercise.sets.find(s=>s.kind==='working');
+        assert.equal((await call('logSet',{rowId:row.rowId,load:25,reps:10,rir:2})).result.status,'workout_ready');
+        const end=await call('finishWorkout');
+        assert.equal(end.result.status,'workout_finished');
+        raw=end.saved;
+    }
+});
+
+test('flexible PPL rebuilds three curl days and checks logged finishes through the week boundary',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'flex-'+(++id),now:()=>Date.parse('2026-12-27T00:00Z')};
+    let host=await createSharedEngine(config);
+    const call=async(name,value={})=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len:90,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const {result:r,saved}=await call('reviewWeeklyOptimization',{draft});
+    assert.equal(saved,undefined);
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.recovery.days,3);
+    assert.equal(r.draft.flexibleCurlRecovery.thirdCurlDay,true);
+    assert.ok(r.timing.flat().every(day=>day.withinTime&&day.seconds<=5400));
+    const alt=r.twoDayAlternative;
+    assert.equal(alt.draft.flexibleCurlRecovery.thirdCurlDay,undefined);
+    assert.ok(alt.weeklyWorkloadChangeToThree.every(w=>w.elbow<0&&w.shoulder<0&&w.grip===1));
+    const impossible=structuredClone(r.draft);
+    impossible.flexibleCurlRecovery.minimumHours=55;
+    const held=await call('createPlanFromDraft',impossible);
+    assert.equal(held.result.reason,'NO_SAFE_FLEXIBLE_TRANSFER');
+    assert.equal(held.saved,undefined);
+    const accepted=await call('createPlanFromDraft',r.draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    let raw=accepted.saved;
+    host=await createSharedEngine({...config,raw});
+    assert.equal((await call('schedule')).result.fixed,false);
+    const weeks=(await call('planCreditReview')).result.weeks;
+    assert.equal(weeks.length,4);
+    const catalog=[...EXERCISE_MAP.values()];
+    for(const w of weeks){
+        assert.equal(w.muscles.biceps.direct,9);
+        assert.equal(curlShare(w.lifts,catalog).sets,2);
+        assert.deepEqual(w.sessionFit.map(d=>curlShare(w.lifts.filter(l=>l.dayId===d.dayId),catalog).of),[2,4,3]);
+    }
+    for(let day=0;day<=6;day++){
+        let now=Date.UTC(2026,11,27+day,12+day);
+        host=await createSharedEngine({...config,raw,today:new Date(now).toISOString().slice(0,10),now:()=>++now});
+        const start=await call('startWorkout');
+        if(day%2){
+            assert.equal(start.result.reason,'BICEPS_RECOVERY_REQUIRED');
+            assert.equal(start.saved,undefined);
+            const last=JSON.parse(raw).workspace.finishedWorkouts.at(-1);
+            assert.equal(start.result.recovery.eligibleAt,last.finishedAt+48*3600000);
+            continue;
+        }
+        assert.equal(start.result.status,'workout_ready');
+        if(day===6)break;
+        const exercise=start.result.exercises.find(e=>EXERCISE_MAP.get(e.exerciseId).movementFamily==='elbow_flexion');
         const row=exercise.sets.find(s=>s.kind==='working');
         assert.equal((await call('logSet',{rowId:row.rowId,load:25,reps:10,rir:2})).result.status,'workout_ready');
         const end=await call('finishWorkout');

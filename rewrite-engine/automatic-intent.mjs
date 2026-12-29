@@ -2052,7 +2052,7 @@ function pairedCurlTransfer(contract,base,defs){
     }
     return {...base,proposal:result.proposal};
 }
-// A third exposure is only a dated trial. Move a core set off push and
+// A third exposure requires dated review or a live finish-time gate. Move a core set off push and
 // spread the curl work, keeping both pull patterns above their minimum.
 function thirdCurlDay(contract,base,defs){
     const weeks=base.proposal.weeks;
@@ -2075,10 +2075,35 @@ function thirdCurlDay(contract,base,defs){
     }).sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
     const curls=visits.filter(v=>v.dayId===push&&v.exclusiveGroup==='elbow_flexion'&&
         defs.get(v.exerciseId)?.fatigue?.elbow===1&&!visits.some(x=>used.has(x.id)&&x.exerciseId===v.exerciseId));
-    for(const alt of presses)for(const extra of curls){
-        const rows=weeks.map(w=>[...w.rows.map(r=>({optionId:r.optionId===press.id?alt.id:r.optionId,
-            sets:r.sets+(r.optionId===from.id||r.optionId===curl.id?-1:r.optionId===to.id?1:0)})),
-            {optionId:extra.id,sets:2}]);
+    // A lower-elbow press can load the shoulder more. Reallocate existing
+    // lateral work and offset systemic cost on Pull without removing sets.
+    const flexible=!!weeks[0].evidence.flexibleCurlHours;
+    const side=find(push,'lateral_raise'),raise=find(push,'vertical_press'),leg=find(pull,'knee_flexion');
+    const ex=v=>defs.get(v.exerciseId);
+    const shifts=[0],alternatives=[];
+    if(flexible){
+        if(side&&raise&&[side,raise].every(v=>ex(v).muscles.side_delts?.credit===1)&&
+            ex(raise).fatigue.shoulder<ex(side).fatigue.shoulder){
+            for(let n=1;n<=side.maximumSets-side.minimumVisitSets;n++)
+                if(weeks.every(w=>w.rows.find(r=>r.optionId===side.id)?.sets-n>=side.minimumVisitSets&&
+                    w.rows.find(r=>r.optionId===raise.id)?.sets+n<=raise.maximumSets))shifts.unshift(n);
+        }
+        if(leg)for(const v of visits){
+            if(v.dayId===pull&&!used.has(v.id)&&v.exclusiveGroup===leg.exclusiveGroup&&v.role===leg.role&&
+                ex(v).fatigue.systemic<ex(leg).fatigue.systemic&&
+                Object.keys(ex(leg).fatigue).every(k=>ex(v).fatigue[k]<=ex(leg).fatigue[k])&&
+                Object.entries(ex(leg).muscles).every(([m,c])=>ex(v).muscles[m]?.credit>=c.credit))alternatives.push(v);
+        }
+    }
+    alternatives.push(null);
+    for(const alt of presses)for(const extra of curls)for(const shift of shifts)for(const lighter of alternatives){
+        if(flexible&&ex(alt).fatigue.shoulder>prior.fatigue.shoulder&&!shift)continue;
+        const rows=weeks.map(w=>[...w.rows.map(r=>{
+            const id=r.optionId;
+            const optionId=id===press.id?alt.id:lighter&&id===leg.id?lighter.id:id;
+            const delta=id===from.id||id===curl.id?-1:id===to.id?1:id===side?.id?-shift:id===raise?.id?shift:0;
+            return {optionId,sets:r.sets+delta};
+        }),{optionId:extra.id,sets:2}]);
         const built=reconstructPriorityBlock(contract,rows);
         if(built.status!=='cycle_constructed_for_review')continue;
         if(!built.proposal.weeks.every((w,i)=>{
@@ -2087,7 +2112,9 @@ function thirdCurlDay(contract,base,defs){
                 ledger.get(t.id).preferred===t.preferred);
         }))continue;
         for(const [i,w] of built.proposal.weeks.entries())w.evidence={...weeks[i].evidence,
-            thirdCurlDay:{optionId:extra.id,sets:2,press:alt.id,coreTransfer:[from.id,to.id]}};
+            thirdCurlDay:{optionId:extra.id,sets:2,press:alt.id,coreTransfer:[from.id,to.id],
+                ...(shift?{sideTransfer:{from:side.id,to:raise.id,sets:shift}}:{}),
+                ...(lighter?{legCurl:[leg.id,lighter.id]}:{})}};
         return {...base,proposal:built.proposal};
     }
     return base;

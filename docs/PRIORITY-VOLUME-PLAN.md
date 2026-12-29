@@ -65,6 +65,16 @@ Peak single-session modeled loads before and after were systemic 78 to 75, axial
 
 This is an optional shared-engine draft. Recheck revision, workload and interval on creation. On scheduled start, check performed sets from replayed history, including after reopening. A qualifying biceps session must wait at least 48 hours from the previous qualifying finish, longer where observed spacing requires it. Return eligibleAt on refusal. Keep the ordinary draft available for unrestricted scheduling. Test with node --test --test-name-pattern='flexible PPL' credit-host.test.mjs in rewrite-engine.
 
+## Flexible third exposure on base 59ae206b
+
+The same 90-minute fixture now offers nine direct sets in each of four weeks. Push has two preacher sets, Pull has two conventional and two hammer sets, Legs has three dumbbell curl sets. Combined credit reaches fourteen. Four of thirteen direct sets remain unmet. The longest session is 89 minutes 35 seconds. Both volume reports preserve other muscle totals.
+
+A lower-elbow-load incline press alone raised shoulder demand. Moving two lateral raise sets to the existing Y raise and changing Pull to seated leg curls qualified the rebuilt week. One core set moves from Push to Pull. Relative to the ordinary draft, weekly systemic workload drops by seven to eight model units, shoulder by eight, elbow by two and grip stays level. Relative to the two-day alternative, weekly systemic rises by three to four and grip by one, shoulder falls by one and elbow by two. No single-session or consecutive pair peak rises against either option. Weekly and longer contiguous peaks stay within the original draft. These are model scores.
+
+The shared host reviews the two-day version first and returns it if three exposures fail. Pass allowThirdCurlDay=false to stop after two. A successful three-day review includes twoDayAlternative.draft and weekly workload differences. Neither is applied automatically. Recheck both baselines on creation. Reject three sessions whose durations and three required rest intervals cannot fit a recurring 168-hour week. Actual spacing still depends on logged finishes. The regression reopens between each visit, checks early starts on all three transitions and starts the next Push after recovery. A 55-hour interval cannot fit this fixture.
+
+Run node --test --test-name-pattern='flexible PPL|a third PPL|verified PPL supersets' credit-host.test.mjs from rewrite-engine. Native issuance and presentation remain separate.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.

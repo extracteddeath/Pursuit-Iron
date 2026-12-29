@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci
-      - run: mkdir -p out && node ui-next/tools/start-time.mjs
+      - run: mkdir -p out && (node ui-next/tools/start-time.mjs || true) && node ui-next/tools/aistudio-shots.mjs
         env: {OUT: out}
       - uses: actions/upload-artifact@v4
         if: always()

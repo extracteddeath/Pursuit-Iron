@@ -1205,6 +1205,7 @@ private fun MainTabHost(
                     onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
                     onDiscard = viewModel::discardWorkout,
                     onSwap = { ex -> viewModel.openSwapper(SwapperMode.SwapInPreview, sourceExerciseName = ex.name, workoutExerciseId = ex.slotId) },
+                    onNoticeAction = viewModel::performSnackbarAction,
                     outline = engineToday?.outline?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && !uiState.hasActiveWorkout }.orEmpty(),
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },

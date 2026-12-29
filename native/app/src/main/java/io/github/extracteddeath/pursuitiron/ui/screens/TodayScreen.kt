@@ -120,6 +120,7 @@ fun TodayScreen(
     onStartShorter: (Int) -> Unit,
     onDiscard: () -> Unit,
     onSwap: (WorkoutExercise) -> Unit,
+    onNoticeAction: () -> Unit,
     /** The engine's rows of the next workout: which lifts can be swapped for it, and what a swapped one stands in for. Empty during a workout. */
     outline: List<iron.shared.TodayOutlineItem> = emptyList(),
     onQuickWorkout: () -> Unit,
@@ -142,6 +143,7 @@ fun TodayScreen(
         onInspect = { previewOpen = false; onInspectExercise(it) },
         onSwap = onSwap, swappable = outline.filter { it.swap }.mapNotNull { it.slotId }.toSet(),
         swapped = outline.mapNotNull { o -> o.slotId?.let { id -> o.swapped?.let { id to it } } }.toMap(),
+        notice = uiState.snackbarNotice, onNoticeAction = onNoticeAction,
         onDismiss = { previewOpen = false },
     )
     if (discarding) DiscardWorkoutDialog(uiState.loggedSetsCount, onDiscard = { discarding = false; onDiscard() }, onKeep = { discarding = false })

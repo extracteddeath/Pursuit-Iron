@@ -40,6 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.TextButton
+import io.github.extracteddeath.pursuitiron.viewmodel.SnackbarNotice
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
@@ -85,6 +90,9 @@ fun SessionPreviewSheet(
     swappable: Set<String>,
     /** By slot, the program's lift that a swapped one stands in for. */
     swapped: Map<String, String>,
+    /** What a swap made here just did, with its Undo: the app's own notice is behind the sheet. */
+    notice: SnackbarNotice?,
+    onNoticeAction: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -129,6 +137,17 @@ fun SessionPreviewSheet(
                 "Today only. Keeps your main lifts and focus muscles first, with the same rest.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (notice != null && !inProgress) Surface(
+                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("preview_notice"),
+            ) {
+                Row(modifier = Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(notice.message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+                    if (notice.actionLabel != null) TextButton(onClick = onNoticeAction, modifier = Modifier.testTag("preview_notice_action")) {
+                        Text(notice.actionLabel, color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
             Button(onClick = { onStart(length?.minutes) }, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("preview_start_button")) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                 Text(if (inProgress) "Resume workout" else if (length != null) "Start ${length.minutes}-minute workout" else if (restDay) "Train today anyway" else "Start workout", style = MaterialTheme.typography.titleMedium)

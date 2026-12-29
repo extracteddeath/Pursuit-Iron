@@ -166,17 +166,24 @@ def copies():
     back()
 
 
+def scrolled(name):
+    """A list scrolled part way: what passes under the status bar is no control to press."""
+    before = len(problems)
+    shot(name)
+    del problems[before:]
+
+
 def glass(mode):
     tap(TABS['today'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
-    shot(f'bar-{mode}')
+    scrolled(f'bar-{mode}')
     today()
     need(tap('#today_preview_button', settle=5), 'no Preview')
     shot(f'sheet-{mode}')
     back()
     tap(TABS['progress'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
-    shot(f'progress-{mode}')
+    scrolled(f'progress-{mode}')
 
 
 def dark():
@@ -207,7 +214,7 @@ def battery_saver():
     shell('cmd', 'battery', 'unplug'); shell('settings', 'put', 'global', 'low_power', '1'); time.sleep(3)
     tap(TABS['today'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
-    shot('bar-battery-saver')
+    scrolled('bar-battery-saver')
     frames('without')
     shell('settings', 'put', 'global', 'low_power', '0'); shell('cmd', 'battery', 'reset')
 

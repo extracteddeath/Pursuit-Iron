@@ -31,12 +31,15 @@ function recordLine(screen,g){
 }
 
 // From readRecapHistory's result and the training screen.
+// A workout's working sets for its "done of total": sets moved to a swapped-in lift, and
+// sets a shorter workout left out, were never asked of this workout (Dec 29 audit).
+export const plannedWorking=rows=>rows.filter(r=>r.kind==='working'&&!(r.status==='skipped'&&(r.liveSubstituted===true||r.omissionReason==='LIVE_SUBSTITUTION'||r.omissionReason==='TIME_LIMIT')));
 export function recapModel(screen,hist,workoutId=null){
     const w=hist?.selected;
     if(!w||workoutId&&w.workoutId!==workoutId)return {status:'recap_unavailable',reason:hist?.reason??(hist?'NO_FINISHED_WORKOUT':'HISTORY_UNAVAILABLE')};
     const v=screen?.view??{},plan=v.plan?.id===w.planId?v.plan:null,week=plan?.weeks?.find(x=>x.id===w.weekId),session=week?.sessions?.find(s=>s.dayId===w.dayId);
     const historicalPlan=hist.historyPlans?.find(p=>p.id===w.planId);
-    const work=w.rows.filter(r=>r.kind==='working'),done=work.filter(r=>r.status==='performed'&&r.actual);
+    const work=plannedWorking(w.rows),done=work.filter(r=>r.status==='performed'&&r.actual);
     const records=(w.recapEvidence?.records?.available?w.recapEvidence.records.groups:[]).map(g=>recordLine(screen,g)).filter(Boolean);
     const dur=w.recapEvidence?.duration;
     // Sets this week by primary muscle: finished workouts in this calendar week, and this workout's share.

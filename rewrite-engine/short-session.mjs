@@ -5,8 +5,10 @@ import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 // resolve omitted positions explicitly as time-limited, not performed.
 const fail=(reason,detail=null)=>({status:'short_session_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+// A lift the lifter authored keeps all its sets. Picking how a lift progresses
+// is not authoring its sets, so it can still be shortened (audit, Dec 29).
 const owned=e=>e.userOwned===true||e.protected===true||e.prescription?.owner==='manual'||
-    e.prescription?.progressionSelection?.source==='manual'||Object.values(e.prescription?.ownership??{}).includes('user');
+    Object.values(e.prescription?.ownership??{}).includes('user');
 const cost=(e,n)=>n===0?0:e.setupSeconds+n*e.activeSeconds+(n-1)*e.prescription.restSeconds+
     (e.prescription.advancedTechnique?.extraSeconds??0);
 const key=s=>typeof s==='string'&&s.length>0;

@@ -81,6 +81,8 @@ const savedScale=()=>{try{return globalThis.localStorage?.getItem(SCALE_KEY)==='
 const saveScale=k=>{try{globalThis.localStorage?.setItem(SCALE_KEY,k);}catch{}return k;};
 // Gear a bodyweight lift needs that the gym doesn't list.
 const GEAR_NAME={pullup_bar:'pull-up bar',pullup:'pull-up bar',dip:'dip station'};
+const storedPos=k=>{try{return globalThis.localStorage?.getItem(k)??null;}catch{return null;}};
+const storePos=(k,v)=>{try{globalThis.localStorage?.setItem(k,String(v));}catch{}};
 export class WorkoutAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
@@ -419,8 +421,12 @@ export class WorkoutAdapter extends Adapter{
         const list=this.model();
         // The current exercise is sticky: finishing its last set shows the
         // "done" card with Next, as on the board, instead of jumping ahead.
-        if(st.pos==null)st.pos=Math.max(0,list.findIndex(e=>e.rows.some(r=>r.status==='pending')));
+        // Reopened mid-workout, the logger opens on the lift the lifter was on (audit, Dec 29);
+        // a fresh one on the first lift with sets to do.
+        const posKey='pi-logger-pos:'+(this.active?.workoutId??'');
+        if(st.pos==null){const kept=Number(storedPos(posKey));st.pos=Number.isSafeInteger(kept)&&kept>=0&&kept<list.length?kept:Math.max(0,list.findIndex(e=>e.rows.some(r=>r.status==='pending')));}
         const pos=Math.min(list.length-1,Math.max(0,st.pos));
+        storePos(posKey,pos);
         const ex=list[pos],unit=ex.unit,stepTxt=num(ex.step)+' '+unit;
         const best=this.best(ex);
         const working=r=>r.kind==='working',warm=r=>r.kind==='warmup';
@@ -467,6 +473,8 @@ export class WorkoutAdapter extends Adapter{
             if(unchanged)delete this.drafts[row.id];
             this.setState({...(unchanged?{sel:null}:{}),restMin:false,snack:{at:Date.now(),msg:(warm(row)?'Warm-up':'Set')+' logged',fn:()=>void this.ev('undo',{rowId:row.id})}});
             if(working(row))void this.loadAdvice(row.identity?.slotId??ex.slotId);
+            // The next set's weight and reps sit above the rest panel, not under it (audit, Dec 29).
+            setTimeout(()=>{const b=[...(globalThis.document?.querySelectorAll('button')??[])].find(x=>x.offsetParent!==null&&x.innerText.trim()==='Log');b?.scrollIntoView?.({block:'start',behavior:'smooth'});},350);
         };
         const editLogged=async(row)=>{
             if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!=='performed')return;
@@ -632,7 +640,7 @@ export class WorkoutAdapter extends Adapter{
             restDash:timer?(clockVals.progress*69.1).toFixed(1)+' 69.1':'0 69.1',
             restLabel:over?'REST DONE · '+restLabel:'REST · '+restLabel,restBg:over?'var(--otc)':'var(--p)',skipLbl:over?'Dismiss':'Skip',
             restPlus:()=>void adjust(15),restMinus:()=>void adjust(-15),skipRest:()=>void adjust(0,true),
-            restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
+            restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?(snackOn?'340px':'270px'):(timer||snackOn?'96px':'16px'),
             snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undoOn:!!(snackOn&&st.snack.fn),undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
             // The lineup is drawn by layouts/Lineup.js (drag to reorder); see overlay().
             lineup:false,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
@@ -965,7 +973,7 @@ export class WorkoutAdapter extends Adapter{
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
                 why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.outside?'Extra work, outside today\'s plan':null,x.barbellLimit?barbellLimitOptionText(x.barbellLimit):null,x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.gearMissing?.length?'Your gym doesn\'t list a '+x.gearMissing.map(k=>GEAR_NAME[k]??words(k)).join(' or '):null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':(w.outside||w.review?.outsidePlan?'Today’s plan is full, so this is logged as extra work outside your plan. ':'')+'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':!w.options?.length?'':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt==='none'?'Your bodyweight, no added weight':loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:o?.bodyweight?{v:'0',set:()=>{}}:field('load'),
             swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':

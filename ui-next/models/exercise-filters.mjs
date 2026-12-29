@@ -5,6 +5,8 @@
 import {validGymRegistry} from '../../rewrite-engine/gym-registry.mjs';
 import {rankExercises,recordedRowScope} from './discovery-trends.mjs';
 import {primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {gearAllows,gymGear} from '../../rewrite-engine/gym-gear.mjs';
 
 export const filters={muscles:[],equip:[],here:false,moves:[],favs:false,recent:false};
 export const MUSCLES=[['chest','Chest'],['lats','Lats'],['upper_back','Upper back'],['lower_back','Lower back'],['traps','Traps'],['front_delts','Front delts'],['side_delts','Side delts'],
@@ -36,7 +38,12 @@ export function discoveryGymContext(dashboard,workspaceRevision){
     if(dashboard?.status!=='gym_registry_ready'||dashboard.workspaceRevision!==workspaceRevision||!validGymRegistry(reg))
         return {gym:null,here:null};
     const gym=reg.gyms.find(g=>g.active&&g.id===reg.defaultGymId)??null;
-    return {gym,here:gym?new Set(gym.movements.filter(m=>m.variants.some(v=>v.active)).map(m=>m.exerciseId)):null};
+    // Lifts set up at the gym, and any catalog lift its gear allows: a bodyweight lift
+    // needs nothing, so the planner can pick it there (Frog Pump, Dec 29 audit).
+    if(!gym)return {gym:null,here:null};
+    const here=new Set(gym.movements.filter(m=>m.variants.some(v=>v.active)).map(m=>m.exerciseId)),gear=gymGear(gym);
+    if(gear)for(const e of EXERCISES)if(gearAllows(e,gear))here.add(e.id);
+    return {gym,here};
 }
 export function discoveryRecent(history,workspaceRevision){
     const result=new Set();

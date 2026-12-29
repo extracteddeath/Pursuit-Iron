@@ -702,3 +702,15 @@
 .nx-ed-eq .tags span{font-size:13px;padding:6px 10px;border-radius:10px;background:var(--sch)}
 .nx-ed-eq .tags[data-off] span{background:none;color:var(--osv);box-shadow:inset 0 0 0 1px var(--ov)}
 .nx-ed-eq .line{font-size:13px;color:var(--osv)}
+/* Strength standards on Progress (build 1186): six-step ladder per lift, score over time. */
+.nx-std .nx-icon{background:none;border:0;color:var(--osv);padding:6px;border-radius:999px;cursor:pointer}
+.nx-std-row{display:flex;flex-direction:column;gap:6px;padding:8px 0}
+.nx-std-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.nx-std-top .n{font-weight:600}
+.nx-std-top .r{color:var(--osv);font-size:13px}
+.nx-std-bar{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.nx-std-bar i{display:block;height:8px;border-radius:999px}
+.nx-std-next{color:var(--osv);font-size:13px}
+.nx-std-trend{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ov)}
+.nx-std-th{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.nx-std-all{background:none;border:0;color:var(--p);font-weight:600;padding:8px 0;text-align:left;cursor:pointer}

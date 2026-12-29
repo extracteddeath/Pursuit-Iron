@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-TEMYL7WS.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-5UYAGELN.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-YCITUEHR.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-H3DCM4DJ.js"
   },
   "inputs": {
-    "files": 543,
-    "aggregate": "68a5d9010a6b684345f733b782b1fe2c41becc8ebd730b94f69671c7c88c9f6d"
+    "files": 544,
+    "aggregate": "a0b5f7d9c222b91c7745f8f62bad20a9a4a848b5784928d9e528308d439b9cec"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -527,6 +527,7 @@
     "ui-next/models/rest-chime.mjs",
     "ui-next/models/routes.mjs",
     "ui-next/models/session-queue.mjs",
+    "ui-next/models/strength-card.mjs",
     "ui-next/models/strength-lifts.mjs",
     "ui-next/models/strength-values.mjs",
     "ui-next/models/today.mjs",

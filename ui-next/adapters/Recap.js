@@ -9,6 +9,11 @@ import {ShareCardSheet} from '../screens/share-card.js';
 import {exerciseName} from '../models/today.mjs';
 import {readRecapHistory} from '../models/recap-history.mjs';
 import {recapModel} from '../../rewrite-engine/recap-view.mjs';
+import {muscleRows,setsWithCredit} from '../models/muscle-rows.mjs';
+import {weekLedgersWithOwnLifts,screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
+import {weekLedgersWithWeekSwaps} from '../../rewrite-engine/week-swaps.mjs';
+// The muscles the Plan screen lists, in its order (Front delts included).
+const MUS=[['chest','Chest'],['front_delts','Front delts'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
 
 const rad=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':i===n-1?'8px 8px 24px 24px':'8px';
 const FEEL=[['Easy','had more in me','low'],['Right','as planned','moderate'],['Hard','ground it out','high']];
@@ -67,10 +72,14 @@ export class RecapAdapter extends Adapter{
             prsOn:prs.length>0,prSub:prs.length+' today',
             prs:prs.map((p,i)=>({...p,rad:rad(i,prs.length)})),
             nextSub:next?next.title+' · week '+next.absoluteWeek:'Nothing scheduled',
-            nextNote:'Current schedule, not the session that historically followed this workout. Loads are set when you review it before starting.',
+            nextNote:'Weights are set from what you logged when you start it.',
             volumeDetail:volume.detail,
             next:(next?.exercises??[]).map(e=>({ic:'·',n:e.name,why:e.method,t:e.dose,bg:'var(--sch)',fg:'var(--osv)'})),
-            mus:M.muscles.map(({name,week:n,today:t})=>({n:name,v:n+(t?' · +'+t:''),wk:(n/mx*100).toFixed(1)+'%',tx:((n-t)/mx*100).toFixed(1)+'%',td:(t/mx*100).toFixed(1)+'%',tg:'-10%'})),
+            // Weekly sets as Plan and Android's recap show them: the week planned, direct then +credited (audit, Dec 29).
+            mus:(()=>{const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId)??null,cat=screenOwnLiftCatalog(this.screen);
+                const rows=week?muscleRows(weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat),MUS):[];
+                const top=Math.max(8,...rows.map(r=>r.dv+r.fv),...rows.map(r=>r.mev))*1.1;
+                return rows.map(r=>({n:r.m,v:setsWithCredit(r.dv,r.fv),wk:((r.dv+r.fv)/top*100).toFixed(1)+'%',tx:(r.dv/top*100).toFixed(1)+'%',td:(r.fv/top*100).toFixed(1)+'%',tg:r.mev>0?(r.mev/top*100).toFixed(1)+'%':'-10%'}));})(),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),
             feelTxt:st.feel==null?'':['Logged. Auto Coach reads this alongside your RIR.','Logged. Matches what your RIR said.','Logged. Auto Coach weighs this when it drafts the next block.'][st.feel],
             share:false,openShare:()=>this.setState({share:{kicker:'Pursuit Iron · '+when.toLocaleDateString('en-US',{month:'short',day:'numeric'}),title:M.title,

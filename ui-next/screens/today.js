@@ -156,7 +156,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
             m.weekQueue?h('section',{style:{display:'flex',flexDirection:'column',gap:10},'data-week-queue':''},
                 h('div',{className:'nx-weekh'},h('div',null,h('h3',{className:'emph'},m.weekQueue.title),h('div',{className:'tag',style:{fontSize:12,color:'var(--osv)'}},m.weekQueue.sub)),
                     h('a',{href:'#plan',onClick:e=>{e.preventDefault();onPlan();}},'Plan')),
-                h('div',{className:'nx-week nx-queue',role:'list',style:{gridTemplateColumns:'repeat('+m.weekQueue.days.length+',minmax(0,1fr))'}},m.weekQueue.days.map(d=>h('div',{key:d.key,role:'listitem','data-k':d.kind==='next'?'today':d.kind==='later'?'planned':d.kind,'aria-label':d.aria},
+                h('div',{className:'nx-week nx-queue',role:'list',style:{gridTemplateColumns:'repeat('+m.weekQueue.days.length+',minmax(0,1fr))'}},m.weekQueue.days.map(d=>h('div',{key:d.key,role:'listitem','data-k':d.kind==='next'||d.kind==='now'?'today':d.kind==='later'?'planned':d.kind,'aria-label':d.aria},
                     h('span',{className:'d'},d.d),h('span',{className:'num s'},d.s))))):
             m.week&&h('section',{style:{display:'flex',flexDirection:'column',gap:10}},
                 h('div',{className:'nx-weekh'},h('h3',{className:'emph'},'This week'),

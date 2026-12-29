@@ -2,6 +2,7 @@ import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {clockInterruptedExposure} from './workout-clock.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
+import {entryText} from './history-sharing.mjs';
 
 // Actual performance only. Record scope deliberately excludes plan/slot so
 // a program change cannot reset records; equipment, attachment and unit
@@ -205,7 +206,7 @@ export function performanceComparisonContext(state,receipt){
 // club, achievements and history all read the same ones. Always a fresh copy.
 const finishedReceipts=new Map(),FINISHED_LIMIT=600;
 function receiptsOf(snapshot,onReplay){
-    const bytes=snapshot?.status==='finished'?JSON.stringify(snapshot):null,known=bytes===null?undefined:finishedReceipts.get(bytes);
+    const bytes=snapshot?.status==='finished'?entryText(snapshot):null,known=bytes===null?undefined:finishedReceipts.get(bytes);
     if(known&&typeof onReplay!=='function')return {workoutId:known.workoutId,receipts:JSON.parse(known.receipts)};
     const replay=restoreWorkout(snapshot);
     if(replay.status!=='session_ready')return {reason:'WORKOUT_REPLAY_REQUIRED'};

@@ -7,7 +7,7 @@
 const VIEWS=new Set(['readHistory','readPerformanceDashboard','readStrengthDashboard','readProfileDashboard','readGymDashboard',
     'readInjuryDashboard','readFreestyleDashboard','readTodayOutlook','readTodayReadiness','readFinishedWorkoutRemovals']);
 // These answer at once from what is on screen, or must see the engine as it is now.
-const DIRECT=/^(lastRead|invalidate|reviewClock$|scratch$)/;
+const DIRECT=/^(lastRead|invalidate|reviewClock$|scratch$|rehearsalSource$)/;
 const KEEP=60,READ_MS=20000;
 const settled=r=>!!r&&r.reason===undefined&&!/unresolved|refused|error/.test(String(r.status??''));
 

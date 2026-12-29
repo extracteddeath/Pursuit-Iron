@@ -9,5 +9,3 @@ export function answer({n,input,options,catalog:sent}){
     try{return {n,result:planAutomaticCycle({...input,catalog},options)};}
     catch(error){return {n,error:String(error?.message??error)};}
 }
-if(typeof WorkerGlobalScope!=='undefined'&&globalThis instanceof WorkerGlobalScope)
-    globalThis.onmessage=event=>globalThis.postMessage(answer(event.data));

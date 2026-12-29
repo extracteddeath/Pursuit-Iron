@@ -30,8 +30,6 @@ import { importMap } from './module-graph.mjs';
 
 export const BUNDLE_DIR = 'modules/bundle';
 export const BUNDLE_ENTRY = 'modules/bundle/main.js';
-// Builds plans off the page's thread; started by rewrite-engine/plan-helper.mjs.
-export const PLAN_WORKER = 'rewrite-engine/plan-worker.mjs';
 export const BUNDLE_MANIFEST = 'modules/bundle/manifest.json';
 // Lazy routes worth fetching at startup alongside the entry: the post-upgrade
 // training route and the new design. The classic app stays lazy.
@@ -63,7 +61,9 @@ export async function buildBundle({ write = true } = {}) {
     const external = Object.keys(importMap(fs.readFileSync('index.html', 'utf8')));
     fs.rmSync(BUNDLE_DIR, { recursive: true, force: true });
     const result = await build({
-        entryPoints: { main: 'modules/main.js', 'plan-worker': PLAN_WORKER },
+        // The worker that builds programs beside the page is an entry of its own
+        // (started by models/plan-builds.mjs and rewrite-engine/plan-helper.mjs).
+        entryPoints: { main: 'modules/main.js', 'plan-worker': 'ui-next/plan-worker.mjs' },
         bundle: true, splitting: true, format: 'esm', outdir: BUNDLE_DIR,
         chunkNames: 'chunk-[hash]', entryNames: '[name]',
         external, platform: 'browser', target: 'es2022', charset: 'utf8', legalComments: 'none',

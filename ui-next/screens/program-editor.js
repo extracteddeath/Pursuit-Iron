@@ -10,6 +10,7 @@ import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButt
 import {programEditorOf,programSwapOptions} from '../../rewrite-engine/program-editor-host.mjs';
 import {flagEditorRows,bannedIdsOf} from '../../rewrite-engine/lift-bans-host.mjs';
 import {createEditorDraft} from '../../rewrite-engine/editor-draft.mjs';
+import {openPlanHelper} from '../../rewrite-engine/automatic-intent.mjs';
 import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
 import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet,MuscleSheet} from './program-editor-sheets.js';
@@ -174,7 +175,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
     const [open,setOpen]=useState(false),[count,setCount]=useState(0),[rev,setRev]=useState(0);
-    useEffect(()=>{let live=true;draft.start().then(()=>{if(live)setOpen(true);});return ()=>{live=false;draft.discard();};},[draft]);
+    useEffect(()=>{let live=true;openPlanHelper();draft.start().then(()=>{if(live)setOpen(true);});return ()=>{live=false;draft.discard();};},[draft]);
     // The page reads the draft: the program as it will be once saved.
     const ds=useMemo(()=>{const c=open?draft.session():null;return c?patient(c):null;},[open,rev]);
     // Each lift says when it's banned or needs gear the gym doesn't have (Dec 27).

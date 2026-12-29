@@ -1941,29 +1941,36 @@ function planWithDayFloor(input,options){
     const floor=withVisitFloor(()=>planAutomaticCycleSearch(input,options));
     return floor?.status==='cycle_constructed_for_review'?floor:result;
 }
-const planKey=(input,options)=>{const {catalog,...asked}=input;return JSON.stringify([asked,options])+nameOf(catalog);};
+const AHEAD='plan ';
+const planKey=(input,options)=>{const {catalog,...asked}=input;return AHEAD+JSON.stringify([asked,options])+nameOf(catalog);};
 // A host with a thread to spare (the web app's worker, plan-helper.mjs) builds
 // plans there. planAhead asks it and keeps the answer; the planAutomaticCycle
 // call that follows with the same question then has it at once. With no helper,
 // or no answer from it, that call builds the plan itself as always.
 const ahead=new Map();
+function keepAhead(key,result){
+    ahead.delete(key);ahead.set(key,result);
+    if(ahead.size>8)ahead.delete(ahead.keys().next().value);
+}
 let helper=null;
 export function setPlanHelper(ask){helper=ask;ahead.clear();}
+export const openPlanHelper=()=>helper?.open?.();
 export async function planAhead(input,options={}){
     if(!helper||!input||typeof input!=='object'||input[PLAIN_CORE_DAY])return;
     const key=planKey(input,options);
     if(ahead.has(key))return;
     const result=await helper(input,options);
-    if(!result)return;
-    ahead.set(key,result);
-    if(ahead.size>6)ahead.delete(ahead.keys().next().value);
+    if(result)keepAhead(key,result);
 }
 export function planAutomaticCycle(input,options={}){
     if(ahead.size&&input&&!input[PLAIN_CORE_DAY]){
         const key=planKey(input,options),kept=ahead.get(key);
-        if(kept){ahead.delete(key);ahead.set(key,kept);return structuredClone(kept);}
+        if(kept){keepAhead(key,kept);return structuredClone(kept);}
     }
-    return planWithDayFloor(input,options);
+    const result=planWithDayFloor(input,options);
+    // For a worker that rehearses a step: the page finds the whole plan (seedBuilds).
+    if(watcher&&input&&!input[PLAIN_CORE_DAY])watcher(planKey(input,options),structuredClone(result));
+    return result;
 }
 function planAutomaticCycleSearch(input,options={}){
     if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
@@ -2123,6 +2130,14 @@ function planAutomaticCycleBodyRest(input,options={}){
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
 const BUILT=new Map(),BUILT_LIMIT=48;
+// Building takes seconds on a phone, and on the web it would hold the page
+// still. The web app has a worker go through the same step first: it reports
+// each cycle it built, and the page keeps those answers (ui-next/plan-worker.mjs).
+let watcher=null;
+export function watchBuilds(fn){watcher=fn;}
+export function seedBuilds(entries){
+    for(const [key,result] of entries){if(key.startsWith(AHEAD)){keepAhead(key,result);continue;}BUILT.delete(key);BUILT.set(key,result);if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);}
+}
 // A cycle that builds without the short-session review is the same cycle with it
 // allowed, so one answer serves both.
 const STRICT_BUILD=new WeakSet();
@@ -2132,7 +2147,8 @@ function planAutomaticCycleOnce(input,options={}){
     let result=BUILT.get(key)??BUILT.get(strictKey);
     if(result)BUILT.delete(key);else{
         const built=buildAutomaticCycle(input,options);result=structuredClone(built);
-        if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);}
+        if(STRICT_BUILD.has(built)&&built.status==='cycle_constructed_for_review'){BUILT.delete(strictKey);BUILT.set(strictKey,result);watcher?.(strictKey,result);}
+        watcher?.(key,result);
     }
     BUILT.set(key,result);
     if(BUILT.size>BUILT_LIMIT)BUILT.delete(BUILT.keys().next().value);

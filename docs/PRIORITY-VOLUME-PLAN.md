@@ -4,6 +4,23 @@
 
 Improve dedicated work for priority muscles within the existing split and available minutes. Use the athlete’s actual preferences and recovery history. Keep unmet preferences visible when the search cannot safely improve them.
 
+## Push and pull balance
+
+On automatic, single-block hypertrophy drafts with muscle priorities, check whether the only strict failures are push/pull imbalance in one direction. Try up to three extra sets per week on the underrepresented side, across existing exercises first. If necessary, try a new isolation only on a day already directly training that muscle. Search at most twelve orders including up to six isolation alternatives. Keep previous set counts as floors. This repair has its own budget and returns on success. The ordinary priority search still has six attempts.
+
+Reconstruct each complete proposal with normal equipment, workload, set, timing and recovery checks. Reject any remaining strict violation, lost original set, changed prescription, lower muscle credit or relaxed ledger minimum. Keep the original path if the trial fails. This does not move work to new training days or change rest.
+
+Four-week Upper/Lower regression fixtures use full equipment, balanced volume, no bodyweight and no supersets. The comparison is against 5f2959d6.
+
+| Experience and priorities | Days and cap | Change | Longest session after |
+| --- | --- | --- | --- |
+| Intermediate, biceps/back/triceps | 4 × 75 min | One pec-deck set on day three in week four | 68m 10s |
+| Advanced, biceps/back/triceps | 4 × 85 min | Machine press and incline Smith press across days one and three. Chest goes from 8/9/9/11 to 11/12/12/13 | 84m 55s |
+| Advanced, back/biceps | 4 × 90 min | Two cable fly sets on day one each week | 83m |
+| Intermediate, back/biceps | 3 × 65 min | Unchanged. Push 8.5 and pull 18.8 still fail | 63m 50s |
+
+The 85-minute program keeps 20 direct back sets each week and 11/12/12/12 each for biceps and triceps. The remaining back preference gaps stay visible. The host entry with its prelude under Node and the web API agree on all four reopened weeks. This does not cover Android bundling or device execution.
+
 ## Shared program quality
 
 Apply the same strict audit to every builder family, including drafts with limited time. Preserve the existing constrained review separately. Report direct priority gaps in hypertrophy and mixed accumulation weeks using the credit review's own rounded preferences, floors and flexible curl rule. Missing evidence is unverified. Strength and taper weeks do not inherit hypertrophy targets. A strict pass can coexist with a direct shortfall. Keep custom creation and explicit recovery approvals available.

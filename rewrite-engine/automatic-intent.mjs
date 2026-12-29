@@ -1,4 +1,4 @@
-import {auditProgram,compactWeekMayFit} from './program-audit.mjs';
+import {auditProgram,pushPullViolation,compactWeekMayFit} from './program-audit.mjs';
 import {brachialisCurl,isCurl,FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
 import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {bonus} from './regional-allocation.mjs';
@@ -2875,6 +2875,97 @@ function retryFullBody(input,base,options){
     const candidate=planWithSessionFallbacks({...input,[compactFull]:true},options);
     return candidate.status==='cycle_constructed_for_review'&&!check(candidate).violations.length?candidate:base;
 }
+// Keep every original set. Try the weaker side on days already training it,
+// first across existing lifts, then with a new isolation on an existing day.
+function repairBalance(input,base,options,defs){
+    const phase=input.phases[0],weeks=base.proposal.weeks;
+    if(input.phases.length!==1||phase.phase!=='hypertrophy_accumulation'||phase.anchors?.length||
+        phase.directSessionCaps||weeks.length!==phase.weeks)return base;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,
+        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
+    const review=audit(base.proposal),issues=review.violations;
+    if(!issues.length||issues.some(v=>v.rule!=='WEEK_PUSH_PULL_BALANCE'||
+        (v.push<v.pull)!==(issues[0].push<issues[0].pull)))return base;
+    const muscle=issues[0].push<issues[0].pull?'chest':'back';
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const visits=policy.contract.blocks[0].weeks.map(w=>new Map(w.visits.map(v=>[v.id,v])));
+    const counts=weeks.map(w=>new Map(w.rows.map(r=>[r.optionId,r.sets])));
+    const mutable=v=>v&&!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&!v.amplifier&&
+        !v.exposure&&!v.percentage&&!v.pairedGroup&&v.progressionSelection?.source==='auto';
+    const existing=[],extra=[];
+    for(const v of visits[0].values()){
+        const ex=defs.get(v.exerciseId),used=counts[0].has(v.id);
+        if(!ex||ex.custom||ex.muscles[muscle]?.role!=='primary'||!visits.every((m,i)=>
+            mutable(m.get(v.id))&&m.get(v.id).exerciseId===v.exerciseId&&counts[i].has(v.id)===used))continue;
+        if(!used&&(ex.flags.barbell||ex.flags.compound||!weeks.every(w=>w.sessions.find(s=>s.dayId===v.dayId)
+            ?.exercises.some(e=>defs.get(e.exerciseId)?.muscles[muscle]?.role==='primary'))))continue;
+        (used?existing:extra).push(v);
+    }
+    const rank=(a,b)=>defs.get(a.exerciseId).fatigue.systemic-defs.get(b.exerciseId).fatigue.systemic||order(a.id,b.id);
+    existing.sort(rank);
+    // Give each existing lift first use of the budget in turn. A new
+    // isolation must fit its minimum visit in every week of the block.
+    const orders=existing.map(v=>[v,...existing.filter(x=>x!==v)]);
+    for(const v of extra.sort(rank).slice(0,6))orders.push([v]);
+    for(const slots of orders.slice(0,12)){
+        const floor=new Map(),rows=[],changes=[];
+        for(const [i,w] of weeks.entries()){
+            const dose=review.weeks[i].muscles,delta=new Map(),seconds=new Map();
+            const total=m=>(dose[m]?.sets??0)+[...delta].reduce((n,[id,k])=>
+                n+k*(defs.get(visits[i].get(id).exerciseId).muscles[m]?.credit??0),0);
+            const unbalanced=()=>pushPullViolation(total('chest'),total('front_delts'),total('back'));
+            // Hold each lift's prior count as the baseline progresses.
+            // This estimate only screens trials. Reconstruction prices setup,
+            // work and rest, and the independent audit checks the full week.
+            let budget=3;
+            for(const slot of slots){
+                const v=visits[i].get(slot.id),before=counts[i].get(v.id)??0;
+                const room=seconds.get(v.dayId)??(limits.find(x=>x.dayId===v.dayId).maximumSeconds-
+                    w.audit.days.find(d=>d.dayId===v.dayId).seconds);
+                const cost=v.activeSeconds+v.restSeconds;
+                const min=Math.max(0,(floor.get(v.id)??v.minimumVisitSets)-before);
+                const max=Math.min(budget,v.maximumSets-before,Math.floor(room/cost));
+                if(min>max){budget=-1;break;}
+                let add=min;
+                if(add)delta.set(v.id,add);
+                while(add<max&&unbalanced())delta.set(v.id,++add);
+                floor.set(v.id,before+add);
+                seconds.set(v.dayId,room-cost*add);
+                budget-=add;
+            }
+            if(budget<0||unbalanced())break;
+            const next=w.rows.map(r=>({optionId:r.optionId,sets:r.sets+(delta.get(r.optionId)??0)}));
+            for(const [id,sets] of delta)if(!counts[i].has(id))next.push({optionId:id,sets});
+            rows.push(next);
+            changes.push(Object.fromEntries(delta));
+        }
+        if(rows.length!==weeks.length)continue;
+        const built=reconstructPriorityCycle(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review'||audit(built.proposal).violations.length)continue;
+        if(!built.proposal.weeks.every((w,i)=>{
+            const before=weeks[i],ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            const lifts=new Map(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e])));
+            return before.blockId===w.blockId&&w.rows.length===rows[i].length&&
+                rows[i].every(r=>lifts.get(r.optionId)?.sets===r.sets)&&before.sessions.every(s=>s.exercises.every(e=>{
+                const now=lifts.get(e.slotId);
+                return now?.exerciseId===e.exerciseId&&now.sets===e.sets+(changes[i][e.slotId]??0)&&
+                    JSON.stringify(now.prescription)===JSON.stringify(e.prescription);
+            }))&&before.audit.ledgers.every(t=>{
+                const n=ledger.get(t.id);
+                return n&&n.preferred===t.preferred&&n.min>=t.min&&n.max===t.max&&
+                    (!/^(direct|fractional)\./.test(t.id)||n.actual>=t.actual);
+            });
+        }))continue;
+        built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,balanceSets:changes[i]};});
+        return {...base,proposal:built.proposal};
+    }
+    return base;
+}
 // Add at most one set per priority on an existing exposure, starting when a direct
 // shortfall persists through the end of a building block. Never assume
 // pairing savings. Reconstruct the entire cycle, including phase changes.
@@ -2887,6 +2978,10 @@ function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
         ['high','primary','specialization'].includes(input.athlete.musclePriorities[m]));
     if(!focus.length)return base;
     const original=base.proposal.weeks,defs=new Map(input.catalog.map(e=>[e.id,e])),trials=[];
+    if(!firstMuscle){
+        const repaired=repairBalance(input,base,options,defs);
+        if(repaired!==base)return repaired;
+    }
     for(const p of input.phases){
         if(!['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))continue;
         const weeks=original.filter(w=>w.blockId===p.id);

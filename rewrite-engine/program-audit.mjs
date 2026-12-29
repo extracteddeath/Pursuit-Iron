@@ -198,6 +198,11 @@ export function muscleRange(prefs,phase,muscle){
     return {min:r1(min*p*Math.min(a,1)*part),target:r1(band.target*p*a*m*partTarget*small),max:r1(band.max*ceiling*a*m*partMax)};
 }
 
+export function pushPullViolation(chest,front,back){
+    const push=chest+front*.5;
+    return back>0&&push>0&&(push/back<LIMITS.pushPull[0]||push/back>LIMITS.pushPull[1]);
+}
+
 // Every rule, every day and week, and every block and the cycle together.
 // Returns the violations and the per-week summary the review screen shows.
 // constrained: the engine's review of a plan built below the reference
@@ -324,7 +329,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         const pushes=(dose.chest?.sets??0)+(dose.front_delts?.sets??0)*.5,pulls=(dose.back?.sets??0);
         // A peak follows its main lifts (a bench peak presses more than it
         // pulls), so the balance check is for building and lighter weeks.
-        if(phase!=='peak'&&pulls>0&&pushes>0&&(pushes/pulls<LIMITS.pushPull[0]||pushes/pulls>LIMITS.pushPull[1]))
+        if(phase!=='peak'&&pushPullViolation(dose.chest?.sets??0,dose.front_delts?.sets??0,pulls))
             v('WEEK_PUSH_PULL_BALANCE',{week,push:r1(pushes),pull:r1(pulls)});
         const q=dose.quads?.sets??0,h=dose.hamstrings?.sets??0;
         if(q>0&&h>0&&(q/h<LIMITS.quadHam[0]||q/h>LIMITS.quadHam[1]))v('WEEK_QUAD_HAM_BALANCE',{week,quads:q,hamstrings:h});

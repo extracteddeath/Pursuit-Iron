@@ -1726,3 +1726,40 @@ test('a second priority uses spare time without hiding the first muscle deficit 
         assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=5400));
     }
 });
+
+test('push and pull balance preserves priorities across days, respects tight caps and survives reopen',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',newId:()=>'balance-'+(++id)};
+    let host=await createSharedEngine(config);
+    const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    for(const [len,exp,days,chest] of [[65,1,3,null],[75,1,4,[10,10,10,11]],[90,2,4,[12,12,12,12]],[85,2,4,[11,12,12,13]]]){
+        const mus=len===65||len===90?{back:1,biceps:1}:{biceps:1,back:1,triceps:1};
+        const draft={state:{kind:0,goal:0,exp,days,len,split:'upper_lower',mus},
+            adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+        const a=(await call('auditPlanFromDraft',draft)).result;
+        assert.ok(a.weeks.every(w=>w.days.every(d=>d.minutes<=len)));
+        if(!chest){
+            assert.equal(a.quality.strictAudit,'failed');
+            assert.deepEqual(a.quality.rules,['WEEK_PUSH_PULL_BALANCE']);
+            continue;
+        }
+        assert.deepEqual(a.violations,[]);
+        assert.deepEqual(a.weeks.map(w=>w.muscles.chest.direct),chest);
+        assert.deepEqual(a.weeks.map(w=>w.muscles.back.direct),Array(4).fill(exp===2?20:16));
+        assert.deepEqual(a.weeks.map(w=>w.muscles.biceps.direct),exp===2?[11,12,12,12]:[9,9,9,9]);
+        if(len===90)assert.ok(a.weeks.every(w=>w.days[0].lifts.some(l=>l.exerciseId==='cable_fly'&&l.sets===2)));
+        if(len!==85)continue;
+        assert.ok(a.quality.gaps.some(g=>g.muscle==='back'));
+        const saved=await call('createPlanFromDraft',draft);
+        assert.equal(saved.result.status,'transaction_committed');
+        host=await createSharedEngine({...config,raw:saved.saved});
+        assert.deepEqual((await call('planQualityReview')).result,a.quality);
+        const {weeks}=(await call('planCreditReview')).result;
+        assert.deepEqual(weeks.map(w=>w.muscles.triceps.direct),[11,12,12,12]);
+        for(const w of weeks){
+            assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=5100));
+            assert.equal(w.lifts.find(l=>l.slotId==='d1:machine_press').sets,5);
+            assert.equal(w.lifts.find(l=>l.slotId==='d3:incline_smith').sets,4);
+        }
+    }
+});

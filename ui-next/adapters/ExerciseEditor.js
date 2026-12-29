@@ -5,11 +5,12 @@
 // not a programmable catalog exercise. Every save is a reviewed profile event.
 // Duplicate names are refused by the engine; the UI offers the existing one or
 // a variant name.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const ROLE={primary_strength:'Main lift',secondary_strength:'Secondary lift'};
 // Independent isolation definitions (engine: independent-exercise-definition.mjs).
 const FAM=[['elbow_flexion','Curl','biceps'],['elbow_extension','Triceps extension','triceps'],['lateral_raise','Lateral raise','side_delts'],['rear_delt','Rear delt','rear_delts'],

@@ -33,11 +33,12 @@ import {readTheme} from './theme.js';
 import {ThemesScreen} from './screens/themes.js';
 import {TermHost,TermsScreen} from './screens/terms.js';
 import {autoBackups} from './models/auto-backups.mjs';
+import {AboutScreen} from './screens/about.js';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
 // Which routes ui-next owns. Everything else falls back to classic.
-export const PORTED=new Set(['Main','WorkoutPrep','Themes','TrainingTerms',...Object.keys(ADAPTERS)]);
+export const PORTED=new Set(['Main','WorkoutPrep','Themes','TrainingTerms','About',...Object.keys(ADAPTERS)]);
 
 // Palette and light/dark come from one model (theme.js), chosen only on the
 // Theme screen. Kept for callers: readMode() → the resolved mode.
@@ -168,6 +169,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         notice:h(GymFitNotice,{session,screen,go})});}
     else if(route==='GymFit')body=h(GymFitScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh,toast:setSnack});
     else if(route==='TrainingTerms')body=h(TermsScreen,{onBack:()=>go('back')});
+    else if(route==='About')body=h(AboutScreen,{onBack:()=>go('back'),onHelp:()=>go('Search',{scope:'Help'}),toast:setSnack});
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
@@ -186,7 +188,9 @@ export function NextApp({session:engine,initial,initialRoute}){
         // historical workout would retain its old data or unsaved edit state.
         const workoutKey=['Recap','Session','HistoryEdit'].includes(route)?':'+JSON.stringify(params.workoutId??null):'';
         const exerciseKey=['Exercises','LiftDetail','ExerciseEditor'].includes(route)?':'+JSON.stringify(params.exerciseId??null):'';
-        body=h(BoardView,{key:route+':'+board+workoutKey+exerciseKey,name:board,Adapter:ADAPTERS[route],ctx});
+        body=h(BoardView,{key:route+':'+board+workoutKey+exerciseKey,name:board,Adapter:ADAPTERS[route],
+            // Search's Back link names Today; it goes back to where Search was opened.
+            ctx:route==='Search'&&!wide?{...ctx,go:(n,p)=>go(n==='Main'?'back':n,p)}:ctx});
     }
     else{chrome=!route.startsWith('Workout');
         body=h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),

@@ -5,12 +5,13 @@
 //   calendar), Duplicate = 'duplicate'. Rows come from the review's diff
 //   (working sets and direct muscle sets before → after). An unchanged review
 //   says so on the chooser and offers no Undo. A stale accept opens the "Out of date" state.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {exerciseName} from '../models/today.mjs';
 import {reconstructionRows,restartRows} from '../../rewrite-engine/reconstruction-rows.mjs';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 const OP={optimize:1,refresh:2,restart:4};
 // Refusals the lifter can act on, in plain words.

@@ -7,11 +7,12 @@
 // reviewed plan → "Add program" (second tap) → acceptPlanSettings.
 // Codes are long (a week is ~10 KB, a cycle ~90 KB), so we never show the code
 // itself; we show its kind and size.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton} from '../kit.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 // Reads and reviews retry while another command is pending or the view is a revision behind.
 async function fresh(session,fn){let r=null;for(let i=0;i<40;i++){const s=await session.read();
     if(s?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(x=>setTimeout(x,150));continue;}

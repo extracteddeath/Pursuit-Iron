@@ -3,6 +3,7 @@
 // duration, records, strength) and the next scheduled session. The session
 // feel (Easy / Right / Hard) is saved as per-exercise fatigue feedback with
 // saveWorkoutFeedback, the closest field the engine records.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {ShareCardSheet} from '../screens/share-card.js';
@@ -61,7 +62,7 @@ export class RecapAdapter extends Adapter{
                 const fb={...(prev?.feedback??{}),fatigue:FEEL[i][2]};
                 if(prev?.feedback?.fatigue===fb.fatigue)continue;
                 const r=await this.run(()=>this.session.saveWorkoutFeedback({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,slotId,previousEventId:prev?.id??null,feedback:fb}));
-                if(r?.status!=='training_ready'){this.snack('Feeling not saved · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+                if(r?.status!=='training_ready'){this.snack('Feeling not saved · '+plainReason(r?.reason??''));return;}
             }
         };
         return {

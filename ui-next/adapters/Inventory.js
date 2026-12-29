@@ -5,9 +5,10 @@
 // one reviewed registry change (reviewGymChange → acceptGymChange), approved
 // with a second tap. Nothing is invented: only existing stocks are edited,
 // except a new plate or dumbbell the athlete types in.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const num=n=>n==null||n===''?'':Number.isInteger(+n)?String(+n):String(Number((+n).toFixed(2)));
 const clone=x=>structuredClone(x);
 const TABS=['Plates','Dumbbells','Bars','Stacks'];

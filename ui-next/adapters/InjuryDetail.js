@@ -7,6 +7,7 @@
 // current plan's exercises whose catalog parts overlap the area
 // (compileInjuryCatalogProjection) — area matching, not a diagnosis.
 // In-workout application stays in the logger (reviewInjuryWorkoutChange).
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName} from '../models/today.mjs';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
@@ -17,7 +18,7 @@ const LEVEL={twinge:'Twinge',sore:'Sore',sharp:'Sharp'};
 const IMPACT={monitor:['Watch only','Nothing changes; it stays in your journal'],reduce:['Fewer sets','Affected lifts drop their remaining sets (rounded up)'],skip:['Skip affected lifts','Affected lifts are skipped until it feels fine']};
 const DEFAULT={twinge:'monitor',sore:'reduce',sharp:'skip'};
 const SIDE={left:'Left',right:'Right',both:'Both sides',unspecified:''};
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const D=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 const ACT={report:'Reported',resolve:'Feels fine',remove:'Removed'};
 let PROJ=null;

@@ -6,6 +6,7 @@
 // training days of a month (from/to filter). Rows open Session.
 // "Imported" shows workouts from another app's file (rewrite-engine/history-file.mjs,
 // as Android lists them), labelled reference-only; they never feed coaching.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 import {importedWorkouts} from '../../rewrite-engine/history-file.mjs';
@@ -28,10 +29,10 @@ export class HistoryListAdapter extends Adapter{
     async undoRemoval(e){
         if(!this.state.rmConfirm){this.setState({rmConfirm:true});return;}
         const rv=await this.run(()=>this.session.reviewFinishedWorkoutRemovalUndo({workspaceRevision:this.screen.workspaceRevision,removalId:e.removalId}),{refresh:false});
-        if(!rv?.approvalFingerprint){this.setState({rmConfirm:false,toast:'Can’t undo · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' ')});return;}
+        if(!rv?.approvalFingerprint){this.setState({rmConfirm:false,toast:'Can’t undo · '+plainReason(rv?.reason??'')});return;}
         const r=await this.run(()=>this.session.acceptFinishedWorkoutRemoval({fingerprint:rv.approvalFingerprint,accepted:true}));
         const ok=/undone|already_applied/.test(r?.status??'');
-        this.setState({rmConfirm:false,toast:ok?'Workout restored':'Not restored · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
+        this.setState({rmConfirm:false,toast:ok?'Workout restored':'Not restored · '+plainReason(r?.reason??'')});
         await this.loadRemovals();void this.load(true);
     }
     async loadImports(){
@@ -45,7 +46,7 @@ export class HistoryListAdapter extends Adapter{
     async load(reset){
         const off=reset?0:this.list.length;
         const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,offset:off,limit:50,filter:this.filter()}));
-        if(h?.status!=='training_history_ready'){this.setState({toast:'History unavailable · '+String(h?.reason??'').toLowerCase().replace(/_/g,' ')});return;}
+        if(h?.status!=='training_history_ready'){this.setState({toast:'History unavailable · '+plainReason(h?.reason??'')});return;}
         this.list=reset?h.workouts:[...this.list,...h.workouts];this.more=!!h.hasMore;this.meta=h;this.forceUpdate();
     }
     title(w){

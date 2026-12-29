@@ -10,6 +10,7 @@
 // What is editable comes from the engine's own bounds
 // (manualProgramPrescriptionBounds, personalExerciseOrderEditable); main
 // lifts, percentage, top-set and other protected rows stay locked.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from '../../rewrite-engine/prescription-policy.mjs';
 // Canonical rest gate shared with the classic view (#1336 C1).
@@ -20,7 +21,7 @@ import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const WHY={PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY:'outside what this lift allows this week',PROGRAM_REST_SLOT_PROTECTED:'rest is fixed for this lift now',
     ACTIVE_WORKOUT_LOCK:'finish your workout first'};
 const why=r=>WHY[r]??words(r);

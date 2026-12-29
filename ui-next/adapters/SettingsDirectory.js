@@ -14,6 +14,7 @@ const G=[['Training',[['Schedule','Fixed days or in order · move or skip','cale
         ['Injury journal','Report, protect, resolve','pain injury hurt','Injuries']]],
     ['App',[['Theme','Colour and dark mode','dark colour color theme','Themes'],
         ['Data and backup','Backup, restore, CSV export and import, program check','export import csv backup restore','Data'],
+        ['Help and about','Report a problem, privacy policy, health note','help about contact support bug feedback email privacy policy medical build version','About'],
         ['Reminders','On the phone app','notify notification reminder',null],
         ['Health data','On the phone app','sleep heart health connect',null]]]];
 

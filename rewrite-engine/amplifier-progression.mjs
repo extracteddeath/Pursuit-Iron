@@ -40,26 +40,39 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
     const clockInterrupted=clockInterruptedExposure(replay.state,identity.slotId);
     if(!exposure.adverse&&!clockInterrupted)return reviewed;
     if(exposure.pain)return fail('AMPLIFIER_DISCOMFORT_LOAD_REVIEW_REQUIRED',baseline.receiptId);
+    // A long gap in the middle of a lift holds its weight back. It never stops
+    // the next workout: where the sets can't be matched one to one (another set
+    // count that day), no set goes above the heaviest one done.
+    const unresolved=reason=>{
+        if(exposure.adverse)return fail(reason,baseline.receiptId);
+        const done=receipt.sets.filter(s=>s.status==='performed'&&inventory.loads.includes(loadHundredths(s.load))).map(s=>s.load);
+        if(!done.length)return reviewed;
+        const top=Math.max(...done),held=reviewed.targets.some(t=>t.load>top);
+        return {...reviewed,reason:held?'HOLD_AFTER_CLOCK_INTERRUPTION':reviewed.reason,
+            targets:reviewed.targets.map(t=>{const x=structuredClone(t);if(x.load>top){x.load=top;delete x.repBridge;}return x;}),
+            evidence:{...reviewed.evidence,amplifierGuard:{policyVersion:'amplifier-progression-v1',
+                receiptId:receipt.receiptId,exposure,limited:held,clockInterrupted:true}}};
+    };
     if(receipt.sets.length!==context.sets||reviewed.targets.length!==context.sets||
         receipt.sets.some(s=>s.status!=='performed'||s.pain||s.interrupted||s.nonComparable||s.techniqueBreakdown||s.recordIneligible))
-        return fail('AMPLIFIER_PROGRESSION_BASELINE_REVIEW_REQUIRED',baseline.receiptId);
+        return unresolved('AMPLIFIER_PROGRESSION_BASELINE_REVIEW_REQUIRED');
     let limited=false;
     const targets=[];
     for(const t of reviewed.targets){
         const actual=receipt.sets.find(s=>s.position===t.position);
         if(!actual||!inventory.loads.includes(loadHundredths(actual.load)))
-            return fail('AMPLIFIER_PROGRESSION_LOAD_UNAVAILABLE',baseline.receiptId);
+            return unresolved('AMPLIFIER_PROGRESSION_LOAD_UNAVAILABLE');
         if(t.load<actual.load){targets.push(structuredClone(t));continue;}
         if(t.load===actual.load&&t.reps<=actual.reps){targets.push(structuredClone(t));continue;}
         const reps=Math.min(context.reps[1],actual.reps);
-        if(reps<context.reps[0])return fail('AMPLIFIER_PROGRESSION_REP_REVIEW_REQUIRED',baseline.receiptId);
+        if(reps<context.reps[0])return unresolved('AMPLIFIER_PROGRESSION_REP_REVIEW_REQUIRED');
         const target={...structuredClone(t),load:actual.load,reps};
         delete target.repBridge;
         targets.push(target);limited=true;
     }
     // Common-load/rung methods must not accidentally become positional.
     if(context.method!=='dynamic'&&new Set(targets.map(t=>t.load)).size!==1)
-        return fail('AMPLIFIER_PROGRESSION_MIXED_LOAD_REVIEW_REQUIRED',baseline.receiptId);
+        return unresolved('AMPLIFIER_PROGRESSION_MIXED_LOAD_REVIEW_REQUIRED');
     if(context.method==='ladder'){
         const reps=Math.min(...targets.map(t=>t.reps));
         for(const t of targets){if(t.reps!==reps){t.reps=reps;delete t.repBridge;limited=true;}}
@@ -133,7 +146,7 @@ function reviewAutomaticAmplifierHoldInternal({workspace,identity,unit,context,a
     if(!matching.length)return {status:'hold_review',hold:null};
     const comparable=(r,state,ctx,origin,requireReported=strictEffort)=>!!(ctx&&state&&
         issuedFor(state)?.amplifierHold?.receiptId===origin&&
-        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId,{anyGap:true})&&
         (!requireReported||!hasPrefilledEffort(state,identity,unit))&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&same(r.progressionContext,ctx)&&
@@ -212,7 +225,7 @@ function reviewAutomaticAmplifierHoldInternal({workspace,identity,unit,context,a
             // athlete stop, an incomplete protocol or an interrupted clock
             // retains the original suspension; fresh held work can earn
             // another trial. A fresh adverse stage was handled above.
-            if(amplifierExposure(state,r).status!=='completed'||clockInterruptedExposure(state,identity.slotId))
+            if(amplifierExposure(state,r).status!=='completed'||clockInterruptedExposure(state,identity.slotId,{anyGap:true}))
                 return {status:'hold_review',hold:hold(adverse.receiptId)};
             return {status:'hold_review',hold:null};
         }
@@ -269,7 +282,7 @@ function reviewManualAmplifierLineageInternal(args,strictEffort){
     const sameScope=(a,b)=>{if(!a||!b)return false;const {rir:x,...p}=a,{rir:y,...q}=b;return same(p,q)&&Number.isSafeInteger(x)&&x>=y;};
     const held=(r,state,ctx,requireReported)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
         r.planId===origin.planId&&r.dayId===origin.dayId&&sameScope(r.progressionContext,ctx)&&
-        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId,{anyGap:true})&&
         (!requireReported||!hasPrefilledEffort(state,identity,unit))&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&!(r.supplementalSets?.length)&&
@@ -315,7 +328,7 @@ function reviewManualAmplifierLineageInternal(args,strictEffort){
         // Completing the stages alone does not establish tolerance if the
         // clock had to be recovered within this exact physical exposure.
         if(amplifierExposure(state,receipt).status==='completed'&&
-            !clockInterruptedExposure(state,identity.slotId))return {status:'hold_review',hold:null};
+            !clockInterruptedExposure(state,identity.slotId,{anyGap:true}))return {status:'hold_review',hold:null};
         break;
     }
     const reentry=proof(asOf,context);

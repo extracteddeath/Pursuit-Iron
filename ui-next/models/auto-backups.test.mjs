@@ -32,8 +32,9 @@ test('a copy a day, put back through the engine’s own review, with a way back'
     let t=new Date(2026,11,20,9,0).getTime();
     const auto=createAutoBackups({copies,storage,now:()=>t});
     lock(true);assert.equal((await auto.keepToday(session)).status,'copy_not_due','never during a workout');lock(false);
+    let seen=0;const stop=auto.watch(()=>seen++);
     assert.equal((await auto.keepToday(session)).status,'copy_made');
-    assert.equal((await auto.keepToday(session)).status,'copy_not_due','nothing changed');
+    assert.equal((await auto.keepToday(session)).status,'copy_not_due','nothing changed');assert.equal(seen,1,'an open list hears of a new copy');stop();
     const name=(await store.read()).plans[0].preferences.name??null;
     // The next day the program goes missing; yesterday's copy has it.
     t+=86400000;await change(w=>{w.plans[0].preferences={...w.plans[0].preferences,name:'Renamed'};});

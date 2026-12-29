@@ -1793,7 +1793,8 @@ export function reviewTrapAllocation(reference,candidate,emphasis){
 // the gym and bans allow. The plan is built as before; where a week holds
 // one kind only, it is built again with brachialis curls first on every
 // second biceps day (else the first, third...), and kept only if no muscle
-// in any week leaves its range or falls further below it, and no audit rule
+// in any week leaves its range, falls further below it or gives up more than
+// a set, and no audit rule
 // it passed now fails ("Nothing should be looked at independently", Dec 24).
 // Decided on every construction of the recipe, so a replay decides alike.
 const CURL_MIX_SETS=5;
@@ -1847,6 +1848,9 @@ export function reviewCurlMix(reference,candidate,input){
         if(ranged.length)rows.push(['shoulders',r1(heads.reduce((n,x)=>n+x[1],0)),r1(heads.reduce((n,x)=>n+x[2],0)),
             {min:r1(ranged.reduce((n,x)=>n+x[3].min,0)),max:r1(ranged.reduce((n,x)=>n+x[3].max,0))}]);
         for(const [m,was,now,range] of rows){
+            // A different curl, not less work: no muscle gives up more than
+            // a set a week (a biceps focus lost 4 peak sets otherwise).
+            if(now<was-1.01)return reject('DROPPED:'+m+':'+w.week);
             if(!range)continue;
             if(was>=range.min-.01&&now<range.min-.01)return reject('BELOW_RANGE:'+m+':'+w.week);
             if(was<range.min-.01&&now<was-.01)return reject('FURTHER_BELOW:'+m+':'+w.week);

@@ -466,7 +466,7 @@ private fun SwapExerciseRow(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ExpressiveChipBadge(
-                        text = exercise.equipment.label,
+                        text = exercise.gearWord,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )

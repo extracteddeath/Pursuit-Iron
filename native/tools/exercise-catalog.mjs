@@ -6,7 +6,7 @@
 import {writeFileSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {gearSetups} from '../../rewrite-engine/gym-gear.mjs';
+import {gearSetups,gearKind} from '../../rewrite-engine/gym-gear.mjs';
 // Upper back, Lats and Lower back, never "Back" (the web's groups too).
 import {exerciseGroup,primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
 import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
@@ -28,8 +28,8 @@ function entry(e){
     const press=e.movementFamily==='horizontal_press',single=/lunge|split squat|step-?up|pistol|single-leg|cossack|shrimp/i.test(e.name);
     const pattern=press?(angle==='Incline'?'InclinePush':angle==='Decline'?'DeclinePush':'HorizontalPush'):e.movementFamily==='squat'&&single?'Lunge':PATTERN[e.movementFamily];
     const cable=first.some(k=>['cable','dualcable','latpulldown','cablerow'].includes(k)),attached=first.find(k=>k.startsWith('attachment:'))?.slice(11);
-    const type=has('smith')?'Smith':has('trapbar')?'TrapBar':has('ezbar')?'EzBar':has('barbell','landmine')?'Barbell':cable?'Cable':has('dumbbell')?'Dumbbell':has('kettlebell')?'Kettlebell':
-        has('bands')?'Band':first.every(k=>['bodyweight','bench','inclinebench','declinebench','pullup_bar','pullup','dip','rack'].includes(k))?'Bodyweight':'Machine';
+    // One rule for both apps (gym-gear.mjs): the web's Exercises rows show the same word.
+    const type=gearKind(e);
     const primary=role('primary'),reps=e.preferredReps?.hypertrophy??e.practicalReps??[8,12];
     const group=exerciseGroup(e)?.replace(/ (.)/g,(_,c)=>c.toUpperCase());
     if(!pattern||!group)throw Error('No pattern or group for '+e.id);

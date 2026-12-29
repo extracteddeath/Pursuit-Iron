@@ -1239,6 +1239,7 @@ private fun MainTabHost(
                 muscleMap = viewModel.muscleMap.collectAsStateWithLifecycle().value,
                 onLoadMuscleMap = viewModel::loadMuscleMap,
                 onOpenLift = viewModel::openEngineLift,
+                onOpenHistory = { viewModel.openOverlay(ActiveOverlay.WorkoutHistory) },
                 photos = viewModel.photos.collectAsStateWithLifecycle().value,
                 photoActions = viewModel.photoActions,
             )

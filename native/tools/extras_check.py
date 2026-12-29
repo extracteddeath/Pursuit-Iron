@@ -148,8 +148,10 @@ def import_file():
     shot('import-done')
     expect('the notice', 'Added 2 workouts from Hevy')
     back()
-    need(settle_on('#you_history_row'), 'no history')
-    tap('#you_history_row', settle=6)
+    # Workout history opens from Progress › History (build 1183).
+    tap(TABS['progress'], settle=3)
+    need(tap('#progress_subtab_3', wait=5, settle=2), 'no History tab')
+    need(tap('#progress_full_history', wait=5, settle=6), 'no history')
     shot('history')
     expect('the note and the import', 'Slept badly', '2 imported')
     need(tap('#history_imported', wait=5, scroll=4, settle=3), 'no imported workout')

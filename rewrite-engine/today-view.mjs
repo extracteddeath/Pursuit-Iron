@@ -70,6 +70,22 @@ export function outlookView(o){
         next:o.nextPlannedBlock?'Next block: '+phaseTitle(o.nextPlannedBlock.phase)+' from week '+o.nextPlannedBlock.absoluteWeek:null};
 }
 
+// The week under way on a flexible schedule, where days have no dates: its
+// workouts in order, done, next or still to come (Haiden's audit, Dec 29: the
+// strip showed only dates). Null on fixed weekdays, which keep the Mon–Sun strip.
+export function weekQueue(screen){
+    const view=screen?.view,plan=view?.plan,next=view?.nextSession;
+    if(!plan||!next||view.calendar?.mode==='strict')return null;
+    const week=plan.weeks.find(w=>w.id===next.weekId);if(!week)return null;
+    const entries=plan.calendar?.entries??[],status=d=>entries.find(e=>e.weekId===week.id&&e.dayId===d.dayId)?.status;
+    const days=week.sessions.map((d,i)=>{const st=status(d),kind=st==='completed'?'done':st==='skipped'?'skipped':d.dayId===next.session?.dayId?'next':'later';
+        const t=sessionTitle(d);
+        return {key:d.dayId,d:t==='Training session'?'Day '+(i+1):t,s:kind==='done'?'Done':kind==='skipped'?'Skipped':kind==='next'?'Next':'',kind,
+            aria:'Day '+(i+1)+', '+t+(kind==='later'?'':', '+kind)};});
+    const done=days.filter(x=>x.kind==='done').length;
+    return {title:'This week',sub:done+' of '+days.length+(days.length===1?' workout':' workouts')+' done',days};
+}
+
 // Today's plan: what the next workout trains and where that leaves each
 // muscle's week. Each muscle trained today (half a direct set or more; back as
 // its regions) shows today's direct sets and the week's planned direct sets,
@@ -202,7 +218,7 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
-        primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),
+        primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),weekQueue:weekQueue(screen),
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

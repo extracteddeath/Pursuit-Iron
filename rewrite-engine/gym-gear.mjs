@@ -91,6 +91,17 @@ export function gearSetups(ex){
     const setup=(ex.equipment??[]).filter(k=>k!=='bodyweight').map(k=>ALIAS[k]??k);
     return setup.every(k=>Object.hasOwn(GEAR_LABEL,k)&&k!=='cable')?[setup]:null;
 }
+// The one word both apps show for what a lift is done with (Exercises rows,
+// Android's library): the first setup that does it, as a kind of gear. Machines
+// of every sort read "Machine"; bars, benches and racks alone read "Bodyweight".
+export const GEAR_KIND_WORD=Object.freeze({Smith:'Smith',TrapBar:'Trap bar',EzBar:'EZ bar',Barbell:'Barbell',Cable:'Cable',Dumbbell:'Dumbbell',
+    Kettlebell:'Kettlebell',Band:'Bands',Bodyweight:'Bodyweight',Machine:'Machine'});
+export function gearKind(ex){
+    const first=gearSetups(ex)?.[0]??ex.equipment??[],need=new Set(first),has=(...k)=>k.some(x=>need.has(x));
+    const cable=first.some(k=>['cable','dualcable','latpulldown','cablerow'].includes(k));
+    return has('smith')?'Smith':has('trapbar')?'TrapBar':has('ezbar')?'EzBar':has('barbell','landmine')?'Barbell':cable?'Cable':has('dumbbell')?'Dumbbell':has('kettlebell')?'Kettlebell':
+        has('bands')?'Band':first.every(k=>['bodyweight','bench','inclinebench','declinebench','pullup_bar','pullup','dip','rack'].includes(k))?'Bodyweight':'Machine';
+}
 export function gearAllows(ex,gear){
     const have=withImplied(gear),setups=gearSetups(ex);
     return !!setups&&setups.some(s=>s.every(k=>have.has(k)));

@@ -28,6 +28,11 @@ export function swappedFrom(screen,e){
     const id=programLiftId(screen?.view?.plan,screen?.view?.nextSession,e?.slotId,e?.exerciseId);
     return id&&id!==e.exerciseId?exerciseName(screen,id):null;
 }
+// A main lift: its loads and tests are planned on that one lift from the first
+// week to the last, so the engine never swaps it (exercise-alternatives.mjs).
+// The preview says so on its row. Main lifts are picked in the builder's
+// Strength lifts step.
+export const mainLift=e=>/_strength$/.test(e?.prescription?.role??'')||!!e?.prescription?.strengthScheme||!!e?.prescription?.percentageProtocol?.scheme;
 // Which lifts of the next workout have a swap button: the ones the engine can
 // swap for one workout (not the main lifts, and not in a deload or a peak).
 export function todaySwappable(screen){

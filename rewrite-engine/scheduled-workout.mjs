@@ -49,9 +49,11 @@ import {sessionWithWeekEdits} from './week-swaps.mjs';
 import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {readInjuryJournal} from './injury-journal.mjs';
+import {injuryAmplifierHold} from './injury-parts.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
 import {reviewGymBinding,readGymRegistry,reviewUnconfiguredWorkoutBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
+import {copyWorkspace,copyHistory,keepWorkspace} from './history-sharing.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -61,7 +63,7 @@ const validWorkspace=w=>w&&int(w.revision,0,Number.MAX_SAFE_INTEGER-1)&&Array.is
     Array.isArray(w.coachingReceipts??[])&&Array.isArray(w.finishedWorkouts??[])&&
     new Set(w.plans.map(p=>p.id)).size===w.plans.length;
 const planFor=(w,id)=>w.plans.find(p=>p.id===id);
-const nextState=(w,plan)=>({...structuredClone(w),revision:w.revision+1,
+const nextState=(w,plan)=>({...copyWorkspace(w),revision:w.revision+1,
     plans:w.plans.map(p=>p.id===plan.id?plan:structuredClone(p))});
 const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,workspace,...extra});
 const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
@@ -79,6 +81,11 @@ const FIND_LOAD_REASONS=new Set(['CALIBRATION_REQUIRED','NO_PERFORMED_WORK','INC
     'SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED','BOUNDARY_LOAD_REQUIRES_CALIBRATION','BOUNDARY_BACKOFF_UNAVAILABLE',
     'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED','TOP_SET_CAPACITY_REVIEW_REQUIRED','BACKOFF_LOAD_UNAVAILABLE','BACKOFF_DECREASE_REVIEW_REQUIRED',
     'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED','CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED','APPROVED_TOP_SET_BASIS_REQUIRED',
+    'VERIFIED_LOAD_NOT_AVAILABLE','POSITION_CALIBRATION_REQUIRED','INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED','MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',
+    'PARTIAL_SUBSTITUTION_CONTEXT_REVIEW_REQUIRED','PARTIAL_SUBSTITUTION_LOAD_REVIEW_REQUIRED','PERCENTAGE_TRANSITION_REVIEW_REQUIRED','TEMPORARY_RETURN_REVIEW_REQUIRED',
+    'SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED','SHORT_EXPOSURE_CONTEXT_CHANGED','SHORT_EXPOSURE_LOAD_UNAVAILABLE','SHORT_EXPOSURE_MIXED_LOAD_REVIEW_REQUIRED',
+    'SHORT_EXPOSURE_OMITTED_TARGET_REVIEW_REQUIRED','SHORT_EXPOSURE_REVIEW_REQUIRED','SHORT_EXPOSURE_STRENGTH_REVIEW_REQUIRED',
+    'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED','TAPER_REQUIRES_PRODUCTIVE_HISTORY','APPROVED_RECOVERY_LOAD_REQUIRED',
     // A deload done harder than planned can't show the earlier loads are ready to come back.
     'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED']);
 // Pain, an interruption or a technique flag on the lift's last visit still goes to review.
@@ -400,7 +407,7 @@ export function startFreestyleWorkout(workspace,command){
     if(checked.status!=='freestyle_runtime_candidate_ready')return checked;
     const captured=captureWorkoutClock(checked.state,command.clockSample);
     if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
-    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:checked.state,workoutClockAnchor:captured.anchor};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:checked.state,workoutClockAnchor:captured.anchor};
     delete next.restAlertAcknowledgedId;
     return ready(next,'FREESTYLE_WORKOUT_STARTED',{unscheduled:true});
 }
@@ -417,7 +424,7 @@ function applyFreestyleEvent(workspace,state,event){
             state.rows.length||workoutExercises(state).length||
             (workspace.trainingNotes??[]).some(n=>n.scope?.kind==='session'&&n.scope.workoutId===state.workoutId))
             return fail('ONLY_UNRECORDED_EMPTY_FREESTYLE_CAN_BE_DISCARDED');
-        const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:null};
+        const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:null};
         delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;
         return ready(next,'EMPTY_FREESTYLE_DISCARDED');
     }
@@ -433,7 +440,7 @@ function applyFreestyleEvent(workspace,state,event){
     }
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);
-    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:applied.state};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:applied.state};
     if(applied.state.status!=='finished')return ready(next,'EVENT_APPLIED');
     const receipts=workoutReceipts(applied.state);
     if(receipts.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
@@ -577,7 +584,7 @@ export function applyFreestyleRoutineChange(workspace,command){
     if(fresh.status!=='freestyle_routine_change_review')return fresh;
     if(command.approval?.accepted!==true||JSON.stringify(command.review)!==JSON.stringify(fresh))
         return fail('EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
-    const next={...structuredClone(workspace),revision:workspace.revision+1,
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,
         freestyleRoutineEvents:[...structuredClone(workspace.freestyleRoutineEvents??[]),fresh.event]};
     return ready(next,command.request.action==='save'?'FREESTYLE_ROUTINE_SAVED':'FREESTYLE_ROUTINE_REMOVED');
 }
@@ -1126,10 +1133,12 @@ function startWorkout(workspace,request,shadow){
             const setupSeconds=warmupSetupSeconds(e,warmups.targets);
             if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
             timingExercises.push({...e,setupSeconds});
+            const manualInjuryHold=p.advancedTechnique?injuryAmplifierHold(workspace,identity.exerciseId,p.advancedTechnique.type):null;
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                 progressionContext:reviewed.context,...(reviewed.manualEffort?{manualEffort:structuredClone(reviewed.manualEffort)}:{}),
-                targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
-                    protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+                targets:[...warmups.targets,...targets],...(p.advancedTechnique&&!manualInjuryHold?{technique:{
+                    protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{}),
+                ...(manualInjuryHold?{injuryAmplifierHold:manualInjuryHold}:{})});
             reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
             continue;
         }
@@ -1841,6 +1850,8 @@ function startWorkout(workspace,request,shadow){
         if(holdReview.status!=='hold_review')
             return fail('AMPLIFIER_EXPOSURE_HOLD_REVIEW_REQUIRED',{slotId:e.slotId,review:holdReview});
         const amplifierHold=holdReview.hold;
+        // An active injury on the lift's area skips its planned extension (Dec 29).
+        const injuryHold=p.advancedTechnique&&!amplifierHold?injuryAmplifierHold(workspace,identity.exerciseId,p.advancedTechnique.type):null;
         const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -1879,8 +1890,8 @@ function startWorkout(workspace,request,shadow){
             ...(injuryReturn?{injuryReturn:structuredClone(injuryReturn)}:{}),
             ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(reviewed.reason==='REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION'?{omittedProductiveCalibration:structuredClone(reviewed.calibration)}:{}),
-            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
-                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry&&!injuryHold?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold&&!injuryHold?{technique:{
+                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{}),...(injuryHold?{injuryAmplifierHold:injuryHold}:{})});
         // Fixed stock is an inventory fact, not a different progression
         // method. Expose the exact replay-checked receipt behind this review
         // for both straight and positional methods, including changed
@@ -2642,7 +2653,7 @@ export async function applyActiveEffortReconciliation(workspace,request){
     if(fresh.status!=='active_effort_reconciliation_review'||JSON.stringify(fresh)!==JSON.stringify(q))
         return fail(fresh.reason??'EFFORT_RECONCILIATION_REVIEW_CHANGED');
     const candidate=restoreWorkout(workspace.activeWorkout).state;
-    return ready({...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
+    return ready({...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
 }
 // The registry must match the replayed active approval events in BOTH directions.
 // In particular, a fabricated basis for an unresolved slot must not become an
@@ -2733,7 +2744,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,type,workoutId'||
             !key(event.id)||event.workoutId!==state.workoutId||event.expectedRevision!==state.revision||
             !int(event.at,state.lastEventAt??0,Number.MAX_SAFE_INTEGER))return fail('EXPLICIT_WORKOUT_DISCARD_APPROVAL_REQUIRED');
-        let next={...structuredClone(workspace),revision:workspace.revision+1};
+        let next={...copyWorkspace(workspace),revision:workspace.revision+1};
         if(state.issuance.freestyle===undefined){
             const source=planFor(workspace,state.issuance.planId);
             const plan=source&&structuredClone(source),entry=plan?.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
@@ -2852,7 +2863,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);
     if(applied.state.status!=='finished'){
-        return ready({...structuredClone(workspace),revision:workspace.revision+1,
+        return ready({...keepWorkspace(workspace),revision:workspace.revision+1,
             activeWorkout:applied.state},'EVENT_APPLIED');
     }
     if(dayNumber(request.today)===null||request.today<entry.startedOn)return fail('COMPLETION_DATE_REQUIRED');
@@ -2896,10 +2907,10 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
 function publishCompletedWorkout(workspace,next,state,receipts,weekCompleted,unscheduled){
     const old=workspace.coachingReceipts??[];
     next.activeWorkout=null;
-    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),state];
-    next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
-    next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
-    next.warmupReceipts=[...structuredClone(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
+    next.finishedWorkouts=[...copyHistory(workspace.finishedWorkouts??[]),state];
+    next.coachingReceipts=[...copyHistory(old),...receipts.receipts];
+    next.extensionReceipts=[...copyHistory(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
+    next.warmupReceipts=[...copyHistory(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
     // Return only newly earned events for this completion. Historical
     // records remain a derived view of finished snapshots; retries use
     // ALREADY_APPLIED above and cannot award the same PR again.
@@ -3041,7 +3052,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
                 r.receiptId===correctedReceiptId||sameMovement(r.basis?.identity))))
             return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
     }else if(relatedBases.length)return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
-    const next={...structuredClone(workspace),revision:workspace.revision+1,
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,
         finishedWorkouts:workspace.finishedWorkouts.map(w=>w.workoutId===snapshot.workoutId?
             corrected.state:structuredClone(w)),
         coachingReceipts:(workspace.coachingReceipts??[]).map(r=>r.workoutId===snapshot.workoutId?
@@ -3198,7 +3209,7 @@ export function applyFinishedReceiptRepair(workspace,request){
     if(reviewed.status!=='receipt_repair_review')return reviewed;
     if(request?.accepted!==true||JSON.stringify(request.review)!==JSON.stringify(reviewed))
         return fail('EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED',reviewed);
-    const next={...structuredClone(workspace),revision:workspace.revision+1};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1};
     const source=workspace.finishedWorkouts.find(w=>w.workoutId===reviewed.workoutId);
     const derived=workoutReceipts(restoreWorkout(source).state);
     const canonical={coachingReceipts:derived.receipts,extensionReceipts:derived.extensionReceipts,
@@ -3291,7 +3302,7 @@ function applyRestAlertAcknowledgement(workspace,request){
     const ack=acknowledgeRestAlert(review,request.alertId,workspace.restAlertAcknowledgedId);
     if(ack.status!=='rest_alert_ack_ready')return fail(ack.reason);
     if(ack.reason==='ALREADY_ACKNOWLEDGED')return ready(workspace,'ALREADY_APPLIED');
-    return ready({...structuredClone(workspace),revision:workspace.revision+1,
+    return ready({...copyWorkspace(workspace),revision:workspace.revision+1,
         restAlertAcknowledgedId:ack.acknowledgedId},ack.reason);
 }
 export function reviewScheduledClockRecovery(workspace,sample,choice){
@@ -3342,7 +3353,7 @@ export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
         !['start','freestyle_start','freestyle_routine','event','exercise_feedback','rest_alert_ack','history_receipt_repair','active_effort_reconciliation'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
-        const current=await store.read();
+        const current=await (store.readSaved?.()??store.read());
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:

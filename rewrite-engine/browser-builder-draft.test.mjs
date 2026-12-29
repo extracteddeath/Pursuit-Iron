@@ -1066,7 +1066,8 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
         act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
-    const firstThree=weeks.slice(0,3).map(w=>w.audit.workingSets);assert.equal(firstThree[0],49);assert.ok(firstThree.every((n,i)=>!i||n>=firstThree[i-1]),String(firstThree));
+    const firstThree=weeks.slice(0,3).map(w=>w.audit.workingSets);// 46 since Dec 29: the deload's quarter now comes off the accessories, so the first construction (pec deck and an RDL in place of a second pullover) keeps its deload and is no longer replaced by the 49-set fallback.
+    assert.equal(firstThree[0],46);assert.ok(firstThree.every((n,i)=>!i||n>=firstThree[i-1]),String(firstThree));
     assert.ok(weeks[3].audit.workingSets<=Math.floor(weeks[2].audit.workingSets*.75));
     assert.ok(weeks[3].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2&&e.prescription.rir>=4&&!e.prescription.advancedTechnique)));
     console.log('M3E_NAMED_531_WHOLE_SESSION_DELOAD',JSON.stringify({productiveWeeks:weeks.slice(0,3).map(w=>w.audit.workingSets),deloadSets:weeks[3].audit.workingSets,mainLiftSets:12,accessoryRirFloor:4,audited:true}));

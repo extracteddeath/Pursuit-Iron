@@ -157,7 +157,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
         if(total>104)return fail('CYCLE_TOO_LONG',null);
     }
     const completed=[];
-    let predecessor=null,previousLedger=null,previousDayOrder=null,initialVisits=null;
+    let predecessor=null,previousLedger=null,previousDayOrder=null,initialVisits=null,predecessorRequired=null;
     let productiveBaseline=null,previousPhase=null,priorBlockVisits=null;
     if(input.predecessorWeek!==undefined){
         const first=input.blocks[0].weeks[0];
@@ -351,6 +351,16 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 }
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
+            // A named 5/3/1 deload lowers the main lifts by load, not by sets,
+            // so its 25% cut applies to the work it can reduce: last week's
+            // accessories. A 3-day Beginner week has 24 fixed main sets, and a
+            // cut of the whole week left too few accessory sets to reach each
+            // muscle's halved deload minimum (Dec 29).
+            const requiredNow=options.reduce((n,o)=>n+(o.requiredSets||0),0);
+            const previousSetCap=predecessor===null||policy.maximumPreviousSetRatioPermille===null?null:
+                policy.terminalMainLiftDeload!==undefined&&predecessorRequired!==null?
+                    requiredNow+Math.floor(Math.max(0,predecessor-predecessorRequired)*policy.maximumPreviousSetRatioPermille/1000):
+                    Math.floor(predecessor*policy.maximumPreviousSetRatioPermille/1000);
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
                 ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
@@ -359,9 +369,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 // day with time left; without this it could only fail the bound.
                 ...(policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
-                    capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
-                        predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?
-                            Math.floor(predecessor*policy.maximumPreviousSetRatioPermille/1000):600)}:{})};
+                    capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,previousSetCap??600)}:{})};
             // Preserve a descending source strength/intensification
             // workload when adding optional accessory work. Carry forward
             // no more additional sets than the preceding revised week
@@ -669,8 +677,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const previousSetMinimum=predecessor===null?0:Math.ceil(predecessor*policy.minimumPreviousSetRatioPermille/1000);
             const retainedSetMinimum=archivedSeed?Math.min(previousSetMinimum,savedDose.predecessor.workingSets):previousSetMinimum;
             if(predecessor!==null&&(sets<retainedSetMinimum||
-                (policy.maximumPreviousSetRatioPermille!==null&&
-                    sets*1000>predecessor*policy.maximumPreviousSetRatioPermille)))
+                (previousSetCap!==null&&sets>previousSetCap)))
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,
                     minimumRatio:policy.minimumPreviousSetRatioPermille,
                     maximumRatio:policy.maximumPreviousSetRatioPermille},completed);
@@ -753,6 +760,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});
             predecessor=sets;
+            predecessorRequired=result.proposal.rows.reduce((n,r)=>n+(currentOptions.get(r.optionId)?.requiredSets>0?r.sets:0),0);
             previousLedger=new Map(enhancements.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
             previousVisits=selected;

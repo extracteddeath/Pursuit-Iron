@@ -292,6 +292,12 @@ function issueWorkoutWithPolicy(input,replaying){
             exercise.livePolicy||exercise.temporaryLoad||exercise.interruptionReturn||
             exercise.targets.some(t=>t.owner!=='prescription')))
             return refuse('INVALID_AMPLIFIER_EXPOSURE_HOLD');
+        const injuryHold=exercise.injuryAmplifierHold;
+        if(injuryHold!==undefined&&(!injuryHold||injuryHold.policyVersion!=='injury-amplifier-hold-v1'||
+            !['myo_reps','drop_set','lengthened_partials','rest_pause'].includes(injuryHold.type)||
+            !Array.isArray(injuryHold.injuryEventIds)||!injuryHold.injuryEventIds.length||injuryHold.injuryEventIds.some(id=>!key(id))||
+            exercise.technique!==undefined||exercise.amplifierReentry!==undefined||exercise.amplifierHold!==undefined))
+            return refuse('INVALID_INJURY_AMPLIFIER_HOLD');
         const reentry=exercise.amplifierReentry;
         if(reentry!==undefined&&(!reentry||reentry.policyVersion!=='amplifier-reentry-v1'||
             !exercise.technique||hold!==undefined||!key(reentry.adverseReceiptId)||

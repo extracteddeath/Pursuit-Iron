@@ -86,6 +86,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // A session over a scratch copy of the workspace (scratchController),
         // with this session's clock: what it changes is never saved.
         scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),
+        // The saved workspace, for a worker that rehearses a step on a copy of it.
+        rehearsalSource:async()=>({workspace:await controller.rehearsalSource(),today:today()}),
         // The screen as the last read left it (every accepted event reads it
         // again), for a caller that just made one. Read-only: never change it.
         lastRead:()=>screen,

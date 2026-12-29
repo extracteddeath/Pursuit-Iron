@@ -749,6 +749,18 @@
 /* A tall sheet scrolls; its rows of chips and its buttons keep their height. */
 .nx-sheet>:is(.handle,.nx-chips,.nx-terms,.nx-btn,button){flex-shrink:0}
 
+/* The preview's Start stays in view: its list scrolls (Android: SessionPreviewSheet).
+   On a very short screen the whole sheet scrolls instead. */
+.nx-sheet[data-fixed]>*{flex-shrink:0}
+.nx-sheet[data-fixed]>.nx-prev-list{flex:0 1 auto;min-height:150px;overflow-y:auto;overscroll-behavior:contain;border-radius:22px}
+.nx-sheet>.nx-snack{position:static;flex-shrink:0;box-shadow:none}
+/* The app's message with a sheet open: the sheet ends in a strip of its own
+   colour for it, so it covers no text and no button. A border, since what
+   scrolls in the sheet is cut off above it. */
+.nx:has(>.nx-snack,>[data-app-update]>.nx-snack) .nx-sheet{border-bottom:calc(var(--snack-h,52px) + 24px) solid transparent}
+.nx:has(.nx-sheet)>.nx-snack,.nx:has(.nx-sheet)>[data-app-update]>.nx-snack{bottom:12px}
+@media (min-width:840px){.nx:has(.nx-sheet)>.nx-snack,.nx:has(.nx-sheet)>[data-app-update]>.nx-snack{left:50%;right:auto;width:536px;margin-left:-268px}}
+
 /* Data and backup (layouts/Data.js) */
 .nx-dhero{border-radius:28px;background:var(--pc);color:var(--opc);padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .nx-dhero .ov{color:var(--opc)}
@@ -776,16 +788,17 @@
    read, under a mostly solid tint of the theme. No outline, no shine; controls
    on them stay solid. The numbers are tokens.json "glass", which Android's
    ui/theme/Glass.kt reads the same (models/glass.test.mjs checks both). Without
-   blur, or with transparency turned down, they are the solid colour. */
+   blur, with transparency turned down, or where scrolling over it stutters
+   (models/blur-pace.mjs), they are the solid colour. */
 .nx{--g-blur:32px;--g-corner:28px;--g-bar:color-mix(in srgb,var(--sch) 82%,transparent);--g-sheet:color-mix(in srgb,var(--sl) 90%,transparent);--g-dim:rgba(0,0,0,.32)}
 .nx[data-mode="dark"]{--g-sheet:color-mix(in srgb,var(--scl) 86%,transparent);--g-dim:rgba(0,0,0,.55)}
 .nx-scrim{background:var(--g-dim)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
-  .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+  :root:not([data-blur="off"]) .nx-sheet,:root:not([data-blur="off"]) .nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
 }}
 @media (max-width:839.98px){
   .nx-nav .bar{box-shadow:0 6px 16px rgba(0,0,0,.18)}
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
-    .nx-nav .bar{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+    :root:not([data-blur="off"]) .nx-nav .bar{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
   }}
 }

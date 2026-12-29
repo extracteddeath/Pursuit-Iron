@@ -68,10 +68,11 @@ export function Button({kind,full,children,...rest}){
 }
 export function Bar({value}){return h('div',{className:'nx-bar',role:'progressbar','aria-valuenow':Math.round(value),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:{width:value+'%'}}));}
 export function Footer({children}){return h('div',{className:'nx-foot'},h('div',null,children));}
-export function Sheet({title,label,onClose,children}){
+// fixed: only the list inside scrolls; what is around it (Start) stays in view.
+export function Sheet({title,label,fixed,onClose,children}){
     useEffect(()=>{const k=e=>{if(e.key==='Escape')onClose?.();};addEventListener('keydown',k);return ()=>removeEventListener('keydown',k);},[onClose]);
     return h(Fragment,null,h('button',{type:'button',className:'nx-scrim','aria-label':'Close',onClick:onClose}),
-        h('section',{className:'nx-sheet',role:'dialog','aria-modal':'true','aria-label':label??title},
+        h('section',{className:'nx-sheet',role:'dialog','data-fixed':fixed?'':undefined,'aria-modal':'true','aria-label':label??title},
             h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
 }
 // A short message in the theme's own colors. It leaves by itself unless `stay`,
@@ -80,6 +81,8 @@ export function Sheet({title,label,onClose,children}){
 export function Snackbar({text,action,onAction,onClose,stay}){
     const bar=useRef(null),drag=useRef(null),close=useRef(onClose);close.current=onClose;
     useEffect(()=>{if(stay)return;const t=setTimeout(()=>close.current?.(),action?10000:6000);return ()=>clearTimeout(t);},[text,stay]);
+    // An open sheet makes room for it at its foot (kit.css), so it covers nothing there.
+    useEffect(()=>{const el=bar.current,root=el?.closest('.nx');if(!root||el.closest('.nx-sheet'))return;root.style.setProperty('--snack-h',el.offsetHeight+'px');return ()=>root.style.removeProperty('--snack-h');},[text]);
     const at=(x,ms)=>{const s=bar.current?.style;if(!s)return;s.transition=ms?`transform ${ms}ms ease-out,opacity ${ms}ms ease-out`:'none';s.transform=x?`translateX(${x}px)`:'';s.opacity=x?String(Math.max(.15,1-Math.abs(x)/bar.current.offsetWidth)):'';};
     const down=e=>{if(onClose&&e.isPrimary&&e.button===0)drag.current={id:e.pointerId,x:e.clientX,t:e.timeStamp,dx:0,on:false};};
     const move=e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;d.dx=e.clientX-d.x;

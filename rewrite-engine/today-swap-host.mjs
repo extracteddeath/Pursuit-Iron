@@ -14,6 +14,8 @@ async function free(ask){
     let r;for(let i=0;i<40;i++){r=await ask();if(r?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(x=>setTimeout(x,150));}
     return r;
 }
+// Which weeks have it: a block's line-up can leave some out.
+const weeksText=w=>w.length<2?'week '+w[0]:w.length>2&&w.at(-1)-w[0]===w.length-1?'weeks '+w[0]+' to '+w.at(-1):'weeks '+w.slice(0,-1).join(', ')+' and '+w.at(-1);
 const no=(reason,why)=>({status:'today_lift_not_swapped',reason:reason??'SWAP_REFUSED',why});
 const WHY={
     SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'That lift doesn\'t fit this workout.',
@@ -94,7 +96,7 @@ export async function swapTodayLift(session,{slotId,exerciseId,scope='today',ope
     if(await shown()!==exerciseId)return no('SWAP_NOT_SHOWN',all?'The program has it from its next week, but this workout couldn\'t take it.':why());
     const name=exerciseName(s,exerciseId),span=[...new Set(weeks)].sort((a,b)=>a-b);
     return {status:'today_lift_swapped',slotId,exerciseId,scope:all?'program':'today',name,from:exerciseName(s,from),
-        text:all?name+(span.length?' in your program, '+(span.length>1?'weeks '+span[0]+' to '+span.at(-1):'week '+span[0]):' is back in your program'):
+        text:all?name+(span.length?' in your program, '+weeksText(span):' is back in your program'):
             exerciseId===planned?name+' is back in this workout':name+' for this workout only',
         undo:{slotId,exerciseId:from,scope:all?'program':'today',...(all&&operationId?{operationId}:{})}};
 }

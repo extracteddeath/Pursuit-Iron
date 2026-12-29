@@ -2696,6 +2696,13 @@ async function reviewExercisePairEdit(workspace,request,source){
 const swapTiming=(row,from,to)=>({
     setupSeconds:to?.setupCost>from?.setupCost&&from.setupCost>0?Math.min(7200,Math.ceil(row.setupSeconds*to.setupCost/from.setupCost)):row.setupSeconds,
     activeSeconds:to?.flags?.unilateral&&!from?.flags?.unilateral?Math.min(600,row.activeSeconds*2):row.activeSeconds});
+// The weeks a swap in an automatic program covers: each one of the block still
+// to come that has this lift in this place. A block's line-up can change from
+// week to week, and a week without the lift stays as it is.
+export function automaticSwapWeeks(plan,blockId,dayId,slotId,week){
+    const at=w=>w?.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId)?.exerciseId,from=at(week);
+    return from===undefined?[]:plan.weeks.filter(w=>w.blockId===blockId&&w.status==='planned'&&at(w)===from);
+}
 async function reviewAutomaticRecipeSwap(workspace,request,source){
     const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId],construction=request.construction;
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||
@@ -2725,7 +2732,7 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
     }
     if(!same(expected,construction))return fail('EXACT_AUTOMATIC_SWAP_RECIPE_REQUIRED');
     const block=source.weeks.find(w=>w.id===ids[0])?.blockId;
-    const weeks=source.weeks.filter(w=>w.blockId===block&&w.status==='planned');
+    const weeks=automaticSwapWeeks(source,block,q.dayId,q.slotId,source.weeks.find(w=>w.id===ids[0]));
     if(!weeks.length||!same(weeks.map(w=>w.id),ids))return fail('UNISSUED_AUTOMATIC_BLOCK_SCOPE_REQUIRED');
     const catalog=construction.input.catalog,defs=new Map(catalog.map(e=>[e.id,e])),reviews=[],diff=[];
     const next=structuredClone(source);

@@ -146,3 +146,23 @@ test('a swap for the program changes this workout and the weeks after it, and un
         assert.equal((await call('finishWorkout')).status,'workout_finished');
     }
 });
+
+// Haiden's app, Dec 29: a home gym's block changes some lifts from week to week,
+// and a lift that wasn't in every week was refused ("Unissued block swap required.").
+test('a lift that is only in some weeks of its block can be swapped in the program',{timeout:600000},async()=>{
+    const call=await engine(),B=(phase,weeks)=>({phase,weeks,deload:true});
+    assert.equal((await call('createPlanFromDraft',{state:{...ULPPL.state,len:60},adv:{equipment:'home'},
+        blocks:[B('hypertrophy_accumulation',6),B('strength_accumulation',5),B('peak',3)]})).status,'transaction_committed');
+    const block=async()=>{const p=(await call('read')).view.plan;return p.weeks.filter(w=>w.blockId===p.weeks[0].blockId).map(w=>w.sessions[0].exercises);};
+    const rows=await block(),lift=rows[0].find(e=>e.sets&&rows.some(w=>!w.some(x=>x.slotId===e.slotId)));
+    assert.ok(lift,'a lift some weeks leave out');
+    const has=w=>w.some(e=>e.slotId===lift.slotId),o=await call('swapOptions',{slotId:lift.slotId});assert.equal(o.program,true);
+    const to=o.options[0].exerciseId,r=await call('swapTodayLift',{slotId:lift.slotId,exerciseId:to,scope:'program'});
+    assert.equal(r.status,'today_lift_swapped',JSON.stringify(r));
+    const now=await block();
+    now.forEach((w,i)=>has(rows[i])?assert.equal(w.find(e=>e.slotId===lift.slotId).exerciseId,to):assert.deepEqual(w,rows[i],'a week without it stays'));
+    const weeks=rows.flatMap((w,i)=>has(w)?[i+1]:[]);
+    for(const n of weeks)assert.match(r.text,new RegExp('\\b'+n+'\\b'));
+    assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
+    assert.deepEqual(await block(),rows);
+});

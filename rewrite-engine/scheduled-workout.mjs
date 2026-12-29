@@ -1624,7 +1624,12 @@ function startWorkout(workspace,request,shadow){
             if(clock.status!=='clock_evidence_ready')return fail('REDUCED_DOSE_CLOCK_EVIDENCE_REQUIRED',clock);
             const reference=clock.history.find(r=>r.receiptId===reviewed.referenceId);
             const saved=workspace.finishedWorkouts?.filter(w=>w.workoutId===reference?.workoutId)??[];
-            if(!reference||saved.length!==1||reference.clockInterruptedExposure||
+            // A long gap in the middle of the lift holds it at the heaviest set
+            // done. It never stops the workout from starting.
+            const top=reference?.clockInterruptedExposure?Math.max(...reference.sets.filter(r=>r.status==='performed').map(r=>r.load)):null;
+            if(top!==null&&reviewed.targets.some(t=>t.load>top))reviewed={...reviewed,reason:'HOLD_AFTER_CLOCK_INTERRUPTION',
+                targets:reviewed.targets.map(t=>t.load>top?{...t,load:top}:t)};
+            if(!reference||saved.length!==1||
                 checkKnownEvidence(identity,inventory.unit,reviewed.referenceId))
                 return fail('REDUCED_DOSE_EXACT_EXPOSURE_REQUIRED',e.slotId);
         }

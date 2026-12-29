@@ -111,6 +111,7 @@ export class WorkoutAdapter extends Adapter{
         const a=this.active,s=this.screen;
         if(!a||this.alertBusy||this.busy||this.eventBusy||this.historyClosed)return;
         const gen=this.mountGeneration,timer=timerIdentity(a);
+        let reopened=false;
         const owns=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===a.workoutId&&timerIdentity(this.active)===timer;
         this.alertBusy=true;
         try{
@@ -119,13 +120,19 @@ export class WorkoutAdapter extends Adapter{
                 this.active?.revision!==a.revision)return;
             this.clockProjection=c?.status==='workout_clock_ready'&&c.workspaceRevision===s.workspaceRevision&&c.workoutRevision===a.revision?c:null;
             this.forceUpdate();
+            // The app was closed or reloaded: its clock starts again, so the time
+            // and the rest countdown would stand still until the next logged set.
+            reopened=!this.reopenedWorkout&&['CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED','MONOTONIC_CLOCK_ROLLBACK'].includes(c?.reason);
             if(!this.clockProjection||!al||al.workoutId!==a.workoutId||this.alertDone===al.id)return;
             const result=await this.run(()=>this.session.acknowledgeRestAlert({
                 workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,alertId:al.id}));
             if(result?.status!=='training_ready'||!owns())return;
             this.alertDone=al.id;
             this.deliverRestAlert();
-        }finally{this.alertBusy=false;}
+        }finally{
+            this.alertBusy=false;
+            if(reopened&&owns()&&!this.busy&&!this.eventBusy){this.reopenedWorkout=a.workoutId;await this.recover();}
+        }
     }
     deliverRestAlert(){
         restChime();
@@ -404,7 +411,11 @@ export class WorkoutAdapter extends Adapter{
     }
     async recover(){
         const a=this.active,s=this.screen;
-        const choice=a.timer?'restart_remaining':'dismiss_countdown';
+        // A rest that ran out while the app was closed is over; one still running
+        // starts again. A drop set or superset waiting on its rest always does.
+        const waits=a.timer?.executionGroupId&&a.timer.nextRowId||a.rows.some(x=>x.kind==='extension'&&x.status==='pending');
+        const over=a.timer&&!a.timer.control&&Date.now()>=a.timer.deadline;
+        const choice=a.timer&&(waits||!over)?'restart_remaining':'dismiss_countdown';
         const r=await this.run(()=>this.session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,choice,accepted:true}));
         if(r?.status==='training_ready'){this.recoveredAt=Date.now();this.setState({recovered:{at:Date.now(),sets:this.active.rows.filter(x=>x.status==='performed'&&x.kind!=='warmup'||x.status==='performed'&&x.kind==='warmup'&&this.calibrationRow(x)).length}});return true;}
         this.fail(r,'Clock not recovered');return false;

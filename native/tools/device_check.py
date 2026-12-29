@@ -98,7 +98,9 @@ for i in range(12):
                 # its block): a right answer, so close the sheet and go on to Save.
                 shot('builder-no-swap')
                 print('-- the engine offers no swap for that lift, and says why', flush=True)
-                back()
+                # The sheet's own close: Back doesn't dismiss it.
+                if not tap('Close sheet', wait=3, settle=2):
+                    back()
             elif swapped:
                 # The engine makes the swap on the program already built; the
                 # swaps card sits under the cycle review, so look down, then up.
@@ -121,7 +123,8 @@ for i in range(12):
                     problems.append('the swap did not show')
             else:
                 problems.append('no lift to swap on the review')
-                back()
+                if not tap('Close sheet', wait=3, settle=2):
+                    back()
         else:
             problems.append('no program on the last step')
 shot('today-building')

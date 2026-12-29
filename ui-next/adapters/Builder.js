@@ -200,7 +200,7 @@ function liftsCard(a,results){
   pick&&h(Sheet,{title:pick.name,label:'Swap or ban '+pick.name,onClose:()=>a.setState({pick:null,options:null})},
    h('div',{style:{display:'grid',gap:6,padding:'0 4px 16px'}},
     h('small',null,'Swap it for · closest first'),
-    a.state.options===null?h('small',{role:'status'},'Finding lifts…'):!a.state.options.length?h('small',null,'Nothing can take its place in this program.'):
+    a.state.options===null?h('small',{role:'status'},'Finding lifts…'):!a.state.options.length?h('small',null,a.state.optionsWhy??'Nothing can take its place in this program.'):
      a.state.options.map(o=>h('button',{key:o.exerciseId,'data-builder-swap-option':o.exerciseId,style:{...rowStyle,gridTemplateColumns:'1fr auto'},onClick:()=>a.swapTo(pick,o.exerciseId)},h('span',null,o.name),h('small',null,o.muscle??''))),
     h('button',{'data-builder-ban':'',style:{...rowStyle,background:'var(--sch)',textAlign:'center',fontWeight:600},onClick:()=>a.ban(pick)},'Ban '+pick.name),
     h('small',null,'A banned lift is left out of this program and every new one. You can bring it back in Advanced settings.'))));
@@ -314,7 +314,7 @@ export class BuilderAdapter extends Adapter{
         if(!this.scratchCopy&&this.built)this.scratchCopy=await this.scratchBuild(this.built.n,this.built.q).catch(()=>null);
         const o=this.scratchCopy?await creationSwapOptionsOn(this.scratchCopy.sc,{dayId:pick.dayId,slotId:pick.slotId},this.bans??[]).catch(()=>null):null;
         if(!this.alive||generation!==this.reviewGeneration||this.state.pick!==pick)return;
-        this.setState({options:o?.status==='swap_options_ready'?o.options:[]});
+        this.setState({options:o?.status==='swap_options_ready'?o.options:[],optionsWhy:o?.why??null});
     }
     // A swap is made on the copy already built, not by building the whole
     // cycle again (Haiden, Dec 28: every swap reloaded everything).

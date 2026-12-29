@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-6FY2XA2R.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-S7YL7EGG.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-NACLBALF.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-FBF5KR65.js"
   },
   "inputs": {
-    "files": 542,
-    "aggregate": "0a1cebd41a5820ba652d32fbfca7ffcc41a3c983115afd475cf2032948bd290d"
+    "files": 543,
+    "aggregate": "6ce3059a258849cb621a3629c44f89f25d2b1fb3c754ecab1ed2aee5f8b7d101"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -170,6 +170,7 @@
     "rewrite-engine/exercise-directory.mjs",
     "rewrite-engine/exercise-effectiveness.mjs",
     "rewrite-engine/exercise-feedback.mjs",
+    "rewrite-engine/exercise-groups.mjs",
     "rewrite-engine/feel-view.mjs",
     "rewrite-engine/finished-workout-removal-journal.mjs",
     "rewrite-engine/finished-workout-removal.mjs",

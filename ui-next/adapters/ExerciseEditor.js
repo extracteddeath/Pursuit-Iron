@@ -7,6 +7,7 @@
 // a variant name.
 import {Adapter} from '../board.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const ROLE={primary_strength:'Main lift',secondary_strength:'Secondary lift'};
@@ -43,7 +44,7 @@ export class ExerciseEditorAdapter extends Adapter{
         const q=S.q.trim().toLowerCase();
         const results=(S.pick||!base)?EXERCISES.filter(e=>!q||e.name.toLowerCase().includes(q)).slice(0,12):[];
         const mus=base?Object.entries(base.muscles??{}):[];
-        const list=r=>mus.filter(([,c])=>c.role===r).map(([m])=>m.replace(/_/g,' ')).join(', ');
+        const list=r=>mus.filter(([,c])=>c.role===r).map(([m])=>regionOf(base,m).replace(/_/g,' ')).join(', ');
         const existing=S.dup?[...EXERCISES.map(e=>({id:e.id,n:e.name})),...all.map(c=>({id:c.exerciseId,n:c.name}))].find(x=>x.n.toLowerCase()===S.dup.toLowerCase()):null;
         const indep=cur?!!cur.independentDefinition:S.mode==='indep',def=cur?.independentDefinition;
         const valid=name.trim().length>0&&name.length<=80&&(indep||!!base);

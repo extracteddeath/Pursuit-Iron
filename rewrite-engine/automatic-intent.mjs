@@ -1042,7 +1042,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // A week whose sessions have no time for it keeps its own floors
             // (construct-week); the time is never exceeded (Haiden, Dec 29:
             // "Yes, add both").
-            ...(input.visitBalance==='session_budget_v1'&&input.weeklyFloor==='on'&&PRODUCTIVE.includes(p.phase)&&
+            ...((input.visitBalance==='session_budget_v1'&&input.weeklyFloor==='on'||input.plainWeeklyFloor==='on')&&PRODUCTIVE.includes(p.phase)&&
                 methodPolicyForSplit(input.split).mode!=='pursuit_interpretation'?
                 {weeklyFloor:{milliSets:WEEKLY_FLOOR,ids:weeklyFloorIds(input.athlete)}}:{}),
             visits:options.visits,doseCurve:phaseCurve,
@@ -2067,6 +2067,13 @@ function planAutomaticCycleBodyRest(input,options={}){
     // The Builder rules could not build this plan at all: the original
     // construction (and its refusal, if any) decides.
     const {visitBalance,coverageSharePermille,weeklyFloor,...plain}=input;
+    // The original construction keeps the Builder's 4-set floor where its
+    // sessions have time for it (3-day Full Body Patterns for strength at 60
+    // minutes left lats and upper back under 3 sets with 7 to 10 minutes free).
+    if(weeklyFloor==='on'){
+        const floored=planAutomaticCycleOnce({...plain,plainWeeklyFloor:'on'},options);
+        if(floored.status==='cycle_constructed_for_review')return floored;
+    }
     return planAutomaticCycleOnce(plain,options);
 }
 // A plan edit proves each step by building the same cycle again, often the very

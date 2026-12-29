@@ -108,6 +108,16 @@ export function constructWeek(input){
         if(own.status==='constructed_for_review'){
             const actual=new Map(own.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
             if(input.targets.every(t=>!Number.isInteger(t.floorMin)||(actual.get(t.id)??0)>=t.min))return own;
+            const floored=constructWeekPlain(input);
+            if(floored.status==='constructed_for_review'&&floored.evidence?.weeklyFloorUnmet!==true)return floored;
+            // The search can miss a week that a swap would reach: PPL 5 days
+            // at 40 minutes for strength, four exercises a day, had a row's
+            // sets to spare for rear delts. Start from the week built on its
+            // own minimums and exchange visits on the same day, within every
+            // time, dose and visit bound, until the floor is met.
+            const model=normalize(input);
+            const exchanged=model&&exchangeStrandedVisits(input,model,{rows:own.proposal.rows,stats:own.evidence??{}},{timeLimited:true});
+            return exchanged?balanceWorkload(input,model,exchanged):floored;
         }
     }
     return constructWeekPlain(input);

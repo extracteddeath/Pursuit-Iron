@@ -129,7 +129,7 @@ export class ExercisesAdapter extends Adapter{
             setupHead:gym?'Setup at '+gym.label:'Setup',
             variants:variants.map(x=>{const on=x.id===curVar;return {t:x.id+' · '+x.label,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({variant:x.id})};}),
             setupTxt:(variants.length>1?'Each variant keeps its own history. ':'')+(setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):movement?'Nothing pinned yet.':'Not set up at this gym yet.'),
-            cuesOn:false,sessTxt:selectedSessions.length+' replayed session'+(selectedSessions.length===1?'':'s')+(selectedScope?' · '+selectedScope.unit+' · '+(selectedScope.attachmentId==='none'?'':selectedScope.attachmentId+' · ')+selectedScope.equipmentInstanceId:''),
+            cuesOn:false,sessTxt:selectedSessions.length+' session'+(selectedSessions.length===1?'':'s')+' logged'+(selectedScope?' · '+selectedScope.unit:'')+(variants.length>1&&curVar?' · setup '+curVar:''),
             axis0:selectedSessions.length?new Date(selectedSessions.at(-1).at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             axis1:selectedSessions.length?new Date(selectedSessions[0].at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             availTxt:gyms.filter(g=>g.active&&g.movements?.some(m=>m.exerciseId===selEx?.id&&m.variants.some(v=>v.active))).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',

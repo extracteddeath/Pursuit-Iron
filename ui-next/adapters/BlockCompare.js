@@ -46,8 +46,9 @@ export class BlockCompareAdapter extends Adapter{
             ['Days are',...pick.map(x=>x.split.length>14?x.split.split(' · ').map(t=>t[0]).join(''):x.split)],
             ['Avg session',...pick.map(x=>x.avg?x.avg+' min':'—')],['Phase',...pick.map(x=>x.phase)],['Weeks',...pick.map(x=>x.weeks)]]
             .map(([kk,...v],i)=>line({k:kk,w:i?400:800,v:cell(v,i>0)},i));
-        const muscles=Object.keys(LABEL).filter(m=>pick.some(x=>(x.led['direct.'+m]??0)>0));
-        const mus=muscles.map((m,i)=>line({k:LABEL[m],v:cell(pick.map(x=>{const d=k(x.led['direct.'+m]),c=Math.max(0,Math.round((k(x.led['fractional.'+m])-d)*10)/10);
+        // Back is shown as its parts, as on the plan.
+        const muscles=Object.keys(LABEL).filter(m=>m!=='back'&&pick.some(x=>(x.led['direct.'+m]??0)>0));
+        const mus=muscles.map((m,i)=>line({k:LABEL[m],v:cell(pick.map(x=>{const d=k(x.led['direct.'+m]),c=Math.max(0,Math.round((k(x.led['region.'+m]??x.led['fractional.'+m])-d)*10)/10);
             return n(d)+(c?' ('+n(c)+')':'');}),true)},i));
         // Per-exercise working sets, last two selected blocks (by exercise, summed over the reference week).
         const [A,B]=pick.slice(-2);

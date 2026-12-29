@@ -68,9 +68,6 @@ def out_of_order():
     shot('third-finished')
     fourth = bar().removeprefix('Next exercise: ')
     need(fourth not in (third, 'Finish workout'), 'no fourth lift')
-    for _ in range(3):
-        shell('input', 'swipe', '200', '420', '1000', '420', '200')
-    time.sleep(1)
     need(chip(row[1]), 'the second lift')
     names(fourth)  # the finished third is passed over
     shot('third-passed-over')
@@ -85,6 +82,8 @@ def out_of_order():
     if third in seen_lifts:
         problems.append('the finished lift came up again')
     shot('last-lift')
+    if not any(c[0].startswith(seen_lifts[-1]) for c in chips()):
+        problems.append('the current lift is out of sight at the top')
     names(row[0])  # after the last lift, back to the one never done
     go()
     names(row[1])

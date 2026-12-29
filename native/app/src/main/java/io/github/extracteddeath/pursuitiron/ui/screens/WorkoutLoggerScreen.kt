@@ -44,8 +44,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -89,6 +91,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -305,7 +308,11 @@ fun WorkoutLoggerScreen(
                         WavyExpressiveProgressBar(progress = progress, height = 8.dp)
                         LivePrPaceVolumeStrip(metrics = liveMetrics)
 
-                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(
+                            state = rememberFollowing(uiState.activeExerciseIndex),
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             itemsIndexed(uiState.workoutExercises) { idx, ex ->
                                 val selected = idx == uiState.activeExerciseIndex
                                 val logged = ex.sets.count { it.isLogged }
@@ -512,7 +519,11 @@ fun WorkoutLoggerScreen(
                                 WavyExpressiveProgressBar(progress = progress, height = 7.dp)
                                 LivePrPaceVolumeStrip(metrics = liveMetrics, modifier = Modifier.padding(horizontal = 4.dp))
 
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                LazyRow(
+                                    state = rememberFollowing(uiState.activeExerciseIndex),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                ) {
                                     itemsIndexed(uiState.workoutExercises) { idx, ex ->
                                         val selected = idx == uiState.activeExerciseIndex
                                         val logged = ex.sets.count { it.isLogged }
@@ -1420,3 +1431,17 @@ private fun SessionTimerPill(
     }
 }
 
+/** A list of the workout's lifts that keeps the current one in view, with a little of the one before it. */
+@Composable
+private fun rememberFollowing(current: Int): LazyListState {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
+    val before = with(LocalDensity.current) { 40.dp.roundToPx() }
+    LaunchedEffect(current) {
+        val info = state.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == current }
+        // One that is whole on screen stays where it is.
+        if (shown != null && shown.offset >= info.viewportStartOffset && shown.offset + shown.size <= info.viewportEndOffset) return@LaunchedEffect
+        state.animateScrollToItem(current.coerceAtLeast(0), -before)
+    }
+    return state
+}

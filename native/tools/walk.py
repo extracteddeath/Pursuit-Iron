@@ -164,6 +164,12 @@ def chips():
 
 def chip(want, settle=3):
     """Opens a lift from the top of the workout, by place or by name."""
+    # The row follows the current lift, so it starts wherever that is.
+    if want == 0 or not any(c[0].split(', ')[0] == want for c in chips()):
+        y = next((str(c[2]) for c in chips()), None)
+        for _ in range(3 if y else 0):
+            adb('shell', 'input', 'swipe', '200', y, '1000', y, '200')
+        time.sleep(1)
     row = chips()
     hit = next((c for i, c in enumerate(row) if i == want or c[0].split(', ')[0] == want), None)
     if hit:

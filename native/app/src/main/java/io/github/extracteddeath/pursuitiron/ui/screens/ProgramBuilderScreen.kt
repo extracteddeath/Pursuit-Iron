@@ -812,9 +812,20 @@ fun ProgramBuilderScreen(
                                     is PreviewState.Ready -> {
                                         EngineBuilder.omission(draft)?.let { PreviewNote(it) }
                                         val review = enginePreview.review
-                                        if (review != null) CycleReviewCard(review, onReviewWeek, enginePreview.raised, enginePreview.note)
+                                        var picked by remember { mutableStateOf<PickedLift?>(null) }
+                                        val first = enginePreview.weeks.weeks.firstOrNull()
+                                        val swapped = enginePreview.swaps.filter { it.kept }.map { it.swap.exerciseId }.toSet()
+                                        if (review != null) CycleReviewCard(
+                                            review, onReviewWeek, enginePreview.raised, enginePreview.note,
+                                            slotOf = { dayId, exerciseId -> first?.days?.find { it.dayId == dayId }?.slots?.firstOrNull { it.second == exerciseId }?.first },
+                                            swapped = swapped,
+                                            onLift = { dayId, slotId, exerciseId, name -> if (!enginePreview.updating) picked = PickedLift(dayId, slotId, exerciseId, name) },
+                                        )
                                         else EnginePreviewCard(enginePreview.weeks)
-                                        BuilderLiftsCard(enginePreview.weeks, enginePreview.swaps, loadSwapOptions, onSwapLift, onUndoSwap, onBanLift)
+                                        BuilderLiftsCard(
+                                            enginePreview.weeks, enginePreview.swaps, loadSwapOptions, onSwapLift, onUndoSwap, onBanLift,
+                                            showDays = review == null, picked = picked, onPick = { picked = it }, updating = enginePreview.updating,
+                                        )
                                     }
                                     // The engine's reason, as the web's builder shows it; no phone-made example in its place.
                                     is PreviewState.None -> PreviewNote("The engine can't build this program. ${enginePreview.why}")

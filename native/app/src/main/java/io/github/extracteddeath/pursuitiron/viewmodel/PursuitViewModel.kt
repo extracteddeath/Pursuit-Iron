@@ -775,7 +775,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun previewBuilder() {
+    fun previewBuilder(keep: Boolean = false) {
         val state = _uiState.value
         val builder = io.github.extracteddeath.pursuitiron.engine.EngineBuilder
         val request = builder.request(state.builderDraft, state.userProfile.experience)
@@ -784,10 +784,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.None("${builder.refusal(state.builderDraft).orEmpty().replaceFirstChar { it.uppercase() }}. Go back and change it to get a full program.")
             return
         }
-        _planPreview.value = io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking
+        // A swap keeps the program on screen while the engine makes it; any
+        // other change checks every week again.
+        val shown = _planPreview.value as? io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready
+        _planPreview.value = if (keep && shown != null) shown.copy(updating = true) else io.github.extracteddeath.pursuitiron.engine.PreviewState.Checking
         previewJob = viewModelScope.launch(Dispatchers.Default) {
             // The engine finishes what it starts, so wait for the last change.
-            delay(400)
+            delay(if (keep) 0 else 400)
             val asked = runCatching { engineWithGym(state).let { e -> fitted(e, request, state).let { r -> r to e.previewProgram(r) } } }.getOrNull()
             val result = asked?.second
             // The same cycle review the web builder shows, from the same request.
@@ -2441,13 +2444,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     /** Swaps a lift on the builder's preview; the program is made with it. */
     fun swapOnPreview(dayId: String, slotId: String, exerciseId: String) {
         _uiState.update { s -> s.copy(builderDraft = s.builderDraft.copy(liftSwaps = s.builderDraft.liftSwaps + DraftLiftSwap(dayId, slotId, exerciseId))) }
-        previewBuilder()
+        previewBuilder(keep = true)
     }
 
     /** Takes back one swap made on the preview. */
     fun undoPreviewSwap(index: Int) {
         _uiState.update { s -> s.copy(builderDraft = s.builderDraft.copy(liftSwaps = s.builderDraft.liftSwaps.filterIndexed { i, _ -> i != index })) }
-        previewBuilder()
+        previewBuilder(keep = true)
     }
 
     /** Bans a lift from the builder's preview: this program and every new one leave it out. */

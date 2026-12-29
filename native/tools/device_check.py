@@ -87,6 +87,31 @@ for i in range(12):
             adb('shell', 'input', 'swipe', '540', '1500', '540', '1000', '700'); time.sleep(1)
             shot('builder-program')
             expect('the program before it is created', r'Week 1 · \w+', r'\d+ lifts · \d+ sets · \d+ min')
+            # Build 1178: a lift in the week view is the one tapped to swap; there is no second list.
+            if find('Your lifts', wait=1):
+                problems.append('the review lists the lifts twice')
+            if tap('#builder_lift_d1_2', scroll=6, settle=3) and tap('#builder_swap_option_.*', wait=60, settle=2):
+                # The engine makes the swap on the program already built; the
+                # swaps card sits under the cycle review, so look down, then up.
+                time.sleep(15)
+                shot('builder-after-swap')
+                seen = None
+                # Down then up, logging what each screen shows on the way.
+                for step in range(24):
+                    seen = find('#builder_swap_0', wait=2)
+                    if seen:
+                        break
+                    if step % 3 == 0:
+                        shot('builder-look-%d' % step)
+                    down = step < 12
+                    adb('shell', 'input', 'swipe', '540', '1700' if down else '900', '540', '900' if down else '1700', '300'); time.sleep(1)
+                if seen:
+                    shot('builder-swapped')
+                    expect('the swap on the review', r'You swapped .+ for .+|Your swap')
+                else:
+                    problems.append('the swap did not show')
+            else:
+                problems.append('no lift to swap on the review')
         else:
             problems.append('no program on the last step')
 shot('today-building')

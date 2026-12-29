@@ -31,11 +31,15 @@ data class ReviewLift(val name: String, val day: Int, val sets: Int, val credit:
 data class ReviewMuscle(
   val key: String, val label: String, val sets: Double, val range: ReviewRange?, val status: String,
   val lifts: List<ReviewLift>, val heads: List<ReviewMuscle>,
+  /** Under Biceps: how many of its curl sets are brachialis curls (curl-bias.mjs). */
+  val share: ReviewShare? = null,
 )
 
-data class ReviewDayLift(val name: String, val sets: Int, val reps: String, val rir: Int?, val main: Boolean)
+data class ReviewShare(val label: String, val sets: Double, val of: Double)
 
-data class ReviewDay(val day: Int, val label: String, val sets: Int, val minutes: Double, val lifts: List<ReviewDayLift>)
+data class ReviewDayLift(val name: String, val sets: Int, val reps: String, val rir: Int?, val main: Boolean, val exerciseId: String = "")
+
+data class ReviewDay(val day: Int, val label: String, val sets: Int, val minutes: Double, val lifts: List<ReviewDayLift>, val dayId: String = "")
 
 data class ReviewNote(val rule: String, val week: Int?, val text: String)
 
@@ -56,8 +60,8 @@ data class CycleReview(
           ReviewDay(d.int("day"), d.str("label"), d.int("sets"), d.num("minutes"), d.arr("lifts").map { l -> l.obj().let {
             val reps = (it["reps"] as? JsonArray)?.mapNotNull { n -> (n as? JsonPrimitive)?.intOrNull }?.distinct()?.joinToString("–")
               ?: it.str("reps")
-            ReviewDayLift(it.str("name"), it.int("sets"), reps, it.value("rir")?.intOrNull, it.bool("main"))
-          } })
+            ReviewDayLift(it.str("name"), it.int("sets"), reps, it.value("rir")?.intOrNull, it.bool("main"), it.value("exerciseId")?.contentOrNull.orEmpty())
+          } }, d.value("dayId")?.contentOrNull.orEmpty())
         } },
         muscles = r.arr("muscles").map { muscle(it.obj()) },
         scale = r.num("scale").coerceAtLeast(1.0),
@@ -73,6 +77,7 @@ data class CycleReview(
         ReviewLift(it.str("name"), it.int("day"), it.int("sets"), it.num("credit"), it.num("counts"), it.bool("direct"))
       } },
       heads = m.arr("heads").map { muscle(it.obj()) },
+      share = (m["share"] as? JsonObject)?.let { ReviewShare(it.str("label"), it.num("sets"), it.num("of")) },
     )
 
     private fun JsonElement?.obj(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())

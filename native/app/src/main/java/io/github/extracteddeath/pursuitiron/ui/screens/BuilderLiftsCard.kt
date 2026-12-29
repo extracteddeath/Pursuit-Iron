@@ -1,7 +1,7 @@
 // Pursuit Iron — ui/screens/BuilderLiftsCard.kt
 //
-// The builder's last step: each day's lifts in the program the engine will
-// create, where a lift can be swapped for another or banned (Haiden, Dec 27).
+// The builder's last step: the swaps picked and the sheet to swap or ban a lift
+// (Haiden, Dec 27); the cycle review's days are where a lift is tapped (Dec 28).
 // A swap is made when the program is built; a ban leaves the lift out of this
 // program and every new one. Both come back from the engine, and a swap the
 // program can no longer keep says why.
@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,9 +44,9 @@ import iron.shared.CreationSwapOption
 import iron.shared.LiftSwapResult
 import iron.shared.PlanWeeks
 
-private data class PickedLift(val dayId: String, val slotId: String, val exerciseId: String, val name: String)
+internal data class PickedLift(val dayId: String, val slotId: String, val exerciseId: String, val name: String)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun BuilderLiftsCard(
     plan: PlanWeeks,
@@ -52,18 +55,27 @@ internal fun BuilderLiftsCard(
     onSwap: (dayId: String, slotId: String, exerciseId: String) -> Unit,
     onUndoSwap: (Int) -> Unit,
     onBan: (exerciseId: String, name: String) -> Unit,
+    // The cycle review above lists the lifts to tap (Haiden, Dec 28: one list,
+    // not two); this card then holds the swaps made and the sheet. [showDays]
+    // draws the days here only when there is no cycle review to tap.
+    showDays: Boolean = true,
+    picked: PickedLift? = null,
+    onPick: (PickedLift?) -> Unit = {},
+    updating: Boolean = false,
 ) {
     var shown by remember(plan.weeks.size) { mutableIntStateOf(0) }
     val week = plan.weeks.getOrNull(shown) ?: plan.weeks.firstOrNull() ?: return
-    var picked by remember { mutableStateOf<PickedLift?>(null) }
     val swappedIn = swaps.filter { it.kept }.map { it.swap.exerciseId }.toSet()
-    Surface(
+    if (showDays || swaps.isNotEmpty() || updating) Surface(
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth().testTag("builder_lifts"),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Your lifts", style = MaterialTheme.typography.titleLarge)
-            Text("Tap a lift to swap it or ban it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showDays) {
+                Text("Your lifts", style = MaterialTheme.typography.titleLarge)
+                Text("Tap a lift to swap it or ban it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Text("Your swaps", style = MaterialTheme.typography.titleMedium)
+            if (updating) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("builder_swap_updating"))
             swaps.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("builder_swap_$i")) {
                     Text(
@@ -72,13 +84,13 @@ internal fun BuilderLiftsCard(
                         color = if (s.kept) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { onUndoSwap(i) }) { Text(if (s.kept) "Undo" else "Remove") }
+                    TextButton(onClick = { onUndoSwap(i) }, enabled = !updating) { Text(if (s.kept) "Undo" else "Remove") }
                 }
             }
-            if (plan.weeks.size > 1) Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showDays && plan.weeks.size > 1) Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 plan.weeks.forEachIndexed { i, w -> FilterChip(selected = i == shown, onClick = { shown = i }, label = { Text("Week ${w.week}") }) }
             }
-            week.days.forEach { day ->
+            if (showDays) week.days.forEach { day ->
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(vertical = 8.dp)) {
                         Text(day.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
@@ -88,7 +100,7 @@ internal fun BuilderLiftsCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
-                                    .clickable(enabled = slotId.isNotEmpty() && !slotId.startsWith("own:")) { picked = PickedLift(day.dayId, slotId, exerciseId, name) }
+                                    .clickable(enabled = slotId.isNotEmpty() && !slotId.startsWith("own:")) { onPick(PickedLift(day.dayId, slotId, exerciseId, name)) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag("builder_lift_${day.dayId}_$i"),
                             ) {
@@ -107,17 +119,21 @@ internal fun BuilderLiftsCard(
     picked?.let { lift ->
         var options by remember(lift) { mutableStateOf<List<CreationSwapOption>?>(null) }
         LaunchedEffect(lift) { options = loadOptions(lift.dayId, lift.slotId) }
-        ModalBottomSheet(onDismissRequest = { picked = null }) {
-            Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModalBottomSheet(onDismissRequest = { onPick(null) }) {
+            // A sheet is its own window, so the app's test ids are switched on here too.
+            Column(
+                modifier = Modifier.semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(lift.name, style = MaterialTheme.typography.titleLarge)
-                Text("Swap it for", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Swap it for · closest first", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (val list = options) {
                     null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     else -> if (list.isEmpty()) Text("Nothing can take its place in this program.", style = MaterialTheme.typography.bodyMedium)
-                    else list.take(8).forEach { o ->
+                    else list.forEach { o ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onSwap(lift.dayId, lift.slotId, o.exerciseId); picked = null }
+                            modifier = Modifier.fillMaxWidth().clickable { onSwap(lift.dayId, lift.slotId, o.exerciseId); onPick(null) }
                                 .padding(vertical = 12.dp).testTag("builder_swap_option_${o.exerciseId}"),
                         ) {
                             Text(o.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -126,7 +142,7 @@ internal fun BuilderLiftsCard(
                     }
                 }
                 OutlinedButton(
-                    onClick = { onBan(lift.exerciseId, lift.name); picked = null },
+                    onClick = { onBan(lift.exerciseId, lift.name); onPick(null) },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("builder_ban"),
                 ) { Text("Ban ${lift.name}") }
                 Text("A banned lift is left out of this program and every new one. You can bring it back in Advanced settings.",

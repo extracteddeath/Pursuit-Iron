@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1183-r7454c8f6a850bd36",
-  "uiMilestone": "Build 1183 · Screen fixes: gear names in Exercises, Progress without empty cards, history in one place, Coach in Guided mode, one week count, direct sets in the editor, the week's workouts on a flexible schedule"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1184-rca3296706f0033d1",
+  "uiMilestone": "Build 1184 · Small equipment named by its item in Exercises: Ab wheel, Wrist roller, Hand gripper, Neck harness"
 }

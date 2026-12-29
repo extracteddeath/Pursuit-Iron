@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
-import {gearKind,GEAR_KIND_WORD} from './gym-gear.mjs';
+import {gearKind,gearWord,GEAR_KIND_WORD,GEAR_LABEL} from './gym-gear.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 test('Exercises names gear by its kind, never its id; Chest-Supported Row is the machine',()=>{
@@ -11,6 +11,17 @@ test('Exercises names gear by its kind, never its id; Chest-Supported Row is the
     assert.equal(word('chest_supported_row'),'Machine');
     for(const id of ['standing_calf','rear_delt_fly','hack_squat','leg-press-calf'])assert.equal(word(id),'Machine',id);
     for(const e of EXERCISES)assert.ok(Object.values(GEAR_KIND_WORD).includes(word(e.id)),e.id);
+});
+
+test('small equipment reads as its own item, never "Machine"',()=>{
+    const lift=id=>EXERCISES.find(e=>e.id===id)??assert.fail(id);
+    assert.equal(gearWord(lift('ab-wheel')),'Ab wheel');
+    for(const e of EXERCISES){
+        const kind=gearKind(e),w=gearWord(e);
+        if(kind==='Small')assert.ok(Object.values(GEAR_LABEL).includes(w)&&w!=='Machine',e.id);
+        else assert.equal(w,GEAR_KIND_WORD[kind],e.id);
+    }
+    assert.deepEqual(EXERCISES.filter(e=>gearKind(e)==='Small').map(e=>gearWord(e)).sort(),['Ab wheel','Hand gripper','Neck harness','Wrist roller']);
 });
 
 test('editor, Today and Plan count a week the same way; a flexible week lists its workouts',{timeout:600000},async()=>{

@@ -1811,7 +1811,9 @@ const SHOULDER_HEADS=['front_delts','side_delts','rear_delts'];
 // On the plan's own budget (exercise cap, coverage share), so a try costs
 // one construction; the review decides against the plan without it.
 function withCurlMix(input,reference,focusedChestPhaseExperiment){
-    if(input.curlMix!==undefined||reference?.status!=='cycle_constructed_for_review'||!oneKindCurlWeeks(reference,input.catalog))return reference;
+    // Only recipes made with the mix ('review', new Builder plans): a program
+    // saved before it replays exactly as it was built.
+    if(input.curlMix!=='review'||reference?.status!=='cycle_constructed_for_review'||!oneKindCurlWeeks(reference,input.catalog))return reference;
     const tried=[];
     for(const turn of [true,'first']){
         const candidate=planStrictAutomaticCycle({...input,curlMix:turn},{focusedChestPhaseExperiment});

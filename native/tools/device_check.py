@@ -133,6 +133,16 @@ if find('#rest_preview_button', wait=3):
     tap(TABS['today'])
 shot('today-program')
 expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+# Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
+if find('#today_plan', wait=5, scroll=6):
+    shot('today-plan')
+    expect("today's plan", "Today's plan", r'of \d+ workouts? done this week', r'\d+(\.\d)? this week', 'Still to come')
+    find('Quick workout', wait=3, scroll=3)
+    shot('today-week')
+else:
+    problems.append("no Today's plan")
+    print("!! no Today's plan", flush=True)
+tap(TABS['plan']); tap(TABS['today'])
 tap('Beat up', scroll=3, settle=12)
 shot('today-beat-up')
 expect('a hard day', 'Nothing changes unless you', 'You said today is a hard day')

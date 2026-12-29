@@ -4,7 +4,7 @@
 import {TermChips} from './terms.js';
 import {createElement as h,useState,useEffect} from 'react';
 import {Icon,Sheet} from '../kit.js';
-import {SwapButton} from './today-swap.js';
+import {SwapButton,swapIcon} from './today-swap.js';
 import {readSessionPreview} from '../../rewrite-engine/session-preview.mjs';
 
 export const mins=s=>Math.ceil(s/60);
@@ -27,6 +27,7 @@ export function useSessionPreview(session,key,minutes){
 export function SessionPreview({title,preview,progress,rows,canStart,onStart,onSwap,onClose}){
     const [pick,setPick]=useState(null);
     const length=!progress&&preview?.lengths.find(l=>l.minutes===pick&&l.status==='shorter')||null;
+    const swaps=!progress&&!!onSwap&&rows.some(r=>r.swap);
     const seconds=length?.seconds??preview?.seconds,sets=progress?progress.sets:length?.sets??preview?.sets;
     return h(Sheet,{title,label:'Session preview',onClose},
         h('div',{className:'nx-prev-sum'},
@@ -39,11 +40,12 @@ export function SessionPreview({title,preview,progress,rows,canStart,onStart,onS
                 const l=m&&preview?.lengths.find(x=>x.minutes===m),on=pick===m;
                 return h('button',{key:String(m),type:'button',role:'radio','aria-checked':on?'true':'false',disabled:m!==null&&l?.status!=='shorter',onClick:()=>setPick(m)},
                     h('b',null,m?m+' min':'Full'),h('span',null,m?(l?NOTE[l.status](l):'…'):preview?'~'+mins(preview.seconds)+' min':'…'));}))),
+        swaps&&h('div',{className:'hint','data-swap-hint':''},'Tap ',swapIcon(16),' to swap a lift.'),
         h('div',{className:'nx-prev-list',role:'list'},rows.map(r=>{
             const p=preview?.lifts.find(x=>x.slotId===r.slotId),keep=length?.keep[r.slotId];
-            return h('div',{key:r.slotId,role:'listitem','data-swaps':!progress&&onSwap&&rows.some(x=>x.swap)?'':undefined,'data-out':keep===0||progress&&!r.sets?'':undefined},
+            return h('div',{key:r.slotId,role:'listitem','data-swaps':swaps?'':undefined,'data-out':keep===0||progress&&!r.sets?'':undefined},
                 h('span',{className:'n num'},r.n),
-                h('div',{style:{minWidth:0}},h('div',{className:'name'},r.name),
+                h('div',{style:{minWidth:0}},h('div',{className:'name'},r.name),!progress&&r.swapped&&h('div',{className:'tag'},'In for '+r.swapped+' this workout'),
                     h('div',{className:'tag num'},progress?!r.sets?'Left out today':r.done+'/'+r.sets+' done'+(r.next?' · next '+r.next:''):
                         keep===0?'Left out today':keep!=null&&p&&keep<p.sets?keep+' of '+p.sets+' sets':r.dose+(p?.rir!=null?' · '+p.rir+' RIR':''))),
                 p&&keep!==0&&h('div',{className:'r num'},(keep==null||keep===p.sets)&&h('b',null,'~'+mins(p.seconds)+' min'),h('span',null,'rest '+restText(p.restSeconds))),

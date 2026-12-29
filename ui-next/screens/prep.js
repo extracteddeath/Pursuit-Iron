@@ -269,19 +269,19 @@ const setsTxt=(x,u)=>x?.sets?.length?x.sets.length+' × '+x.sets[0].load+' '+u+'
 const day=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 // A saved meet day: starting a peak/taper workout needs the athlete to see the
 // exact timing review (acceptStart peakEventAccepted + the same review).
-function PeakTiming({a,ok,setOk}){
+export function PeakTiming({a,ok,setOk}){
     const c=a?.conflicts??[];
     return h(Fragment,null,
         h(Note,{tone:c.length?'ec':'tc',icon:'info',title:'Meet day · '+pkDay(a?.event?.date)+(a?.daysUntilEvent===0?' (today)':a?.daysUntilEvent!=null?' · '+a.daysUntilEvent+' days':'')},
             c.length?c.map(x=>(CONFLICT[x.kind]??(()=>String(x.kind).toLowerCase().replace(/_/g,' ')))(x)).join(' '):'Timing fits your event. This doesn’t approve a max attempt.'),
-        h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+        setOk&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
             h('input',{type:'checkbox',checked:ok,'data-peak-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve seen the event timing and want to train as planned'));
 }
 
 // Returning to a lift after a resolved injury report. The athlete chooses a
 // load from exact stock at or below the protected baseline; the engine reviews
 // it. Not medical clearance; nothing is chosen for them.
-function InjuryReturn({screen,info,loads,setLoad,reviews,ok,setOk}){
+export function InjuryReturn({screen,info,loads,setLoad,reviews,ok,setOk}){
     return h(Fragment,null,
         h(Note,{tone:'tc',icon:'info',title:'Coming back from a sore spot'},
             'Last time you trained this lighter because something hurt. Pick a starting weight you’re comfortable with. It can’t be above what you lifted then. This isn’t medical clearance: stop if it hurts.'),
@@ -325,10 +325,11 @@ function Readiness({screen,r,ask,ok,setOk}){
         !ask&&h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'Advice only. You can shorten the session above or start as planned.'));
 }
 
-function WaveRestore({screen,reviews,ok,setOk}){
+// Without setOk its screen's own button is the go-ahead (start-ask.js).
+export function WaveRestore({screen,reviews,ok,setOk}){
     return h(Fragment,null,
         h(Note,{tone:'tc',icon:'info',title:reviews.length===1?'1 lift returns to earlier loads':reviews.length+' lifts return to earlier loads'},
-            'After a lighter phase, these start from what you actually lifted before it. Check them, then confirm to start.'),
+            'After a lighter phase, these start from what you actually lifted before it. Check them, then '+(setOk?'confirm to start.':'start.')),
         h(Grp,{label:'Restored loads'},reviews.map(r=>{const src=r.productive??r.reentryCalibration?.productive??r.omittedRecoveryCalibration?.productive;
             const rec=r.recovery,t=r.targets?.filter(x=>x.kind==='working')??[];
             const special=r.reentryCalibration||r.omittedRecoveryCalibration;
@@ -337,7 +338,7 @@ function WaveRestore({screen,reviews,ok,setOk}){
                 h('span',{className:'s'},WAVE_WHY[r.reason]??String(r.reason??'').toLowerCase().replace(/_/g,' ')),
                 h('span',{className:'s num'},[src&&('Before: '+setsTxt(src,r.unit)+(src.completedAt?' · '+day(src.completedAt):'')),rec&&('Lighter phase: '+setsTxt(rec,r.unit)),
                     t.length&&('Today: '+t.length+' × '+t[0].load+' '+r.unit+' × '+t[0].reps+(t[0].rir!=null?' @ RIR '+t[0].rir:''))].filter(Boolean).join(' · ')));})),
-        h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+        setOk&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
             h('input',{type:'checkbox',checked:ok,'data-wave-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve checked these loads'));
 }
 

@@ -445,7 +445,8 @@ function issueWorkoutWithPolicy(input,replaying){
             !key(q.sourceExerciseId)||q.sourceExerciseId===q.replacementExerciseId||
             q.source?.slotId!==q.slotId||q.source.exerciseId!==q.sourceExerciseId||
             q.replacement?.exerciseId!==q.replacementExerciseId||ex.identity.exerciseId!==q.replacementExerciseId||
-            JSON.stringify(substitutedRow(q.source,q.replacement))!==JSON.stringify({...q.source,exerciseId:q.replacementExerciseId})||
+            JSON.stringify(substitutedRow(q.source,q.replacement))!==JSON.stringify({...q.source,exerciseId:q.replacementExerciseId,
+                activeSeconds:substitutedActiveSeconds(q.source,q.replacementExerciseId)})||
             q.replacement.prescription?.role!==ex.role||ex.targets.filter(t=>t.kind==='working').length!==q.replacement.sets||
             ex.strengthScheme||ex.percentageProtocol||ex.technique||ex.manualEffort||
             q.audit?.beforeSets!==q.audit?.afterSets||!int(q.audit?.afterSets,1,1000)||
@@ -1113,6 +1114,11 @@ function substitutedRow(source,replacement){
     const p={...b};
     for(const k of ['loadingMode','progressionMethod','progressionSelection','repFlex'])if(a[k]===undefined)delete p[k];else p[k]=a[k];
     return {...replacement,prescription:Object.fromEntries(Object.keys(a).map(k=>[k,p[k]]).concat(Object.keys(p).filter(k=>!(k in a)).map(k=>[k,p[k]])))};
+}
+// A one-arm (or one-leg) lift takes each set twice, so its working time doubles.
+export function substitutedActiveSeconds(source,exerciseId){
+    const oneSided=id=>EXERCISES.find(e=>e.id===id)?.flags?.unilateral===true;
+    return oneSided(exerciseId)&&!oneSided(source.exerciseId)?Math.min(600,source.activeSeconds*2):source.activeSeconds;
 }
 export function compatibleLiveSubstitution(source,replacement){
     const original=EXERCISES.find(e=>e.id===source?.identity?.exerciseId);

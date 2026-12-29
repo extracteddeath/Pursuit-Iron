@@ -739,21 +739,12 @@
 .nx-std-th{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .nx-std-all{background:none;border:0;color:var(--p);font-weight:600;padding:8px 0;text-align:left;cursor:pointer}
 
-/* Swap a lift from Today and its preview (screens/today-swap.js) */
-.nx-outline .it[data-swaps]{grid-template-columns:28px minmax(0,1fr) 40px;row-gap:2px}
-.nx-outline .it[data-swaps] .n{grid-row:1/3}
-.nx-outline .it[data-swaps] div>.tag{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nx-outline .it[data-swaps] .dose{grid-column:2;grid-row:2;text-align:left;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
-.nx-outline .it[data-swaps] .nx-swap{grid-column:3;grid-row:1/3}
-.nx-prev-list>div[data-swaps]{grid-template-columns:28px 1fr auto 40px}
-.nx-outline .it[data-swaps]{padding-right:8px}
-.nx-prev-list>div[data-swaps]{padding-right:6px}
-.nx-swap{width:40px;height:40px;border-radius:14px;background:var(--sch);color:var(--p);display:grid;place-items:center;flex:none;position:relative}
-.nx-prev-list .nx-swap{background:var(--scl)}
+/* Swap a lift in the workout's preview (screens/today-swap.js) */
+.nx-prev-list>div[data-swaps]{grid-template-columns:28px 1fr auto 40px;padding-right:6px}
+.nx-prev-list>div[data-swaps] .name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.nx-swap{grid-column:4;width:40px;height:40px;border-radius:14px;background:var(--scl);color:var(--p);display:grid;place-items:center;flex:none;position:relative}
 .nx-swap::after{content:'';position:absolute;inset:-4px}
 .nx-swap:active{border-radius:20px}
-.nx-swap{grid-column:4}
-.nx-outline .it[data-swaps] .name,.nx-prev-list>div[data-swaps] .name{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 
 /* A tall sheet scrolls; its rows of chips and its buttons keep their height. */
 .nx-sheet>:is(.handle,.nx-chips,.nx-terms,.nx-btn,button){flex-shrink:0}

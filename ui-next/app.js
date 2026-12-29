@@ -12,6 +12,9 @@ import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
 import {TodayScreen} from './screens/today.js';
 import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
+import {StartAsk} from './screens/start-ask.js';
+import {startNow} from './models/start-now.mjs';
+import {refusalText} from './models/prep.mjs';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
 import {queueSession} from './models/session-queue.mjs';
@@ -89,7 +92,8 @@ function useTabsAhead(session,screen,ready){
     useEffect(()=>{
         if(!key)return;let live=true;
         const t=setTimeout(async()=>{
-            loadBoard('Plan').catch(()=>{});
+            // Start opens the workout, so its code is here before it is pressed.
+            loadBoard('Workout').catch(()=>{});loadBoard('Plan').catch(()=>{});
             for(const name of NEXT_TABS){
                 loadBoard(name).catch(()=>{});if(!live)return;
                 try{await new ADAPTERS[name]({session:session.ahead,screen,go(){},refresh:async()=>screen,params:{}}).load();}catch{/* the tab reads for itself when opened */}
@@ -119,45 +123,31 @@ export function NextApp({session:engine,initial,initialRoute}){
         if(to.notice){setSnack(to.notice);return;}
         name=to.name;params=to.params;
         // Boards link "Start workout" straight to Workout; without a workout in
-        // progress that starts one (quickStart), and the start review opens
-        // only when the engine needs something first.
+        // progress that starts one (quickStart).
         if(name==='Workout'&&!(screenRef.current?.freestyleView??screenRef.current?.view)?.activeWorkout){
             if(quickStartRef.current){void quickStartRef.current(params?.minutes??null);return;}
-            name='WorkoutPrep';
+            return;
         }
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
         void refresh(true);
     },[refresh]);
-    // Start goes straight into the workout. A lift with no history has no
-    // weight yet: it is picked during the workout from the rep and RIR
-    // target. Only when the engine needs something first (a swap, a return
-    // after injury, a peak event, restored waves, equipment weights) does the
-    // review screen open.
-    const starting=useRef(false);
-    const quickStart=useCallback(async minutes=>{
-        if(starting.current)return;starting.current=true;
+    // Start goes straight into the workout, a swapped lift with it. A lift with
+    // no history has no weight yet: it is picked during the workout from the rep
+    // and RIR target. When the engine needs one answer first, a sheet asks for
+    // that alone (screens/start-ask.js); only a program whose training max isn't
+    // set yet opens the page that sets it.
+    const starting=useRef(false),[startBusy,setStartBusy]=useState(false),[need,setNeed]=useState(null);
+    const quickStart=useCallback(async(minutes,answers={})=>{
+        if(starting.current)return;starting.current=true;setStartBusy(true);
         try{
-            // Another screen's read can invalidate a start review between the
-            // review and the accept; review again a few times before falling back.
-            for(let attempt=0;attempt<3;attempt++){
-                let r;
-                for(let i=0;i<40;i++){
-                    const s=await session.read();
-                    r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes:minutes??null});
-                    if(r?.reason!=='TRAINING_COMMAND_PENDING'&&r?.reason!=='WORKOUT_START_REVIEW_INVALIDATED')break;
-                    await new Promise(res=>setTimeout(res,150));
-                }
-                const rd=r?.request?.readiness;
-                const clean=r?.status==='workout_start_review'&&!r.waveRestorationReviews?.length&&!r.injuryReturnReviews?.length&&
-                    !r.request?.peakEvent&&!r.request?.sessionSubstitution;
-                if(!clean)break;
-                const a=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
-                if(a?.status==='training_ready'||a?.status==='training_screen_ready'){await refresh();go('Workout');return;}
-                if(!['WORKOUT_START_REVIEW_INVALIDATED','WORKOUT_START_REVIEW_REQUIRED','WORKOUT_START_REVIEW_EXPIRED','TRAINING_COMMAND_PENDING'].includes(a?.reason))break;
-            }
-            go('WorkoutPrep',{minutes});
-        }finally{starting.current=false;}
+            const r=await startNow(session,{minutes,...answers}).catch(e=>({status:'refused',reason:e?.message}));
+            if(r.status==='started'){setNeed(null);await refresh();go('Workout');return;}
+            if(r.status==='ask'){setNeed({...r,minutes,answers});return;}
+            setNeed(null);
+            if(r.status==='page'){go('WorkoutPrep',{minutes});return;}
+            setSnack(refusalText(screenRef.current,r.review??{reason:r.reason}));
+        }finally{starting.current=false;setStartBusy(false);}
     },[session,refresh,go]);
     quickStartRef.current=quickStart;
     useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
@@ -172,7 +162,7 @@ export function NextApp({session:engine,initial,initialRoute}){
     // First run: no saved program at all → onboarding instead of Today.
     const firstRun=screen?.status==='training_screen_selection_required'&&!(screen.library?.length)&&!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout;
     if(route==='Main'&&firstRun)body=h(BoardView,{key:'Onboarding',name:wide?'OnboardingTablet':'Onboarding',Adapter:ADAPTERS.Onboarding,ctx});
-    else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,onStart:m=>quickStart(m),onResume:()=>go('Workout'),
+    else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,starting:startBusy,onStart:m=>quickStart(m),onResume:()=>go('Workout'),
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack,
         notice:h(GymFitNotice,{session,screen,go})});}
     else if(route==='GymFit')body=h(GymFitScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh,toast:setSnack});
@@ -207,6 +197,8 @@ export function NextApp({session:engine,initial,initialRoute}){
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
+        need&&h(StartAsk,{key:need.ask+(need.lift?.slotId??need.slotId??''),need,busy:startBusy,onClose:()=>setNeed(null),onAnswer:a=>void quickStart(need.minutes,
+            {...need.answers,...a,loads:{...need.answers.loads,...a.loads},injury:{...need.answers.injury,...a.injury}})}),
         h(TermHost,{onAll:route==='TrainingTerms'?null:()=>go('TrainingTerms')}),
         snack&&h(Snackbar,{key:snack.text??snack,...(snack.text?snack:{text:snack}),onClose:()=>setSnack(null)}),
         !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},

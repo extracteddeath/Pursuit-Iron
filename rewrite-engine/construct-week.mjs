@@ -767,8 +767,13 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             // little past it (15%), not to its maximum: the block adds sets week
             // to week, so most time left in an early week stays time left
             // (Haiden's SekuFit plan, Dec 25 2026).
+            // A focus muscle (weight 3 and up) may take a short day past its
+            // dose, still within the headroom above: that is the useful work a
+            // day below its session range adds (Haiden, Dec 29: fill
+            // hypertrophy days to the range's low end with work for focus
+            // muscles or muscles below their target, no filler).
             if(!below&&headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
-                return credit>=500&&/^(fractional|direct)\./.test(key)&&t.preferred>0&&dose.get(key)+credit*n>t.preferred;}))continue;
+                return credit>=500&&/^(fractional|direct)\./.test(key)&&t.preferred>0&&t.weight<3&&dose.get(key)+credit*n>t.preferred;}))continue;
             candidatesChecked++;
             const a=trial(o,n);if(!a)continue;
             let value=0;

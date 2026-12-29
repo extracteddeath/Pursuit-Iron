@@ -45,7 +45,11 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         return fail('INVALID_AUTOMATIC_TECHNIQUE_SLOTS');
     const recovery=compileRecoveryBudgets(policy.recoveryBudgets,policy.days);
     if(recovery.status!=='ready')return fail(recovery.reason);
-    if(!recovery.budgets.length)return unchanged('REVIEWED_RECOVERY_BUDGET_REQUIRED');
+    // Builder amplifiers (Haiden, Dec 29) rest on the week's own time cap,
+    // the daily affected-muscle dose and the week audit instead of a
+    // reviewed recovery budget.
+    const builder=settings.source==='builder';
+    if(!recovery.budgets.length&&!builder)return unchanged('REVIEWED_RECOVERY_BUDGET_REQUIRED');
     let current=contract,currentPolicy=policy,audit=auditConstructedWeek(contract,rows);
     if(audit.status!=='pass')return fail('BASE_WEEK_AUDIT_FAILED');
     const defs=new Map(catalog.map(e=>[e.id,e]));
@@ -77,7 +81,7 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         if(!prescription||prescription.rir>2){reject('EFFORT_NOT_ELIGIBLE');continue;}
         // Require a reviewed systemic budget covering this day. Other
         // declared dimensions also remain hard constraints.
-        if(!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId))){reject('NO_DAY_RECOVERY_BUDGET');continue;}
+        if(!builder&&!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId))){reject('NO_DAY_RECOVERY_BUDGET');continue;}
         const ms=muscles(ex);
         const dose=ms.map(m=>selected.filter(x=>x.visit.dayId===visit.dayId)
             .reduce((n,x)=>n+x.row.sets*Math.round((defs.get(x.visit.exerciseId).muscles[m]?.credit??0)*1000),0));

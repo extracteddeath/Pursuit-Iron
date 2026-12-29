@@ -181,6 +181,8 @@ export function muscleRange(prefs,phase,muscle){
     // are left as the engine leaves them: no weekly floor of their own (Dec 27
     // sweep: setting one to Maintain flagged every week as below minimum).
     if(pri==='maintenance'&&OPTIONAL_MUSCLES.includes(muscle))return null;
+    // A Builder grip pause: no forearm floor in strength and peak blocks.
+    if(muscle==='forearms'&&prefs.gripPause==='on'&&['strength_accumulation','intensification','peak'].includes(phase))return null;
     const m=PRIORITY[pri]??1;
     // Lats and upper back each carry part of back's range.
     // (a row also trains the lats, a pulldown the upper back: their parts

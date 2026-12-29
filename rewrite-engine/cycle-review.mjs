@@ -102,7 +102,7 @@ export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null,d
         days:(w?.days??[]).map(d=>({day:Number(String(d.dayId).slice(1)),dayId:d.dayId,label:INTENT[d.intent]??d.intent,sets:d.sets,minutes:d.minutes,
             lifts:d.lifts.map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,reps:l.reps,rir:l.rir,main:/_strength$/.test(l.role??'')}))})),
         muscles:rows,scale:top,
-        notes:[...droppedNotes(dropped,catalog,plan),...weeklyFloorNotes(audit,plan),...audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))]};
+        notes:[...droppedNotes(dropped,catalog,plan),...weeklyFloorNotes(audit,plan),...gripPauseNotes(plan),...audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))]};
 }
 // A method's second lift a session too short for both gave up (Haiden, Dec
 // 27 2026: build the plan without it and say so).
@@ -121,6 +121,15 @@ const FLOOR_MUSCLES=Object.freeze(['chest','lats','upper_back','quads','hamstrin
 const FLOOR_PHASES=Object.freeze(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation']);
 // A 2-set accessory takes about six minutes with its rests.
 const ACCESSORY_MINUTES=6;
+// A forearm focus with strength or peak blocks: their direct forearm work
+// pauses (grip stays fresh for heavy pulls), which would otherwise read as a
+// lost focus.
+function gripPauseNotes(plan){
+    const input=plan?.constructionRecipe?.input??plan?.construction?.input;
+    if(input?.gripPause!=='on'||!['high','specialization','primary'].includes(plan?.preferences?.musclePriorities?.forearms))return [];
+    if(!(plan.weeks??[]).some(w=>['strength_accumulation','intensification','peak'].includes(w.phase)))return [];
+    return [{rule:'GRIP_PAUSE',week:null,text:'Forearm curls pause in the strength and peak blocks so your grip stays fresh for heavy pulls. Rows and curls still train your forearms, and forearm curls come back in the next building block.'}];
+}
 function weeklyFloorNotes(audit,plan){
     const split=plan?.preferences?.split,priorities=plan?.preferences?.musclePriorities??{};
     const group=m=>['lats','upper_back'].includes(m)?'back':m;

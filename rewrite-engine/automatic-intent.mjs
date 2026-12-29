@@ -990,7 +990,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // lift keeps two (Haiden's SekuFit plan: four full-body days of about
         // seven sets and an optional light day). Day identities stay the same.
         const fullPeak=builderFullBodyPeak(input,p);
-        const phaseInput=fullPeak?{...input,days:fullPeak}:input;
+        // A strength block may allow more barbell lifts a day than the rest of
+        // the plan (the lifter's own setting), for the paused and tempo
+        // back-offs after each main lift.
+        const strengthCap=Number.isInteger(input.strengthBarbellCap)&&['strength_accumulation','intensification'].includes(p.phase);
+        const blockInput=fullPeak?{...input,days:fullPeak}:input;
+        const phaseInput=strengthCap?{...blockInput,days:blockInput.days.map(d=>({...d,maxBarbellVisits:Math.max(d.maxBarbellVisits,input.strengthBarbellCap)}))}:blockInput;
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
             automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
@@ -1017,7 +1022,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const builderPlan=input.visitBalance==='session_budget_v1';
         // A full-body peak keeps no direct accessory dose: its accessories are
         // light work around the main lifts.
-        const doseContinuity=fullPeak?[]:athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
+        const gripPaused=input.visitBalance==='session_budget_v1'&&input.gripPause==='on'&&['strength_accumulation','intensification','peak'].includes(p.phase);
+        const doseContinuity=fullPeak?[]:athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3&&!(gripPaused&&t.id==='direct.forearms'))
             .map(t=>({id:t.id,permille:builderPlan?(p.phase==='peak'?200:recovery?400:
                 ['strength_accumulation','intensification'].includes(p.phase)?500:700):recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
@@ -1143,6 +1149,27 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 ...p.automaticTechniques,experience:input.athlete.experience,
                 musclePriorities:input.athlete.musclePriorities
             }:p.automaticTechniques});
+        // Grip pause: a Builder strength or peak block plans no direct
+        // forearm work, so grip is fresh for heavy pulls (forearm curls come
+        // back with the next building block). Rows and curls still train them.
+        // Amplifiers (Haiden, Dec 29: "Use all four"): in the second half of a
+        // Builder building block, the last set of a focus muscle's isolation
+        // lift may end with lengthened partials, myo-reps or a drop set where
+        // the day's time allows. Never a barbell, bodyweight or compound lift
+        // (technique-policy), and an injured lift skips it when issued.
+        if(input.visitBalance==='session_budget_v1'&&input.amplifiers==='on'&&!p.automaticTechniques&&
+            ['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)&&p.weeks>=4&&input.athlete.experience!=='novice'){
+            phases.at(-1).automaticTechniques={enabled:true,source:'builder',startWeek:Math.floor(p.weeks/2)+1,endWeek:p.weeks,
+                weeklyMaximum:6,dailyMaximum:2,maximumAffectedDailyMilliSets:10000,experience:input.athlete.experience,
+                musclePriorities:structuredClone(input.athlete.musclePriorities??{}),allowedTypes:['lengthened_partials','myo_reps','drop_set']};
+        }
+        if(gripPaused){
+            const q=phases.at(-1),ids=['direct.forearms','fractional.forearms'].filter(id=>athlete.bounds.some(t=>t.id===id));
+            if(ids.length){
+                q.targetCurves={...q.targetCurves,...Object.fromEntries(ids.map(id=>[id,curve(0)]))};
+                if(q.targetMinimumCurves)for(const id of ids)if(q.targetMinimumCurves[id])q.targetMinimumCurves={...q.targetMinimumCurves,[id]:curve(0)};
+            }
+        }
     }
     return {status:'automatic_intent_compiled',assumptions:{...athlete.assumptions,
         ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},

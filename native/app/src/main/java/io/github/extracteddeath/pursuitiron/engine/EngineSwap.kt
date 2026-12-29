@@ -56,6 +56,7 @@ object EngineSwap {
       id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.findByIdOrName(option.exerciseId)?.id,
       initials = option.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       equipment = option.equipment.joinToString(", ") { words(it) }, usesBarbell = catalog?.barbell ?: ("barbell" in option.equipment),
+      equipmentType = ExerciseCatalog.equipmentOf(option.exerciseId) ?: gearType(option.equipment),
       primaryMuscles = catalog?.primaryMuscles?.map(words) ?: planned.primaryMuscles, secondaryMuscles = catalog?.secondaryMuscles?.map(words) ?: planned.secondaryMuscles,
       warmups = emptyList(), tip = null, amplifier = null, coachingCue = "", techniqueCues = emptyList(), supersetBadge = null, supersetNote = null,
       sets = planned.sets.mapIndexed { n, s ->

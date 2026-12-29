@@ -9,6 +9,7 @@
 package io.github.extracteddeath.pursuitiron.engine
 
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
+import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.WeekDayCell
@@ -67,6 +68,7 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
         )
       },
       category = ExerciseCategory.Today,
+      equipmentType = ExerciseCatalog.equipmentOf(item.exerciseId ?: item.slotId?.substringAfter(':')),
     )
   }
   val days = today.days.mapIndexed { i, d -> d.planDay(i) }

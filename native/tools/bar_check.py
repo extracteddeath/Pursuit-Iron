@@ -8,7 +8,7 @@ from additions_check import program
 
 
 def bar():
-    said = next((n.get('content-desc') or n.get('text') or '' for n in nodes() if (n.get('resource-id') or '').endswith('workout_next_exercise')), '')
+    said = next((d for d in (n.get('content-desc') or '' for n in nodes()) if re.match(r'Next exercise: |Finish workout$', d)), '')
     print('-- the button:', said, flush=True)
     return said
 
@@ -49,6 +49,8 @@ def out_of_order():
     go()
     log_set()  # the second lift, half done
     shot('half-done')
+    if any('Logged' == t for _, t in seen()) and '0 lb' in [t for _, t in seen()]:
+        problems.append('a dumbbell row went in at 0 lb')
     third = bar().removeprefix('Next exercise: ')
     need(third and third not in row[:2], 'no third lift')
     need(chip(0), 'the first lift')

@@ -6,7 +6,10 @@
 package io.github.extracteddeath.pursuitiron
 
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.WarmupTarget
+import io.github.extracteddeath.pursuitiron.model.needsWeight
+import io.github.extracteddeath.pursuitiron.model.prescription
 import iron.shared.PlannedWarmup
 import iron.shared.PlannedLift
 import iron.shared.CatalogLift
@@ -98,6 +101,24 @@ class EngineTargetsTest {
     val exercise = PursuitUiState().activeExercise.copy(id = "d1:barbell_bench", setSummary = "3 × 4–6")
     val shown = EngineTargets.apply(exercise, listOf(PlannedSet(null, "lb", 4, 3, 180, false), PlannedSet(185.0, "lb", 5, 3, 180, false)))
     assertEquals(listOf("4–6 reps · 3 RIR", "185 lb · 5 reps · 3 RIR"), shown.sets.map { it.targetLabel })
+    assertEquals("2 × 4–6 @ 3 RIR", shown.prescription())
+    assertEquals("1 × 5 @ 3 RIR", shown.copy(sets = shown.sets.drop(1)).prescription())
+  }
+
+  /** The phone logged a planned dumbbell row at 0 lb: only lifts from the library knew what they were done with. */
+  @Test
+  fun aPlannedOrSwappedLiftWaitsForItsWeight() {
+    val today = iron.shared.TodayOutlineItem("d1:one_arm_db_row", "One-Arm Dumbbell Row", "2 × 8–12", "", "one_arm_db_row")
+    fun asks(lift: io.github.extracteddeath.pursuitiron.model.WorkoutExercise) = lift.needsWeight(lift.sets.first())
+    val row = SampleWorkout.exercises.first().copy(id = today.slotId!!, equipmentType = ExerciseCatalog.equipmentOf(today.exerciseId))
+    val planned = EngineTargets.apply(row, listOf(PlannedSet(null, "lb", 8, 2, 150, false)))
+    assertEquals(true, asks(planned))
+    val pullUp = io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(planned, iron.shared.SwapOption("pullup", "Pull-Up", listOf("pullup_bar")))
+    assertEquals(false, asks(pullUp))
+    assertEquals(true, asks(io.github.extracteddeath.pursuitiron.engine.EngineSwap.lift(pullUp, iron.shared.SwapOption("one_arm_db_row", "One-Arm Dumbbell Row", listOf("dumbbell", "bench")))))
+    // A lift of their own isn't in the library; the engine's names for its gear say it.
+    val own = CatalogLift("custom:1", "My press", listOf(setOf("dumbbell", "bench")))
+    assertEquals(true, asks(EngineTargets.apply(row.copy(equipmentType = null), listOf(PlannedSet(null, "lb", 8, 2, 150, false)), 5.0, own)))
   }
 
   @Test

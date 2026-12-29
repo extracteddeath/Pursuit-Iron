@@ -204,7 +204,14 @@
  "Tools": {
   "replace": {
    "Calculators use your Home gym": "{{gymTxt}}",
+   "Target load \u00b7 lb": "{{loadTxt}}",
    "From your Back Squat e1RM of <b style=\"color:var(--os)\">304</b>": "From your {{refLift}} e1RM of <b style=\"color:var(--os)\">{{refE1}}</b>"
+  }
+ },
+ "ToolsTablet": {
+  "replace": {
+   "Calculators use your Home gym": "{{gymTxt}}",
+   "Target load \u00b7 lb": "{{loadTxt}}"
   }
  },
  "ProgramLibrary": {

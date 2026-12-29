@@ -7,22 +7,23 @@ import {plateLook} from '../models/logger-set-card.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
 export class ToolsAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:0,target:'225',bar:null,w:'225',r:'5'};this.reg=null;this.hist=null;}
+    constructor(ctx){super(ctx);this.state={tab:0,target:null,bar:null,w:null,r:'5'};this.reg=null;this.hist=null;}
     mount(){
         void this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).then(g=>{this.reg=g?.registry??null;this.forceUpdate();});
         void this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})).then(h=>{this.hist=h?.workouts??null;this.forceUpdate();});
     }
     renderVals(){
-        const S=this.state,set=o=>this.setState(o);
+        const set=o=>this.setState(o);
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         const gym=this.reg?.gyms?.find(g=>g.id===this.reg.defaultGymId)??this.reg?.gyms?.[0];
         const bars=(gym?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory?.kind));
         const barInv=bars.find(b=>b.inventory.kind==='barbell')?.inventory;
-        const unit=barInv?.unit??'lb';
-        const barOpts=bars.length?bars.map(b=>[b.inventory.barWeight??0,b.label]):[[45,'Olympic 45']];
+        const unit=barInv?.unit??gym?.stocks?.find(s=>s.inventory?.unit)?.inventory.unit??'lb',kg=unit==='kg';
+        const S={...this.state,target:this.state.target??(kg?'100':'225'),w:this.state.w??(kg?'100':'225')};
+        const barOpts=bars.length?bars.map(b=>[b.inventory.barWeight??0,b.label]):[kg?[20,'Olympic 20']:[45,'Olympic 45']];
         const bar=S.bar??barOpts[0][0];
-        const pairs=(barInv?.platePairs??[45,35,25,10,5,2.5].map(w=>({weight:w,pairs:9}))).slice().sort((a,b)=>b.weight-a.weight);
+        const pairs=(barInv?.platePairs??(kg?[25,20,15,10,5,2.5,1.25]:[45,35,25,10,5,2.5]).map(w=>({weight:w,pairs:9}))).slice().sort((a,b)=>b.weight-a.weight);
         const t=Number(S.target)||0;let side=Math.max(0,(t-bar)/2);const used=[];
         for(const p of pairs){let n=p.pairs;while(n>0&&side>=p.weight-1e-9){used.push(p.weight);side-=p.weight;n--;}}
         const ach=bar+2*used.reduce((a,b)=>a+b,0);
@@ -36,7 +37,7 @@ export class ToolsAdapter extends Adapter{
         return {
             gymTxt:gym?'Calculators use your '+gym.label:'Calculators use a standard bar and plates',
             tabs:['Plates','1RM','RIR loads'].map((x,i)=>({t:x,...seg(S.tab===i),pick:()=>set({tab:i})})),tPlates:S.tab===0,tMax:S.tab===1,tRir:S.tab===2,
-            target:S.target,setTarget:e=>set({target:e.target.value.replace(/[^0-9.]/g,'')}),
+            loadTxt:'Target load · '+unit,target:S.target,setTarget:e=>set({target:e.target.value.replace(/[^0-9.]/g,'')}),
             barOpts:barOpts.map(([b,x])=>({t:x+(b?' · '+num(b):''),...chip(bar===b),pick:()=>set({bar:b})})),
             // The same plates as the logger's set card (shared logger-set-card model).
             plateVis:used.map(v=>plateLook(v,unit)).map(p=>({w:Math.round(p.width*0.75)+'px',h:Math.round(p.height*92)+'px',c:'var(--'+p.color+')'})),

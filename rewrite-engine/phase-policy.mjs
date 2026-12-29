@@ -116,6 +116,8 @@ export function compileCyclePolicy(input){
                         return invalid('PROVISIONAL_NEAR_MISS_CONFLICT',{phaseId:phase.id,targetId:t.id});
                     min=observed.actual;consumed.add(nearKey);
                 }
+                const unfloored=min,floored=phase.weeklyFloor?.ids?.includes(t.id)?Math.max(min,Math.min(phase.weeklyFloor.milliSets,t.max)):min;
+                min=floored;
                 if(phase.protectedDirect&&t.id.startsWith('direct.')){
                     const n=phase.protectedDirect[index]?.[t.id.slice(7)]??0;
                     if(!integer(n,0,100))return invalid('INVALID_PROTECTED_DIRECT');
@@ -127,7 +129,11 @@ export function compileCyclePolicy(input){
                 // A focus-raised target also carries its ordinary dose, scaled
                 // the same way, for construct-week's floor-first fallback.
                 const basePreferred=Number.isInteger(t.basePreferred)?Math.min(preferred,Math.max(min,Math.round(t.basePreferred*scale/1000))):undefined;
-                targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{})});
+                // floorMin: the week's own minimum, for a week whose sessions
+                // cannot also fit the Builder's 4-set floor (construct-week).
+                targets.push({...t,min,preferred,...(basePreferred!==undefined?{basePreferred}:{}),
+                    ...(floored>unfloored&&min===floored?{floorMin:unfloored,
+                        floorPreferred:Math.min(preferred,Math.max(unfloored,observed?rawMin:unfloored,Math.round(t.preferred*scale/1000)))}:{})});
             }
             // A full-body peak runs its main lifts at three sets in the first
             // week and two after (Haiden's SekuFit plan: 3 x 2-3, then 2 x 1-2).

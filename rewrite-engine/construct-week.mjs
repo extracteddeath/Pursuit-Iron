@@ -82,6 +82,15 @@ function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restS
 // A focus-raised preferred dose is soft. When a week cannot reach every
 // floor with it, build the same week at the ordinary focus dose instead of
 // refusing; floors, ceilings, options and time limits are unchanged.
+// Set only while planAutomaticCycle retries a plan that every ordinary
+// construction refused for a day short of its visits. Synchronous, so it
+// cannot leak into another construction.
+let visitFloorFallback=false;
+export const visitFloorActive=()=>visitFloorFallback;
+export function withVisitFloor(run){
+    visitFloorFallback=true;
+    try{return run();}finally{visitFloorFallback=false;}
+}
 export function constructWeek(input){
     const result=constructWeekOnce(input);
     if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
@@ -94,7 +103,29 @@ export function constructWeek(input){
         const r=constructWeekOnce(attempt);
         if(r.status==='constructed_for_review')return r;
     }
+    // A Builder week whose sessions cannot also fit the 4-set weekly floor of
+    // every major muscle keeps the week's own minimums instead (phase-policy
+    // floorMin); its time and every other bound stay as they are.
+    if(input.targets.some(t=>Number.isInteger(t.floorMin))){
+        const own=constructWeek({...input,targets:input.targets.map(t=>{
+            if(!Number.isInteger(t.floorMin))return t;
+            const {floorMin,floorPreferred,...rest}=t;
+            return {...rest,min:floorMin,preferred:Math.max(floorMin,floorPreferred??rest.preferred)};
+        })});
+        if(own.status==='constructed_for_review')return {...own,evidence:{...own.evidence,weeklyFloorUnmet:true}};
+    }
+    // planAutomaticCycle's last resort (see withVisitFloor).
+    if(visitFloorFallback&&result.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+        const floor=constructVisitFloor(input);
+        if(floor)return floor;
+    }
     return result;
+}
+function constructVisitFloor(input){
+    const model=normalize(input);
+    if(!model||input.allocationPolicy==='capacity_balanced_v1'||!model.days.some(d=>d.minVisits>0))return null;
+    const floor=constructCandidate(input,{...model,visitFloor:true},new Map(),true);
+    return floor.status==='constructed_for_review'?balanceWorkload(input,model,{...floor,evidence:{...floor.evidence,visitFloor:true}}):null;
 }
 function constructWeekOnce(input){
     const model=normalize(input);
@@ -680,7 +711,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             candidatesChecked++;
             const a=trial(o,n);
             if(a&&a.minimumGain===0&&a.dayGain===0&&a.compoundGain===0&&pastHeadroom(o,n))continue;
-            if(a&&(a.minimumGain>0||a.preferredGain>0)&&better(a,winner))winner=a;
+            if(a&&(a.minimumGain>0||a.preferredGain>0||(model.visitFloor===true&&a.dayGain>0))&&better(a,winner))winner=a;
         }
         if(!winner)break;
         award(winner);

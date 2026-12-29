@@ -5,6 +5,7 @@
 // One view model from the program audit; web and Android render it as is.
 import {auditProgram} from './program-audit.mjs';
 import {curlShare} from './curl-bias.mjs';
+import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
 
 export const LABEL=Object.freeze({chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',lower_back:'Lower back',
     shoulders:'Shoulders',front_delts:'Front delts',side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',
@@ -100,7 +101,7 @@ export function cycleReview(plan,catalog,{week=0,byHead=false,constrained=null,d
         days:(w?.days??[]).map(d=>({day:Number(String(d.dayId).slice(1)),dayId:d.dayId,label:INTENT[d.intent]??d.intent,sets:d.sets,minutes:d.minutes,
             lifts:d.lifts.map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,reps:l.reps,rir:l.rir,main:/_strength$/.test(l.role??'')}))})),
         muscles:rows,scale:top,
-        notes:[...droppedNotes(dropped,catalog,plan),...audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))]};
+        notes:[...droppedNotes(dropped,catalog,plan),...weeklyFloorNotes(audit,plan),...audit.violations.map(v=>({rule:v.rule,week:v.week??null,text:noteText(v)}))]};
 }
 // A method's second lift a session too short for both gave up (Haiden, Dec
 // 27 2026: build the plan without it and say so).
@@ -110,4 +111,22 @@ function droppedNotes(dropped,catalog,plan){
     return dropped.map(slot=>{const [dayId,exerciseId]=String(slot).split(':'),n=Number(String(dayId).slice(1));
         const day='Day '+n+(INTENT[intents.get(dayId)]?' ('+INTENT[intents.get(dayId)]+')':'');
         return {rule:'SECOND_LIFT_DROPPED',week:null,text:day+': no '+(names.get(exerciseId)??exerciseId)+'. The session is too short for it and the main lift, so the plan leaves it out.'};});
+}
+
+// Builder plans give each major muscle at least 4 weekly sets in a training
+// block; a named method keeps its own lighter accessory work (Haiden, Dec 29).
+// Either way the review says when a muscle gets fewer.
+const FLOOR_MUSCLES=Object.freeze(['chest','lats','upper_back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves']);
+const FLOOR_PHASES=Object.freeze(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation']);
+function weeklyFloorNotes(audit,plan){
+    const split=plan?.preferences?.split,priorities=plan?.preferences?.musclePriorities??{};
+    const kept=m=>(priorities[['lats','upper_back'].includes(m)?'back':m]??'normal')!=='maintenance';
+    const short=FLOOR_MUSCLES.filter(m=>kept(m)&&audit.weeks.some(w=>FLOOR_PHASES.includes(w.phase)&&(w.muscles?.[m]?.sets??0)<3.95));
+    if(!short.length)return [];
+    const parts=short.slice(0,3).map(m=>LABEL[m]).concat(short.length>3?[(short.length-3)+' more']:[]);
+    const names=parts.length>1?parts.slice(0,-1).join(', ')+' and '+parts.at(-1):parts[0];
+    const policy=split?methodPolicyForSplit(split):null;
+    return [{rule:'WEEKLY_FLOOR_SHORT',week:null,text:policy?.mode==='pursuit_interpretation'?
+        (publicSplitName(split)??policy.publicName)+' keeps its accessory work light, as the method is written, so '+names+' get under 4 sets a week.':
+        names+' get under 4 sets a week: these sessions have no time for more. A longer session or another training day adds them.'}];
 }

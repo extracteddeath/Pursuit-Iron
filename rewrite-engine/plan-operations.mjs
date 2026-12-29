@@ -6071,6 +6071,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined?request:null;
         if(Number.isInteger(share)&&request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined)
             request={...request,construction:{...request.construction,input:{...request.construction.input,coverageSharePermille:share}}};
+        // And for a Builder plan whose sessions had no time for the 4-set floor.
+        if(result?.assumptions?.weeklyFloorUnmet===true&&request.construction?.kind==='automatic'&&request.construction.input?.weeklyFloor==='on')
+            request={...request,construction:{...request.construction,input:{...request.construction.input,weeklyFloor:'off'}}};
         // The same for a method's second lift a short session gave up.
         const dropped=result?.assumptions?.droppedSecondLifts;
         if(Array.isArray(dropped)&&dropped.length&&request.construction?.kind==='automatic'&&request.construction.input?.droppedSecondLifts===undefined)

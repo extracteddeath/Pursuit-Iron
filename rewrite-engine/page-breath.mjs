@@ -4,8 +4,7 @@
 // Only the web app turns this on: Android's engine has a thread of its own.
 const TURN_MS=12;
 let on=false,last=0;
-const turn=()=>globalThis.scheduler?.yield?globalThis.scheduler.yield():
-    new Promise(done=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();done();};c.port2.postMessage(0);});
+const turn=()=>new Promise(done=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();done();};c.port2.postMessage(0);});
 export function letPageBreathe(yes=true){on=yes;last=0;}
 export function breathe(now=()=>performance.now()){
     if(!on||now()-last<TURN_MS)return null;

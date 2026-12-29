@@ -32,3 +32,12 @@ test('refuses unknown presets and loads that are not in stock',()=>{
     assert.equal(reviewWarmupPreset({preset:'standard',target:42,inventory:db}).reason,'INVALID_WARMUP_WORKING_BASE');
     assert.equal(reviewWarmupPreset({preset:'standard',target:225,inventory:barbell,emptyBar:44}).reason,'INVALID_EMPTY_BAR');
 });
+test('an empty bar near the working weight takes the reps and rest of the ramp step it stands in for',()=>{
+    const inventory={kind:'grid',unit:'lb',minimum:45,maximum:500,increment:5};
+    const sets=(target,preset='standard')=>reviewWarmupPreset({preset,target,inventory,emptyBar:45}).targets.map(t=>[t.load,t.reps,t.restSeconds]);
+    assert.deepEqual(sets(55),[[45,3,90]]);
+    assert.deepEqual(sets(55,'express'),[[45,2,90]]);
+    assert.deepEqual(sets(65)[0],[45,5,60]);
+    // A light bar still opens with 10 easy reps.
+    assert.deepEqual(sets(135)[0],[45,10,45]);
+});

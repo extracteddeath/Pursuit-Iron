@@ -149,7 +149,7 @@ export function MuscleSheet({act,v,muscle,busy,onRun,onAdd,onPick,onClose}){
         h('div',{className:'nx-chips',role:'radiogroup','aria-label':'Muscle'},v.muscles.map(x=>h('button',{key:x.key,type:'button',role:'radio',className:'nx-chip','aria-checked':x.key===muscle.key?'true':'false',disabled:busy,
             onClick:()=>{setNo({});setAdding(false);onPick(x.key);}},h('span',null,x.label)))),
         h('div',{className:'nx-ed-mtotal','data-level':m.level,'data-muscle-total':''},h('b',{className:'num'},m.text),h('span',null,' sets in week '+v.week),
-            h('span',{className:'lv'},m.range?m.levelText+' · '+m.range.min+'–'+m.range.max:m.levelText)),
+            h('span',{className:'lv'},m.range?m.levelText+' · '+Math.round(m.range.min)+'–'+Math.round(m.range.max):m.levelText)),
         h(TermChips,{ids:[['weekly_range','Weekly range'],...(m.credited>=.5?[['direct_sets','+'+Math.round(m.credited)+' credited']]:[])]}),
         v.locked&&h(Note,null,v.locked),
         group('Trains it directly',m.lifts.filter(l=>l.direct)),group('Helps',m.lifts.filter(l=>!l.direct)),

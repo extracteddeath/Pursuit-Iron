@@ -2,7 +2,7 @@ import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs'
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis,verifyInitialPercentageReplacementSource} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
-import {reviewExerciseAlternatives,withLoading} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,withLoading} from './exercise-alternatives.mjs';
 import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock,unconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
@@ -799,9 +799,11 @@ export function reviewSessionOnlySubstitution(workspace,request){
         return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
     const equipment=policy.dayEquipment?.find(d=>d.dayId===session.dayId)?.equipment;
     if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const planned=plan.weeks.find(w=>w.id===week.id).sessions.find(d=>d.dayId===session.dayId)?.exercises.find(e=>e.slotId===row.slotId);
     const alternatives=reviewExerciseAlternatives({workspace,planId:plan.id,weekId:week.id,dayId:session.dayId,
         slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
-        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt,openDayOfIssuedWeek:week.status==='issued'});
+        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt,openDayOfIssuedWeek:week.status==='issued',
+        ...(canReplaceRecordedSwap(planned,week,planned?.exerciseId)?{replaceRecordedExerciseId:planned.exerciseId}:{})});
     if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
         return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
     const before=auditFixedSwapWeek(week,EXERCISES);

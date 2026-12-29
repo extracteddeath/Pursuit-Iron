@@ -27,7 +27,7 @@ import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccess
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {validOwnLifts,reviewOwnLiftEdit,carriedOwnLifts,ownLiftCatalog} from './own-lifts.mjs';
-import {validWeekSwaps,weekSwapDayOpen,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
+import {validWeekSwaps,weekSwapDayOpen,todaySwapDayOpen,sessionWithWeekSwap,weekSwapFor,weekSwapRow,liveWeekSwaps,validWeekEdits,sessionWithWeekEdits,weekSessionsWithEdits} from './week-swaps.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
@@ -3887,11 +3887,20 @@ async function reviewOwnLiftsOperation(workspace,request,source){
 // The swap is checked as the day's workout will check it when it starts
 // (reviewSessionOnlySubstitution): a candidate for that lift there, and the
 // week keeping its sets and the day its time.
+// The next workout still to come, as 'weekId dayId' (training-calendar.mjs):
+// the first planned entry, or with no calendar yet the first day planned.
+function plannedNext(plan){
+    for(const w of plan.weeks)for(const d of w.sessions){
+        const e=plan.calendar?.entries?.find(x=>x.weekId===w.id&&x.dayId===d.dayId);
+        if(w.status!=='completed'&&(e?.status??'planned')==='planned')return w.id+'\u0000'+d.dayId;
+    }
+    return null;
+}
 async function reviewWeekSwapsOperation(workspace,request,source){
     if(Object.keys(request).sort().join(',')!=='expectedPlanRevision,expectedWorkspaceRevision,operation,sourcePlanId,targetPolicyVersion,weekSwapEdit')
         return fail('EXACT_WEEK_SWAP_SCOPE_REQUIRED');
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
-    if(request.targetPolicyVersion!==source.policyVersion||source.continuous||source.customCatalogSnapshots||source.legacyPercentageMigration)
+    if(request.targetPolicyVersion!==source.policyVersion||source.customCatalogSnapshots||source.legacyPercentageMigration)
         return fail('WEEK_SWAP_PLAN_REVIEW_REQUIRED');
     const q=request.weekSwapEdit;
     if(['targets','order'].includes(q?.action))return reviewWeekEditOperation(workspace,request,source,q);
@@ -3899,7 +3908,9 @@ async function reviewWeekSwapsOperation(workspace,request,source){
         q.action==='set'&&(typeof q.slotId!=='string'||typeof q.exerciseId!=='string'||!Number.isSafeInteger(q.asOf)))
         return fail('INVALID_WEEK_SWAP_EDIT');
     const week=source.weeks.find(w=>w.id===q.weekId),day=week?.sessions.find(s=>s.dayId===q.dayId);
-    if(!day||!weekSwapDayOpen(source,week,q.dayId))return fail('WEEK_SWAP_DAY_NOT_OPEN');
+    // A week not started yet takes one for the next workout alone, picked in Today.
+    const nextDay=week?.status==='planned'&&q.action==='set'&&plannedNext(source)===week.id+'\u0000'+q.dayId;
+    if(!day||!(nextDay?todaySwapDayOpen(source,week,q.dayId):weekSwapDayOpen(source,week,q.dayId)))return fail('WEEK_SWAP_DAY_NOT_OPEN');
     let list=liveWeekSwaps(source).filter(x=>!(x.weekId===q.weekId&&x.dayId===q.dayId)),edits=source.weekEdits??[],second=false;
     let diff={kind:'week_swap',action:'clear',weekId:week.id,absoluteWeek:week.absoluteWeek,dayId:day.dayId};
     if(q.action==='set'){
@@ -3908,25 +3919,29 @@ async function reviewWeekSwapsOperation(workspace,request,source){
         // A day that already has its one week swap on another lift takes a
         // second one as a week edit (week-swaps.mjs). Haiden, Dec 29: "The last
         // exercise on the list is still showing the old one".
-        second=!!prior&&prior.slotId!==q.slotId&&(source.weekSwaps??[]).some(x=>x.weekId===week.id&&x.dayId===day.dayId&&x.slotId===prior.slotId);
+        second=nextDay||!!prior&&prior.slotId!==q.slotId&&(source.weekSwaps??[]).some(x=>x.weekId===week.id&&x.dayId===day.dayId&&x.slotId===prior.slotId);
         edits=(source.weekEdits??[]).filter(x=>!(x.to&&x.weekId===week.id&&x.dayId===day.dayId&&x.slotId===q.slotId));
         if(q.exerciseId!==row.exerciseId){
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            // Another lift of the day may already be done as this one.
+            if(sessionWithWeekSwap(source,week,day,EXERCISES).exercises.some(e=>e.slotId!==row.slotId&&e.exerciseId===q.exerciseId))
+                return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE','ALREADY_IN_THE_WORKOUT');
             const policy=week.constructionLimits?.swapPolicy;
             if(!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
                 !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
                 return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
             const equipment=policy.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment;
             if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
-            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const alternatives=reviewExerciseAlternatives({workspace,planId:source.id,weekId:week.id,dayId:day.dayId,
                 slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
-                excludedExerciseIds:policy.excludedExerciseIds??[],asOf:q.asOf,openDayOfIssuedWeek:true});
+                excludedExerciseIds:policy.excludedExerciseIds??[],asOf:q.asOf,openDayOfIssuedWeek:week.status==='issued',
+                ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
             if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===q.exerciseId))
                 return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
             const before=auditFixedSwapWeek(week,EXERCISES);
             const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
             if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
-            const candidate=structuredClone(week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
+            const candidate=structuredClone(nextDay?weekWithEdits(source,week,EXERCISES):week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
             d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES,week,source):e);
             const after=auditFixedSwapWeek(candidate,EXERCISES);
             if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
@@ -3951,7 +3966,7 @@ async function reviewWeekSwapsOperation(workspace,request,source){
 // does, and the week with every open day's edits must still fit each day's
 // time and keep each muscle in range (auditFixedSwapWeek).
 export function weekWithEdits(plan,week,catalog,activeDayId=null){
-    if(!week||week.status!=='issued')return week;
+    if(!week||!['issued','planned'].includes(week.status))return week;
     const sessions=weekSessionsWithEdits(plan,week,activeDayId);
     if(sessions.every((d,i)=>d===week.sessions[i]))return week;
     const edited={...week,sessions};

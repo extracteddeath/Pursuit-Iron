@@ -11,7 +11,7 @@ import {flagEditorRows,bannedIdsOf} from '../../rewrite-engine/lift-bans-host.mj
 import {createEditorDraft} from '../../rewrite-engine/editor-draft.mjs';
 import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
-import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet} from './program-editor-sheets.js';
+import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet,MuscleSheet} from './program-editor-sheets.js';
 
 // The session runs one command at a time and turns the next one away while it
 // is busy; the page and its sheets read side by side, so each call waits its turn.
@@ -41,6 +41,12 @@ function Weeks({v,onPick}){
     return h('div',{className:'nx-ed-weeks',role:'radiogroup','aria-label':'Week'},v.blocks.map(b=>h('div',{key:b.id,className:'blk','data-on':b.from<=v.week&&v.week<=b.to?'':undefined},
         h('span',{className:'bl'},b.title),h('div',{className:'ws'},v.weeks.filter(w=>w.blockId===b.id).map(w=>h('button',{key:w.id,ref:w.id===v.weekId?cur:null,type:'button',role:'radio','aria-checked':w.id===v.weekId?'true':'false',
             'aria-label':'Week '+w.week+', '+b.title+(w.deload?', deload':'')+(w.next?', next':''),'data-done':w.status==='completed'?'':undefined,onClick:()=>onPick(w.id)},'W'+w.week))))));
+}
+// The week by muscle; a chip opens the lifts behind it, with their sets to change.
+function WeekMuscles({v,onOpen}){
+    const low=v.muscles.filter(m=>m.level==='low').length;
+    return h('div',{className:'nx-ed-hits nx-ed-wk','data-week-muscles':''},h('div',{className:'ov'},'Weekly sets · tap to change',low>0&&h('span',null,low+' under range')),
+        h('div',{className:'chips'},v.muscles.map(m=>h('button',{key:m.key,type:'button','data-week-muscle':m.key,'data-level':m.level,'aria-label':m.label+', '+m.text+' sets'+(m.range?', '+m.levelText.toLowerCase():''),onClick:()=>onOpen(m.key)},m.label,h('b',{className:'num'},m.text)))));
 }
 // What the day trains; a chip opens the lifts that add up to its number.
 function Hits({hits}){
@@ -157,6 +163,7 @@ function ReviewSheet({draft,count,leaving,busy,onSave,onDiscard,onClose}){
             h(OutlineButton,{disabled:busy,'data-review-keep':'',onClick:onClose},'Keep editing'),
             h(OutlineButton,{disabled:busy,'data-review-discard':'',onClick:onDiscard},leaving?'Discard and leave':'Discard changes')));
 }
+const keptText=k=>(k.length===1?'Week ':'Weeks ')+[...new Set(k.map(x=>x.week))].join(', ')+(k.length===1?' stays':' stay')+' as planned: '+k[0].why+'.';
 const cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 
 export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite,onLift}){
@@ -192,8 +199,15 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
         if(r.status!=='program_changed'){setErr({why:r.why});return null;}
         setCount(draft.count);setRev(n=>n+1);
         setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):'')+' · not saved yet',undo:'draft'});
-        if(r.kept?.length)setErr({kept:true,why:(r.kept.length===1?'Week ':'Weeks ')+r.kept.map(x=>x.week).join(', ')+(r.kept.length===1?' stays':' stay')+' as planned: '+r.kept[0].why+'.'});
+        if(r.kept?.length)setErr({kept:true,why:keptText(r.kept)});
         return null;};
+    // A muscle's new sets: the sheet stays open on what they came to, and hears which lifts kept their sets.
+    const runSets=async fn=>{if(busy)return null;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',refused:[],why:'It wasn\'t changed. Try again.'};}
+        setBusy(false);
+        if(r.status==='program_changed'){setCount(draft.count);setRev(n=>n+1);setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):'')+' · not saved yet',undo:'draft'});
+            if(r.kept?.length)setErr({kept:true,why:keptText(r.kept)});}
+        else if(!r.refused?.length){setSheet(null);setErr({why:r.why});}
+        return r.refused??null;};
     const undo=async id=>{setSaid(null);setErr(null);setBusy(true);
         if(id==='draft'){const r=await draft.undo();setBusy(false);setCount(draft.count);setRev(n=>n+1);setSaid({text:r.status==='plan_change_undone'?'Undone':'It can\'t be undone.'});return;}
         const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
@@ -210,6 +224,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
         h(DetailBar,{title:v.name,sub:'Block '+v.block+' · '+v.phase+' · week '+v.weekInBlock+' of '+v.blockWeeks,onBack:back}),
         h(Scroll,null,
             v.weeks.length>1&&h(Weeks,{v,onPick:id=>{setWeekId(id);setErr(null);}}),
+            v.muscles?.length>0&&h(WeekMuscles,{v,onOpen:key=>{setErr(null);setSheet({kind:'muscle',key});}}),
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),
             v.locked&&h(Note,null,v.locked),
             v.underWay&&h('p',{className:'nx-ed-small'},'Week '+v.underWay+' is under way. Its days still to come take the changes you make here.'),
@@ -244,7 +259,9 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             }),{'data-ban':''}),
             r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await act('saveOwnLift',{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
-        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
+        sheet?.kind==='muscle'&&v.muscles.some(m=>m.key===sheet.key)&&h(MuscleSheet,{key:v.weekId+sheet.key,act,v,muscle:v.muscles.find(m=>m.key===sheet.key),busy,onClose:close,onRun:runSets,
+            onPick:key=>setSheet({kind:'muscle',key}),onAdd:(d,m)=>setSheet({kind:'own',day:d,muscle:{key:m.key,label:m.label}})}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session:ds,act,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
         sheet?.kind==='gyms'&&h(GymCompareSheet,{session:ds,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
         sheet?.kind==='pair'&&h(PairSheet,{session:ds,act,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),

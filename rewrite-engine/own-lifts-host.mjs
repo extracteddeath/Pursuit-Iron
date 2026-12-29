@@ -5,6 +5,7 @@ import {ownLiftExerciseAllowed,ownLiftRow} from './own-lifts.mjs';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {exerciseName,sessionTitle} from './today-view.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {mainMuscleKey} from './editor-muscles.mjs';
 import {barbellLimitDayText,barbellLimitOptionText} from './barbell-limit-note.mjs';
 
 // The catalog and the lifter's own lifts made from a catalog lift, each as the
@@ -60,7 +61,7 @@ export async function ownLiftOptionsOf(session,{dayId}={}){
     const catalog=await catalogOf(session,s);
     const options=catalog.filter(e=>ownLiftExerciseAllowed(e)&&!have.has(e.id)&&(!gear||catalogExerciseEligible(e,gear,true,new Set())))
         .map(e=>{const over=e.flags?.barbell?dayBarbell(plan,next,dayId,catalog,e.id):null;
-            return {exerciseId:e.id,name:e.name,mine:e.custom===true,muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary'),
+            return {exerciseId:e.id,name:e.name,mine:e.custom===true,muscle:mainMuscleKey(e),muscles:Object.keys(e.muscles??{}).filter(k=>e.muscles[k].role==='primary'),
                 ...(over?{barbellLimit:over,barbellLimitText:barbellLimitOptionText(over).replace(' today',' on this day')}:{})};})
         .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.name.localeCompare(b.name));
     return {status:'own_lift_options_ready',dayId,options};

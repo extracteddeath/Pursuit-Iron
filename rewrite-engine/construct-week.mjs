@@ -103,6 +103,17 @@ export function constructWeek(input){
         const r=constructWeekOnce(attempt);
         if(r.status==='constructed_for_review')return r;
     }
+    // A Builder week whose sessions cannot also fit the 4-set weekly floor of
+    // every major muscle keeps the week's own minimums instead (phase-policy
+    // floorMin); its time and every other bound stay as they are.
+    if(input.targets.some(t=>Number.isInteger(t.floorMin))){
+        const own=constructWeek({...input,targets:input.targets.map(t=>{
+            if(!Number.isInteger(t.floorMin))return t;
+            const {floorMin,floorPreferred,...rest}=t;
+            return {...rest,min:floorMin,preferred:Math.max(floorMin,floorPreferred??rest.preferred)};
+        })});
+        if(own.status==='constructed_for_review')return {...own,evidence:{...own.evidence,weeklyFloorUnmet:true}};
+    }
     // planAutomaticCycle's last resort (see withVisitFloor).
     if(visitFloorFallback&&result.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
         const floor=constructVisitFloor(input);

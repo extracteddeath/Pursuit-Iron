@@ -56,3 +56,33 @@ test('a refusal from a full time cap names the muscles as the app does and point
     assert.doesNotMatch(text,/\bBack\b/);
     assert.match(text,/^Week 1 had no time left for the minimum work on \d+ muscles \(.+\) after the main lifts\. Try a longer session cap, another training day or fewer main lifts\. Your draft is saved\.$/);
 });
+
+// Builder plans give each major muscle at least 4 weekly sets in a training
+// block, within the session time; where the sessions can't fit it the review
+// says so, and a named method says its light accessory work is the method
+// (Haiden, Dec 29: "Yes, add both").
+const MAJOR=['chest','lats','upper_back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves'];
+const PRODUCTIVE=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'];
+async function review(plan){
+    const {cycleReview}=await import('./cycle-review.mjs'),{auditProgram}=await import('./program-audit.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    return {notes:cycleReview(plan,EXERCISES).notes,weeks:auditProgram(plan,EXERCISES).weeks};
+}
+test('a 5-day upper/lower Strength cycle gives every major muscle 4 weekly sets in its training blocks, inside an hour',async()=>{
+    const {made,plan}=await cycle({goal:1,exp:0,split:'upper_lower',days:5,len:60});
+    assert.equal(made.result?.status,'transaction_committed',JSON.stringify(made).slice(0,400));
+    const {notes,weeks}=await review(plan);
+    for(const w of weeks.filter(w=>PRODUCTIVE.includes(w.phase)))for(const m of MAJOR)
+        assert.ok((w.muscles[m]?.sets??0)>=3.95,'week '+w.week+' '+m+' '+w.muscles[m]?.sets);
+    for(const w of plan.weeks)for(const d of w.audit.days)assert.ok(d.seconds<=3600,'week '+w.absoluteWeek+' '+d.dayId);
+    assert.ok(!notes.some(n=>n.rule==='WEEKLY_FLOOR_SHORT'));
+});
+test('a 2-day full body cycle that has no time for the floor says so, and a named method says it is the method',async()=>{
+    const short=await cycle({goal:1,exp:0,split:'full_body',days:2,len:60});
+    assert.equal(short.made.result?.status,'transaction_committed');
+    for(const w of short.plan.weeks)for(const d of w.audit.days)assert.ok(d.seconds<=3600);
+    assert.match((await review(short.plan)).notes.find(n=>n.rule==='WEEKLY_FLOOR_SHORT')?.text??'',/ get under 4 sets a week: these sessions have no time for more\. A longer session or another training day adds them\.$/);
+    const named=await cycle({goal:0,exp:0,split:'gzclp',days:4,len:60},0);
+    assert.equal(named.made.result?.status,'transaction_committed');
+    assert.match((await review(named.plan)).notes.find(n=>n.rule==='WEEKLY_FLOOR_SHORT')?.text??'',/ keeps its accessory work light, as the method is written, so .+ and .+ get under 4 sets a week\.$/);
+});

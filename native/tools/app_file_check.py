@@ -189,11 +189,47 @@ def from_before():
     need(install(EARLIER)[0], 'the earlier file does not install')
     print('EARLIER', number()); launch()
     program(); workout(); history()
-    holding(); launch()
+    earlier_edit()
+    kept_before = holding(); progs = plans(); launch()
     backup('earlier-backup')
     over, said = install(NEW, '-r')
     print('OVER_THE_EARLIER_FILE', 'installs' if over else 'refused: ' + (re.findall(r'INSTALL_\w+', said) or [said[-120:]])[0], flush=True)
+    if over:
+        # Haiden's phone: the new file over the earlier one, with its edited
+        # program, keeps it and opens it.
+        launch(); alive('the new file over the earlier one')
+        now = plans()
+        print('PROGRAMS_OVER_THE_EARLIER_FILE', progs, now, flush=True)
+        same('the programs from the earlier file, through the install over it', sorted(progs), sorted(now))
+        same('everything through the install over the earlier file', kept_before, holding())
+        shot('over-the-earlier-file'); works('edited-program-over-the-earlier-file')
+        tap(TABS['today']); shot('today-over-the-earlier-file')
     adb('uninstall', APP)
+
+
+def earlier_edit():
+    """One lift's effort changed in the earlier file's editor, as a program on
+    Haiden's phone was edited. That file's editor may be older: steps it
+    lacks are noted, not failed."""
+    before = plans()
+    try:
+        tap(TABS['plan'])
+        need(press(r'^Edit$', settle=15), 'no Edit on Plan')
+        need(find('#editor_day_sum', wait=60), 'the editor did not open')
+        shell('input', 'swipe', '540', '1700', '540', '1100', '400'); time.sleep(1)
+        lifts = rows('editor_lift_')
+        need(lifts and find(lifts[-1], wait=5), 'no lift to open')
+        tap(lifts[-1], settle=3)
+        need(press(r'^More Reps in reserve \(RIR\)$', settle=1), 'RIR does not move')
+        need(press(r'^Save$', settle=1), 'no Save')
+        wait_words(r'updated|not saved yet|saved$', 60)
+        save_draft('the earlier edit saved')
+    except Stop as e:
+        print(f'EARLIER_EDIT not made: {e}', flush=True)
+    shot('earlier-edited')
+    after = plans()
+    print('EARLIER_EDIT', 'made' if after != before else 'none', flush=True)
+    shell('am', 'force-stop', APP)
 
 
 def new_file():

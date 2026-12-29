@@ -35,7 +35,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,substitutedActiveSeconds,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots,isOwnLiftSlot} from './own-lifts.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -815,8 +815,7 @@ export function reviewSessionOnlySubstitution(workspace,request){
     replacement.prescription=withLoading(row.prescription,alternatives.candidates.find(x=>x.exerciseId===request.choice.exerciseId).loading);
     // A one-arm (or one-leg) lift takes each set twice: its working time
     // doubles, and the week's audit checks the day still fits.
-    const oneSided=id=>EXERCISES.find(e=>e.id===id)?.flags?.unilateral===true;
-    if(oneSided(replacement.exerciseId)&&!oneSided(row.exerciseId))replacement.activeSeconds=Math.min(600,row.activeSeconds*2);
+    replacement.activeSeconds=substitutedActiveSeconds(row,replacement.exerciseId);
     const candidate=structuredClone(week),day=candidate.sessions.find(s=>s.dayId===session.dayId);
     day.exercises=day.exercises.map(e=>e.slotId===row.slotId?replacement:e);
     const after=auditFixedSwapWeek(candidate,EXERCISES);

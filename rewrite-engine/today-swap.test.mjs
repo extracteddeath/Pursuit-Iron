@@ -109,3 +109,40 @@ test('a program run by Auto Coach takes a swap for one workout too',{timeout:180
         assert.equal((await call('finishWorkout')).status,'workout_finished',which);
     }
 });
+
+test('a swap for the program changes this workout and the weeks after it, and undoes',{timeout:1800000},async()=>{
+    const call=await engine();
+    assert.equal((await call('createPlanFromDraft',ULPPL)).status,'transaction_committed');
+    const weekLifts=async()=>(await call('planWeeks')).weeks.map(w=>w.days.map(d=>d.preview.map(x=>x.exerciseId)));
+    const swapOne=async()=>{
+        const before=await names(call),weeks=await weekLifts();
+        for(const lift of before.outline.filter(x=>x.swap)){
+            const o=await call('swapOptions',{slotId:lift.slotId});assert.equal(o.program,true);
+            for(const pick of o.options.slice(0,3)){
+                const r=await call('swapTodayLift',{slotId:lift.slotId,exerciseId:pick.exerciseId,scope:'program'});
+                if(r.status!=='today_lift_swapped'){assert.ok(r.why,'a refusal says why');assert.deepEqual(await weekLifts(),weeks,'and changes nothing');continue;}
+                return {before,weeks,lift,pick,r};
+            }
+        }
+        assert.fail('no lift could be swapped in the program');
+    };
+    // Before anything is done, then again in a week under way.
+    for(let day=0;day<2;day++){
+        const {before,weeks,lift,pick,r}=await swapOne(),now=await names(call),after=await weekLifts();
+        assert.match(r.text,/ in your program, weeks? \d/);
+        const want=before.today.map(id=>id===lift.exerciseId?pick.exerciseId:id);
+        assert.deepEqual(now.today,want);assert.deepEqual(now.plan,want);assert.deepEqual(now.workout,want);
+        assert.ok(!now.outline.find(x=>x.slotId===lift.slotId).swapped,'it is the program\'s lift now');
+        assert.ok(after[1].flat().includes(pick.exerciseId),'week 2 has it');assert.notDeepEqual(after[1],weeks[1]);
+        const u=await call('swapTodayLift',r.undo);
+        assert.equal(u.status,'today_lift_swapped',JSON.stringify(u));
+        assert.deepEqual(await weekLifts(),weeks,'undo puts every week back');
+        assert.deepEqual((await names(call)).workout,before.workout);
+        // The swap again, so the workout does it.
+        assert.equal((await call('swapTodayLift',{slotId:lift.slotId,exerciseId:pick.exerciseId,scope:'program'})).status,'today_lift_swapped');
+        const live=await call('startWorkout'),lifts=live.lifts??live.exercises;
+        assert.deepEqual(lifts.map(x=>x.exerciseId),want);
+        for(const x of lifts)for(const row of x.sets??x.rows)await call('logSet',{rowId:row.rowId??row.id,load:50,reps:8,rir:2});
+        assert.equal((await call('finishWorkout')).status,'workout_finished');
+    }
+});

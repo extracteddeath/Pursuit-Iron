@@ -52,7 +52,7 @@ try{
     const first=await page.$eval('h1,h2',e=>e.innerText).catch(()=>'');
 
     // Saving with nothing logged offers Discard; no set is skipped.
-    await tap(/^Finish early$/);await tap(/^Save workout$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);
     await page.waitForSelector('[data-discard-workout]',{timeout:15000});
     assert.doesNotMatch(await text(),/Skipped/,'no set was skipped by trying to save');
 

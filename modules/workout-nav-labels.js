@@ -1,4 +1,4 @@
-// Compact labels belong only to the workout's horizontal exercise rail.
+// Compact labels belong only to the workout's exercise rail and its next-lift button.
 // Never change an exercise's canonical name, saved history or accessible label.
 const NAV_WORDS = Object.freeze({
     barbell: 'BB',

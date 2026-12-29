@@ -10,6 +10,7 @@ import {plainReason} from '../models/plain-reason.mjs';
 import {ADVICE_WHY} from '../../rewrite-engine/workout-advice-view.mjs';
 import {barbellLimitText,barbellLimitOptionText} from '../../rewrite-engine/barbell-limit-note.mjs';
 import {workoutNavLabel} from '../../modules/workout-nav-labels.js';
+import {nextLiftBar} from '../../rewrite-engine/next-lift.mjs';
 import {unlockChime,restChime,releaseChime} from '../models/rest-chime.mjs';
 import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
@@ -30,7 +31,7 @@ import {reviewWarmupPreset} from '../../rewrite-engine/warmup-policy.mjs';
 import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
 import {setCardBar,setCardRir,setCardE1rm,standardBarInventory} from '../models/logger-set-card.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
+import {reviewRemainingWorkingLoad,reviewLiveSequence} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
 import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
@@ -585,7 +586,9 @@ export class WorkoutAdapter extends Adapter{
         for(const e of list)for(const r of e.rows)if(working(r)&&r.status!=='skipped'){workAll++;if(r.status==='performed'){doneAll++;vol+=r.actual.load*r.actual.reps;}}
         const exDone=e=>e.rows.filter(r=>working(r)&&r.status==='performed').length,exWork=e=>e.rows.filter(r=>working(r)&&r.status!=='skipped').length;
         const go=p=>this.setState({pos:p,sel:null,warmOpen:false});
-        const allDone=a.rows.every(r=>r.status!=='pending');
+        const bar=this.nextBar(list,pos),onward=bar.next===null?'':list[bar.next].n,allDone=bar.done;
+        // After a rest: the lift on screen while it has sets left, else the one the button names.
+        const ahead=ex.rows.some(r=>working(r)&&r.status==='pending')?ex.n:onward;
         const {elapsedS,paused}=clockVals;
         const title=this.sessionTitle();
         const wv=(W,p,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=6;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+A*Math.sin(x/L*2*Math.PI)).toFixed(2);return {on:d,off:x1+8<W?'M'+(x1+(p>0?8:0))+','+y+' L'+W+','+y:'M0,0'};};
@@ -594,7 +597,7 @@ export class WorkoutAdapter extends Adapter{
         const restLabel=(()=>{if(!timer)return '';const src=a.rows.find(r=>r.id===timer.sourceRowId);const e=src&&list.find(x=>x.slotId===src.identity.slotId);
             const nx=e?.rows.find(r=>r.status==='pending');
             // A set with no weight yet shows its reps only, not '@ —' (Haiden, Dec 27).
-            return nx?'next set · '+rangeTxt(nx)+(/@/.test(rangeTxt(nx))?'':' reps'):'lift done'+(pos<list.length-1?' · '+list[pos+1].n+' next':' · finish when ready');})();
+            return nx?'next set · '+rangeTxt(nx)+(/@/.test(rangeTxt(nx))?'':' reps'):'lift done'+(ahead?' · '+ahead+' next':' · finish when ready');})();
         const adjust=async(delta,dismiss=false,again=false)=>{
             if(this.busy||this.eventBusy||this.historyClosed)return;
             const s=this.screen,a=this.active;
@@ -633,7 +636,7 @@ export class WorkoutAdapter extends Adapter{
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
             headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
-            coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
+            coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&onward),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
             openPin:()=>this.openNotes(ex),
             notFocus:!st.focus,focusOn:st.focus,exitFocus:()=>this.setState({focus:false}),
@@ -642,12 +645,13 @@ export class WorkoutAdapter extends Adapter{
             effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE':'RIR',
             warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
             sets,exDone:exDone(ex),exWork:exWork(ex),
-            liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
+            liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&!!onward,
             doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';if(!loggerWorkingScope(ex.rows))return w.length+' sets logged';const eligible=w.filter(r=>loggerActualEstimate(r)!==null);if(!eligible.length)return w.length+' sets logged';const top=eligible.reduce((x,r)=>loggerActualEstimate(r)>loggerActualEstimate(x)?r:x,eligible[0]);
                 const v=loggerActualEstimate(top);return w.length+' sets · best '+top.actual.reps+' × '+num(top.actual.load)+(best&&v>best?' · new e1RM '+v:'');})(),
-            doneCta:pos<list.length-1?'Next · '+list[pos+1].n:'',next:()=>pos<list.length-1&&go(pos+1),prev:()=>pos>0&&go(pos-1),prevFg:pos>0?'var(--os)':'var(--dis)',
-            nextLbl:pos<list.length-1?'Next · '+list[pos+1].n:'Last exercise',
-            finLbl:allDone?'Finish':'Finish early',finBg:allDone?'var(--p)':'var(--sch)',finFg:allDone?'var(--op)':'var(--os)',
+            // One button: the next lift with sets left, or the way to finish (rewrite-engine/next-lift.mjs).
+            doneCta:bar.text,nextLbl:bar.text,nextAria:bar.spoken,nextBg:bar.done?'var(--p)':'var(--pc)',nextFg:bar.done?'var(--op)':'var(--opc)',nextGo:!!onward,
+            next:()=>onward?go(bar.next):this.setState({sheet:'fin'}),
+            finLbl:bar.done?'Finish workout':'Finish early',finBg:bar.done?'var(--p)':'var(--sch)',finFg:bar.done?'var(--op)':'var(--os)',
             resting:!!timer,restBig:!!timer&&!st.restMin,restMini:!!timer&&st.restMin,restCollapse:()=>this.setState({restMin:true}),restExpand:()=>this.setState({restMin:false}),
             restTxt:over?'+'+fmt(-left):fmt(left),restPct:clockVals.progress*100+'%',
             restDash:timer?(clockVals.progress*69.1).toFixed(1)+' 69.1':'0 69.1',
@@ -663,7 +667,7 @@ export class WorkoutAdapter extends Adapter{
                 down:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
                 upFg:p?'var(--os)':'var(--dis)',dnFg:p<list.length-1?'var(--os)':'var(--dis)',
                 pairTxt:'Pair',pairAria:'Pair '+e.n+' with the exercise before it',pbg:'var(--sch)',pfg:'var(--os)',
-                pair:()=>void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);})})),
+                pair:()=>void this.pair(list,p)})),
             pairHint:false,pairHintTxt:'',
             openOpts:()=>this.setState({sheet:'opts'}),shOpts:st.sheet==='opts',
             optRows:[['focus','Focus mode','Only the set you are on and the one after it'],['dark','Dark gym mode','Dark logger only; your theme elsewhere stays as set'],['gripOn','Large controls','Bigger weight, rep and log targets for sweaty hands']]
@@ -673,6 +677,24 @@ export class WorkoutAdapter extends Adapter{
             scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:saveScale(k)})})),
             cal:this.calVals(list,ex),saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?(st.recovered.sets===0?'Nothing logged yet; your workout is where you left it':st.recovered.sets===1?'Your 1 logged set is here':'All '+st.recovered.sets+' logged sets are here')+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
         };
+    }
+    // Warm-ups alone don't keep a lift open; a drop set or rest-pause does.
+    nextBar(list,pos){return nextLiftBar(list.map(e=>({name:e.n,open:e.rows.some(r=>r.kind!=='warmup'&&r.status==='pending'),group:e.group?.id??null})),pos);}
+    // The workout's own message lies under an open sheet, so there the app's bar says it.
+    snack(msg,undo){
+        const st=this.state;
+        if(!(st.sheet||st.lineup||st.liftNotes||st.info||st.prog)||!this.ctx.toast)return super.snack(msg,undo);
+        this.setState({snack:null});
+        this.ctx.toast(undo?{text:msg,action:'Undo',onAction:()=>{this.ctx.toast(null);undo();}}:{text:msg});
+    }
+    // Pairs a lift with the one before it, which is what its button says; the
+    // engine names a pair by its first lift.
+    canPair(list,i){return i>0&&reviewLiveSequence(this.active,{slotId:list[i-1].slotId,action:'add_superset'},EXERCISES).status==='live_sequence_review';}
+    async pair(list,i){
+        const slotId=list[i-1].slotId,r=await this.ev('edit_live_sequence',{sequenceChange:{slotId,action:'add_superset'}});
+        if(this.fail(r,'Can\'t pair'))return;
+        const sourceEventId=this.active.events.at(-1).id;
+        this.snack('Paired '+list[i-1].n+' with '+list[i].n,()=>void this.ev('edit_live_sequence',{sequenceChange:{slotId,action:'undo_change',sourceEventId}}).then(u=>this.fail(u,'Couldn\'t undo')));
     }
     sessionTitle(){
         const a=this.active,v=this.wv;
@@ -1129,7 +1151,8 @@ export class WorkoutAdapter extends Adapter{
                 {t:st.skipConfirm?'Tap again to skip for today':'Skip exercise for today',d:'Stays in your program; nothing counts against it',fg:'var(--err)',
                     go:async()=>{if(!st.skipConfirm)return this.setState({skipConfirm:true});
                         for(const r of pend){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}
-                        this.setState({sheet:null,skipConfirm:false,pos:Math.min(list.length-1,(st.pos??ex.idx)+1)});}}
+                        const now=this.model(),at=st.pos??ex.idx;
+                        this.setState({sheet:null,skipConfirm:false,pos:this.nextBar(now,at).next??at});}}
             ].map((x,i,arr)=>({...x,fg:x.fg||'var(--os)',rad:i===arr.length-1?'8px 8px 24px 24px':'8px'})),
             tuners:[],platOpts:[],progOpts:[],
             pinNoteRaw:'',setPinNote:()=>{},setupEdit:[],setupNone:true,setupAdd:[],
@@ -1290,10 +1313,10 @@ export class WorkoutAdapter extends Adapter{
             items:list.map((e,i)=>({key:e.slotId,name:e.n,count:done(e)+'/'+work(e).length,
                 state:i===pos?'current':work(e).length&&done(e)===work(e).length?'done':done(e)?'started':'next',
                 status:i===pos?'Now':work(e).length&&done(e)===work(e).length?'Done':done(e)?'Started':'Up next',
-                movable:e.rows.every(r=>r.status==='pending'),pairable:i>0&&e.rows.every(r=>r.status==='pending')})),
+                movable:e.rows.every(r=>r.status==='pending'),pairable:this.canPair(list,i)})),
             onClose:()=>this.setState({lineup:false}),
             onGo:i=>{this.setState({lineup:false,pos:i});},
-            onPair:i=>{const e=list[i];void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);});},
+            onPair:i=>void this.pair(list,i),
             onMove:(from,to)=>void this.moveLift(list[from].slotId,to-from)};
     }
     // A drag of several places is that many one-step moves; it stops at the

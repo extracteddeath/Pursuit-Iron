@@ -57,6 +57,7 @@ import {readRecap} from './recap-view.mjs';
 import {setRecords} from './set-record.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
 import {methodTip} from './logger-tip.mjs';
+import {nextLiftBar} from './next-lift.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
@@ -886,6 +887,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return {status:'set_card_ready',barbell,bar:barbell?setCardBar(plates,unit,text(weight)):null,
                 rir:setCardRir(goalRir,pickedRir),e1rm:setCardE1rm(text(weight),text(reps),unit)};
         },
+        // The button at the bottom of a workout, as the web draws it (next-lift.mjs).
+        nextLiftBar:async({lifts=[],current=0}={})=>({status:'next_lift_ready',...nextLiftBar(lifts,current)}),
         // The body with each muscle's sets this week, planned and done, and the
         // lifts behind them (muscle-map-view.mjs), as the web's Volume tab has it.
         muscleMap:async()=>{const screen=await session.read();return readMuscleMap(session,{workspaceRevision:screen?.workspaceRevision,screen,today:screen?.view?.calendar?.today??today??civil()});},

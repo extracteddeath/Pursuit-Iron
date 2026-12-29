@@ -75,7 +75,7 @@ try{
     assert.ok(heavy>minimal,'presets change the ramp '+heavy+' vs '+minimal);
     await tap(/^About$/);t=await sheet();assert.match(t,/Muscles/);assert.match(t,/Add a note|Edit notes/);
     await close();
-    await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
 
     // Later workouts: when the same lift comes back, its sheet has the saved session.
     let found=false;
@@ -100,7 +100,7 @@ try{
             await close();break;
         }
         await fill('[aria-label="Set 1 weight"]','50');await fill('[aria-label="Set 1 reps"]','8');await tap(/^Log$/);await until(/1\/\d+ sets/);
-        await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+        await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
     }
     assert.ok(found,'the lift came back within 7 workouts');
     assert.deepEqual(errors,[]);

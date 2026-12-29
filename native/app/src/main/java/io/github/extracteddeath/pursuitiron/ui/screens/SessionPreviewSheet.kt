@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -88,6 +94,8 @@ fun SessionPreviewSheet(
     onSwap: (WorkoutExercise) -> Unit,
     /** The slots the engine can swap for this workout. */
     swappable: Set<String>,
+    /** The slots with a main lift, which stays the same lift all program. */
+    mainLifts: Set<String>,
     /** By slot, the program's lift that a swapped one stands in for. */
     swapped: Map<String, String>,
     /** What a swap made here just did, with its Undo: the app's own notice is behind the sheet. */
@@ -122,14 +130,20 @@ fun SessionPreviewSheet(
                 }
             }
             if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
-            if (!inProgress && exercises.any { it.slotId in swappable }) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("preview_swap_hint")) {
-                Text("Tap", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Icon(Icons.Filled.SwapHoriz, contentDescription = "the swap button", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("to swap a lift.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            val swaps = !inProgress && exercises.any { it.slotId in swappable }
+            if (swaps) Text(
+                buildAnnotatedString {
+                    append("Tap "); appendInlineContent("swap", "the swap button"); append(" to swap a lift.")
+                    if (exercises.any { it.slotId in mainLifts }) append(" Main lifts stay the same all program, so their weights can build. To train others, pick them under Strength lifts in a new program.")
+                },
+                inlineContent = mapOf("swap" to InlineTextContent(Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.TextCenter)) {
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("preview_swap_hint"),
+            )
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
-                    LiftRow(i, exercises.size, ex, preview, swapped[ex.slotId], length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
+                    LiftRow(i, exercises.size, ex, preview, swapped[ex.slotId], swaps && ex.slotId in mainLifts, length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
                 }
             }
             if (!inProgress) TermChips("rir" to null, "rest" to null)
@@ -187,7 +201,7 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
 
 /** [keep]: the sets a shorter workout leaves of this lift; null shows all of it. */
 @Composable
-private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, swapped: String?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
+private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, swapped: String?, main: Boolean, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
     val scale = LocalEffortScale.current
     val planned = preview?.lifts?.find { it.slotId == ex.slotId }
     val done = ex.sets.count { it.isLogged }
@@ -202,6 +216,7 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
             Column(modifier = Modifier.weight(1f)) {
                 Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (swapped != null) Text("In for $swapped this workout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (main) Text("Main lift, stays in your program", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when {
                         keep == 0 -> "Left out today"

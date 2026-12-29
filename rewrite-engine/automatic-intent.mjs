@@ -1,3 +1,5 @@
+import {withVisitFloor,visitFloorActive} from './construct-week.mjs';
+import {methodPolicyForSplit} from '../modules/next-engine/method-policy.js';
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {brachialisCurl,isCurl} from './curl-bias.mjs';
@@ -11,6 +13,7 @@ import {planCycle} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
+import {memo,nameOf} from './pure-memo.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -235,6 +238,24 @@ function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
         4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
+}
+// What the visits of a phase depend on. The builder tries one day size after
+// another, and those tries share their visits: the days' set and lift limits
+// aren't used here. automaticVisits gets these fields and no others.
+const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts',
+    'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
+    'trapEmphasis','visitBalance','workloadPolicy']);
+const keptVisits=memo(240);
+function phaseVisits(input,phase,options={}){
+    if(options.personalPhaseSource||!Array.isArray(input.days)||input.days.some(d=>!d||typeof d!=='object'))return automaticVisits(input,phase,options);
+    const asked={days:input.days.map(d=>({id:d.id,intent:d.intent,equipmentOverride:d.equipmentOverride,maxBarbellVisits:d.maxBarbellVisits,
+        // Only whether the day is longer than an hour.
+        maximumSeconds:d.maximumSeconds>3600?3601:3600}))};
+    for(const k of VISIT_FIELDS)if(input[k]!==undefined)asked[k]=input[k];
+    if(input.carryPairPredecessor===true)asked.predecessorWeek=input.predecessorWeek;
+    const plain=input[PLAIN_CORE_DAY];
+    return keptVisits(JSON.stringify([asked,phase,options,plain===true])+nameOf(input.catalog),()=>
+        automaticVisits({...asked,catalog:input.catalog,...(plain?{[PLAIN_CORE_DAY]:plain}:{})},phase,options));
 }
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
@@ -963,9 +984,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const fullPeak=builderFullBodyPeak(input,p);
         const phaseInput=fullPeak?{...input,days:fullPeak}:input;
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
+            phaseVisits(phaseInput,fullPeak?{...p,maximumAccessorySets:2,speedPrimer:true}:p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
-        const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
+        const alternate=input.split==='upper_lower_alt'?phaseVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -1034,6 +1055,15 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
                 {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             ...(input.allocation?{protectedDirect:input.allocation.floors}:{}),
+            // Builder plans (not a named method, which keeps its own accessory
+            // dose) give every major muscle at Normal priority or above at
+            // least 4 weekly sets in a training block, within its weekly cap.
+            // A week whose sessions have no time for it keeps its own floors
+            // (construct-week); the time is never exceeded (Haiden, Dec 29:
+            // "Yes, add both").
+            ...(input.visitBalance==='session_budget_v1'&&input.weeklyFloor==='on'&&PRODUCTIVE.includes(p.phase)&&
+                methodPolicyForSplit(input.split).mode!=='pursuit_interpretation'?
+                {weeklyFloor:{milliSets:WEEKLY_FLOOR,ids:weeklyFloorIds(input.athlete)}}:{}),
             visits:options.visits,doseCurve:phaseCurve,
             // Builder training blocks hold each muscle at the block's full
             // minimum from week one (program audit WEEK_MUSCLE_LOW); only the
@@ -1153,7 +1183,15 @@ export function reviewProductiveChestCandidate(reference,candidate,input){
     return {accepted:true,referenceChest:sum(old,'chest')/1000,candidateChest:sum(next,'chest')/1000,
         phaseChest,retention};
 }
-function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
+// One try of the builder, kept: an edit asks for the same tries again and again
+// (each day size, each session length, then once more to prove the result).
+// The answer is shared, not copied: no caller changes it.
+const keptTries=memo(48,{copy:false});
+function planStrictAutomaticCycle(input,options={}){
+    const {catalog,...asked}=input;
+    return keptTries(JSON.stringify([asked,options,input[PLAIN_CORE_DAY]===true,visitFloorActive()])+nameOf(catalog),()=>tryStrictAutomaticCycle(input,options));
+}
+function tryStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
@@ -1439,7 +1477,28 @@ function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
 // so replays match.
 // Shares tried, highest first, when the days can't hold every minimum.
 const COVERAGE_SHARES=Object.freeze([900,800,700,600,500,400,300,200]);
+// The 4-set weekly floor may lower the share of the other minimums a plan
+// is built at, but not to a third or less, where the week gives up its leg
+// curl and pulldown (generation-balance), unless the plan without the floor
+// is built that low too. Otherwise the plan is built as it was without the
+// floor (assumptions.weeklyFloorUnmet).
+const FLOOR_SHARE_LOWEST=400;
 function planBudgetedCycle(input,options){
+    const built=r=>r?.status==='cycle_constructed_for_review';
+    if(input.weeklyFloor!=='on'){
+        const r=planBudgetedCycleSearch(input,options);
+        return built(r)&&input.weeklyFloor==='off'?{...r,assumptions:{...r.assumptions,weeklyFloorUnmet:true}}:r;
+    }
+    const share=r=>r.assumptions?.coverageSharePermille??1000;
+    const floored=planBudgetedCycleSearch(input,options);
+    if(built(floored)&&share(floored)>=FLOOR_SHARE_LOWEST)return floored;
+    const off=planBudgetedCycleSearch({...input,weeklyFloor:'off'},options);
+    if(!built(off))return floored;
+    // Below 400 only where the plan without the floor is that low already.
+    if(built(floored)&&share(floored)>=share(off))return floored;
+    return {...off,assumptions:{...off.assumptions,weeklyFloorUnmet:true}};
+}
+function planBudgetedCycleSearch(input,options,lowest=0){
     const full=planBudgetedCycleAtShare(input,options),recorded=input.coverageSharePermille;
     if(full.status==='cycle_constructed_for_review')return recorded===undefined?full:
         {...full,assumptions:{...full.assumptions,coverageSharePermille:recorded}};
@@ -1448,7 +1507,7 @@ function planBudgetedCycle(input,options){
     // only ever asks for less). An edit that leaves a plan less room (a
     // longer-resting scheme on one lift) may take a lower share than the
     // plan recorded; the review shows every changed row.
-    const shares=COVERAGE_SHARES.filter(n=>recorded===undefined||n<recorded);
+    const shares=COVERAGE_SHARES.filter(n=>(recorded===undefined||n<recorded)&&n>=lowest);
     let lo=0,hi=shares.length-1,best=null;
     while(lo<=hi){
         const mid=(lo+hi)>>1,shared={...input,coverageSharePermille:shares[mid]};
@@ -1730,6 +1789,14 @@ function builderSessionWindows(input,{peak=false}={}){
     return [...caps,...patterns];
 }
 const MAJOR_MUSCLES=Object.freeze(['chest','back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves']);
+const WEEKLY_FLOOR=4000;
+// The ledgers that the Plan's "Sets by muscle" rows read: Back as its lats and
+// upper back regions. A muscle the athlete set to Maintain keeps that choice.
+function weeklyFloorIds(athlete){
+    const normal=m=>(priorities[athlete?.musclePriorities?.[m]??'normal']?.[1]??2)>=2;
+    return MAJOR_MUSCLES.filter(normal).flatMap(m=>m==='back'?['region.lats','region.upper_back']:['fractional.'+m]);
+}
+
 // Preferred direct dose (1000 = one set) per week the exercise cap may give
 // up: two sets of a 60-70 set week.
 const VISIT_BUDGET_DOSE_ALLOWANCE=2000;
@@ -1861,7 +1928,44 @@ export function reviewCurlMix(reference,candidate,input){
     }
     return {accepted:true,weeks:before-after};
 }
+// Last resort, after every other construction and fallback here has
+// refused: a day short of its minimum visits only because every floor and
+// preferred dose is already met (the second week of a peak taper on a core
+// and hips day) may take a visit for the day itself. Every ceiling, time and
+// barbell bound and the audit are unchanged, and a plan that builds without
+// it is never rebuilt (Glute Focus five days on a strength cycle, Dec 29).
+const dayVisitsShort=r=>JSON.stringify(r?.detail??null).includes('"MINIMUM_DAY_VISITS_UNRESOLVED"');
+function planWithDayFloor(input,options){
+    const result=planAutomaticCycleSearch(input,options);
+    if(result?.status==='cycle_constructed_for_review'||!dayVisitsShort(result))return result;
+    const floor=withVisitFloor(()=>planAutomaticCycleSearch(input,options));
+    return floor?.status==='cycle_constructed_for_review'?floor:result;
+}
+const planKey=(input,options)=>{const {catalog,...asked}=input;return JSON.stringify([asked,options])+nameOf(catalog);};
+// A host with a thread to spare (the web app's worker, plan-helper.mjs) builds
+// plans there. planAhead asks it and keeps the answer; the planAutomaticCycle
+// call that follows with the same question then has it at once. With no helper,
+// or no answer from it, that call builds the plan itself as always.
+const ahead=new Map();
+let helper=null;
+export function setPlanHelper(ask){helper=ask;ahead.clear();}
+export async function planAhead(input,options={}){
+    if(!helper||!input||typeof input!=='object'||input[PLAIN_CORE_DAY])return;
+    const key=planKey(input,options);
+    if(ahead.has(key))return;
+    const result=await helper(input,options);
+    if(!result)return;
+    ahead.set(key,result);
+    if(ahead.size>6)ahead.delete(ahead.keys().next().value);
+}
 export function planAutomaticCycle(input,options={}){
+    if(ahead.size&&input&&!input[PLAIN_CORE_DAY]){
+        const key=planKey(input,options),kept=ahead.get(key);
+        if(kept){ahead.delete(key);ahead.set(key,kept);return structuredClone(kept);}
+    }
+    return planWithDayFloor(input,options);
+}
+function planAutomaticCycleSearch(input,options={}){
     if(input?.trapEmphasis===undefined)return planWithSessionFallbacks(input,options);
     const {trapEmphasis,...base}=input;
     if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');
@@ -1992,24 +2096,38 @@ function planAutomaticCycleBodyRest(input,options={}){
         const kept=planAutomaticCycleOnce(input,options);
         if(kept.status==='cycle_constructed_for_review')return kept;
         const fresh={...input};for(const k of REPLAY_FIELDS)delete fresh[k];
-        if(planAutomaticCycleOnce(fresh,options).status!=='cycle_constructed_for_review'){const {visitBalance,coverageSharePermille,...rest}=input;input=rest;}
+        if(planAutomaticCycleOnce(fresh,options).status!=='cycle_constructed_for_review'&&
+            (input.weeklyFloor!=='on'||planAutomaticCycleOnce({...fresh,weeklyFloor:'off'},options).status!=='cycle_constructed_for_review')){const {visitBalance,coverageSharePermille,weeklyFloor,...rest}=input;input=rest;}
+        else if(input.weeklyFloor==='on'&&planAutomaticCycleOnce(fresh,options).status!=='cycle_constructed_for_review')input={...input,weeklyFloor:'off'};
     }
     const first=planAutomaticCycleOnce(input,options);
-    if(first.status==='cycle_constructed_for_review'||input?.visitBalance===undefined||options.personalPhaseSource)return first;
+    if(first.status==='cycle_constructed_for_review'){
+        return input.weeklyFloor==='off'&&input.visitBalance==='session_budget_v1'?{...first,assumptions:{...first.assumptions,weeklyFloorUnmet:true}}:first;
+    }
+    if(input?.visitBalance===undefined||options.personalPhaseSource)return first;
+    // Where the sessions have no time for 4 weekly sets of every major
+    // muscle, the Builder builds the plan without that floor and says so
+    // (assumptions.weeklyFloorUnmet, recorded in the recipe as weeklyFloor
+    // 'off'); the session time is never exceeded.
+    if(input.weeklyFloor==='on'){
+        const off=planAutomaticCycleOnce({...input,weeklyFloor:'off'},options);
+        if(off.status==='cycle_constructed_for_review')return {...off,assumptions:{...off.assumptions,weeklyFloorUnmet:true}};
+    }
+
     // The Builder rules could not build this plan at all: the original
     // construction (and its refusal, if any) decides.
-    const {visitBalance,coverageSharePermille,...plain}=input;
+    const {visitBalance,coverageSharePermille,weeklyFloor,...plain}=input;
     return planAutomaticCycleOnce(plain,options);
 }
 // A plan edit proves each step by building the same cycle again, often the very
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
-const BUILT=new Map(),BUILT_LIMIT=24;
+const BUILT=new Map(),BUILT_LIMIT=48;
 // A cycle that builds without the short-session review is the same cycle with it
 // allowed, so one answer serves both.
 const STRICT_BUILD=new WeakSet();
 function planAutomaticCycleOnce(input,options={}){
-    const text=JSON.stringify([input,input?.[PLAIN_CORE_DAY]===true]),keyOf=o=>JSON.stringify(o)+text;
+    const text=JSON.stringify([input,input?.[PLAIN_CORE_DAY]===true,visitFloorActive()]),keyOf=o=>JSON.stringify(o)+text;
     const key=keyOf(options),{allowConstrainedReview,...other}=options,strictKey='strict'+keyOf(other);
     let result=BUILT.get(key)??BUILT.get(strictKey);
     if(result)BUILT.delete(key);else{

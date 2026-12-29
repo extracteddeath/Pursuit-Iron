@@ -299,10 +299,11 @@ function plannedSets(rows){
     return [...by].filter(([,x])=>x.sets.length).map(([slotId,x])=>({slotId,...x}));
 }
 // The lift's method and the logger's tip for it, as the web shows them.
-function withTip(x,session){
+function withTip(x,session,issuance=null){
     const p=session.exercises.find(e=>e.slotId===x.slotId)?.prescription,set=x.sets[0],method=methodKey(p);
     const range=Array.isArray(p?.reps)&&p.reps[0]!==p.reps[1]?p.reps:null;
-    return {...x,method,tip:methodTip({method,range,target:{load:set.load,reps:set.reps,rir:set.rir}})};
+    const held=issuance?.exercises?.find(e=>e.identity?.slotId===x.slotId)?.injuryAmplifierHold?.type??null;
+    return {...x,method,tip:methodTip({method,range,target:{load:set.load,reps:set.reps,rir:set.rir},held})};
 }
 // One lift of the plan by its slot: the day and lift its next planned week holds.
 function plannedLift(s,slotId){
@@ -1132,7 +1133,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
             const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[],maximumMinutes});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
-            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows).map(x=>withTip(x,s.view.nextSession.session))};
+            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows).map(x=>withTip(x,s.view.nextSession.session,r.issuance))};
         },
         // The next workout's time, lifts, and what fits in less time.
         sessionPreview:({minutes}={})=>readSessionPreview(session,minutes?{minutes}:{}),

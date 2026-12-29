@@ -144,6 +144,7 @@ fun TodayScreen(
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
         onSwap = onSwap, swappable = outline.filter { it.swap }.mapNotNull { it.slotId }.toSet(),
+        mainLifts = outline.filter { it.main && !it.swap }.mapNotNull { it.slotId }.toSet(),
         swapped = outline.mapNotNull { o -> o.slotId?.let { id -> o.swapped?.let { id to it } } }.toMap(),
         notice = uiState.snackbarNotice, onNoticeAction = onNoticeAction,
         onDismiss = { previewOpen = false },

@@ -21,7 +21,7 @@ import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperi
 import {reviewExerciseAlternatives,canReplaceRecordedSwap,ownTargets,swapHeld,withLoading} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
-import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
+import {planAutomaticCycle,planAhead,compileAutomaticIntent} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {visitPrescription,roleRestSeconds,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,heldBySwapOnly,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
@@ -37,28 +37,46 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fail=(reason,detail=null)=>({status:'operation_unresolved',reason,detail,proposal:null});
 const order=(a,b)=>a<b?-1:a>b?1:0;
-// Most keys and identifiers need no JSON escapes. Delegate control characters,
-// quotes, backslashes and UTF-16 surrogate handling to the native encoder.
-const quote=s=>/["\\\u0000-\u001f\ud800-\udfff]/.test(s)?JSON.stringify(s):'"'+s+'"';
-function canonical(v){
-    if(typeof v==='string')return quote(v);
-    if(v===null||typeof v==='boolean'||Number.isFinite(v))return String(v);
-    if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+// One text per value whatever order its fields were set in: the fields are put
+// in order, then the native encoder writes it. The order is worked out once for
+// each set of field names.
+const fieldOrders=new Map();
+function inOrder(v){
+    const keys=Object.keys(v);let names='';
+    for(let i=0;i<keys.length;i++)names+=keys[i].length+':'+keys[i];
+    let found=fieldOrders.get(names);
+    if(!found){
+        // An object always lists whole-number names first, so those are written by hand (gaps in a list too).
+        found={keys:keys.sort(),plain:!keys.some(k=>/^\d+$/.test(k)||k==='__proto__')};
+        if(fieldOrders.size>=5000)fieldOrders.clear();
+        fieldOrders.set(names,found);
+    }
+    return found;
+}
+const BY_HAND={};
+function ordered(v){
+    if(typeof v==='string'||v===null||typeof v==='boolean')return v;
+    if(typeof v==='number'){if(Number.isFinite(v))return v;throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');}
+    if(Array.isArray(v)){const out=new Array(v.length);for(let i=0;i<v.length;i++){if(!(i in v))throw BY_HAND;out[i]=ordered(v[i]);}return out;}
     if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){
-        // Object.keys always returns strings. The default sort uses the same
-        // UTF-16 ordering as order(), including for numeric-looking keys.
-        const keys=Object.keys(v).filter(k=>v[k]!==undefined).sort();
-        let text='{';
-        for(let i=0;i<keys.length;i++){
-            const k=keys[i];
-            if(i)text+=',';
-            text+=quote(k)+':'+canonical(v[k]);
-        }
-        return text+'}';
+        const {keys,plain}=inOrder(v),out={};
+        if(!plain)throw BY_HAND;
+        for(let i=0;i<keys.length;i++){const x=v[keys[i]];if(x!==undefined)out[keys[i]]=ordered(x);}
+        return out;
     }
     throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');
 }
-const same=(a,b)=>canonical(a)===canonical(b);
+function writtenOut(v){
+    if(Array.isArray(v))return '['+v.map(writtenOut).join(',')+']';
+    if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype)
+        return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+writtenOut(v[k])).join(',')+'}';
+    return JSON.stringify(ordered(v));
+}
+function canonical(v){
+    try{return JSON.stringify(ordered(v));}
+    catch(e){if(e!==BY_HAND)throw e;return writtenOut(v);}
+}
+const same=(a,b)=>a===b&&a!==undefined||canonical(a)===canonical(b);
 export async function fingerprint(v){
     const bytes=new TextEncoder().encode(canonical(v));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
@@ -809,6 +827,7 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
         anchor.percentage.tier!==protocol.tier||anchor.percentage.stage!==protocol.stage)
         return fail('GZCLP_EXACT_STAGE_RECIPE_ANCHOR_REQUIRED');
     anchor.percentage.stage=earned.nextStage;anchor.sets=earned.nextSets;
+    await planAhead(construction.input,{allowConstrainedReview:false});
     const built=planAutomaticCycle(construction.input,{allowConstrainedReview:false}),generated=built.proposal?.weeks;
     if(built.status!=='cycle_constructed_for_review'||generated?.length!==source.weeks.length)
         return fail('GZCLP_EARNED_STAGE_CONSTRUCTION_UNRESOLVED',built);
@@ -1198,6 +1217,7 @@ async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source
         ...(samePhase?{retainProtectedPredecessor:true}:{}),
         ...(baseline.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
     const personalStrength=crossPhase?{weeks:round.length,catalog}:null;
+    await planAhead(input,crossPhase?{personalPhaseSource:baseline}:{});
     const replay=planAutomaticCycle(input,crossPhase?{personalPhaseSource:baseline}:{});
     const weeks=replay.proposal?.weeks;
     if(replay.status!=='cycle_constructed_for_review'||weeks?.length!==round.length||
@@ -1774,6 +1794,12 @@ async function reviewProgramRest(workspace,request,source){
 // are replayed using eligible compiler visits and independently audited
 // against the original per-week constraints. No relaxed dose bound or
 // extra exercise is allowed to compensate for a rejected edit.
+// The plan it starts from, asked for without holding up the page.
+function topologyAhead(input){
+    if(!input||typeof input!=='object')return;
+    const {reviewedTopologyEdits,...reference}=input;
+    return planAhead(reference);
+}
 function rebuildReviewedAutomaticTopology(input,referenceCache=null,verifiedPrefix=null){
     const edits=input?.reviewedTopologyEdits;
     if(edits===undefined)return referenceCache?.built??planAutomaticCycle(input);
@@ -1898,6 +1924,7 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
             d.exercises.some(e=>manual(e)||e.reviewedPrescription||e.prescription.restAdjustment)))||
         source.weeks.some(w=>w.blockId!==q.blockId)||source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none')
         return fail('EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED');
+    if(!cache)await topologyAhead(oldConstruction.input);
     const baseline=cache?.baseline??rebuildReviewedAutomaticTopology(oldConstruction.input);
     if(!cache?.sourceVerified){
         if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
@@ -1961,6 +1988,7 @@ async function exactAutomaticEffortReplay(plan,construction,{allowPristine=false
         return null;
     const saved=await restoreSavedConstruction(plan,construction.input.catalog);
     if(saved.status!=='saved_construction_ready'||!same(saved.construction,construction))return null;
+    await topologyAhead(construction.input);
     const generated=rebuildReviewedAutomaticTopology(construction.input);
     if(generated.status!=='cycle_constructed_for_review'||generated.proposal.weeks.length!==plan.weeks.length)return null;
     const catalog=construction.input.catalog,edited=[];
@@ -2152,6 +2180,7 @@ export async function readProgramTopologyOptions(workspace,request={},catalog){
     const cache={saved,discovery:true,sourceVerified:false};
     if(saved.construction.kind==='automatic'){
         const reference=structuredClone(input);delete reference.reviewedTopologyEdits;
+        await planAhead(reference);
         cache.automatic={compiled:compileAutomaticIntent(reference),built:planAutomaticCycle(reference)};
         cache.baseline=rebuildReviewedAutomaticTopology(input,cache.automatic);
     }else cache.baseline=planCycle(input);
@@ -2243,6 +2272,7 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     const before=auditFixedSwapWeek(old,request.catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))
         return fail('PROGRAM_RESET_SOURCE_AUDIT_MISMATCH');
+    if(saved.construction.kind==='automatic')await topologyAhead(saved.construction.input);
     const built=saved.construction.kind==='automatic'?rebuildReviewedAutomaticTopology(saved.construction.input):planCycle(saved.construction.input);
     const reference=built.status==='cycle_constructed_for_review'&&built.proposal.weeks.find(w=>
         w.blockId===old.blockId&&w.weekInBlock===old.weekInBlock&&w.absoluteWeek===old.absoluteWeek);
@@ -3673,12 +3703,17 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     // already does wherever they still fit, and add only what is needed;
     // the ordinary search decides when that week cannot be built.
     if(adding&&!topologyChanged){
-        const keptInput=inputFor(volumeFloor,true),kept=planAutomaticCycle(keptInput,{allowConstrainedReview:false});
+        const keptInput=inputFor(volumeFloor,true);
+        await planAhead(keptInput,{allowConstrainedReview:false});
+        const kept=planAutomaticCycle(keptInput,{allowConstrainedReview:false});
         if(kept.status==='cycle_constructed_for_review'){nextInput=keptInput;built=kept;}
     }
+    if(!built)await planAhead(nextInput,{allowConstrainedReview:false});
     built??=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
     if(addedSets>0&&built.status!=='cycle_constructed_for_review'&&built.detail?.reason==='WEEK_WORKING_SET_BOUND'){
-        const relaxedInput=inputFor(exit.audit.workingSets-addedSets),relaxed=planAutomaticCycle(relaxedInput,{allowConstrainedReview:false});
+        const relaxedInput=inputFor(exit.audit.workingSets-addedSets);
+        await planAhead(relaxedInput,{allowConstrainedReview:false});
+        const relaxed=planAutomaticCycle(relaxedInput,{allowConstrainedReview:false});
         if(relaxed.status==='cycle_constructed_for_review'){volumeFloor=exit.audit.workingSets-addedSets;nextInput=relaxedInput;built=relaxed;}
     }
     if(built.status!=='cycle_constructed_for_review'||built.proposal.weeks.length!==1)
@@ -4528,6 +4563,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     return fail('EXACT_REVIEWED_AUTOMATIC_TOPOLOGY_RECONSTRUCTION_REQUIRED');
                 // Do not certify a no-op/copy using a rehashed recipe if
                 // its stored constraints or roster evidence have changed.
+                await topologyAhead(saved.construction.input);
                 const baseline=rebuildReviewedAutomaticTopology(saved.construction.input);
                 const exact=baseline.status==='cycle_constructed_for_review'&&baseline.proposal.weeks.length===source.weeks.length&&
                     source.weeks.every((w,i)=>sameAutomaticTopologyWeek(w,baseline.proposal.weeks[i]));
@@ -4753,6 +4789,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     phases.filter(p=>p.id===q.blockId&&p.phase==='recovery'&&p.weeks===removed.length).length!==1)
                     return fail('INTERIOR_DELOAD_EXACT_PHASE_MAPPING_REQUIRED');
                 const input={...c.input,phases:phases.filter(p=>p.id!==q.blockId)};
+                if(c.kind==='automatic')await planAhead(input);
                 const rebuilt=c.kind==='automatic'?planAutomaticCycle(input):planCycle(input);
                 const retained=source.weeks.filter(w=>!ids.has(w.id)),generated=rebuilt.proposal?.weeks;
                 if(rebuilt.status!=='cycle_constructed_for_review'||generated?.length!==retained.length)
@@ -5474,6 +5511,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             source.weeks.every(w=>w.status==='planned')&&
             constructionInput.reviewedTopologyEdits===undefined&&!personalStrength&&!exactAutomaticPersonalCopy){
             const {retentionWeeks,lockedWeeks,swapRetentionWeeks,...recipe}=constructionInput;
+            await planAhead(recipe,{allowConstrainedReview:true});
             const baseline=planAutomaticCycle(recipe,{allowConstrainedReview:true});
             // Creation pairs the generated weeks afterwards; do the same.
             const pairing=source.preferences.automaticPairing;
@@ -5483,10 +5521,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 source.weeks.every((w,i)=>same(executable(w),executable(weeks[i]))))
                 result={...baseline,proposal:{...baseline.proposal,weeks}};
         }
+        const buildOptions={allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
+            ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})};
+        if(!result&&request.construction.kind==='automatic')
+            await(constructionInput.reviewedTopologyEdits!==undefined?topologyAhead(constructionInput):planAhead(constructionInput,buildOptions));
         result??=request.construction.kind==='automatic'?
             constructionInput.reviewedTopologyEdits!==undefined?rebuildReviewedAutomaticTopology(constructionInput):
-            planAutomaticCycle(constructionInput,{allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
-                ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
+            planAutomaticCycle(constructionInput,buildOptions):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),
             ...result.proposal.weeks.map(w=>({...w,absoluteWeek:w.absoluteWeek+coverage.offset}))]:result.proposal.weeks;
@@ -6071,6 +6112,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined?request:null;
         if(Number.isInteger(share)&&request.construction?.kind==='automatic'&&request.construction.input?.coverageSharePermille===undefined)
             request={...request,construction:{...request.construction,input:{...request.construction.input,coverageSharePermille:share}}};
+        // And for a Builder plan whose sessions had no time for the 4-set floor.
+        if(result?.assumptions?.weeklyFloorUnmet===true&&request.construction?.kind==='automatic'&&request.construction.input?.weeklyFloor==='on')
+            request={...request,construction:{...request.construction,input:{...request.construction.input,weeklyFloor:'off'}}};
         // The same for a method's second lift a short session gave up.
         const dropped=result?.assumptions?.droppedSecondLifts;
         if(Array.isArray(dropped)&&dropped.length&&request.construction?.kind==='automatic'&&request.construction.input?.droppedSecondLifts===undefined)

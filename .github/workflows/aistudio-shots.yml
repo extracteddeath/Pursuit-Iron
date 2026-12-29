@@ -1,0 +1,21 @@
+# Throwaway: pictures of the ui/aistudio-three screens. Lives on the shots branch only.
+name: aistudio-shots
+on:
+  push:
+    branches: ['shots/aistudio-three']
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci
+      - run: mkdir -p out && node ui-next/tools/aistudio-shots.mjs
+        env: {OUT: out}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: out, retention-days: 3}

@@ -16,7 +16,7 @@ import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
-import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst} from './lift-machines.mjs';
+import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst,eachLiftOnce} from './lift-machines.mjs';
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
 import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
@@ -1597,7 +1597,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const reps=pending.flatMap(r=>(r.target??r.issuedTarget)?.reps??[]).filter(Number.isSafeInteger);
             const repRange=reps.length?[Math.min(...reps),Math.max(...reps)]:null;
             return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(
-                pending[0]?.identity?.exerciseId,liveOptions(s,o.options),{repRange})};
+                pending[0]?.identity?.exerciseId,liveOptions(s,await eachLiftOnce(session,o.options)),{repRange})};
         }),
         // The rest of a lift today done as another: load is its first weight.
         swapInWorkout:async({slotId,exerciseId,load}={})=>{
@@ -1626,7 +1626,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const x=await session.readLiveAdditionOptions({...at,outsidePlan:true}),inPlan=new Set(o.options.map(y=>y.exerciseId));
                 if(x?.status==='live_addition_options_ready')extra=x.options.filter(y=>!inPlan.has(y.exerciseId)).map(y=>({...y,outside:true}));
             }
-            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,[...o.options,...extra].filter(x=>!have.has(x.exerciseId)))};
+            return {status:'add_options_ready',outsidePlan,options:liveOptions(s,await eachLiftOnce(session,[...o.options,...extra].filter(x=>!have.has(x.exerciseId))))};
         }),
         // Today's barbell lifts against the day's barbell limit, for the lifts
         // on the phone's workout (exerciseIds), one of them just added. Over

@@ -14,6 +14,7 @@ import {loggerPrefill} from '../../rewrite-engine/logger-prefill.mjs';
 import {createCustomLift} from '../models/custom-lift.mjs';
 import {createElement as h} from 'react';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
+import {eachLiftOnce} from '../../rewrite-engine/lift-machines.mjs';
 import {Adapter} from '../board.js';
 import {ProgressionSheet} from '../screens/progression-sheet.js';
 import {methodTip} from '../../rewrite-engine/logger-tip.mjs';
@@ -790,9 +791,10 @@ export class WorkoutAdapter extends Adapter{
         this.setState({sheet:'swap',swap:{loading:true,source:ex.slotId,options:[],sel:null,raw:{},review:null,err:''}});
         const r=await this.run(()=>this.session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:ex.slotId}),{refresh:false});
         const fits=await this.gymFits();
+        const options=await eachLiftOnce(this.session,(r?.options??[]).filter(fits),{perMachine:true});
         const started=ex.rows.some(x=>x.status==='performed');
         const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
-        this.setState({swap:{...this.state.swap,loading:false,options:(r?.options??[]).filter(fits),sets:r?.sets,preserved:r?.preservedSets??0,
+        this.setState({swap:{...this.state.swap,loading:false,options,sets:r?.sets,preserved:r?.preservedSets??0,
             err:r?.status==='live_substitution_options_ready'?(r.options.some(fits)?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
     }
     // Add an exercise for today only (readLiveAdditionOptions → reviewLiveExerciseAddition
@@ -823,7 +825,7 @@ export class WorkoutAdapter extends Adapter{
         // A bodyweight lift is listed even when the gym lacks its gear; the gear is
         // named on it instead (shared engine gearMissing).
         const fits=await this.gymFits();
-        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(o=>o.bodyweight||fits(o)).slice(0,300);
+        const opts=(await eachLiftOnce(this.session,(r?.options??[]).filter(o=>!have.has(o.exerciseId)).filter(o=>o.bodyweight||fits(o)),{perMachine:true})).slice(0,300);
         this.setState({swap:{...this.state.swap,loading:false,outside,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
     // Switch equipment for the rest of this exercise today (readWorkoutEquipment →

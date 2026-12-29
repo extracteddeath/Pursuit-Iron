@@ -13,6 +13,7 @@ import {TodayScreen} from './screens/today.js';
 import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
 import {StartAsk} from './screens/start-ask.js';
+import {TodaySwapSheet} from './screens/today-swap.js';
 import {startNow} from './models/start-now.mjs';
 import {refusalText} from './models/prep.mjs';
 import {PeakScreen} from './screens/peak.js';
@@ -142,7 +143,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         if(starting.current)return;starting.current=true;setStartBusy(true);
         try{
             const r=await startNow(session,{minutes,...answers}).catch(e=>({status:'refused',reason:e?.message}));
-            if(r.status==='started'){setNeed(null);await refresh();go('Workout');return;}
+            if(r.status==='started'){setNeed(null);setSnack(null);await refresh();go('Workout');return;}
             if(r.status==='ask'){setNeed({...r,minutes,answers});return;}
             setNeed(null);
             if(r.status==='page'){go('WorkoutPrep',{minutes});return;}
@@ -197,7 +198,9 @@ export function NextApp({session:engine,initial,initialRoute}){
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
-        need&&h(StartAsk,{key:need.ask+(need.lift?.slotId??need.slotId??''),need,busy:startBusy,onClose:()=>setNeed(null),onAnswer:a=>void quickStart(need.minutes,
+        need?.ask==='swap'&&h(TodaySwapSheet,{key:need.lift.slotId,session,lift:need.lift,why:'Its equipment is out of use at your gym. Pick another lift and the workout starts.',
+            onClose:()=>setNeed(null),onDone:()=>void quickStart(need.minutes,need.answers)}),
+        need&&need.ask!=='swap'&&h(StartAsk,{key:need.ask+(need.lift?.slotId??need.slotId??''),need,busy:startBusy,onClose:()=>setNeed(null),onAnswer:a=>void quickStart(need.minutes,
             {...need.answers,...a,loads:{...need.answers.loads,...a.loads},injury:{...need.answers.injury,...a.injury}})}),
         h(TermHost,{onAll:route==='TrainingTerms'?null:()=>go('TrainingTerms')}),
         snack&&h(Snackbar,{key:snack.text??snack,...(snack.text?snack:{text:snack}),onClose:()=>setSnack(null)}),

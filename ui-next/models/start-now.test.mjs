@@ -48,6 +48,8 @@ test('only the one thing the engine needs is asked, and its answer starts the wo
     assert.equal((await startNow(fake([peak([])]))).status,'started');assert.equal((await startNow(fake([peak([{}])]))).ask,'peak');
     assert.equal((await startNow(fake([{reason:'REGISTERED_TRAINING_MAX_REQUIRED'}]))).status,'page');
     assert.equal((await startNow(fake([{reason:'NO_NEXT_SESSION'}]))).status,'refused');
+    // A main lift can't be swapped for one workout, so its broken rack is said, not asked.
+    assert.equal((await startNow(fake([{reason:'GYM_BINDING_REVIEW_REQUIRED',detail:{slotId:'a',review:{reason:'ACTIVE_EQUIPMENT_INSTANCE_REQUIRED'}}}]))).status,'refused');
     const back=injuryChoice({reason:'LOAD_REVIEW_REQUIRED',detail:{slotId:'a',reviewed:{reason:'NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'},
         injuryReturnAvailability:{requiresAthleteSelection:true,maximumReviewLoad:50,inventory:{kind:'grid',unit:'lb',minimum:40,maximum:100,increment:5}}}});
     assert.deepEqual([back.slotId,back.max,back.opts],['a',50,[50,45,40]]);

@@ -94,7 +94,7 @@ export async function swapTodayLift(session,{slotId,exerciseId,scope='today',ope
     if(await shown()!==exerciseId)return no('SWAP_NOT_SHOWN',all?'The program has it from its next week, but this workout couldn\'t take it.':why());
     const name=exerciseName(s,exerciseId),span=[...new Set(weeks)].sort((a,b)=>a-b);
     return {status:'today_lift_swapped',slotId,exerciseId,scope:all?'program':'today',name,from:exerciseName(s,from),
-        text:all?name+(span.length?' in your program, '+(span.length>1?'weeks '+span[0]+'–'+span.at(-1):'week '+span[0]):' is back in your program'):
+        text:all?name+(span.length?' in your program, '+(span.length>1?'weeks '+span[0]+' to '+span.at(-1):'week '+span[0]):' is back in your program'):
             exerciseId===planned?name+' is back in this workout':name+' for this workout only',
         undo:{slotId,exerciseId:from,scope:all?'program':'today',...(all&&operationId?{operationId}:{})}};
 }

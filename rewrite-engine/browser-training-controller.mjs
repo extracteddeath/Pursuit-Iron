@@ -64,6 +64,8 @@ import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutin
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// No gym, or a gym without this movement: the lift still runs, with the weights typed in.
+const WITHOUT_GYM=new Set(['ACTIVE_GYM_REQUIRED','GYM_MOVEMENT_NOT_CONFIGURED']);
 // Keep the exact ordered materialization identity shared across read-only
 // History and Performance projections; never use it as mutation authority.
 async function orderedHistoryIdentity(workspace){
@@ -2319,6 +2321,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        // Every lift of a workout from one read of the saved data: a read copies
+        // all of it, and one per lift was most of the time Start took.
+        async reviewWorkoutBindings(requests,unit){
+            const w=await store.read(),out=[];
+            for(const request of clone(requests)){
+                let r=reviewGymBinding(w,request);
+                if(WITHOUT_GYM.has(r.reason))r=reviewUnconfiguredWorkoutBinding(w,{...request,unit});
+                out.push(clone(r));
+            }
+            return out;
+        },
         async reviewUnconfiguredWorkoutBinding(request){return reviewUnconfiguredWorkoutBinding(await store.read(),clone(request));},
         async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
         async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},

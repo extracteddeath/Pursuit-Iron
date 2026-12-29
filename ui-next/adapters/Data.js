@@ -18,7 +18,7 @@ const CHECK={workspace:'Your saved data',plan_structure:'Program structure',cons
 const MEAN={pass:['var(--p)','checks out'],review_required:['var(--err)','needs a look'],not_available:['var(--ol)','can’t be checked (older data)']};
 export class DataAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={csv:null,busyCsv:false,toast:''};this.counts=null;this.csvGeneration=0;this.alive=true;}
-    mount(){this.alive=true;this.setState({busyCsv:false});void this.load();void this.loadCopies();}
+    mount(){this.alive=true;this.setState({busyCsv:false});void this.load();void this.loadCopies();this.unwatch=autoBackups().watch(()=>void this.loadCopies());}
     async loadCopies(){const copies=await autoBackups().list().catch(()=>null);if(this.alive&&copies)this.setState({copies});}
     async load(){
         const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1}));
@@ -124,7 +124,7 @@ export class DataAdapter extends Adapter{
             h('div',{className:'hint'},'They show in History under Imported. Your program’s weights still come only from sets you log here.'),
             h('div',{className:'nx-pacts'},btn('Cancel',close,'out'),btn('Add',()=>void this.addFile())));
     }
-    unmount(){this.alive=false;this.csvGeneration++;if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,importing:null,copy:null,busyCsv:false};}
+    unmount(){this.alive=false;this.unwatch?.();this.csvGeneration++;if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,importing:null,copy:null,busyCsv:false};}
     testVals(T){
         if(!T)return {testSub:'Reads your programs and workouts. Changes nothing.',testCta:'Run',testRows:[]};
         if(T.busy)return {testSub:'Checking…',testCta:'',testRows:[]};

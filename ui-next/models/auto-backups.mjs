@@ -35,7 +35,7 @@ const newKey=()=>Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)
 const full=e=>e?.name==='QuotaExceededError';
 
 export function createAutoBackups({copies=browserCopies(),storage=globalThis.localStorage,now=()=>Date.now()}={}){
-    let failed=null,working=Promise.resolve();
+    let failed=null,working=Promise.resolve();const watchers=new Set();
     const one=f=>{const r=working.then(f,f);working=r.catch(()=>{});return r;};
     const lastFile=()=>{try{const v=storage?.getItem(LAST_FILE_KEY);return /^\d{4}-\d{2}-\d{2}$/.test(v??'')?v:null;}catch{return null;}};
     const make=async(session,kind,screen)=>{
@@ -58,6 +58,8 @@ export function createAutoBackups({copies=browserCopies(),storage=globalThis.loc
     };
     const sessionReady=s=>['training_screen_ready','training_screen_selection_required'].includes(s?.status)&&!s.selectionLocked;
     return {
+        // Calls f after each copy made or failed; returns how to stop.
+        watch(f){watchers.add(f);return ()=>watchers.delete(f);},
         // Today's copy, when one is due (copyDue). Never during a workout.
         keepToday:session=>one(async()=>{
             try{
@@ -68,9 +70,9 @@ export function createAutoBackups({copies=browserCopies(),storage=globalThis.loc
                 const h=await session.readHistory({workspaceRevision:s.workspaceRevision,limit:1}),workouts=h?.allTotal??h?.total??0;
                 if(!copyDue({last,today:civil(now()),at:now(),workouts,programs:s.library?.length??0}))return {status:'copy_not_due'};
                 const r=await make(session,'day',s);
-                if(r.status==='copy_made'){await save(r.record);failed=null;}
+                if(r.status==='copy_made'){await save(r.record);failed=null;for(const f of watchers)f();}
                 return {status:r.status,reason:r.reason};
-            }catch(e){failed=full(e)?'This device is out of space, so the last copy wasn’t saved.':'The last copy couldn’t be saved on this device.';return {status:'copy_not_made',reason:String(e?.message??e)};}
+            }catch(e){failed=full(e)?'This device is out of space, so the last copy wasn’t saved.':'The last copy couldn’t be saved on this device.';for(const f of watchers)f();return {status:'copy_not_made',reason:String(e?.message??e)};}
         }),
         async list(){
             let all=[];try{all=await copies.all();}catch{failed??='Copies can’t be kept in this browser window.';}

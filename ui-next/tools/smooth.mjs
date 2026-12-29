@@ -12,7 +12,7 @@ for(const [name,helper,rate] of [['on the page',false,1],['bundled worker',true,
     await p.goto('http://127.0.0.1:8786/blank.html');await p.emulateCPUThrottling(rate);
     const r=await p.evaluate(async helper=>{
         const I=await import('/rewrite-engine/automatic-intent.mjs'),H=await import('/rewrite-engine/plan-helper.mjs'),{createSharedEngine}=await import('/rewrite-engine/shared-host.mjs'),{fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
-        globalThis.__pursuitRoot=location.origin+'/';let answered=0;
+        globalThis.__pursuitRoot=location.origin+'/';let answered=0;if(helper)(await import('/rewrite-engine/page-breath.mjs')).letPageBreathe();
         if(helper){const ask=H.createPlanHelper();I.setPlanHelper(async(i,o)=>{const r=await ask(i,o);if(r)answered++;return r;});}
         let n=0,clock=Date.parse('2026-12-14T15:00:00Z');const e=await createSharedEngine({today:'2026-12-14',newId:()=>'id-'+(++n),now:()=>clock+=200});
         const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));if(r.error)throw Error(m+' '+r.message);return r.result;};

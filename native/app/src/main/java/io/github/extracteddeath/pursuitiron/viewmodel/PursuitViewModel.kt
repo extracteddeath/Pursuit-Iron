@@ -1181,7 +1181,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         if (r.refused == 0 && extra == 0 && r.refusedSwaps.isEmpty()) _engineRecap.value = runCatching { engine().recap() }.getOrNull()
                         _recapNext.value = runCatching { engine().sessionPreview() }.getOrNull()
                     }
-                    if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
+                    if (!r.recorded) postNotice("Saved on this phone, but not counted in your program: ${io.github.extracteddeath.pursuitiron.engine.PlainReason.of(r.reason)}")
                     else if (r.refusedSwaps.isNotEmpty()) {
                         val names = state.workoutExercises.filter { (it.swappedTo ?: it.addedAs) in r.refusedSwaps }.joinToString(" and ") { it.name }
                         postNotice("Your program couldn't take $names, so those sets are saved on this phone only")
@@ -1223,7 +1223,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     refreshEngineToday()
                     postNotice("Some sets used a load this gym doesn't have, so they're saved on this phone only")
                 }
-                else -> postNotice("Saved on this phone; the engine didn't record this quick workout")
+                else -> postNotice("Saved on this phone, but not in your history and records: something stopped it")
             }
         }
     }
@@ -1580,7 +1580,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 if (plan != null) for (op in owed.operations) {
                     val r = engine.reconstructPlan(plan!!, op, reviewed)
                     if (r.reason == "PLAN_CHANGED_SINCE_REVIEW") { postNotice("This program changed since you looked, so the engine didn't $op it. Try again"); break }
-                    if (r.reason != null) { postNotice("The engine couldn't $op this program (${r.reason})"); break }
+                    if (r.reason != null) { postNotice("The engine couldn't $op this program: ${io.github.extracteddeath.pursuitiron.engine.PlainReason.of(r.reason)}"); break }
                     if (r.changed && r.planId != null) { plan = r.planId; undo = r.operationId }
                 }
                 if (_uiState.value.enginePending[programId] != owed) {
@@ -2993,7 +2993,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             else postNotice(when (r?.reason) {
                 "DUPLICATE_CUSTOM_EXERCISE_NAME" -> "You already have a lift called ${name.trim()}"
                 null -> "The engine couldn't make the lift right now"
-                else -> "The engine couldn't make this lift (${r.reason})"
+                else -> "The engine couldn't make this lift: ${io.github.extracteddeath.pursuitiron.engine.PlainReason.of(r.reason)}"
             })
         }
     }
@@ -4083,7 +4083,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 "KEPT_AS_PLANNED" -> "The engine kept your upcoming sessions as planned"
                 "NO_SCHEME_START" -> "This lift's block has already started, so a scheme can only start with your next block"
                 "EXACT_PERCENTAGE_STOCK_REQUIRED", "EQUIPMENT_WEIGHTS_UNKNOWN" -> "Add this lift's equipment and weights to your gym first"
-                else -> "The engine couldn't make this change (${r.reason ?: "refused"})"
+                else -> "The engine couldn't make this change: ${io.github.extracteddeath.pursuitiron.engine.PlainReason.of(r.reason)}"
             },
         )
         // Another one chosen while this was under way.

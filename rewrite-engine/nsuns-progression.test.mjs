@@ -85,7 +85,8 @@ test('nSuns actual replayed renewal issues all nine next rows and retains author
     assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>r.target.load),[190,215,240,225,215,200,190,175,165]);
     assert.deepEqual(advanced.plans[0].weeks,strong.plans[0].weeks);
     assert.deepEqual(advanced.coachingReceipts,strong.coachingReceipts);
-    const rejected=await reviewPlanOperation(failed,op(failed,2));
-    assert.equal(rejected.detail.detail.reason,'NSUNS_FAILED_MINIMUM_REPS_REASSESSMENT_REQUIRED');
+    // Missed reps ease the max by a tenth instead of ending the program.
+    const eased=(await reviewPlanOperation(failed,op(failed,2))).proposal.transition.trainingMax;
+    assert.deepEqual([eased.basis.load,eased.evidence.refused],[225,'NSUNS_FAILED_MINIMUM_REPS_REASSESSMENT_REQUIRED']);
     console.log('NSUNS_RENEWAL_JOURNEY',JSON.stringify({previous:250,earned:255,topOnly:250,next:next.workspace.activeWorkout.rows.map(r=>r.target.load)}));
 });

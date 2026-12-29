@@ -1,7 +1,8 @@
 import {reviewRecoveredSharedPair,percentageBasisHistory} from './percentage-recalibration.mjs';
 import {reviewSharedBasisRecovery} from './shared-basis-recovery.mjs';
-import {planWeekHistory} from './continuous-history.mjs';
+import {planWeekHistory,dayStillToTrain} from './continuous-history.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
+import {heldMax,unreadBlock} from './held-max.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -45,10 +46,19 @@ export function validSupplementalGroups(plan){
     }
     return true;
 }
-export function reviewSupplementalGroup({workspace,plan,request}){
+export function reviewSupplementalGroup(input){
+    const review=reviewEarnedGroup(input),{workspace,plan,request}=input;
+    if(request.action!=='advance'||!unreadBlock(review))return review;
+    const held=heldMax({workspace,plan,request,predecessor:request.predecessorBlockId,identities:request.groupIdentities,inventory:request.inventory});
+    if(!held)return review;
+    return {status:'training_max_review',policyVersion:'supplemental-basis-v1',bases:request.groupIdentities.map(identity=>({approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
+        identity:structuredClone(identity),revision:request.revision,approvedAt:request.asOf,load:held.load/100,unit:request.unit,sharedGroup:'531beg-fsl-v1'})),
+        evidence:{...held.evidence,refused:review.reason},mayAutoApply:false};
+}
+function reviewEarnedGroup({workspace,plan,request}){
     if(request.trainingMaxPercent!==undefined&&(request.action!=='advance'||![85,90].includes(request.trainingMaxPercent)))return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     const ids=request.groupIdentities,target=pair(plan,request.blockId,ids);
-    if(!target||target.flat().some(x=>x.week.status!=='planned')||
+    if(!target||target.flat().some(x=>!dayStillToTrain(plan,x.week,x.session.dayId))||
         (plan.trainingMaxBases??[]).some(b=>b.blockId===request.blockId&&ids.some(i=>i.slotId===b.identity.slotId)))
         return fail('UNISSUED_SUPPLEMENTAL_PAIR_REQUIRED');
     const previous=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0][0].week.absoluteWeek);
@@ -57,7 +67,7 @@ export function reviewSupplementalGroup({workspace,plan,request}){
     const recovering=request.action==='recover';
     let load,evidence;
     if(request.action==='initialize'){
-        if(predecessor)return fail('SUPPLEMENTAL_PREDECESSOR_REVIEW_REQUIRED');
+        if(predecessor&&(plan.trainingMaxBases??[]).some(b=>b.blockId===predecessor&&ids.some(i=>i.slotId===b.identity.slotId)))return fail('SUPPLEMENTAL_PREDECESSOR_REVIEW_REQUIRED');
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_SHARED_TRAINING_MAX_REQUIRED');
         evidence={reason:'ATHLETE_SELECTED_SHARED_TRAINING_MAX'};

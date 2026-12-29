@@ -1,6 +1,7 @@
 import {reviewSharedBasisRecovery} from './shared-basis-recovery.mjs';
-import {planWeekHistory} from './continuous-history.mjs';
+import {planWeekHistory,dayStillToTrain} from './continuous-history.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
+import {heldMax,unreadBlock} from './held-max.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -41,9 +42,18 @@ export function validTexasGroups(plan){
     }
     return true;
 }
-export function reviewTexasGroup({workspace,plan,request}){
+export function reviewTexasGroup(input){
+    const review=reviewEarnedGroup(input),{workspace,plan,request}=input;
+    if(request.action!=='advance'||!unreadBlock(review))return review;
+    const held=heldMax({workspace,plan,request,predecessor:request.predecessorBlockId,identities:request.groupIdentities,inventory:request.inventory});
+    if(!held)return review;
+    return {status:'training_max_review',policyVersion:'texas-shared-basis-v1',bases:request.groupIdentities.map(identity=>({approved:true,planId:plan.id,blockId:request.blockId,kind:'working_weight',
+        identity:structuredClone(identity),revision:request.revision,approvedAt:request.asOf,load:held.load/100,unit:request.unit,sharedGroup:'texas-v1'})),
+        evidence:{...held.evidence,refused:review.reason},mayAutoApply:false};
+}
+function reviewEarnedGroup({workspace,plan,request}){
     const ids=request.groupIdentities,target=trio(plan,request.blockId,ids);
-    if(!target||target.some(x=>x.week.status!=='planned')||
+    if(!target||target.some(x=>!dayStillToTrain(plan,x.week,x.session.dayId))||
         (plan.trainingMaxBases??[]).some(b=>b.blockId===request.blockId&&ids.some(i=>i.slotId===b.identity.slotId)))
         return fail('UNISSUED_TEXAS_TRIO_REQUIRED');
     const previousWeeks=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
@@ -51,7 +61,7 @@ export function reviewTexasGroup({workspace,plan,request}){
     const recovering=request.action==='recover';
     let load,evidence;
     if(request.action==='initialize'){
-        if(prior)return fail('TEXAS_PREDECESSOR_REVIEW_REQUIRED');
+        if(prior&&(plan.trainingMaxBases??[]).some(b=>b.blockId===prior&&ids.some(i=>i.slotId===b.identity.slotId)))return fail('TEXAS_PREDECESSOR_REVIEW_REQUIRED');
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_TEXAS_WORKING_WEIGHT_REQUIRED');
         evidence={reason:'ATHLETE_SELECTED_INITIAL_SHARED_BASIS'};

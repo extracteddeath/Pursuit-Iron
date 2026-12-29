@@ -88,6 +88,15 @@ const canAmp=ex=>{const last=ex.rows.filter(r=>r.kind==='working').at(-1);
 // A rep range, or the one number when both ends are the same.
 const span=r=>r[0]===r.at(-1)?String(r[0]):r.join('–');
 const initials=n=>n.split(/[\s-]+/).filter(x=>/^[A-Za-z]/.test(x)).slice(0,2).map(x=>x[0].toUpperCase()).join('');
+// The row of lifts keeps the current one in view, with a little of the one before it.
+function followLift(){
+    for(const row of globalThis.document?.querySelectorAll('[role=tablist][aria-label=Exercises]')??[]){
+        const now=row.querySelector('[aria-selected=true]');if(!now)continue;
+        const r=row.getBoundingClientRect(),n=now.getBoundingClientRect();
+        if(n.left<r.left||n.right>r.right)row.scrollBy({left:n.left-r.left-48,behavior:'smooth'});
+        if(n.top<r.top||n.bottom>r.bottom)row.scrollBy({top:n.top-r.top-48,behavior:'smooth'});
+    }
+}
 // Gear a bodyweight lift needs that the gym doesn't list.
 const GEAR_NAME={pullup_bar:'pull-up bar',pullup:'pull-up bar',dip:'dip station'};
 const storedPos=k=>{try{return globalThis.localStorage?.getItem(k)??null;}catch{return null;}};
@@ -447,6 +456,7 @@ export class WorkoutAdapter extends Adapter{
         if(st.pos==null){const kept=Number(storedPos(posKey));st.pos=Number.isSafeInteger(kept)&&kept>=0&&kept<list.length?kept:Math.max(0,list.findIndex(e=>e.rows.some(r=>r.status==='pending')));}
         const pos=Math.min(list.length-1,Math.max(0,st.pos));
         storePos(posKey,pos);
+        if(this.shownPos!==posKey+pos){this.shownPos=posKey+pos;setTimeout(followLift,60);}
         const ex=list[pos],unit=ex.unit,stepTxt=num(ex.step)+' '+unit;
         const best=this.best(ex);
         const working=r=>r.kind==='working',warm=r=>r.kind==='warmup';

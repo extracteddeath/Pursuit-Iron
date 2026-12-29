@@ -325,6 +325,9 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
                 if(Number.isInteger(target.basePreferred))target.basePreferred=Math.max(target.basePreferred,target.min);
+                // The week's own minimum without the Builder's floor keeps the
+                // continuity it owes the week before.
+                if(Number.isInteger(target.floorMin))target.floorMin=Math.min(target.min,Math.max(target.floorMin,minimum));
                 continuity.push({id:requirement.id,previous,minimum,baseMin,permille:requirement.permille,
                     ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
                         reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});

@@ -4,7 +4,7 @@ const root=new URL('../../',import.meta.url).pathname,OUT=process.env.OUT??'/tmp
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{try{const p=join(root,decodeURIComponent(new URL(req.url,'http://x').pathname)),b=await readFile(p);res.writeHead(200,{'Content-Type':types[extname(p)]??'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(8783,'127.0.0.1',r));
-const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,protocolTimeout:0,args:['--no-sandbox','--disable-dev-shm-usage']});
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,protocolTimeout:0,args:['--no-sandbox','--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--enable-gpu-rasterization']});
 let bad=0;const ok=(n,v,d='')=>{if(!v)bad++;console.log((v?'PASS ':'FAIL ')+n+(d?' · '+String(d).slice(0,400):''));},wait=ms=>new Promise(r=>setTimeout(r,ms));
 try{
     const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(String(e.stack).slice(0,500)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,300));});
@@ -44,8 +44,8 @@ try{
     await go('Data');await until('[data-auto-copy]',150000);await shot('data');
     if(await click('[data-auto-copy]')){await until('[data-copy-restore]');await shot('data-restore');await click('[data-copy-restore]');ok('restored',await toText(/Restored /),(await text()).slice(-600));await shot('data-restored');}
     // The bar and a sheet over busy content, both modes
-    for(const mode of ['dark','light']){await load(mode);await go('Main');await wait(3500);await p.evaluate(()=>document.querySelector('.nx-scroll')?.scrollTo(0,330));await shot('bar-'+mode);
-        await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Shorter workout')?.click());await wait(900);await shot('sheet-'+mode);await p.keyboard.press('Escape');
-        await go('Progress');await wait(3000);await p.evaluate(()=>document.querySelector('.nx-scroll')?.scrollTo(0,420));await shot('progress-'+mode);}
+    for(const mode of ['dark','light']){await load(mode);await go('Main');await wait(3500);await p.evaluate(()=>[...document.querySelectorAll('.nx *')].filter(e=>e.scrollHeight>e.clientHeight+200&&/auto|scroll/.test(getComputedStyle(e).overflowY))[0]?.scrollTo(0,560));await shot('bar-'+mode);
+        await p.evaluate(()=>[...document.querySelectorAll('[data-today-swap]')].at(-3)?.click());await wait(2500);await shot('sheet-'+mode);await p.keyboard.press('Escape');
+        await go('Progress');await wait(3000);await p.evaluate(()=>[...document.querySelectorAll('.nx *')].filter(e=>e.scrollHeight>e.clientHeight+200&&/auto|scroll/.test(getComputedStyle(e).overflowY))[0]?.scrollTo(0,420));await shot('progress-'+mode);}
 }catch(e){bad++;console.log('CRASH',e.stack);}finally{await b.close();server.close();}
 process.exit(bad?1:0);

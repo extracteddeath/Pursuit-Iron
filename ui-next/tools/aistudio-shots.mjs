@@ -10,7 +10,8 @@ try{
     const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(String(e.stack).slice(0,500)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,300));});
     await p.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     const load=async(mode,fx='day2')=>{await p.goto('http://127.0.0.1:8783/ui-next/dev.html?'+(fx?'fixture='+fx:'today=2026-12-14')+'&theme=ember&mode='+mode);
-        await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:240000,polling:500});};
+        await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:240000,polling:500});
+        await p.evaluate(async()=>{const I=await import('/rewrite-engine/automatic-intent.mjs'),H=await import('/rewrite-engine/plan-helper.mjs');I.setPlanHelper(H.createPlanHelper());});};
     await load('dark');
     const text=()=>p.evaluate(()=>document.body.innerText.replace(/\s+/g,' ')),shot=async n=>{await p.evaluate(()=>document.fonts.ready);await wait(500);await p.screenshot({path:join(OUT,n+'.png')});console.log('shot '+n,errs.length?'ERRORS '+errs.splice(0).join(' | '):'');};
     const until=async(sel,ms=60000)=>p.waitForSelector(sel,{timeout:ms}).then(()=>true,()=>false);
@@ -21,11 +22,13 @@ try{
     // Preview is the list whose lifts can be swapped, today only or in the program
     await go('Main');await wait(5000);await shot('today');ok('no swap buttons on Today',!await p.$('.nx-outline [data-today-swap]'));
     const preview=async()=>{await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Preview').click());await until('.nx-prev-list [data-today-swap]');await wait(1500);};
-    await preview();await shot('preview');ok('hint',/Tap to swap a lift/.test(await text()),(await text()).slice(0,300));
+    await preview();await shot('preview');
+    const place=()=>p.evaluate(()=>{const H=innerHeight,box=e=>{const q=e?.getBoundingClientRect();return q&&[Math.round(q.top),Math.round(q.bottom)];},sheet=document.querySelector('.nx-sheet'),start=[...(sheet?.querySelectorAll('button')??[])].find(b=>/^Start/.test(b.textContent.trim())),app=document.querySelector('.nx>.nx-snack'),own=sheet?.querySelector(':scope>.nx-snack');const st=box(sheet),strip=sheet&&parseFloat(getComputedStyle(sheet).borderBottomWidth);return {H,start:box(start),sheet:st,strip,app:box(app),own:box(own),scrolls:sheet&&sheet.scrollHeight>sheet.clientHeight+1};});
+    {const q=await place();ok('Start in view',q.start&&q.start[1]<=q.H&&q.start[0]>0&&!q.scrolls,JSON.stringify(q));ok('main lifts say why',/Main lift, stays in your program/.test(await text()));}ok('hint',/Tap to swap a lift/.test(await text()),(await text()).slice(0,300));
     const name=await p.$eval('[data-today-swap]',e=>e.closest('[role=listitem]').querySelector('.name').textContent);
     await click('[data-today-swap]');await until('[data-today-swap-to]');await shot('swap-today-only');
     const to=await p.$eval('[data-today-swap-to]',e=>e.querySelector('.t').textContent);
-    await click('[data-today-swap-to]');ok('swapped',await toText(/for this workout only/),name+' → '+to);await wait(1500);await shot('preview-swapped');
+    await click('[data-today-swap-to]');ok('swapped',await toText(/for this workout only/),name+' → '+to);await wait(1500);await shot('preview-swapped');{const q=await place();ok('message above Start',q.own&&!q.app&&q.own[1]<=q.start[0]&&q.start[1]<=q.H,JSON.stringify(q));}
     ok('preview shows it',(await text()).includes('In for '+name));
     const undo=()=>p.evaluate(()=>{const b=[...document.querySelectorAll('.nx-snack button')].find(b=>b.textContent==='Undo');b?.click();return !!b;});
     ok('undo',await undo()&&await toText(/ is back/));await wait(1000);
@@ -39,6 +42,11 @@ try{
     }
     ok('program swap',took,(await text()).match(/[^.]* in your program, weeks? [\d–]+/)?.[0]);await wait(800);await shot('program-swapped');
     ok('program undo',await undo()&&await toText(/ is back/));await wait(1000);
+    // The app's own message with a sheet open: a strip at the sheet's foot
+    await click('[data-today-swap]');await until('[data-today-swap-to]');await click('[data-today-swap-to]');await toText(/for this workout only/);await wait(800);
+    await p.keyboard.press('Escape');await wait(800);await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Preview').click());await wait(1500);await shot('message-over-sheet');
+    {const q=await place();ok('message covers nothing',q.app&&q.app[0]>=q.sheet[1]-q.strip-1&&q.start[1]<=q.app[0],JSON.stringify(q));}
+    await click('.nx-sheet [data-term]');await wait(600);await shot('message-over-terms');ok('undo there',await undo()&&await toText(/ is back/));await wait(500);await p.keyboard.press('Escape');await wait(600);if(!await p.$('.nx-prev-list'))await preview();
     // Start goes straight in, a swapped lift with it
     await click('[data-today-swap]');await until('[data-today-swap-to]');await click('[data-today-swap-to]');await toText(/for this workout only/);await wait(1000);
     await p.evaluate(()=>[...document.querySelectorAll('.nx-sheet button')].find(b=>b.textContent.trim()==='Start workout').click());

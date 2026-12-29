@@ -1010,8 +1010,9 @@ private fun num(v: Double): String = if (v % 1.0 == 0.0) "%,d".format(v.toLong()
 private fun StrengthStandardsCard(strength: StrengthView?, onOpenStrengthStandards: () -> Unit) {
     val s = strength ?: return
     var sharing by remember { mutableStateOf<ShareCard?>(null) }
-    val who = if (s.reference != null && s.reference != "unadjusted" && s.bodyWeight != null)
-        "Compared with " + (if (s.reference == "female") "women" else "men") + (s.age?.let { ", age $it" } ?: "") + ", " + num(s.bodyWeight) + " lb" else null
+    val bodyWeight = s.bodyWeight
+    val who = if (s.reference != null && s.reference != "unadjusted" && bodyWeight != null)
+        "Compared with " + (if (s.reference == "female") "women" else "men") + (s.age?.let { ", age $it" } ?: "") + ", " + num(bodyWeight) + " lb" else null
     val missing = listOfNotNull("bodyweight".takeIf { s.needsBodyWeight }, "standards choice (men or women)".takeIf { s.needsSex })
     val empty = when {
         missing.isNotEmpty() -> "Add your " + missing.joinToString(" and ") + " to compare your lifts with strength standards."

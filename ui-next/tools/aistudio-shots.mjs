@@ -57,6 +57,19 @@ try{
     // Backups
     await go('Data');await until('[data-auto-copy]',150000);await shot('data');
     if(await click('[data-auto-copy]')){await until('[data-copy-restore]');await shot('data-restore');await click('[data-copy-restore]');ok('restored',await toText(/Restored /),(await text()).slice(-600));await shot('data-restored');}
+    // The one question Start can need, each kind (a sample of what the engine sends)
+    await load('dark');await go('Main');await wait(1500);
+    for(const ask of ['load','injury','waves','peak']){
+        const r=await p.evaluate(async ask=>{const {createElement:h}=await import('react'),{createRoot}=await import('react-dom/client'),{StartAsk}=await import('/ui-next/screens/start-ask.js');
+            document.querySelector('#ask')?.remove();const nx=document.querySelector('.nx'),box=nx.cloneNode(false);box.id='ask';box.style.cssText='position:fixed;inset:0;z-index:99;background:none';document.body.append(box);
+            const screen=globalThis.__nx.screen,e=screen.view.nextSession.session.exercises[0],set={load:185,reps:8,rir:2},x={completedAt:Date.parse('2026-12-08'),sets:[set,set,set]};
+            const need={load:{lift:{slotId:'a',name:'Back Squat',reps:[3,5],rir:2},unit:'lb'},injury:{screen,slotId:e.slotId,max:50,unit:'lb',opts:[50,45,40]},
+                waves:{screen,reviews:[{slotId:e.slotId,identity:{exerciseId:e.exerciseId},unit:'lb',reason:'RESTORE_PRODUCTIVE_BOUNDARY_LOAD',productive:x,recovery:{sets:[{load:145,reps:8,rir:4}]},targets:[1,2,3].map(()=>({kind:'working',load:180,reps:6,rir:3}))}]},
+                peak:{review:{event:{date:'2026-12-20'},daysUntilEvent:5,conflicts:[{kind:'EVENT_BEFORE_TAPER'}]}}}[ask];
+            createRoot(box).render(h(StartAsk,{need:{ask,...need},busy:false,onAnswer(){},onClose(){}}));await new Promise(r=>setTimeout(r,600));return box.innerText.replace(/\s+/g,' ').slice(0,300);},ask).catch(e=>'ERR '+e.message);
+        ok('ask '+ask,/Start workout/.test(r)&&!/undefined|NaN|ERR/.test(r),r);await shot('ask-'+ask);
+    }
+    await p.evaluate(()=>document.querySelector('#ask')?.remove());
     // The bar and a sheet over busy content, both modes
     for(const mode of ['dark','light']){await load(mode);await go('Main');await wait(3500);await p.evaluate(()=>[...document.querySelectorAll('.nx *')].filter(e=>e.scrollHeight>e.clientHeight+200&&/auto|scroll/.test(getComputedStyle(e).overflowY))[0]?.scrollTo(0,560));await shot('bar-'+mode);
         await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Preview').click());await wait(2500);await shot('sheet-'+mode);await p.keyboard.press('Escape');

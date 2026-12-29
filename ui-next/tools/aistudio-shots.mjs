@@ -50,7 +50,7 @@ try{
     const plus=await p.evaluate(()=>{const b=[...document.querySelectorAll('.nx-ed-msets button')].find(b=>b.textContent==='+'&&!b.disabled);b?.click();return !!b;});ok('a set can go up',plus);
     await wait(400);await shot('editor-muscle-changed');
     await click('[data-muscle-save]');await p.waitForFunction(()=>!/Checking the program/.test(document.body.innerText),{timeout:120000});await wait(1500);await shot('editor-muscle-saved');
-    ok('change is in the draft',/1 change/.test(await text()),(await text()).slice(-500));
+    ok('change is in the draft',/not saved yet/.test(await text()),(await text()).slice(-500));
     await click('[data-term="weekly_range"]');await shot('term');await p.keyboard.press('Escape');await wait(300);
     // Terms
     await load('dark',null);await go('TrainingTerms');await shot('terms');

@@ -87,7 +87,8 @@ fun ContextualSwapperSheet(
     bannedIds: Set<String> = emptySet(),
     /** What the engine takes for a lift it planned; null for any other lift. */
     engineChoices: PursuitViewModel.EngineSwapChoices? = null,
-    onSelectEngineOption: (SwapOption) -> Unit = {},
+    /** The second value: change the program too, not only this workout. */
+    onSelectEngineOption: (SwapOption, Boolean) -> Unit = { _, _ -> },
     /** The lifter's own lifts, when adding to a workout the engine planned. */
     customLifts: PursuitViewModel.CustomLifts? = null,
     onAddCustom: (CustomLift, CatalogLift) -> Unit = { _, _ -> },
@@ -127,7 +128,7 @@ fun ContextualSwapperSheet(
     val title = when (state.mode) {
         SwapperMode.SwapInLogger -> "Swap lift"
         SwapperMode.AddToLogger -> "Add to workout"
-        SwapperMode.SwapInPreview -> "Swap for this workout"
+        SwapperMode.SwapInPreview -> "Swap lift"
     }
     val subtitle = when {
         state.mode == SwapperMode.SwapInPreview -> "Replacing ${state.sourceExerciseName}"
@@ -163,16 +164,25 @@ fun ContextualSwapperSheet(
             if (state.mode == SwapperMode.AddToLogger && customLifts != null) CustomLiftSection(customLifts, onAddCustom, onCreateCustom)
             if (engineChoices != null) {
                 // The engine planned this lift, so only what it takes can stand in, as on the web.
-                EngineOptions(engineChoices.options, Modifier.weight(1f)) { haptics.confirm(); onSelectEngineOption(it) }
+                val inPreview = state.mode == SwapperMode.SwapInPreview
+                if (inPreview) {
+                    SwapScope(permanentSwap) { permanentSwap = it }
+                    val lastWeek = permanentSwap && engineChoices.options != null && !engineChoices.program
+                    Text(
+                        when {
+                            !permanentSwap -> "For this workout only, with the same sets. Your program stays as it is."
+                            lastWeek -> "This is the last week of the block with this lift, so there are no later weeks to change."
+                            else -> "For this workout and the same day in the rest of this block, with the same sets."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (lastWeek) return@Column
+                }
+                EngineOptions(engineChoices.options, Modifier.weight(1f)) { haptics.confirm(); onSelectEngineOption(it, inPreview && permanentSwap) }
                 return@Column
             }
             if (state.mode == SwapperMode.SwapInLogger) {
-                SegmentedPillBar(
-                    options = listOf("Today only", "Also update program"),
-                    selectedIndex = if (permanentSwap) 1 else 0,
-                    onSelect = { permanentSwap = it == 1 },
-                    testTagPrefix = "swapper_scope",
-                )
+                SwapScope(permanentSwap) { permanentSwap = it }
             }
 
             OutlinedTextField(
@@ -381,6 +391,15 @@ fun ContextualSwapperSheet(
 }
 
 /** Lifts the program counts in place of this one. */
+// Haiden, Dec 29: "There's also the option to update today only or update the program".
+@Composable
+private fun SwapScope(program: Boolean, onChange: (Boolean) -> Unit) = SegmentedPillBar(
+    options = listOf("Today only", "Also update program"),
+    selectedIndex = if (program) 1 else 0,
+    onSelect = { onChange(it == 1) },
+    testTagPrefix = "swapper_scope",
+)
+
 @Composable
 private fun EngineOptions(options: List<SwapOption>?, modifier: Modifier, onPick: (SwapOption) -> Unit) {
     if (options.isNullOrEmpty()) {

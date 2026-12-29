@@ -83,6 +83,8 @@ fun SessionPreviewSheet(
     onSwap: (WorkoutExercise) -> Unit,
     /** The slots the engine can swap for this workout. */
     swappable: Set<String>,
+    /** By slot, the program's lift that a swapped one stands in for. */
+    swapped: Map<String, String>,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -112,9 +114,14 @@ fun SessionPreviewSheet(
                 }
             }
             if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
+            if (!inProgress && exercises.any { it.slotId in swappable }) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("preview_swap_hint")) {
+                Text("Tap", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Filled.SwapHoriz, contentDescription = "the swap button", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("to swap a lift.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
-                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
+                    LiftRow(i, exercises.size, ex, preview, swapped[ex.slotId], length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
                 }
             }
             if (!inProgress) TermChips("rir" to null, "rest" to null)
@@ -161,7 +168,7 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
 
 /** [keep]: the sets a shorter workout leaves of this lift; null shows all of it. */
 @Composable
-private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
+private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, swapped: String?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
     val scale = LocalEffortScale.current
     val planned = preview?.lifts?.find { it.slotId == ex.slotId }
     val done = ex.sets.count { it.isLogged }
@@ -174,7 +181,8 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
                 Box(contentAlignment = Alignment.Center) { Text("${index + 1}", style = MaterialTheme.typography.labelLarge) }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (swapped != null) Text("In for $swapped this workout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when {
                         keep == 0 -> "Left out today"
@@ -191,7 +199,7 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
                 Text("rest ${formatRestDuration(planned.restSeconds)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (onSwap != null && keep != 0) IconButton(onClick = onSwap, modifier = Modifier.testTag("preview_swap_${ex.slotId}")) {
-                Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name}")
+                Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name}", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

@@ -24,7 +24,8 @@ class SharedTodaySwapTest {
       assertNull(engine.createProgram(request))
       val before = engine.today()!!.outline
       val lift = before.first { it.swap }
-      val pick = engine.swapOptions(lift.slotId!!).first()
+      val choices = engine.swapOptions(lift.slotId!!)
+      val pick = choices.options.first()
       assertNotNull("the sheet names its muscle", pick.muscle)
       val r = engine.swapTodayLift(lift.slotId!!, pick.exerciseId)
       assertTrue(r.toString(), r.swapped)
@@ -34,6 +35,14 @@ class SharedTodaySwapTest {
       assertTrue("the program keeps its lift", engine.programEditor()!!.days.flatMap { it.rows }.any { it.exerciseId == lift.exerciseId })
       val back = engine.swapTodayLift(r.undo!!.slotId, r.undo!!.exerciseId)
       assertTrue(back.toString(), back.swapped)
+      assertEquals(before.map { it.exerciseId }, engine.today()!!.outline.map { it.exerciseId })
+      // For the program too: the same weeks an edit in Edit program changes, and one Undo.
+      assertTrue("a later week has the lift", choices.program)
+      val all = choices.options.firstNotNullOf { o -> engine.swapTodayLift(lift.slotId!!, o.exerciseId, "program").takeIf { it.swapped }?.let { o to it } }
+      assertNull("it is the program's lift now", engine.today()!!.outline.first { it.slotId == lift.slotId }.swapped)
+      assertTrue(engine.programEditor()!!.days.flatMap { it.rows }.any { it.slotId == lift.slotId && it.exerciseId == all.first.exerciseId })
+      val undo = all.second.undo!!
+      assertTrue(engine.swapTodayLift(undo.slotId, undo.exerciseId, undo.scope, undo.operationId).swapped)
       assertEquals(before.map { it.exerciseId }, engine.today()!!.outline.map { it.exerciseId })
     }
   }

@@ -5,9 +5,6 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.IconButton
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.engine.slotId
@@ -144,6 +141,7 @@ fun TodayScreen(
         onStart = { minutes -> previewOpen = false; if (minutes == null) onStartWorkout() else onStartShorter(minutes) },
         onInspect = { previewOpen = false; onInspectExercise(it) },
         onSwap = onSwap, swappable = outline.filter { it.swap }.mapNotNull { it.slotId }.toSet(),
+        swapped = outline.mapNotNull { o -> o.slotId?.let { id -> o.swapped?.let { id to it } } }.toMap(),
         onDismiss = { previewOpen = false },
     )
     if (discarding) DiscardWorkoutDialog(uiState.loggedSetsCount, onDiscard = { discarding = false; onDiscard() }, onKeep = { discarding = false })
@@ -231,7 +229,7 @@ fun TodayScreen(
                                 building = building,
                                 onToggleExpand = onToggleOutline,
                                 onInspectExercise = onInspectExercise,
-                                outline = outline, onSwap = onSwap,
+                                outline = outline,
                             )
                             todayPlan?.takeIf { it.muscles.isNotEmpty() }?.let { TodayPlanCard(it) }
                             ThisWeekStripCard(
@@ -289,7 +287,7 @@ fun TodayScreen(
                         building = building,
                         onToggleExpand = onToggleOutline,
                         onInspectExercise = onInspectExercise,
-                        outline = outline, onSwap = onSwap,
+                        outline = outline,
                     )
                 }
 
@@ -824,7 +822,6 @@ private fun FeelingReadinessCard(
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SessionOutlineCard(
     uiState: PursuitUiState,
@@ -833,7 +830,6 @@ private fun SessionOutlineCard(
     onToggleExpand: () -> Unit,
     onInspectExercise: (String) -> Unit,
     outline: List<iron.shared.TodayOutlineItem>,
-    onSwap: (WorkoutExercise) -> Unit,
 ) {
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -888,21 +884,6 @@ private fun SessionOutlineCard(
                         val exTotal = ex.sets.size
                         val isComplete = exTotal > 0 && exLogged == exTotal
                         val row = outline.find { it.slotId == ex.slotId }
-                        val swaps = outline.any { it.swap }
-                        val dose: @Composable () -> Unit = {
-                            Text(
-                                text = if (exLogged > 0) "$exLogged/$exTotal done" else LocalEffortScale.current.text(ex.setSummary),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (exLogged > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                            val planned = preview?.lifts?.find { it.slotId == ex.slotId }
-                            if (planned != null && !isComplete) Text(
-                                text = "~${minutes(planned.seconds)} min · rest ${formatRestDuration(planned.restSeconds)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                         Surface(
                             onClick = { onInspectExercise(ex.id) },
                             shape = groupedCardShape(idx, uiState.workoutExercises.size, outer = 18.dp, inner = 5.dp),
@@ -914,7 +895,7 @@ private fun SessionOutlineCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 18.dp, end = if (swaps) 6.dp else 18.dp, top = 10.dp, bottom = 10.dp),
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -954,14 +935,21 @@ private fun SessionOutlineCard(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    // Beside a swap button the sets go under the name, so the name has room (the web's row does the same).
-                                    if (swaps) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { dose() }
                                 }
-                                if (!swaps) Column(horizontalAlignment = Alignment.End) { dose() }
-                                // A swap for this workout alone, as on the web's Today; gone once the workout has started.
-                                if (row?.swap == true) IconButton(onClick = { onSwap(ex) }, modifier = Modifier.size(44.dp).testTag("today_swap_${ex.slotId}")) {
-                                    Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name} for this workout", tint = MaterialTheme.colorScheme.primary)
-                                } else if (swaps) Spacer(modifier = Modifier.width(44.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = if (exLogged > 0) "$exLogged/$exTotal done" else LocalEffortScale.current.text(ex.setSummary),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (exLogged > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    val planned = preview?.lifts?.find { it.slotId == ex.slotId }
+                                    if (planned != null && !isComplete) Text(
+                                        text = "~${minutes(planned.seconds)} min · rest ${formatRestDuration(planned.restSeconds)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

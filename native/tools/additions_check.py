@@ -1,4 +1,4 @@
-"""Pursuit Iron: a swap from Today, the week by muscle in Edit program, the training
+"""Pursuit Iron: Preview and its swaps, Start straight into the workout, the week by muscle in Edit program, the training
 terms, the automatic copies, and the bottom bar and sheets over a busy screen in dark
 and light, with a screenshot per step.
 
@@ -32,19 +32,67 @@ def step(pattern):
     return False
 
 
-def swap_today():
+def open_swap():
+    if not find('#preview_start_button', wait=2):
+        need(tap('#today_preview_button', scroll=2, settle=4), 'no Preview on Today')
+    need(settle_on('#preview_swap_.*'), 'no swap in Preview')
+    boxes = [n for n, _ in seen() if re.search(r'preview_swap_(?!hint)', n.get('resource-id', ''))]
+    need(boxes, 'no swap button in Preview')
+    tap('#' + boxes[0]['resource-id'].split('/')[-1].split('#')[-1], settle=6)
+
+
+def preview_swap():
     tap(TABS['today'])
-    need(settle_on('#today_swap_.*'), 'no swap on Today')
+    need(find('#today_preview_button', wait=60, scroll=2), 'no Preview on Today')
+    time.sleep(8)
     shot('today')
-    need(tap('#today_swap_.*', settle=6), 'the swap did not open')
-    shot('today-swap')
+    tap('#today_preview_button', settle=4)
+    shot('preview')
+    open_swap()
+    shot('swap-today-only')
+    expect('the choice', 'Today only', 'Also update program', r'For this workout only')
     need(press(r'new to you', settle=1), 'nothing to swap to')
-    wait_for('the swap', r'for this workout only')
-    shot('today-swapped')
-    expect('Today names the lift it is in for', r'In for .* this workout')
+    wait_for('the swap', r'for this workout only$|for this workout only \|')
+    shot('preview-swapped')
+    expect('Preview names the lift it is in for', r'In for .* this workout')
     need(press(r'^Undo$', settle=1), 'no Undo')
     wait_for('the undo', r' is back')
-    shot('today-undone')
+    # The same for the program.
+    open_swap()
+    need(press(r'^Also update program$', settle=2), 'no program choice')
+    shot('swap-program')
+    expect('the program choice', r'rest of this block')
+    for n in range(4):
+        rows = [t for _, t in seen() if re.search(r'new to you|last ', t)]
+        need(n < len(rows), 'no lift the program takes')
+        press('^' + re.escape(rows[n]) + '$', settle=1)
+        for _ in range(45):
+            if re.search(r' in your program, week', words()):
+                break
+            time.sleep(1)
+        else:
+            shot(f'swap-program-refused-{n}')
+            open_swap(); press(r'^Also update program$', settle=2)
+            continue
+        break
+    shot('program-swapped')
+    need(press(r'^Undo$', settle=1), 'no Undo for the program')
+    wait_for('the program undo', r' is back')
+    shot('program-undone')
+    back()
+
+
+def start():
+    """One tap on Start opens the workout, with no list in between."""
+    tap(TABS['today'])
+    need(find('#today_start_workout_button', wait=30, scroll=2), 'no Start')
+    time.sleep(15)
+    adb('logcat', '-c')
+    tap('#today_start_workout_button', settle=0)
+    need(find('#workout_lineup_button', wait=60), 'the workout did not open')
+    print('START ' + ' / '.join(x.split('PursuitEngine', 1)[-1].strip(' :') for x in adb('logcat', '-d').splitlines() if 'workout opened in' in x), flush=True)
+    time.sleep(2)
+    shot('started')
 
 
 def week_by_muscle():
@@ -99,6 +147,13 @@ def copies():
     need(press(r'^Restore$', settle=1, last=True), 'no Restore')
     wait_for('the restore', r'Backup restored')
     shot('copy-restored')
+    # A restore opens Today; the copy of what was here is in Settings with the rest.
+    if not find('#settings_copy_day.*', wait=2):
+        tap(TABS['you'])
+        for _ in range(5):
+            shell('input', 'swipe', '540', '700', '540', '1900', '250')
+        need(tap('#you_settings_icon_button', settle=3), 'no Settings after the restore')
+        need(find('#settings_copy_.*', wait=5, scroll=12), 'no copies after the restore')
     expect('what was here is kept', 'Before a restore')
     back()
 
@@ -107,8 +162,7 @@ def glass(mode):
     tap(TABS['today'])
     shell('input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2)
     shot(f'bar-{mode}')
-    need(settle_on('#today_swap_.*'), 'no lift to open a sheet over')
-    need(tap('#today_swap_.*', settle=6), 'no sheet')
+    need(tap('#today_preview_button', scroll=2, settle=5), 'no Preview')
     shot(f'sheet-{mode}')
     back()
     tap(TABS['progress'])
@@ -151,6 +205,6 @@ def battery_saver():
 
 if __name__ == '__main__':
     wake(); launch()
-    for walk in (program, swap_today, week_by_muscle, terms, copies, dark, light, frames, battery_saver):
+    for walk in (program, preview_swap, week_by_muscle, terms, copies, dark, light, frames, battery_saver, start):
         part(walk)
     finish()

@@ -671,11 +671,26 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // What Start needs from the engine, worked out as soon as Today shows, so the
+    // workout opens at once (Haiden, Dec 29: "The start workout button takes a
+    // while to load").
+    private class WorkoutTargets(
+        val today: iron.shared.TodayView, val gym: io.github.extracteddeath.pursuitiron.model.GymProfile,
+        val short: Map<String, iron.shared.PlannedLift>?, val preview: Map<String, iron.shared.PlannedLift>?, val lifts: Map<String, iron.shared.CatalogLift>,
+    )
+    @Volatile private var startAhead: WorkoutTargets? = null
+    private suspend fun workoutTargets(today: iron.shared.TodayView, state: PursuitUiState, minutes: Int?): WorkoutTargets? = runCatching {
+        val e = engineWithGym(state)
+        val short = e.previewWorkout(minutes)
+        WorkoutTargets(today, state.activeGym, short, short ?: if (minutes == null) null else e.previewWorkout(), e.catalog().associateBy { it.id })
+    }.getOrNull()
+
     private suspend fun followEngineToday() {
         _engineToday.collect { today ->
             if (today != null) _engineStrength.value = runCatching { engine().strength() }.getOrNull()
             if (today != null) _engineYou.value = runCatching { engine().youStats() }.getOrNull()
             _sessionPreview.value = if (today?.program == null) null else runCatching { engine().sessionPreview(listOf(45, 30, 20)) }.getOrNull()
+            startAhead = if (today?.program == null) null else workoutTargets(today, _uiState.value, null)
             _engineWeeks.value = if (today?.program == null) null else runCatching { engine().planWeeks() }.getOrNull()
             if (today != null) syncBans()
             _engineCoach.value = if (today?.program == null) null else runCatching { engine().coach() }.getOrNull()
@@ -1351,6 +1366,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
      * program opens its own next day. [minutes] opens the engine's shorter version.
      */
     fun startWorkoutFromToday(today: iron.shared.TodayView?, minutes: Int? = null) {
+        val pressed = android.os.SystemClock.elapsedRealtime()
         val state = _uiState.value
         if (state.hasActiveWorkout) { openOverlay(ActiveOverlay.WorkoutLogger); return }
         if (!state.hasProgram) { startQuickWorkout(); return }
@@ -1387,10 +1403,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // The engine's own targets for each set (reps, reps in reserve, rest,
             // and the load where the engine sets one). Without a preview the
             // session still opens with Today's sets and reps.
-            val (previews, lifts) = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                runCatching { engineWithGym(state).let { e -> e.previewWorkout(minutes).let { it to (it ?: e.previewWorkout()) } to e.catalog().associateBy { l -> l.id } } }.getOrNull()
-            } ?: ((null to null) to emptyMap<String, iron.shared.CatalogLift>())
-            val (short, preview) = previews
+            val targets = startAhead?.takeIf { minutes == null && moved?.moved != true && it.today === today && it.gym == state.activeGym }
+                ?: today?.let { kotlinx.coroutines.withContext(Dispatchers.Default) { workoutTargets(it, state, minutes) } }
+            val short = targets?.short
+            val preview = targets?.preview
+            val lifts = targets?.lifts.orEmpty()
             // Until its lifts have weights the engine opens only the whole workout; its
             // shorter version still says what stays, so the whole one is trimmed to that.
             val keep = if (minutes == null || short != null) null else _sessionPreview.value?.lengths?.find { it.minutes == minutes && it.status == "shorter" }?.keep
@@ -1407,6 +1424,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .map { WorkoutHistory.withLast(it, state.workoutHistory) }
             _uiState.update { it.fresh(shown.workoutTitle, exercises, today?.program?.planId, minutes) }
             openOverlay(ActiveOverlay.WorkoutLogger)
+            android.util.Log.i("PursuitEngine", "workout opened in ${android.os.SystemClock.elapsedRealtime() - pressed} ms")
         }
     }
 
@@ -2773,7 +2791,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // What the engine takes instead of the lift being swapped: null when the
     // engine didn't plan it, with a null list while it is still working it out.
-    data class EngineSwapChoices(val options: List<iron.shared.SwapOption>?)
+    data class EngineSwapChoices(val options: List<iron.shared.SwapOption>?, val program: Boolean = false)
     private val _swapChoices = MutableStateFlow<EngineSwapChoices?>(null)
     val swapChoices: StateFlow<EngineSwapChoices?> = _swapChoices.asStateFlow()
     private var swapJob: Job? = null
@@ -2783,35 +2801,36 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         _swapChoices.value = slotId?.let { EngineSwapChoices(null) }
         if (slotId == null) return
         swapJob = viewModelScope.launch {
-            val options = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).let { if (_uiState.value.engineHasWorkout) it.liveSwapOptions(slotId) else it.swapOptions(slotId) } }.getOrDefault(emptyList()) }
-            _swapChoices.value = EngineSwapChoices(options)
+            _swapChoices.value = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).let { e ->
+                if (_uiState.value.engineHasWorkout) EngineSwapChoices(e.liveSwapOptions(slotId)) else e.swapOptions(slotId).let { EngineSwapChoices(it.options, it.program) }
+            } }.getOrDefault(EngineSwapChoices(emptyList())) }
         }
     }
 
-    // A swap from Today or its preview is the engine's (rewrite-engine/today-swap-host.mjs):
-    // it holds for that workout alone, and Today, Plan, the preview and the
-    // workout all read it from there.
-    private fun swapToday(slotId: String, exerciseId: String, undoing: String? = null) {
+    // A swap from the preview is the engine's (rewrite-engine/today-swap-host.mjs),
+    // for that workout alone or in the program too; Today, Plan, the preview
+    // and the workout all read it from there.
+    private fun swapToday(slotId: String, exerciseId: String, scope: String = "today", operationId: String? = null, undoing: String? = null) {
         viewModelScope.launch {
-            val r = withContext(Dispatchers.Default) { runCatching { engine().swapTodayLift(slotId, exerciseId) }.getOrNull() }
-            refreshEngineToday()
+            val r = withContext(Dispatchers.Default) { runCatching { engine().swapTodayLift(slotId, exerciseId, scope, operationId) }.getOrNull() }
+            programChanged()
             val undo = r?.undo
             when {
                 r?.swapped != true -> postNotice(r?.why ?: "The engine couldn't make this swap. Try again.")
                 undoing != null -> postNotice("$undoing is back")
-                undo != null -> postNotice(r.text, "Undo") { swapToday(undo.slotId, undo.exerciseId, undoing = r.from) }
+                undo != null -> postNotice(r.text, "Undo") { swapToday(undo.slotId, undo.exerciseId, undo.scope, undo.operationId, undoing = r.from) }
             }
         }
     }
 
     /** Swaps to a lift the engine takes, so the program counts it. */
-    fun applyEngineSwap(option: iron.shared.SwapOption) {
+    fun applyEngineSwap(option: iron.shared.SwapOption, program: Boolean = false) {
         val st = _uiState.value.swapperState ?: return
         if (st.mode == SwapperMode.SwapInPreview) {
             val slot = st.workoutExerciseId ?: return
             _uiState.update { it.copy(swapperState = null) }
             postNotice("Swapping in ${option.name}…")
-            swapToday(slot, option.exerciseId)
+            swapToday(slot, option.exerciseId, if (program) "program" else "today")
             return
         }
         viewModelScope.launch {

@@ -57,7 +57,7 @@ const plannedBlock=(plan,week)=>plan.weeks.filter(w=>w.blockId===week.blockId&&w
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
 // The muscle a lift is for, by the names the volume views use.
-function mainMuscle(ex){
+export function mainMuscle(ex){
     const m=Object.entries(ex?.muscles??{}).filter(([,c])=>c.role==='primary').map(([k])=>k)[0];
     if(m!=='back')return LABEL[m]??null;
     return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
@@ -74,7 +74,7 @@ function dayHits(sessions,catalog){
     return hits.map(h=>({...h,strong:h.sets>=most*.6}));
 }
 // The best working set of each lift's most recent workout.
-async function lastSets(session,screen,ids){
+export async function lastSets(session,screen,ids){
     const out=new Map(),want=new Set(ids);
     for(let offset=0;want.size&&offset<150;offset+=50){
         const page=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset,limit:50});
@@ -112,7 +112,7 @@ function equipmentView(plan,gear,week,day,catalog){
         without:[!have.has('bands')&&'Bands',p.allowBodyweight===false&&'Bodyweight lifts',p.allowSupersets===false&&'Supersets'].filter(Boolean),
         barbell:Number.isInteger(p.barbellCap)&&barbell!==null?{today:barbell,most:p.barbellCap}:null};
 }
-async function defaultGear(session,screen){
+export async function defaultGear(session,screen){
     const d=await session.readGymDashboard?.({workspaceRevision:screen.workspaceRevision}),r=d?.registry;
     return d?.status==='gym_registry_ready'?gymGear(r.gyms.find(g=>g.id===r.defaultGymId)):null;
 }

@@ -68,7 +68,7 @@ import {createEditorDraft} from './editor-draft.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {muscleWithSets} from './editor-muscles.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
-import {todaySwapOptions,swapTodayLift} from './today-swap.mjs';
+import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
 import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -1272,7 +1272,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         rebaseEditorDraft:()=>editorDraft.rebase(),
         editorDraftState:()=>({status:'editor_draft_state',open:editorDraft.open,changes:editorDraft.count}),
         // What the engine takes in place of one lift of the next workout, best
-        // first, and the swap itself, for that workout alone (today-swap.mjs).
+        // first, and the swap itself, for that workout alone (today-swap-host.mjs).
         swapOptions:(o={})=>todaySwapOptions(session,o),
         swapTodayLift:(o={})=>swapTodayLift(session,o),
         // The host's program switcher: select a plan the engine holds.

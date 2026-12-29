@@ -12,6 +12,7 @@ import {OutlineButton} from '../kit.js';
 import {SessionPreview,useSessionPreview,mins,restText,doneAround} from './session-preview.js';
 import {workoutProgress,PREVIEW_MINUTES} from '../../rewrite-engine/session-preview.mjs';
 import {discardWorkout} from '../models/discard-workout.mjs';
+import {SwapButton,useTodaySwap} from './today-swap.js';
 import {feelCard,feelCheckIn} from '../models/feel.mjs';
 
 // "How do you feel?" (board Main): the engine's daily check-in for today. A beat-up
@@ -88,6 +89,8 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
     const progress=m.state==='resume'?workoutProgress(screen):null;
     const preview=useSessionPreview(session,!progress&&m.outline&&!locked?JSON.stringify([rev,pid,pr,sid,date]):null,PREVIEW_MINUTES);
     const rows=progress?progress.lifts:m.outline,current=progress?.lifts.find(l=>l.slotId===progress.currentSlotId);
+    // A lift swapped here is swapped for this workout alone, in every view of it.
+    const swap=useTodaySwap({session,toast,onRefresh});
     const discard=async()=>{setDrop('busy');const r=await discardWorkout(session);setDrop(false);
         if(r.ok)onRefresh?.();toast?.(r.ok?'Workout discarded':'Couldn\'t discard. Open the workout and try again.');};
     const actions=(label,go,enabled)=>h('div',{className:'acts'},
@@ -138,10 +141,11 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                     h('span',{className:'emph',style:{fontSize:16,textAlign:'left'}},'Session outline ',h('span',{style:{color:'var(--osv)',fontWeight:500}},'· '+rows.length),
                         h('span',{className:'tag',style:{display:'block',fontWeight:500,textAlign:'left'}},progress?progress.done+' of '+progress.sets+' sets done':preview?'~'+mins(preview.seconds)+' min · '+doneAround(preview.seconds):null)),
                     h(Icon,{name:'down',size:22})),
-                open&&rows.map(l=>{const p=preview?.lifts.find(x=>x.slotId===l.slotId);return h('div',{key:l.slotId,className:'it','data-done':progress&&!l.left?'':undefined},
+                open&&rows.map(l=>{const p=preview?.lifts.find(x=>x.slotId===l.slotId);return h('div',{key:l.slotId,className:'it','data-done':progress&&!l.left?'':undefined,'data-swaps':!progress&&m.outline?.some(x=>x.swap)?'':undefined},
                     h('span',{className:'emph num n'},progress&&l.sets&&!l.left?'✓':l.n),
-                    h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),(progress?!l.sets||l.next||l.last:l.tag)&&h('div',{className:'tag'},progress?(!l.sets?'Left out today':l.next??'last '+l.last):l.tag)),
-                    h('span',{className:'num dose'},progress?(l.sets?l.done+'/'+l.sets:'—'):l.dose,p&&h('span',{className:'tag'},'~'+mins(p.seconds)+' min · rest '+restText(p.restSeconds))));})),
+                    h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),(progress?!l.sets||l.next||l.last:l.swapped||l.tag)&&h('div',{className:'tag'},progress?(!l.sets?'Left out today':l.next??'last '+l.last):l.swapped?'In for '+l.swapped+' this workout':l.tag)),
+                    h('span',{className:'num dose'},progress?(l.sets?l.done+'/'+l.sets:'—'):l.dose,p&&h('span',{className:'tag'},'~'+mins(p.seconds)+' min · rest '+restText(p.restSeconds))),
+                    !progress&&l.swap&&h(SwapButton,{lift:l,onSwap:swap.onSwap}));})),
             m.todayPlan&&m.todayPlan.muscles.length>0&&h('section',{className:'nx-outline nx-outlook nx-tplan','data-today-plan':'','aria-label':m.todayPlan.title},
                 h('div',{className:'top'},h('span',{className:'emph hd'},m.todayPlan.title),h('span',{className:'tag'},m.todayPlan.week)),
                 m.todayPlan.muscles.map(x=>{const pc=n=>(100*n/m.todayPlan.scale).toFixed(1)+'%';
@@ -169,7 +173,8 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                 h(Icon,{name:'chev',size:20}))),
         prog&&h(ProgressionSheet,{session,screen,dayId:prog.dayId,exerciseId:prog.exerciseId,inWorkout:false,
             current:null,initial:prog,onClose:()=>setProg(false),onApplied:()=>onRefresh?.(),toast}),
-        peek&&rows&&h(SessionPreview,{title:m.title,preview,progress,rows,canStart:!!progress||m.state==='start'||m.state==='rest'&&m.canEarly,
+        swap.sheet,
+        peek&&rows&&!swap.sheet&&h(SessionPreview,{title:m.title,onSwap:swap.onSwap,preview,progress,rows,canStart:!!progress||m.state==='start'||m.state==='rest'&&m.canEarly,
             onClose:()=>setPeek(false),onStart:x=>{setPeek(false);progress?onResume():onStart(x);}}),
         menu&&!progress&&h(Sheet,{title:'Shorter workout',onClose:()=>setMenu(false)},
             h('div',{className:'hint'},'Today only. Keeps your main lifts and focus muscles first.'),

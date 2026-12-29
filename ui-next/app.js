@@ -27,6 +27,7 @@ import {resolveRoute} from './models/routes.mjs';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
 import {ThemesScreen} from './screens/themes.js';
+import {autoBackups} from './models/auto-backups.mjs';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
@@ -161,6 +162,10 @@ export function NextApp({session:engine,initial,initialRoute}){
     useEffect(()=>{globalThis.__nx={go,refresh,screen,session};},[go,refresh,screen,session]);
     const {route,params}=nav;
     useTabsAhead(session,screen,!!screen?.view?.plan&&!screen.selectionLocked&&route!=='Workout');
+    // A copy of everything, once a day and after a workout (models/auto-backups.mjs),
+    // made when the app has been still for a while.
+    const copyKey=screen?.workspaceRevision!=null&&!screen.selectionLocked&&!(screen.freestyleView??screen.view)?.activeWorkout?screen.workspaceRevision:null;
+    useEffect(()=>{if(copyKey===null)return;const t=setTimeout(()=>void autoBackups().keepToday(session.ahead??session),8000);return ()=>clearTimeout(t);},[session,copyKey]);
     const ctx=useMemo(()=>({session,screen,go,refresh,wide,params,toast:setSnack}),[session,screen,go,refresh,wide,params]);
     let body,chrome=false;
     // First run: no saved program at all → onboarding instead of Today.
@@ -200,7 +205,7 @@ export function NextApp({session:engine,initial,initialRoute}){
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
     return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
-        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}),
+        snack&&h(Snackbar,{key:snack.text??snack,...(snack.text?snack:{text:snack}),onClose:()=>setSnack(null)}),
         !snack&&update.ready&&!(route==='Workout'&&active)&&h('div',{'data-app-update':true},
             h(Snackbar,active?{stay:true,onClose:update.hide,text:'App update ready. Finish your workout to restart.'}:
                 {stay:true,onClose:update.applying?undefined:update.hide,text:update.applying?'Restarting…':'App update ready.',action:update.applying?null:'Restart',onAction:update.apply})));

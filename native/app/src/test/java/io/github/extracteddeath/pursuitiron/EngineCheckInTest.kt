@@ -7,6 +7,7 @@ package io.github.extracteddeath.pursuitiron
 
 import io.github.extracteddeath.pursuitiron.model.Consistency
 import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
+import io.github.extracteddeath.pursuitiron.model.NextLift
 import io.github.extracteddeath.pursuitiron.engine.EngineHistory
 import io.github.extracteddeath.pursuitiron.model.PrType
 import io.github.extracteddeath.pursuitiron.model.ReadinessMood
@@ -162,6 +163,24 @@ class EngineCheckInTest {
         if (status == "exact") assertEquals("$load", (bar["text"] as JsonPrimitive).content, mine) else assertNull("$load can't be made", mine)
         val e1rm = (card["e1rm"] as? JsonObject)?.get("text")?.takeUnless { it is JsonNull } as? JsonPrimitive
         assertEquals("$load x $reps", e1rm?.content ?: "e1RM —", LoggerSetCard.e1rmText(load ?: 0.0, reps))
+      }
+    }
+  }
+
+  @Test
+  fun theNextLiftIsTheEnginesNextLift() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val names = listOf("Barbell Bench Press", "Chest-Supported Row (Machine)", "Alternating  Dumbbell Curl", "Hyperextension")
+      for (open in 0 until 16) for (current in 0..3) for (pair in listOf(false, true)) {
+        val lifts = names.mapIndexed { i, name -> NextLift.Lift(name, open shr i and 1 == 1, if (pair && i in 1..2) "A" else null) }
+        val said = engine.call("nextLiftBar", buildJsonObject {
+          put("current", current)
+          put("lifts", buildJsonArray { lifts.forEach { add(buildJsonObject { put("name", it.name); put("open", it.open); put("group", it.group) }) } })
+        }).result as JsonObject
+        val mine = NextLift.bar(lifts, current)
+        assertEquals("$open $current $pair", listOf("${said["next"]}", "${said["done"]}", (said["text"] as JsonPrimitive).content, (said["spoken"] as JsonPrimitive).content),
+          listOf("${mine.next}", "${mine.done}", mine.text, mine.spoken))
       }
     }
   }

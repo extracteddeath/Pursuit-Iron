@@ -73,6 +73,7 @@ import io.github.extracteddeath.pursuitiron.model.RewriteEngineRules
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.SetTypeGroup
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
+import io.github.extracteddeath.pursuitiron.model.hasSetsLeft
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -354,6 +355,7 @@ fun TodayLineupSheet(
     engineWorkout: Boolean = false,
     preview: iron.shared.SessionPreview? = null,
     onSelectScale: (io.github.extracteddeath.pursuitiron.model.EffortScale) -> Unit = {},
+    onFinish: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val extended = LocalPursuitColors.current
@@ -566,7 +568,7 @@ fun TodayLineupSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ex.name, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "${ex.sets.count { it.isLogged }}/${ex.sets.size} sets · ${if (isCurrent) "current" else "up next"}",
+                                text = "${ex.sets.count { it.isLogged }}/${ex.sets.size} sets · ${when { isCurrent -> "current"; !ex.hasSetsLeft -> "done"; ex.sets.any { it.isLogged } -> "started"; else -> "up next" }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -593,6 +595,11 @@ fun TodayLineupSheet(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Add exercise to today")
             }
+            OutlinedButton(
+                onClick = onFinish,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("lineup_finish_button"),
+            ) { Text(if (exercises.any { it.hasSetsLeft }) "Finish early" else "Finish workout") }
 
             Text("Effort scale", style = MaterialTheme.typography.titleSmall)
             EffortScaleBar("lineup_effort", onSelectScale)

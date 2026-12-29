@@ -91,9 +91,9 @@ def rest_and_note():
     shot('rest-skipped')
     close_shade()
     launch()
-    if find('#workout_finish_early_button', wait=5) is None:
+    if find('#workout_next_exercise', wait=5) is None:
         tap(TABS['today']); need(tap('Resume', wait=5, settle=6), 'Resume')
-    need(tap('#workout_finish_early_button', wait=5, settle=4), 'no way to finish')
+    need(open_finish(), 'no way to finish')
     need(press(r'^Note on this workout$', settle=2), 'no note on the Finish sheet')
     shell('input', 'text', 'Slept%sbadly'); time.sleep(1)
     back()

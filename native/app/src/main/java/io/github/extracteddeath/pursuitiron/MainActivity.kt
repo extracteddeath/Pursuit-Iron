@@ -65,6 +65,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -407,7 +408,6 @@ fun PursuitIronRoot(
                                 liveRecord = viewModel::liveRecord,
                                 onCollapse = viewModel::closeOverlay,
                                 onSelectExercise = viewModel::selectWorkoutExercise,
-                        onStepExercise = viewModel::stepWorkoutExercise,
                         onOpenExerciseSheet = viewModel::openExerciseSheet,
                         onToggleTargetOrLast = viewModel::toggleTargetOrLast,
                         onToggleWarmups = viewModel::toggleWarmupsExpanded,
@@ -433,7 +433,6 @@ fun PursuitIronRoot(
                         onOpenNotes = { viewModel.openPinnedSetupSheet(true) },
                         onOpenSetTypeSheet = { viewModel.openSetTypeSheet(it) },
                         onOpenLineup = { viewModel.openLineupSheet(true) },
-                        onOpenHurt = { viewModel.openHurtSheet(true) },
                         onToggleRestPillExpanded = viewModel::toggleRestPillExpanded,
                         onAdjustRest = viewModel::adjustRestTimer,
                         onSkipRest = viewModel::skipRestTimer,
@@ -985,6 +984,20 @@ fun PursuitIronRoot(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // The lift being trained: what hurts is told here, as in the web's lift sheet.
+                    if (uiState.hasActiveWorkout && inspectedEx.id == uiState.activeExercise.id) item {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                viewModel.closeExerciseSheet()
+                                viewModel.openHurtSheet(true)
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("exercise_sheet_hurt_button"),
+                        ) {
+                            Icon(Icons.Filled.Healing, contentDescription = null, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                            Text("Something hurt?")
+                        }
+                    }
                     item {
                         ExerciseDetailContent(
                             exercise = inspectedEx,
@@ -1081,6 +1094,10 @@ fun PursuitIronRoot(
             engineWorkout = uiState.engineWorkoutPlanId != null,
             preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value,
             onSelectScale = { scale -> viewModel.updateTrainingPreferences { it.copy(effortScale = scale) } },
+            onFinish = {
+                viewModel.openLineupSheet(false)
+                viewModel.openFinishEarlySheet(true)
+            },
             onDismiss = { viewModel.openLineupSheet(false) },
         )
     }

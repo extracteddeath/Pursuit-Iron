@@ -106,7 +106,7 @@ def workout():
         need(tap('Increase Weight · lb', wait=5, settle=1), 'no set to log')
     need(tap('#active_set_log_button', wait=5, settle=4), 'no Log button')
     press(r'^Allow$', wait=6); press(r'^Skip$', wait=2)
-    need(tap('#workout_finish_early_button', wait=5, settle=4), 'no way to finish')
+    need(open_finish(), 'no way to finish')
     need(tap('Save workout', wait=5, settle=20), 'no Save workout')
     need(tap('#recap_done_button', wait=5, scroll=6, settle=6), 'the recap has no Done')
 

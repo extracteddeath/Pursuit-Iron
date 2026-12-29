@@ -257,7 +257,7 @@ if picked and find(picked.replace(' progression', ''), wait=240) is None:
 print(f'-- the change took {time.time() - began:.0f} s', flush=True)
 shot('progression-changed')
 expect('the changed lift still has its targets', r'reps · \d RIR')
-tap('Previous exercise')
+chip(0)
 
 # A workout under way stays on Today, and can be dropped.
 def log_set():
@@ -316,7 +316,7 @@ shot('next-set')
 time.sleep(2)
 adb('logcat', '-c')
 adb('shell', 'am', 'force-stop', APP); launch()
-if find('#workout_finish_early_button', wait=30) is None:
+if find('#workout_next_exercise', wait=30) is None:
     tap(TABS['today']); tap('Resume', settle=6)
 expect('the workout after a restart', r'\b2/\d+ sets')
 time.sleep(25)
@@ -325,7 +325,7 @@ if 'live workout: 2 logged, in step' not in (adb('logcat', '-d', '-s', 'PursuitE
 shot('restarted')
 # With sets logged the change waits for the workout to end.
 adb('logcat', '-b', 'main', '-c')
-tap('Previous exercise')
+chip(0)
 if change_progression('Apply after this workout'):
     tap('#workout_progression_badge', settle=10)
     expect('a change that waits', r'Waiting for this workout to end: .* progression')
@@ -344,7 +344,9 @@ if tap('New custom lift', wait=40):
     expect('the new lift', 'My curl')
     log_set()
     expect('its set counts', r'\b3/\d+ sets')
-tap('#workout_finish_early_button')
+    # It is last in the list, so the button goes back to the first lift with sets left.
+    expect('the button after the last lift', r'Next exercise: ')
+open_finish()
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
 time.sleep(15)  # the engine records it

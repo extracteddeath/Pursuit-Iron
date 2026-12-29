@@ -152,6 +152,31 @@ def press(pattern, wait=10, settle=3, last=False):
     return False
 
 
+def chips():
+    """The workout's lifts along the top: (words, x, y) of each on screen."""
+    at = []
+    for n in nodes():
+        if re.search(r', \d+ of \d+ sets$', n.get('content-desc') or ''):
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', n['bounds']))
+            at.append((n['content-desc'], (x1 + x2) // 2, (y1 + y2) // 2))
+    return at
+
+
+def chip(want, settle=3):
+    """Opens a lift from the top of the workout, by place or by name."""
+    row = chips()
+    hit = next((c for i, c in enumerate(row) if i == want or c[0].split(', ')[0] == want), None)
+    if hit:
+        print(f'-- lift {hit[0]}', flush=True)
+        adb('shell', 'input', 'tap', str(hit[1]), str(hit[2])); time.sleep(settle)
+    return bool(hit)
+
+
+def open_finish():
+    """Finish is in the lineup; the bar has it only once no other lift is left."""
+    return tap('Open workout lineup', wait=5, settle=3) and any(tap(t, wait=0, scroll=5, settle=4) for t in ['Finish early'])
+
+
 def in_app():
     return any(n.get('package') == APP for n in nodes())
 

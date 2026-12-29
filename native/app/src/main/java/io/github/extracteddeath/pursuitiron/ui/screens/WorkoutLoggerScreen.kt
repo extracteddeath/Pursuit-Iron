@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,13 +49,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
@@ -64,6 +63,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,19 +92,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
+import io.github.extracteddeath.pursuitiron.model.NextLift
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Bolt
 import io.github.extracteddeath.pursuitiron.model.ShortSession
@@ -130,7 +132,6 @@ fun WorkoutLoggerScreen(
     liveRecord: suspend (WorkoutExercise, ExerciseSet) -> String?,
     onCollapse: () -> Unit,
     onSelectExercise: (Int) -> Unit,
-    onStepExercise: (Int) -> Unit,
     onOpenExerciseSheet: (String, Int) -> Unit,
     onToggleTargetOrLast: (Boolean) -> Unit,
     onToggleWarmups: () -> Unit,
@@ -156,7 +157,6 @@ fun WorkoutLoggerScreen(
     onOpenNotes: () -> Unit,
     onOpenSetTypeSheet: (String) -> Unit,
     onOpenLineup: () -> Unit,
-    onOpenHurt: () -> Unit,
     onToggleRestPillExpanded: () -> Unit,
     onAdjustRest: (Int) -> Unit,
     onSkipRest: () -> Unit,
@@ -345,12 +345,12 @@ fun WorkoutLoggerScreen(
                                             )
                                         }
                                         Text(
-                                            text = ex.name,
+                                            text = NextLift.shortName(ex.name),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = fg,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).semantics { contentDescription = ex.name },
                                         )
                                         Text("$logged/${ex.sets.size}", style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.85f))
                                     }
@@ -378,12 +378,7 @@ fun WorkoutLoggerScreen(
                     bottomBar = {
                         WorkoutBottomBar(
                             uiState = uiState,
-                            onPrev = { onStepExercise(-1) },
-                            onNext = { onStepExercise(1) },
-                            onSwap = { onOpenSwapExercise(activeExercise) },
-                            onPin = onOpenNotes,
-                            onLineup = onOpenLineup,
-                            onHurt = onOpenHurt,
+                            onGo = onSelectExercise,
                             onFinish = onOpenFinishEarly,
                         )
                     },
@@ -542,12 +537,13 @@ fun WorkoutLoggerScreen(
                                             modifier = Modifier.minimumInteractiveComponentSize().testTag("workout_pill_${ex.id}"),
                                         ) {
                                             Text(
-                                                text = "${if (allDone && !selected) "✓ " else ""}${ex.supersetBadge?.let { "$it · " } ?: ""}${ex.name} $logged/${ex.sets.size}",
+                                                text = "${if (allDone && !selected) "✓ " else ""}${ex.supersetBadge?.let { "$it · " } ?: ""}${NextLift.shortName(ex.name)} $logged/${ex.sets.size}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = pillFg,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+                                                    .semantics { contentDescription = "${ex.name}, $logged of ${ex.sets.size} sets" },
                                             )
                                         }
                                     }
@@ -563,12 +559,7 @@ fun WorkoutLoggerScreen(
                 bottomBar = {
                     WorkoutBottomBar(
                         uiState = uiState,
-                        onPrev = { onStepExercise(-1) },
-                        onNext = { onStepExercise(1) },
-                        onSwap = { onOpenSwapExercise(activeExercise) },
-                        onPin = onOpenNotes,
-                        onLineup = onOpenLineup,
-                        onHurt = onOpenHurt,
+                        onGo = onSelectExercise,
                         onFinish = onOpenFinishEarly,
                     )
                 },
@@ -1318,118 +1309,49 @@ private fun WorkoutLoggerBody(
     }
 }
 
+/** One button: the next lift with sets left, by its short name, or the way to finish. The rest is in the lineup and the lift's own sheet. */
 @Composable
 private fun WorkoutBottomBar(
     uiState: PursuitUiState,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onSwap: () -> Unit,
-    onPin: () -> Unit,
-    onLineup: () -> Unit,
-    onHurt: () -> Unit,
+    onGo: (Int) -> Unit,
     onFinish: () -> Unit,
 ) {
-    val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
-    val nextExercise = uiState.workoutExercises.getOrNull(uiState.activeExerciseIndex + 1)
+    val bar = NextLift.of(uiState.workoutExercises, uiState.activeExerciseIndex)
+    val scheme = MaterialTheme.colorScheme
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Surface(color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            // M3E Floating Quick-Action Toolbar
-            Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                modifier = Modifier.weight(1f).height(58.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    IconButton(
-                        onClick = { haptics.tick(); onPrev() },
-                        enabled = uiState.activeExerciseIndex > 0,
-                        modifier = Modifier.testTag("workout_prev_exercise"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous exercise",
-                        )
-                    }
-                    IconButton(
-                        onClick = { haptics.tick(); onSwap() },
-                        modifier = Modifier.testTag("workout_toolbar_swap"),
-                    ) {
-                        Icon(
-                            Icons.Filled.SwapHoriz,
-                            contentDescription = "Swap exercise",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(
-                        onClick = { haptics.tick(); onPin() },
-                        modifier = Modifier.testTag("workout_toolbar_pin"),
-                    ) {
-                        Icon(
-                            Icons.Filled.PushPin,
-                            contentDescription = "Pin setup note",
-                            tint = extended.amberAccent,
-                        )
-                    }
-                    IconButton(
-                        onClick = { haptics.tick(); onHurt() },
-                        modifier = Modifier.testTag("workout_toolbar_hurt"),
-                    ) {
-                        Icon(
-                            Icons.Filled.Healing,
-                            contentDescription = "Log discomfort",
-                            tint = extended.dangerAccent,
-                        )
-                    }
-                    IconButton(
-                        onClick = { haptics.tick(); onFinish() },
-                        modifier = Modifier.testTag("workout_finish_early_button"),
-                    ) {
-                        Icon(
-                            Icons.Filled.Flag,
-                            contentDescription = "Finish early",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Detached Next Exercise / Finish FAB
-            FloatingActionButton(
+            Button(
                 onClick = {
                     haptics.confirm()
-                    if (nextExercise != null) onNext() else onFinish()
+                    bar.next?.let(onGo) ?: onFinish()
                 },
-                shape = RoundedCornerShape(20.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                shape = RoundedCornerShape(26.dp),
+                colors = if (bar.done) ButtonDefaults.buttonColors()
+                else ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                 modifier = Modifier
-                    .size(58.dp)
-                    .testTag("workout_next_exercise"),
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("workout_next_exercise")
+                    .semantics { contentDescription = bar.spoken },
             ) {
-                Icon(
-                    imageVector = if (nextExercise != null) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.Check,
-                    contentDescription = if (nextExercise != null) "Next exercise: ${nextExercise.name}" else "Finish workout",
-                    modifier = Modifier.size(26.dp),
+                Text(
+                    text = bar.text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {},
                 )
+                if (bar.next != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
             }
         }
     }

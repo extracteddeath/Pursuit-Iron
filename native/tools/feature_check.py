@@ -168,7 +168,7 @@ def log_and_look(name, taps):
 
 
 def finish_workout(name):
-    need(tap('#workout_finish_early_button', wait=5), 'no way to finish')
+    need(open_finish(), 'no way to finish')
     need(tap('Save workout', wait=5, settle=20), 'no Save workout')
     said = [x.split('live workout', 1)[1] for x in adb('logcat', '-d', '-s', 'PursuitEngine:I').splitlines() if 'live workout' in x]
     print('-- in the engine:', said[-2:], flush=True)
@@ -182,8 +182,8 @@ def start_with_first_lift(name):
     """The next workout, with the first one's lift added, on screen."""
     tap(TABS['plan'])
     need(tap('#floating_start_fab', wait=5, settle=15), 'no Start')
-    if any(text.startswith(lift) and '/' in text for _, text in seen()):
-        need(press(f'^{re.escape(lift)} 0/', settle=4), 'its chip')
+    if chip(lift, settle=4):
+        pass
     else:
         need(tap('Open workout lineup', wait=5, settle=3), 'no lineup')
         need(tap('Add exercise to today', wait=5, scroll=3, settle=8), 'no Add exercise')
@@ -238,7 +238,7 @@ def workout():
     shot('widget-in-progress')
     expect('the widget during a workout', 'IN PROGRESS', r'1 of \d+ sets')
     launch()
-    if find('#workout_finish_early_button', wait=5) is None:
+    if find('#workout_next_exercise', wait=5) is None:
         tap(TABS['today']); need(tap('Resume', wait=5, settle=6), 'Resume')
     finish_workout('recap')
     shell('input', 'keyevent', 'HOME'); time.sleep(5)

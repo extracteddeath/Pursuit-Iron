@@ -3099,11 +3099,6 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         selectWorkoutExercise(partner.partnerIndex)
     }
 
-    fun stepWorkoutExercise(delta: Int) {
-        val next = (_uiState.value.activeExerciseIndex + delta).coerceIn(0, _uiState.value.workoutExercises.lastIndex.coerceAtLeast(0))
-        selectWorkoutExercise(next)
-    }
-
     fun selectActiveSet(index: Int) {
         _uiState.update { s ->
             val ex = s.activeExercise

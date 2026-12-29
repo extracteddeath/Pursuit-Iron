@@ -243,7 +243,16 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
     if(p.method==='e1rm')return reviewEstimatedStrength(request,h,positions,inventory);
     const uniqueLoads=new Set(performed.map(r=>loadHundredths(r.load)));
-    if(uniqueLoads.size!==1)return refused('MIXED_LOAD_POLICY_REQUIRED');
+    if(uniqueLoads.size!==1){
+        // The lifter changed the weight between sets. Next time holds the weight
+        // most of the sets used (the lighter one on a tie), with each set's own
+        // reps at that weight. Nothing is increased.
+        const sets=n=>performed.filter(r=>loadHundredths(r.load)===n),kept=[...uniqueLoads].filter(n=>inventory.loads.includes(n))
+            .sort((a,b)=>sets(b).length-sets(a).length||a-b)[0];
+        if(kept===undefined)return refused('VERIFIED_LOAD_NOT_AVAILABLE');
+        const at=new Map(sets(kept).map(r=>[r.position,r.reps])),reps=Array.from({length:p.sets},(_,i)=>clamp(at.get(i+1)??minReps,minReps,maxReps));
+        return review('HOLD_AFTER_MIXED_LOADS',rows(Array(p.sets).fill(kept),p.method==='ladder'?reps.fill(Math.min(...reps)):reps),h.receiptId);
+    }
     const baseline=[...uniqueLoads][0];
     if(!inventory.loads.includes(baseline))return refused('VERIFIED_LOAD_NOT_AVAILABLE');
     const allComplete=performed.length===h.plannedWorkingSets&&h.plannedWorkingSets===p.sets;
@@ -266,9 +275,10 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // rung in range, and the lifter's reported effort does the rest.
     if(hardMisses.length>=Math.ceil(p.sets/2)&&!bodyweight){
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;
-        if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
-            rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);
-        return refused(step.reason,h.receiptId);
+        // With no lighter weight near enough (a 20 lb dumbbell above a 15), the
+        // weight stays and the reps start over.
+        return review(lower!==null?'REPEATED_VERIFIED_HARD_MISS':step.reason,
+            rows(Array(p.sets).fill(lower??baseline),Array(p.sets).fill(minReps)),h.receiptId);
     }
     if(allComplete&&performed.some(r=>acceptedBelowRange(r,flexPolicy))&&performed.every(r=>
         r.rir!==null&&r.rir>=p.rir&&(r.reps>=minReps||acceptedBelowRange(r,flexPolicy)))){
@@ -375,8 +385,7 @@ function reviewPositional(request,h,positions,inventory){
             const b=rebuildBridge(observed,flexPolicy);reps=b.reps;repBridge=b.bridge;reason='REP_RANGE_BRIDGE_REBUILD';
         }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<=p.rir&&!acceptedBelowRange(observed,flexPolicy)){
             const step=availableDecrease(inventory.loads,baseline),next=step.load;
-            if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
-            load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
+            load=next??baseline;reps=minReps;reason=next===null?step.reason:'VERIFIED_POSITION_HARD_MISS';
         }else if(heldReviewedBridge(observed,flexPolicy)){
             repBridge=heldReviewedBridge(observed,flexPolicy);reps=repBridge.reps;reason='HOLD_REVIEWED_REP_BRIDGE';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){

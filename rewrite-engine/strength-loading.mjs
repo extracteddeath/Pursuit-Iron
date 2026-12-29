@@ -50,8 +50,7 @@ export function reviewEstimatedStrength(request,receipt,positions,inventory){
         selected=next;reason='E1RM_EARNED_AVAILABLE_INCREMENT';
     }else if(hardMisses.length>=Math.ceil(p.sets/2)&&desired<baseline){
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;
-        if(lower===null)return refuse(step.reason,receipt.receiptId);
-        selected=lower;reason='E1RM_VERIFIED_HARD_MISS';
+        selected=lower??baseline;reason=lower===null?step.reason:'E1RM_VERIFIED_HARD_MISS';
     }
     return make(reason,Array.from({length:p.sets},(_,i)=>({
         position:i+1,load:selected/100,unit:inventory.unit,reps:p.reps[0],rir:p.rir

@@ -2258,12 +2258,14 @@ function liveSubstitutionContext(workspace,request){
         planId:plan.id,weekId:c.week.id,dayId:c.day.dayId,slotId:slot,catalog:EXERCISES,equipment,
         allowBodyweight:policy.allowBodyweight,excludedExerciseIds:policy.excludedExerciseIds??[],asOf:c.state.lastEventAt});
     if(alternatives.status!=='swap_review_ready')return fail(alternatives.reason);
-    const options=[];
+    // A lift with no saved weights (a machine whose stack was never entered)
+    // still belongs to its gym, so the lifts set up there can replace it too.
+    const options=[],stocked=gym??c.logicalGym;
     for(const a of alternatives.candidates){
-        const movement=gym?.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
+        const movement=stocked?.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
         if(!ex||ex.flags.bodyweight||!compatibleLiveSubstitution(issued,ex)||
             workoutExercises(c.state).some(e=>e.identity.exerciseId===ex.id))continue;
-        if(c.logical){
+        if(c.logical&&!movement?.variants.some(v=>v.active)){
             // Without saved weights, only a dumbbell, cable or machine lift can
             // take typed-in weights (as the review below requires); a barbell
             // or Smith lift needs the gym's own setup.
@@ -2278,12 +2280,12 @@ function liveSubstitutionContext(workspace,request){
         }
         if(!movement)continue;
         for(const v of movement.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
-            const binding=reviewGymBinding(workspace,{slotId:slot,exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
+            const binding=reviewGymBinding(workspace,{slotId:slot,exerciseId:ex.id,gymId:stocked.id,equipmentInstanceId:v.id,attachmentId});
             const stock=binding.status==='gym_binding_ready'?resolveLoadInventory(binding.binding.inventory):null;
             if(stock?.status!=='inventory_ready'||stock.unit!==issued.unit)continue;
             const loads=stock.loads.filter(n=>n>0).map(n=>n/100);
             if(!loads.length)continue;
-            options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
+            options.push({exerciseId:ex.id,name:ex.name,gymId:stocked.id,gymLabel:stocked.label,equipmentInstanceId:v.id,
                 equipmentLabel:v.label,attachmentId,unit:stock.unit,loads});
         }
     }
@@ -2298,15 +2300,17 @@ export function readScheduledLiveSubstitutionOptions(workspace,request){
 export function reviewScheduledLiveSubstitution(workspace,request){
     const q=request?.choice,c=liveSubstitutionContext(workspace,{...request,sourceSlotId:q?.sourceSlotId});
     if(c.status!=='live_substitution_context_ready')return c;
-    if(!q||Object.keys(q).sort().join(',')!==(c.logical?'attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,slotId,sourceSlotId,unit':'attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit')||
+    // The chosen lift decides: typed-in weights, or its own saved equipment.
+    const typed=!!c.logical&&Object.hasOwn(q??{},'manualInventory');
+    if(!q||Object.keys(q).sort().join(',')!==(typed?'attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,slotId,sourceSlotId,unit':'attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit')||
         !key(q.slotId)||!q.slotId.startsWith('live-replace:')||
-        !c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&
-            (c.logical?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
+        !c.options.some(o=>!!o.requiresManualInventory===typed&&['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&
+            (typed?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
         return fail('EXACT_LIVE_SUBSTITUTION_CHOICE_REQUIRED');
     const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
     // For a logical movement at a saved default gym, every applicable
     // saved limit remains authoritative. No physical stock is inferred.
-    if(c.logicalGym){
+    if(typed&&c.logicalGym){
         const ex=EXERCISES.find(e=>e.id===q.exerciseId),eq=ex?.equipment??[];
         const modes=[...(eq.includes('dumbbell')?['dumbbell_per_hand']:[]),
             ...(eq.includes('cable')?['cable_stack']:[]),...(eq.includes('machine')?['machine_stack']:[])];
@@ -2317,7 +2321,7 @@ export function reviewScheduledLiveSubstitution(workspace,request){
                 q.manualInventory,convention,limits).status!=='inventory_ready'))
             return fail('LOGICAL_SUBSTITUTION_SAVED_STOCK_LIMIT_REQUIRED');
     }
-    const b=c.logical?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
+    const b=typed?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
     if(b.status!=='gym_binding_ready')return fail('LIVE_SUBSTITUTION_EXACT_STOCK_REQUIRED');
     let before=auditFixedSwapWeek(c.week,EXERCISES);
     const shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
@@ -2355,7 +2359,7 @@ export function reviewScheduledLiveSubstitution(workspace,request){
         [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
     const after=auditFixedSwapWeek(candidate,EXERCISES,{splitVisits:{[day.dayId]:splits+(partial?1:0)}});
     if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-    const review={status:'live_substitution_review',policyVersion:c.logical?(partial||c.logicalGym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
+    const review={status:'live_substitution_review',policyVersion:typed?(partial||c.logicalGym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
         revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,
         inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,
         audit:{beforeSets:before.workingSets,afterSets:after.workingSets,

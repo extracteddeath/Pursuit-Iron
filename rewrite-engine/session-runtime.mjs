@@ -1,6 +1,6 @@
 import {validDeferredPercentageExercise,sameWorkoutPercentageReview,effectivePercentageExercise} from './same-workout-percentage.mjs';
 import {firstExposureWarmups} from './warmup-policy.mjs';
-import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,validLogicalReplacementStock} from './manual-workout-context.mjs';
+import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {validLiveCustomSnapshot,validFreestyleCustomSnapshot} from './custom-exercise-catalog.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
@@ -1154,7 +1154,7 @@ export function reviewLiveSubstitution(state,r){
         state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
-        source.identity.gymId!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
+        source.identity.gymId!==i.gymId&&unconfiguredDefaultGymId(source.identity)!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
         !['hypertrophy_compound','hypertrophy_isolation'].includes(source.role)||r.role!==source.role||
         source.targets.some(t=>t.kind!=='working'||t.owner!=='prescription')||!validActual({load:q.load,reps:1,rir:1,unit:q.unit})||q.load<=0)
         return refuse('INVALID_LIVE_SUBSTITUTION');
@@ -1163,7 +1163,7 @@ export function reviewLiveSubstitution(state,r){
     if(logical?!isUnconfiguredWorkoutIdentity(source.identity)||
         !isUnconfiguredWorkoutIdentity(i)||source.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1'||
         !validLogicalReplacementStock(q.manualInventory,q.unit)||JSON.stringify(q.manualInventory)!==JSON.stringify(r.inventory):
-        isUnconfiguredWorkoutIdentity(source.identity)||isUnconfiguredWorkoutIdentity(i)||q.manualInventory!==undefined)
+        isUnconfiguredWorkoutIdentity(source.identity)&&unconfiguredDefaultGymId(source.identity)!==i.gymId||isUnconfiguredWorkoutIdentity(i)||q.manualInventory!==undefined)
         return refuse('EXACT_LOGICAL_REPLACEMENT_STOCK_REQUIRED');
     if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
         r.policyVersion!==(logical?(partial||source.identity.gymId!==UNCONFIGURED_GYM_ID?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1')||

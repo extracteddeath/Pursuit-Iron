@@ -79,9 +79,10 @@ test('complete linked beginner cycle earns one shared increment only when main a
     assert.deepEqual(advanced.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[255,255]);
     assert.deepEqual(held.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[250,250]);
     assert.deepEqual(tired.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[250,250]);
-    assert.equal((await reviewPlanOperation(failed,op(failed,2))).detail.reason,'SUPPLEMENTAL_COMPLETE_COMPARABLE_WORK_REQUIRED');
+    const kept=async(w)=>{const t=(await reviewPlanOperation(w,op(w,2))).proposal.transition.trainingMax;return [...t.bases.map(b=>b.load),t.evidence.refused];};
+    assert.deepEqual(await kept(failed),[250,250,'SUPPLEMENTAL_COMPLETE_COMPARABLE_WORK_REQUIRED']);
     const partial={...strong,finishedWorkouts:strong.finishedWorkouts.filter(w=>w.workoutId!=='fsl-3')};
-    assert.equal((await reviewPlanOperation(partial,op(partial,2))).detail.reason,'SUPPLEMENTAL_EXACT_REPLAY_REQUIRED');
+    assert.deepEqual(await kept(partial),[250,250,'SUPPLEMENTAL_EXACT_REPLAY_REQUIRED']);
     assert.deepEqual(advanced.plans[0].weeks,strong.plans[0].weeks);
     assert.deepEqual(advanced.coachingReceipts,strong.coachingReceipts);
     const first=issue(advanced,8);assert.equal(first.status,'training_ready',JSON.stringify(first));
@@ -163,7 +164,7 @@ test('linked mid-block recovery updates both timelines atomically and carries th
     }
     assert.deepEqual(trace,[[145,170,190],[145,145,145,145,145],[155,180,200],[155,155,155,155,155],[85,105,125],[85,85,85,85,85]]);
     assert.deepEqual(w.coachingReceipts.map(x=>x.percentageBasis.load),[250,250,212.5,212.5,212.5,212.5,212.5,212.5]);
-    assert.equal((await reviewPlanOperation(w,op(w,2))).detail.reason,'SHARED_RECALIBRATED_BLOCK_RECOVERY_REQUIRED');
+    assert.equal((await reviewPlanOperation(w,op(w,2))).proposal.transition.trainingMax.evidence.refused,'SHARED_RECALIBRATED_BLOCK_RECOVERY_REQUIRED');
     const carry=await reviewPlanOperation(w,op(w,2,{action:'recover',load:212.5}));
     assert.equal(carry.status,'operation_review',JSON.stringify(carry));
     const bound=await applyPlanOperation(w,carry,{accepted:true,fingerprint:carry.approvalFingerprint});

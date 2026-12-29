@@ -1736,6 +1736,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 readiness:{catalog:EXERCISES,accepted:false},
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             let result=await controller.reviewStart(request);
+            // Three weeks or more without training never locks the program: it
+            // goes on where it was, and the lifter picks lighter weights if needed.
+            if(/^(INTERRUPTION_|CUSTOM_PLANNED_RETURN_)/.test(result?.reason??'')){request.afterBreak=true;result=await controller.reviewStart(request);}
             // A lift whose weight can't be worked out from the last visits
             // never stops the day: it is chosen in the workout instead.
             for(let k=0;k<exercises.length&&result?.reason==='LOAD_REVIEW_REQUIRED'&&loadCanBeFoundInWorkout(result.detail?.reviewed);k++){

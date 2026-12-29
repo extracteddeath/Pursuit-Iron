@@ -32,7 +32,7 @@ try{
     ok('undo',undo&&await toText(/ is back/));await shot('today-undone');
     // Weekly sets by muscle
     await go('ProgramEditor');await wait(2500);await shot('editor');
-    await click('[data-muscle]');await wait(800);await shot('editor-muscle');
+    await click('[data-week-muscle]');await wait(800);await shot('editor-muscle');
     const plus=await p.evaluate(()=>{const b=[...document.querySelectorAll('.nx-ed-msets button')].find(b=>b.textContent==='+'&&!b.disabled);b?.click();return !!b;});ok('a set can go up',plus);
     await wait(400);await shot('editor-muscle-changed');
     await click('[data-muscle-save]');await p.waitForFunction(()=>!/Checking the program/.test(document.body.innerText),{timeout:120000});await wait(1500);await shot('editor-muscle-saved');

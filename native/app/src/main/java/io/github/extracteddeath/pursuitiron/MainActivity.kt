@@ -11,6 +11,8 @@ import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
+import io.github.extracteddeath.pursuitiron.ui.screens.AboutScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.EngineProblemCard
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -327,6 +329,7 @@ fun PursuitIronRoot(
     BackHandler(enabled = uiState.activeOverlay != ActiveOverlay.None) {
         when (uiState.activeOverlay) {
             ActiveOverlay.CoachReview -> viewModel.openOverlay(ActiveOverlay.Coach)
+            ActiveOverlay.About -> viewModel.openOverlay(ActiveOverlay.Settings)
             // Back from the recap is the same as Done: the workout is kept and the logger resets.
             ActiveOverlay.WorkoutRecap -> viewModel.finishRecap()
             else -> viewModel.closeOverlay()
@@ -520,10 +523,19 @@ fun PursuitIronRoot(
                         onToggleWeekday = viewModel::toggleTrainingWeekday,
                         onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
                         onReplayOnboarding = viewModel::replayOnboarding,
+                        engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
+                        onOpenAbout = { viewModel.openOverlay(ActiveOverlay.About) },
                         onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                         onSetReminder = viewModel::setReminder,
                         onImportHistory = { historyFileLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) },
+                    )
+
+                    ActiveOverlay.About -> AboutScreen(
+                        engine = viewModel.engineStatus.collectAsStateWithLifecycle().value,
+                        onBack = { viewModel.openOverlay(ActiveOverlay.Settings) },
+                        onHelp = { viewModel.openOverlay(ActiveOverlay.Search) },
+                        onNotice = viewModel::notice,
                     )
 
                     ActiveOverlay.Tools -> ToolsScreen(
@@ -1180,6 +1192,7 @@ private fun MainTabHost(
                 TodayScreen(
                     uiState = uiState.forToday(engineToday),
                     blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.auto && it.blockDone } == true,
+                    engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },

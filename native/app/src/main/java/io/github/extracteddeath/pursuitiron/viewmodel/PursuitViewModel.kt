@@ -1424,16 +1424,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
-        viewModelScope.launch(Dispatchers.Default) {
-            _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
-            if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) settleLive()
-            refreshEngineToday()
-            refreshInjuries()
-            // A change left waiting when the app closed.
-            if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
-            // A program made in setup was once never sent to the engine: send it now.
-            sendUnsentProgram()
-        }
+        viewModelScope.launch(Dispatchers.Default) { startEngine() }
         viewModelScope.launch(Dispatchers.Default) { followEngineToday() }
         viewModelScope.launch(Dispatchers.Default) { followLogger() }
         viewModelScope.launch(Dispatchers.Default) { followLifterDetails() }
@@ -1453,6 +1444,26 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .debounce(400L)
                 .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
         }
+    }
+
+    private suspend fun startEngine() {
+        _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
+        if (_engineStatus.value is io.github.extracteddeath.pursuitiron.engine.EngineStatus.Ready) settleLive()
+        refreshEngineToday()
+        refreshInjuries()
+        // A change left waiting when the app closed.
+        if (!_uiState.value.hasActiveWorkout) applyPendingProgression()
+        // A program made in setup was once never sent to the engine: send it now.
+        sendUnsentProgram()
+    }
+
+    // The engine didn't start and the lifter pressed Try again (ui/screens/AboutScreen.kt).
+    private val _engineRetrying = MutableStateFlow(false)
+    val engineRetrying: StateFlow<Boolean> = _engineRetrying.asStateFlow()
+
+    fun retryEngine() {
+        if (!_engineRetrying.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch(Dispatchers.Default) { try { startEngine() } finally { _engineRetrying.value = false } }
     }
 
     // Program operations (switcher) ------------------------------------------

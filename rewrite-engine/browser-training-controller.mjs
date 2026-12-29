@@ -31,7 +31,7 @@ import {liftNotesView} from './lift-notes-view.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint,restoreSavedConstruction,automaticSwapWeeks} from './plan-operations.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap,swapHeld,takesLoading,swapLoading} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
@@ -48,7 +48,7 @@ import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {native531WaveOptions} from './browser-531-wave-options.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
-import {planWeekHistory} from './continuous-history.mjs';
+import {planWeekHistory,dayStillToTrain} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {reviewSessionReadiness,readinessCheckIn,readinessModeFor} from './session-readiness.mjs';
 import {restoreWorkout,reviewLiveSubstitutionUndo,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
@@ -356,7 +356,7 @@ export function previousWorkoutActuals(w,active){
 // actual plan operation remains the sole approval and commit authority.
 function initialPercentageScopes(plan,mode='initialize'){
     const rows=planWeekHistory(plan).flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription?.percentageProtocol)
-        .map(e=>({week:w,exercise:e,protocol:e.prescription.percentageProtocol}))));
+        .map(e=>({week:w,dayId:s.dayId,exercise:e,protocol:e.prescription.percentageProtocol}))));
     const groups=new Map();
     for(const row of rows){
         const id=JSON.stringify([row.week.blockId,row.exercise.slotId,row.exercise.exerciseId]);
@@ -365,7 +365,7 @@ function initialPercentageScopes(plan,mode='initialize'){
     return [...groups.entries()].flatMap(([id,group])=>{
         const first=group[0],{blockId}=first.week,{slotId,exerciseId}=first.exercise;
         const previousBasis=(plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===slotId);
-        if(group.length!==first.protocol.weeks||group.some(x=>x.week.status!=='planned'||!validPercentagePrescription(x.protocol))||
+        if(group.length!==first.protocol.weeks||group.some(x=>!dayStillToTrain(plan,x.week,x.dayId)||!validPercentagePrescription(x.protocol))||
             requiresSupplementalBasis(plan,blockId,exerciseId)||texasSlots(plan,blockId,exerciseId).length>=3)return [];
         const prior=rows.filter(x=>x.week.absoluteWeek<first.week.absoluteWeek&&x.exercise.slotId===slotId&&x.exercise.exerciseId===exerciseId);
         if(mode==='protocol_advance'||mode==='protocol_reset'){
@@ -400,7 +400,9 @@ function initialPercentageScopes(plan,mode='initialize'){
             if(!effective)return [];
             return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:mode==='recover'?effective:basis,predecessorBlockId}];
         }
-        if(prior.length||(mode==='initialize'?!!previousBasis:!previousBasis||previousBasis.sharedGroup!==undefined||
+        const before=prior.at(-1)?.week.blockId;
+        // A block passed without a max (every day skipped) leaves this one to start fresh.
+        if(before&&(mode!=='initialize'||(plan.trainingMaxBases??[]).some(b=>b.blockId===before&&b.identity.slotId===slotId))||(mode==='initialize'?!!previousBasis:!previousBasis||previousBasis.sharedGroup!==undefined||
             (plan.percentageRecalibrations??[]).some(r=>r.blockId===blockId&&r.slotId===slotId)))return [];
         return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:previousBasis??null}];
     });
@@ -432,7 +434,7 @@ function sharedPercentageScopes(plan,mode){
     const blocks=[...new Set(history.map(w=>w.blockId))];
     for(const blockId of blocks){
         const weeks=history.filter(w=>w.blockId===blockId);
-        if(!weeks.length||(!recalibrate&&weeks.some(w=>w.status!=='planned')))continue;
+        if(!weeks.length)continue;
         const exerciseIds=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
             ['531beg','texas'].includes(e.prescription?.percentageProtocol?.scheme)).map(e=>e.exerciseId))))];
         for(const exerciseId of exerciseIds){
@@ -453,7 +455,7 @@ function sharedPercentageScopes(plan,mode){
                     return members;
                 };
                 const members=partition(readRows(blockId));
-                if(!members)continue;
+                if(!members||!recalibrate&&members.some(m=>m.rows.some(r=>!dayStillToTrain(plan,r.week,r.session.dayId))))continue;
                 if(recalibrate){
                     if(!supplemental)continue; // Texas has no mid-block shared recalibration.
                     const index=weeks.findIndex(w=>w.status==='planned'),fromWeek=index+1;
@@ -474,7 +476,7 @@ function sharedPercentageScopes(plan,mode){
                 const priorBlocks=blocks.slice(0,blocks.indexOf(blockId)),predecessorBlockId=priorBlocks.findLast(id=>readRows(id).length);
                 let previousBases=[];
                 if(mode==='shared_initialize'){
-                    if(predecessorBlockId)continue;
+                    if(predecessorBlockId&&members.some(m=>bases.some(b=>b.blockId===predecessorBlockId&&b.identity.slotId===m.slotId)))continue;
                 }else if(mode==='shared_advance'||recover){
                     if(!predecessorBlockId||priorBlocks.at(-1)!==predecessorBlockId)continue;
                     const preceding=partition(readRows(predecessorBlockId));
@@ -1574,7 +1576,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 registeredCandidateSetups:bindings.map(b=>({...b,labels:historyEquipmentLabels(registry.registry,b)})),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
                 replacementScope:(saved.construction.kind==='automatic'?
-                    p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):
+                    automaticSwapWeeks(p,week.blockId,dayId,slotId,week):
                     p.weeks.filter(x=>x.blockId===week.blockId)).every(x=>x.status==='planned'&&
                         x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
                     (saved.construction.kind==='automatic'?'unissued_automatic_block':'entire_unissued_explicit_block'):null};
@@ -1587,7 +1589,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
             if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
             const automatic=saved.construction.kind==='automatic';
-            const weeks=p.weeks.filter(x=>x.blockId===week.blockId&&(!automatic||x.status==='planned'));
+            const weeks=automatic?automaticSwapWeeks(p,week.blockId,dayId,slotId,week):p.weeks.filter(x=>x.blockId===week.blockId);
             if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
                 return refused('UNISSUED_BLOCK_SWAP_REQUIRED');
             const construction=clone(saved.construction);

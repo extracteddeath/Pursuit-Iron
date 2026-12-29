@@ -86,6 +86,26 @@ export function builderTimeConflict({choices,normalized},catalog){
     }
     return null;
 }
+// Explain the cost of a like-for-like fly to press swap without
+// claiming that this is the minimum duration for a different roster.
+export function pressSwapConflict(plan,issue,catalog){
+    if(issue.rule!=='DAY_MISSING_PATTERN'||!['press','horizontal_press'].includes(issue.pattern)||
+        plan.preferences?.allowSupersets!==false)return null;
+    const week=plan.weeks[issue.week-1],day=week?.sessions.find(d=>d.dayId===issue.dayId);
+    const time=week?.audit.days.find(d=>d.dayId===issue.dayId);
+    const fly=day?.exercises.find(e=>catalog.some(x=>x.id===e.exerciseId&&x.movementFamily==='chest_adduction'&&
+        !x.flags.compound&&x.muscles.chest?.credit===1));
+    if(!fly||!time||time.savedSeconds||fly.prescription?.advancedTechnique)return null;
+    const p=plan.preferences,gear=new Set(p.equipment),excluded=new Set(p.excludedExerciseIds);
+    if(!catalog.some(e=>PATTERN_TEST.horizontal_press(e)&&!e.flags.barbell&&e.muscles.chest?.credit===1&&
+        catalogExerciseEligible(e,gear,p.allowBodyweight,excluded)))return null;
+    const old=fly.setupSeconds+fly.activeSeconds*fly.sets+(fly.sets-1)*fly.prescription.restSeconds;
+    const replacement=minimumVisitSeconds(false,true,fly.sets,roleRestSeconds('hypertrophy_compound',week.phase));
+    const remaining=p.minutes*60-time.seconds,over=replacement-old-remaining;
+    if(!(over>0&&remaining>=0))return null;
+    return {remainingSeconds:remaining,minimumOverrunSeconds:over,
+        hint:'Day '+issue.dayId.slice(1)+' has '+remaining+' seconds left. Replacing the fly with the same number of press sets would exceed the cap by at least '+over+' seconds.'};
+}
 const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession:10,sameFamilyPerDay:3,
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;

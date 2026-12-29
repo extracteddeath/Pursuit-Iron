@@ -3,7 +3,8 @@
 // Read-only: it explains a draft (builder-request.mjs) and never builds one.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
-import {previewDayMuscles} from './automatic-intent.mjs';
+import {FULL_BODY_PATTERN_ROTATION} from './automatic-topologies.mjs';
+import {previewDayMuscles,matchesRequiredPattern} from './automatic-intent.mjs';
 import {BUILDER_SPLITS,builderDays,editBuilderTopology} from './browser-builder-choices.mjs';
 import {ADV_DEFAULTS,builderDraftEquipment,builderDraftExclusions,effectiveBuilderLifts} from './builder-request.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
@@ -33,6 +34,16 @@ export function builderSplitChoices(draft){
     const focus=Object.keys(mus).filter(k=>mus[k]===1);
     const direct=new Set(available.flatMap(e=>Object.keys(e.muscles??{}).filter(m=>e.muscles[m].credit===1)));
     const missing=focus.filter(k=>!direct.has(k));
+    // Only rule out patterns with no eligible compound. The full builder
+    // still checks the particular placement, sets and remaining barbell slots.
+    const patternIssue=()=>{
+        for(const [i,needs] of FULL_BODY_PATTERN_ROTATION.slice(0,S.days).entries()){
+            for(const need of needs)if(!available.some(e=>matchesRequiredPattern(e,need)))
+                return 'Day '+(i+1)+' requires a '+need.replaceAll('_',' ')+
+                    ' compound exercise. Check your equipment, exclusions and workout rules.';
+        }
+        return '';
+    };
     const ranked=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(S.days)).map(k=>{
         const method=named(k),p=placeLifts(k,S.days,effectiveBuilderLifts({...draft,state:{...S,split:k}}));
         const seeded=editBuilderTopology({split:null,anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:6}]},k,S.days).anchors;
@@ -45,7 +56,8 @@ export function builderSplitChoices(draft){
         const hits=focus.reduce((sum,m)=>sum+Math.min(2,groups.filter(g=>g.includes(m)&&direct.has(m)).length),0);
         const issue=!gear.size?'Select equipment':!available.length?'No eligible exercises':!seeded.length&&p.refused.length?'Reduce main lift frequency or change split':
             limit?'Day '+limit.id.slice(1)+' exceeds your barbell limit':unavailable?(exercise(unavailable.exerciseId)?.name??'Required lift')+' unavailable · check gym or exclusions':
-            missing.length?'No direct option for '+missing.map(muscleName).join(', '):method&&S.kind===2?'Check Auto Coach compatibility':'';
+            missing.length?'No direct option for '+missing.map(muscleName).join(', '):method&&S.kind===2?'Check Auto Coach compatibility':
+            k==='full_body_patterns'?patternIssue():'';
         const target=S.days<=3?S.days:2;
         const score=(k===recommendedSplit(S.days)?3:0)-Math.abs(upper-target)-Math.abs(lower-target)-(issue?40:0)-(method?12:0)
             +(S.goal!==0&&upper>=2&&lower>=2?3:0)+(S.exp===0&&k==='full_body'?4:0)+hits*2-thin*4
@@ -53,7 +65,7 @@ export function builderSplitChoices(draft){
         return {id:k,name:publicSplitName(k),method,days:p.days.map(d=>builderDayLabel(d.intent)),score,issue,
             reason:issue||(method?'Method sets its own lifts':upper+' bench days · '+lower+' squat days')+(focus.length?' · '+hits+' priority matches':'')};
     }).sort((a,b)=>b.score-a.score);
-    return ranked.map((x,i)=>({...x,recommended:i===0&&x.score>-10}));
+    return ranked.map((x,i)=>({...x,recommended:i===0&&!x.issue&&x.score>-10}));
 }
 
 const liftLabel=a=>{

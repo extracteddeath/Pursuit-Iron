@@ -1588,3 +1588,60 @@ test('early day picker checks preserve audited fits across experience, equipment
         assert.equal(row.verifiedCount,undefined);
     }
 });
+
+test('home upper lower closes the hamstring gap with a timed step-up and keeps every weekly dose',async()=>{
+    let id=0;
+    const config={today:'2026-12-27',now:()=>Date.parse('2026-12-27T00:00Z'),newId:()=>'home-'+(++id)};
+    let host=await createSharedEngine(config);
+    const call=async(method,arg={})=>JSON.parse(await host.call(method,JSON.stringify(arg)));
+    const draft={state:{kind:0,goal:0,exp:1,days:3,len:60,split:'upper_lower',mus:{back:1,biceps:1}},
+        adv:{blockWeeks:4,equipment:'home',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+    const excluded={...draft,adv:{...draft.adv,excludedExerciseIds:['step-up']}};
+    const baseline=(await call('auditPlanFromDraft',excluded)).result;
+    const trial=(await call('auditPlanFromDraft',draft)).result;
+    assert.deepEqual(trial.violations,[]);
+    assert.equal(trial.weeks.length,4);
+    for(const [i,w] of trial.weeks.entries()){
+        const old=baseline.weeks[i];
+        assert.equal(old.muscles.hamstrings.sets,5.5);
+        assert.ok(w.muscles.hamstrings.sets>=6);
+        assert.equal(w.total,old.total);
+        for(const [m,v] of Object.entries(old.muscles)){
+            assert.ok(w.muscles[m].direct>=v.direct&&w.muscles[m].sets>=v.sets,m);
+        }
+        assert.ok(!old.days.some(d=>d.lifts.some(e=>e.exerciseId==='step-up')));
+        for(const [j,d] of w.days.entries()){
+            const cost=(day,k)=>day.lifts.reduce((n,e)=>n+EXERCISE_MAP.get(e.exerciseId).fatigue[k]*e.sets,0);
+            for(const k of Object.keys(EXERCISE_MAP.get('step-up').fatigue))
+                assert.ok(cost(d,k)<=cost(old.days[j],k),k);
+        }
+    }
+    const accepted=await call('createPlanFromDraft',draft);
+    assert.equal(accepted.result.status,'transaction_committed');
+    host=await createSharedEngine({...config,raw:accepted.saved});
+    const credits=(await call('planCreditReview')).result;
+    assert.equal(credits.weeks.length,4);
+    for(const w of credits.weeks){
+        assert.equal(w.lifts.find(x=>x.exerciseId==='step-up').sets,2);
+        assert.equal(w.lifts.find(x=>x.exerciseId==='bulgarian').sets,4);
+        assert.equal(w.sessionFit[1].seconds,3570);
+        assert.ok(w.sessionFit.every(d=>d.withinTime));
+    }
+});
+
+test('novice bench and dumbbell review explains the press shortfall without forcing a split',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'novice-'+(++id)});
+    const draft={state:{kind:0,goal:0,exp:0,days:2,len:35,mus:{chest:1,biceps:1}},
+        adv:{blockWeeks:4,equipment:'dumbbell',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
+    const {result,saved}=JSON.parse(await host.call('builderDayChoices',JSON.stringify({draft,verifyDays:2})));
+    assert.equal(saved,undefined);
+    const row=result.choices.find(x=>x.days===2);
+    assert.equal(row.verifiedCount,0);
+    assert.equal(row.recommended,null);
+    assert.ok(!row.candidates.includes('full_body_patterns'));
+    assert.match(row.unavailable.find(x=>x.id==='full_body_patterns').hint,/Day 2 requires a vertical pull/);
+    const issue=row.unavailable.find(x=>x.id==='upper_lower');
+    assert.equal(issue.remainingSeconds,65);
+    assert.equal(issue.minimumOverrunSeconds,115);
+});

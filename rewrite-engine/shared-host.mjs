@@ -16,7 +16,7 @@ import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-a
 import {doseReductionRows} from './dose-reductions.mjs';
 import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
 import {FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
-import {auditProgram,builderTimeConflict} from './program-audit.mjs';
+import {auditProgram,builderTimeConflict,pressSwapConflict} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
@@ -906,7 +906,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                             const proposal=flexible?await helpers.reviewWeeklyOptimization({draft:option},result):null;
                             check=proposal?.draft?.flexibleCurlRecovery?
                                 {fit:{id,name,score,...proposal.splitFit,requiresRecoveryReview:true,recovery:proposal.recovery}}:
-                                {refused:{id,reason:issue.rule,hint:splitAuditHint(issue),issue}};
+                                {refused:{id,reason:issue.rule,hint:splitAuditHint(issue),issue,...pressSwapConflict(plan,issue,EXERCISES)}};
                         }
                     }
                     checks.set(id,{...check,stamp});

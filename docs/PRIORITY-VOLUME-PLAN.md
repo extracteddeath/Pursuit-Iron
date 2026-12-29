@@ -129,6 +129,15 @@ Local Node 24 results for four-week fixed hypertrophy, no supersets or bodyweigh
 
 At 20 minutes the picker now checks four candidates instead of eleven. The seven early refusals previously failed construction. Two runs of createPlanFromDraft in reversed benchmark order returned byte-identical serialized results for all four fixtures. Mean batch time fell from 18.08 to 13.74 seconds. The 90-minute PPL build varied from 6.63 and 9.99 seconds before to 7.32 and 7.02 after. Treat timings as local observations. Full split review remains expensive. See credit-host.test.mjs for early day picker, builder time screen and catalog credit reuse checks.
 
+## Equipment review
+
+Follow-up to the first-build matrix. Both synthetic profiles use balanced hypertrophy for four weeks with bodyweight and supersets disabled. Full Body Patterns now checks the same required compound patterns as construction before spending time on a build. Neither profile has an eligible day-two vertical pull.
+
+- Intermediate, home, three days at 60 minutes, back and biceps. Verified splits increase from zero to one. Upper/Lower had 5.5 weighted hamstring sets against a six-set floor. Replacing three goblet squat sets with two step-up sets and a fourth Bulgarian split squat set yields 6.25 weighted sets, including four direct sets as before. The lower session takes 3,570 seconds with both sides budgeted. Rebuild all weeks and retain the original if any muscle loses credit, working set totals change or fatigue increases. Excluding step-ups reproduces the shortfall. Creation and reopening preserve the revised visits.
+- Novice, dumbbells and bench, two days at 35 minutes, chest and biceps. Zero verified splits. Upper/Lower has 65 seconds left on the upper day. Two fly sets cost 205 seconds and two press sets need at least 385 seconds. The picker reports the 115-second overrun for this substitution only. Full Body also fails required movement coverage. These failures do not establish a minimum viable session length.
+
+Run the home upper lower and novice bench tests in rewrite-engine/credit-host.test.mjs when changing eligibility, movement families or visit timing.
+
 ## Work in order
 
 1. **Verify the dated cycle.** Rebuild the full phase sequence. Try a lower elbow-load press and curl when the first combination fails. Leave hamstring curls in place when only one day contains them. Require 24 sessions, 15 biceps gaps of at least 48 hours from session end, and nine direct biceps sets each week after save and cold reopen. Run the dated, superset, third-exposure, ordered-sequence and split comparison regressions.

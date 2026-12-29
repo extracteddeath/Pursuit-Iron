@@ -236,6 +236,10 @@ function quality(ex){
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
         4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
 }
+export function matchesRequiredPattern(ex,pattern){
+    return ex?.flags?.compound&&(ex.movementFamily===pattern||
+        pattern==='leg_press'&&ex.movementFamily==='squat');
+}
 const MIN_ACTIVE_SECONDS=35;
 export function minimumVisitSeconds(anchor,compound,sets,rest){
     return visitSetup(anchor,compound)+sets*MIN_ACTIVE_SECONDS+(sets-1)*rest;
@@ -371,6 +375,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const oneDay=m=>days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes(m)).length<=1||
         ['high','specialization','primary'].includes(input.athlete.musclePriorities?.[m]);
     const family=(ex,day)=>{
+        if(input[stepTrial]&&ex.id==='step-up'&&day.intent==='lower')return 'step_up';
         const v=variant(ex,day);if(v)return v;
         if(coached&&FOREARM_ISOLATION.includes(ex.movementFamily)&&!ex.flags.compound)return 'forearm_isolation';
         // A Builder day may hold two lifts for one muscle when they train it
@@ -539,7 +544,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         // except in a peak or a lighter week, where accessories keep two
         // sets so the main lifts get the time (Haiden's SekuFit plan).
         const lightPhase=['peak','recovery','maintenance'].includes(phase.phase);
-        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets&&!lightPhase?Math.min(3,maximumSets):2;
+        // Budget both sides of the step-up and use the compact compound
+        // dose for that visit only. Existing lifts retain their ordinary limits.
+        const stepUp=input[stepTrial]&&ex.id==='step-up'&&day.intent==='lower';
+        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets&&!stepUp&&!lightPhase?Math.min(3,maximumSets):2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets>0&&!anchor?Math.max(sets,minimumVisitSets):sets,minimumVisitSets,maximumSets,role,
@@ -552,7 +560,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
             exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)),
             setupSeconds:Math.max(visitSetup(anchor,ex.flags.compound),restChoice?.setupSeconds??0),
-            activeSeconds,
+            activeSeconds:stepUp?Math.max(70,activeSeconds):activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
             ...(suspendedKeys.has(JSON.stringify([day.id,ex.id]))?{amplifierSuspended:true}:{}),
             restSeconds:prescription.restSeconds};
@@ -659,8 +667,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     if(input.split==='full_body_patterns'){
         for(const [i,day] of days.entries()){
             for(const pattern of FULL_BODY_PATTERN_ROTATION[i]){
-                const matches=ex=>ex?.flags?.compound&&
-                    (ex.movementFamily===pattern||pattern==='leg_press'&&ex.movementFamily==='squat');
+                const matches=ex=>matchesRequiredPattern(ex,pattern);
                 if([...exact.values()].some(v=>v.dayId===day.id&&matches(byId.get(v.exerciseId))&&v.requiredSets>=2))continue;
                 const occupied=[...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length;
                 const candidates=catalog.filter(ex=>matches(ex)&&!ex.custom&&ex.source!=='pursuit_requested_variant_20261117'&&
@@ -2796,12 +2803,60 @@ function optimizePriorityCycle(input,base,options){
     }
     return best;
 }
+// A step onto a bench is distinct from a stationary split squat. Only
+// open that line during a reviewed substitution, never in the initial fill.
+const stepTrial=Symbol('step-up transfer');
+function improveLowerCoverage(input,base,options){
+    if(base.status!=='cycle_constructed_for_review'||input.split!=='upper_lower'||input.days.length!==3||
+        input.visitBalance!=='session_budget_v1'||input.phases.length!==1||input.allowSupersets||
+        input.predecessorWeek||options.personalPhaseSource||input.allocation||input.coverageSharePermille||
+        REPLAY_FIELDS.some(k=>input[k]?.length))return base;
+    const phase=input.phases[0],weeks=base.proposal.weeks;
+    if(phase.phase!=='hypertrophy_accumulation'||phase.anchors?.length||phase.exerciseIntents?.length||
+        phase.pairs?.length||phase.automaticTechniques||phase.directSessionCaps)return base;
+    const ham=w=>w.audit.ledgers.find(t=>t.id==='fractional.hamstrings');
+    if(!weeks.every(w=>ham(w)&&ham(w).actual<Math.floor(ham(w).preferred/1000)*1000))return base;
+    const compiled=compileAutomaticIntent({...input,[stepTrial]:true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const block=policy.contract.blocks[0],defs=new Map(input.catalog.map(e=>[e.id,e]));
+    const mutable=v=>v&&!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&!v.amplifier&&
+        !v.exposure&&!v.percentage&&v.progressionSelection?.source==='auto'&&!defs.get(v.exerciseId)?.custom;
+    const day=input.days.find(d=>d.intent==='lower')?.id;
+    const used=new Set(weeks[0].rows.map(r=>r.optionId));
+    const find=(line,selected)=>block.weeks[0].visits.find(v=>v.dayId===day&&v.exclusiveGroup===line&&
+        used.has(v.id)===selected&&mutable(v));
+    const from=find('squat',true),partner=find('lunge',true),step=find('step_up',false);
+    if(!from||!partner||!step||partner.exerciseId!=='bulgarian'||!weeks.every(w=>
+        w.rows.length===used.size&&w.rows.every(r=>used.has(r.optionId)))||!block.weeks.every(w=>
+        [from,partner,step].every(v=>mutable(w.visits.find(o=>o.id===v.id)))))return base;
+    const fatigue=v=>defs.get(v.exerciseId).fatigue;
+    if(![step,partner].every(v=>Object.keys(fatigue(from)).every(k=>fatigue(v)[k]<=fatigue(from)[k])))return base;
+    for(let moved=0;moved<=1;moved++){
+        const rows=weeks.map(w=>w.rows.map(r=>({optionId:r.optionId===from.id?step.id:r.optionId,
+            sets:r.sets+(r.optionId===from.id?-moved:r.optionId===partner.id?moved:0)})));
+        const built=reconstructPriorityBlock(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review')continue;
+        if(!built.proposal.weeks.every((w,i)=>{
+            const before=weeks[i],ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            if(!before.rows.some(r=>r.optionId===from.id)||!before.rows.some(r=>r.optionId===partner.id)||
+                ham(w).actual<=ham(before).actual||w.audit.workingSets!==before.audit.workingSets)return false;
+            return before.audit.ledgers.every(t=>ledger.get(t.id)?.preferred===t.preferred&&
+                (t.id.startsWith('fatigue.')?ledger.get(t.id).actual<=t.actual:ledger.get(t.id).actual>=t.actual));
+        }))continue;
+        for(const [i,w] of built.proposal.weeks.entries())w.evidence={...weeks[i].evidence,...w.evidence,
+            lowerCoverage:{from:from.id,to:step.id,partner:partner.id,moved}};
+        return {...base,proposal:built.proposal};
+    }
+    return base;
+}
 export function planAutomaticCycle(input,options={}){
     if(input?.trapEmphasis===undefined){
         const ordinary=planWithSessionFallbacks(input,options);
         if(input?.phases?.length>1)return optimizePriorityCycle(input,ordinary,options);
         const baseline=priorityBlock(input,ordinary,options);
-        return improveDirectCurls(input,baseline,options);
+        return improveLowerCoverage(input,improveDirectCurls(input,baseline,options),options);
     }
     const {trapEmphasis,...base}=input;
     if(!['elevation','retraction'].includes(trapEmphasis))return fail('INVALID_TRAP_EMPHASIS');

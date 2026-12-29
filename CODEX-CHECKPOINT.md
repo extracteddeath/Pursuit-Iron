@@ -2,6 +2,10 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Home and novice equipment review
+
+The intermediate three-day home profile now verifies Upper/Lower across four weeks. The novice two-day dumbbell profile still has zero verified splits. See [equipment review](docs/PRIORITY-VOLUME-PLAN.md#equipment-review) for the timing and eligibility checks. Shared engine only. Independent native generation remains unverified.
+
 ## First-build performance and early time screening
 
 See [construction results](docs/PRIORITY-VOLUME-PLAN.md). The day picker can reject unpaired sessions whose mandatory time alone exceeds the cap. Keep early reasons distinct from search failures. Weekly audits still recompute all totals and public calls validate inputs. Preserve the nine-set flexible PPL preference and recovery gating.

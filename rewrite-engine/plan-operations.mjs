@@ -37,28 +37,46 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fail=(reason,detail=null)=>({status:'operation_unresolved',reason,detail,proposal:null});
 const order=(a,b)=>a<b?-1:a>b?1:0;
-// Most keys and identifiers need no JSON escapes. Delegate control characters,
-// quotes, backslashes and UTF-16 surrogate handling to the native encoder.
-const quote=s=>/["\\\u0000-\u001f\ud800-\udfff]/.test(s)?JSON.stringify(s):'"'+s+'"';
-function canonical(v){
-    if(typeof v==='string')return quote(v);
-    if(v===null||typeof v==='boolean'||Number.isFinite(v))return String(v);
-    if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+// One text per value whatever order its fields were set in: the fields are put
+// in order, then the native encoder writes it. The order is worked out once for
+// each set of field names.
+const fieldOrders=new Map();
+function inOrder(v){
+    const keys=Object.keys(v);let names='';
+    for(let i=0;i<keys.length;i++)names+=keys[i]+'\n';
+    let found=fieldOrders.get(names);
+    if(!found){
+        // An object always lists whole-number names first, so those are written by hand.
+        found={keys:keys.sort(),plain:!keys.some(k=>/^\d+$/.test(k)||k==='__proto__')};
+        if(fieldOrders.size>=5000)fieldOrders.clear();
+        fieldOrders.set(names,found);
+    }
+    return found;
+}
+const BY_HAND={};
+function ordered(v){
+    if(typeof v==='string'||v===null||typeof v==='boolean')return v;
+    if(typeof v==='number'){if(Number.isFinite(v))return v;throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');}
+    if(Array.isArray(v)){const out=new Array(v.length);for(let i=0;i<v.length;i++)out[i]=ordered(v[i]);return out;}
     if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){
-        // Object.keys always returns strings. The default sort uses the same
-        // UTF-16 ordering as order(), including for numeric-looking keys.
-        const keys=Object.keys(v).filter(k=>v[k]!==undefined).sort();
-        let text='{';
-        for(let i=0;i<keys.length;i++){
-            const k=keys[i];
-            if(i)text+=',';
-            text+=quote(k)+':'+canonical(v[k]);
-        }
-        return text+'}';
+        const {keys,plain}=inOrder(v),out={};
+        if(!plain)throw BY_HAND;
+        for(let i=0;i<keys.length;i++){const x=v[keys[i]];if(x!==undefined)out[keys[i]]=ordered(x);}
+        return out;
     }
     throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');
 }
-const same=(a,b)=>canonical(a)===canonical(b);
+function writtenOut(v){
+    if(Array.isArray(v))return '['+Array.from(v,writtenOut).join(',')+']';
+    if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype)
+        return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+writtenOut(v[k])).join(',')+'}';
+    return JSON.stringify(ordered(v));
+}
+function canonical(v){
+    try{return JSON.stringify(ordered(v));}
+    catch(e){if(e!==BY_HAND)throw e;return writtenOut(v);}
+}
+const same=(a,b)=>a===b&&a!==undefined||canonical(a)===canonical(b);
 export async function fingerprint(v){
     const bytes=new TextEncoder().encode(canonical(v));
     const hash=await crypto.subtle.digest('SHA-256',bytes);

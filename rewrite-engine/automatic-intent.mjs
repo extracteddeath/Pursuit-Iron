@@ -1183,7 +1183,15 @@ export function reviewProductiveChestCandidate(reference,candidate,input){
     return {accepted:true,referenceChest:sum(old,'chest')/1000,candidateChest:sum(next,'chest')/1000,
         phaseChest,retention};
 }
-function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
+// One try of the builder, kept: an edit asks for the same tries again and again
+// (each day size, each session length, then once more to prove the result).
+// The answer is shared, not copied: no caller changes it.
+const keptTries=memo(48,{copy:false});
+function planStrictAutomaticCycle(input,options={}){
+    const {catalog,...asked}=input;
+    return keptTries(JSON.stringify([asked,options,input[PLAIN_CORE_DAY]===true,visitFloorActive()])+nameOf(catalog),()=>tryStrictAutomaticCycle(input,options));
+}
+function tryStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
@@ -2091,7 +2099,7 @@ function planAutomaticCycleBodyRest(input,options={}){
 // A plan edit proves each step by building the same cycle again, often the very
 // same one several times over. The build is a pure function of its input, so the
 // last few answers are kept. Callers get their own copy.
-const BUILT=new Map(),BUILT_LIMIT=24;
+const BUILT=new Map(),BUILT_LIMIT=48;
 // A cycle that builds without the short-session review is the same cycle with it
 // allowed, so one answer serves both.
 const STRICT_BUILD=new WeakSet();

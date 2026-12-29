@@ -1,4 +1,5 @@
 import {normalizePairs} from './pair-policy.mjs';
+import {memo} from './pure-memo.mjs';
 
 // Independent construction kernel; not connected to the production worker.
 // All dose quantities are integer milli-sets; times are exact seconds.
@@ -91,7 +92,12 @@ export function withVisitFloor(run){
     visitFloorFallback=true;
     try{return run();}finally{visitFloorFallback=false;}
 }
+// The same week is asked for by several tries of a plan; it is built once.
+const keptWeeks=memo(400);
 export function constructWeek(input){
+    return keptWeeks(JSON.stringify(input)+visitFloorFallback,()=>buildWeek(input));
+}
+function buildWeek(input){
     const result=constructWeekOnce(input);
     if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
     const lowered=t=>Number.isInteger(t?.basePreferred)&&t.basePreferred<t.preferred;
@@ -806,10 +812,13 @@ export function auditConstructedWeek(input,rows){
     // Authored work may pass a muscle's ceiling (constructCandidate).
     const requiredCredit=new Map();
     for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
-    const placed=options.filter(o=>seen.has(o.id));
+    const credited=new Map(),add=(key,n)=>credited.set(key,(credited.get(key)??0)+n);
+    for(const o of options)if(seen.has(o.id)){
+        for(const [key,credit] of o.credits)add(key,seen.get(o.id)*credit);
+        for(const [key,credit] of o.extensionCredits)add(key,credit);
+    }
     const ledgers=targets.map(t=>{
-        const actual=sum(placed.map(o=>seen.get(o.id)*(o.credits.find(([key])=>key===t.id)?.[1]??0)+
-            (o.extensionCredits.find(([key])=>key===t.id)?.[1]??0)));
+        const actual=credited.get(t.id)??0;
         if(actual<t.min||actual>(t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });

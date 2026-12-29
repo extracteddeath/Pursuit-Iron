@@ -1390,6 +1390,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             }
             return
         }
+        dismissSnackbar() // a swap's Undo is for before the workout
         viewModelScope.launch {
             // The engine answers one thing at a time, and new weeks can take it a while on a phone.
             if (changingProgression) postNotice("Finishing your progression change, then opening the workout")

@@ -67,13 +67,34 @@ This is an optional shared-engine draft. Recheck revision, workload and interval
 
 ## Flexible third exposure on base 59ae206b
 
-The same 90-minute fixture now offers nine direct sets in each of four weeks. Push has two preacher sets, Pull has two conventional and two hammer sets, Legs has three dumbbell curl sets. Combined credit reaches fourteen. Four of thirteen direct sets remain unmet. The longest session is 89 minutes 35 seconds. Both volume reports preserve other muscle totals.
+The same 90-minute fixture now offers nine direct sets in each of four weeks. Push has two preacher sets, Pull has two conventional and two hammer sets, Legs has three dumbbell curl sets. Combined credit reaches fourteen. The subsequent preference review accepts nine direct sets. The longest session is 89 minutes 35 seconds. Both volume reports preserve other muscle totals.
 
 A lower-elbow-load incline press alone raised shoulder demand. Moving two lateral raise sets to the existing Y raise and changing Pull to seated leg curls qualified the rebuilt week. One core set moves from Push to Pull. Relative to the ordinary draft, weekly systemic workload drops by seven to eight model units, shoulder by eight, elbow by two and grip stays level. Relative to the two-day alternative, weekly systemic rises by three to four and grip by one, shoulder falls by one and elbow by two. No single-session or consecutive pair peak rises against either option. Weekly and longer contiguous peaks stay within the original draft. These are model scores.
 
 The shared host reviews the two-day version first and returns it if three exposures fail. Pass allowThirdCurlDay=false to stop after two. A successful three-day review includes twoDayAlternative.draft and weekly workload differences. Neither is applied automatically. Recheck both baselines on creation. Reject three sessions whose durations and three required rest intervals cannot fit a recurring 168-hour week. Actual spacing still depends on logged finishes. The regression reopens between each visit, checks early starts on all three transitions and starts the next Push after recovery. A 55-hour interval cannot fit this fixture.
 
 Run node --test --test-name-pattern='flexible PPL|a third PPL|verified PPL supersets' credit-host.test.mjs from rewrite-engine. Native issuance and presentation remain separate.
+
+## Flexible PPL preference and setup review on base da4678c4
+
+Nine direct sets satisfy the automatic preference for advanced high-volume unpaired flexible three-day PPL with biceps prioritized. Keep higher hard floors. The optimizer stops at nine and checks for a third day only when a gap remains. A suitable row may stay in place. The engine can combine a shorter hip extension with cheaper curl, extension, fly and rear delt choices. In the 75-minute chest, biceps and triceps fixture the old hip thrust setup takes 165 seconds. Reverse hyper and preacher curl each take 45 seconds. That saves 75 seconds of weekly setup, with full prescribed rests. The response includes setupSecondsSaved for every week.
+
+The four-week sweep used 60, 70, 75, 80, 85, 90, 95, 100, 105 and 120 minutes, no bodyweight, no supersets. Eleven of forty cases improved from six direct sets with both muscle reports preserved, no final program audit violations and all sessions in budget. These are comparisons against ordinary generation. The previous 90-minute three-exposure success is included.
+
+| Priorities | Eight direct sets at minutes | Nine direct sets at minutes |
+| --- | --- | --- |
+| Biceps | 80 | 70, 85, 90, 95, 100, 105, 120 |
+| Chest, biceps, triceps | 75 | 80, 90 |
+| Back, biceps | None | None |
+| Chest, back, biceps, triceps, traps, forearms | None | None |
+
+Keep the original or offer another reviewed split for the remaining cases. A failed transfer does not prove a split is impossible. A longer time budget can generate a different starting roster.
+
+### Day picker contract
+
+Call builderDayChoices with {draft} for ranked candidate IDs and candidateCount by training days. Custom stays in its own editor. Add verifyDays for the selected day count to build and audit those candidates. Show verifiedCount only after verification. A missing count means unchecked, zero means none passed. Keep unavailable reasons visible. Mark requiresRecoveryReview entries and request reviewWeeklyOptimization before accepting their special schedule. The query does not persist a plan. Avoid running full verification on every slider change.
+
+For the chest, biceps and triceps fixture, three days has eleven candidates. At 20 minutes zero passed. At 90 minutes four passed directly and PPL required recovery review. No visible builder changes were made in this pass.
 
 ## Work in order
 

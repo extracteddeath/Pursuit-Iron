@@ -1,3 +1,4 @@
+import {flexibleCurlGoal} from './curl-bias.mjs';
 // Program audit (shared engine): checks a whole constructed plan against one
 // set of rules, every day, every week, every block and the cycle together.
 // It recomputes doses from the plan's rows and the catalog and does not read
@@ -223,6 +224,8 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             // minimum first (W1), and the review marks it limited.
             const room=new Set((dose[m]?.lifts??[]).filter(l=>l.direct).map(l=>l.dayId)),
                 spare=(w.audit?.days??[]).some(d=>room.has(d.dayId)&&dayLimits.get(d.dayId)&&dayLimits.get(d.dayId).maximumSeconds-d.seconds>=300);
+            // Only dedicated sets can satisfy the flexible PPL preference.
+            if(m==='biceps'&&dose[m]?.direct>=flexibleCurlGoal(plan,w))continue;
             if(want!==null&&spare&&got<want-1+.01)v('WEEK_FOCUS_BELOW_TARGET',{week,phase,muscle:m,sets:got,target:want});
         }
         // W2 small muscles get their own sets

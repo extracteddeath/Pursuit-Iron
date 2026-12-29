@@ -15,6 +15,7 @@ import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-a
 // the same integrity hash and active-workout replay check).
 import {doseReductionRows} from './dose-reductions.mjs';
 import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
+import {FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
 import {auditProgram} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
@@ -745,8 +746,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 w.evidence.flexibleCurlHours===flex.minimumHours&&(!twoDayReview||w.evidence.thirdCurlDay))||
                 !flexiblePrioritySafe(flexOriginal,plan,twoDayReview?.proposal.plan))
                 return {status:'calendar_review_held',reason:'NO_SAFE_FLEXIBLE_TRANSFER'};
+            const after=auditProgram(plan,EXERCISES);
+            if(!twoDayReview&&after.violations.length)
+                return {status:'calendar_review_held',reason:'FLEXIBLE_PROGRAM_AUDIT_FAILED'};
             if(twoDayReview){
-                const after=auditProgram(plan,EXERCISES);
                 const preserves=source=>auditProgram(source,EXERCISES).weeks.every((week,i)=>Object.entries(week.muscles).every(([m,v])=>{
                     const next=after.weeks[i]?.muscles[m];
                     return next&&next.direct>=v.direct&&next.sets>=v.sets;
@@ -1432,6 +1435,51 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // The builder's split and Strength lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
+        // Fast counts for the day picker. Construct only the requested day
+        // count, so a preview never implies that every candidate fits.
+        builderDayChoices:async({draft,verifyDays}={})=>{
+            if(!draft?.state||draft.recoverySchedule||draft.flexibleCurlRecovery)
+                return {status:'builder_draft_required'};
+            const counts=[...new Set(Object.entries(BUILDER_SPLITS).filter(([id])=>id!=='custom')
+                .flatMap(([,values])=>values))].sort((a,b)=>a-b);
+            if(verifyDays!==undefined&&!counts.includes(verifyDays))return {status:'invalid_training_days'};
+            const revision=(await session.read()).workspaceRevision,choices=[];
+            for(const days of counts){
+                const seed={...draft,state:{...draft.state,days}};
+                const candidates=[],unavailable=[],verified=[];
+                for(const split of builderSplitChoices(seed)){
+                    const option={...seed,state:{...seed.state,split:split.id}};
+                    const checked=reviewBuilderRequest(option);
+                    if(split.issue||checked.status!=='builder_request_ready'){
+                        unavailable.push({id:split.id,reason:split.issue||checked.reason});
+                        continue;
+                    }
+                    candidates.push(split.id);
+                    if(days!==verifyDays)continue;
+                    const result=await reviewDraft(option);
+                    if(result.status!=='operation_review'){
+                        unavailable.push({id:split.id,reason:result.reason??result.status});
+                        continue;
+                    }
+                    const audit=auditProgram(result.proposal.plan,EXERCISES);
+                    if(!audit.violations.length)verified.push({id:split.id});
+                    else{
+                        if(flexibleEligible(option)){
+                            const proposal=await helpers.reviewWeeklyOptimization({draft:option});
+                            if(proposal.draft?.flexibleCurlRecovery){
+                                verified.push({id:split.id,requiresRecoveryReview:true,recovery:proposal.recovery});
+                                continue;
+                            }
+                        }
+                        unavailable.push({id:split.id,reason:audit.violations[0].rule});
+                    }
+                }
+                choices.push({days,candidates,candidateCount:candidates.length,unavailable,
+                    ...(days===verifyDays?{verified,verifiedCount:verified.length}:{})});
+            }
+            if((await session.read()).workspaceRevision!==revision)return {status:'builder_review_stale'};
+            return {status:'builder_day_choices_ready',choices,workspaceRevision:revision,mayAutoApply:false};
+        },
         builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
         builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
         // Builds and selects the program for a builder draft, exactly as the web
@@ -1825,7 +1873,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const twoDraft={...q.draft,flexibleCurlRecovery:recovery};
                 const two=await reviewDraft(twoDraft);
                 const threeDraft={...q.draft,flexibleCurlRecovery:{...recovery,thirdCurlDay:true}};
-                const three=two.flexibleBaseline&&q.allowThirdCurlDay!==false&&recovery.minimumHours*3<168?
+                const room=two.flexibleBaseline&&two.proposal.plan.weeks.every(w=>
+                    w.audit.ledgers.find(t=>t.id==='direct.biceps')?.actual<FLEXIBLE_PPL_CURL_GOAL*1000);
+                const three=room&&q.allowThirdCurlDay!==false&&recovery.minimumHours*3<168?
                     await reviewDraft(threeDraft,{twoDayReview:two}):null;
                 const trial=three?.flexibleBaseline?three:two,draft=trial===three?threeDraft:twoDraft;
                 if(trial.flexibleBaseline){
@@ -1841,6 +1891,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                     if(comparison.status==='credit_comparison_ready'&&edits.length)
                         return {status:'weekly_optimization_proposal',draft,edits,comparison,before:gaps(a),after:gaps(b),
                             timing:b.weeks.map(w=>w.sessionFit),blocked:[],mayAutoApply:false,
+                            setupSecondsSaved:plan.weeks.map((w,i)=>{
+                                const setup=week=>week.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.setupSeconds,0);
+                                return setup(original.weeks[i])-setup(w);
+                            }),
                             ...(trial===three?{twoDayAlternative:{draft:twoDraft,
                                 weeklyWorkloadChangeToThree:flexibleWorkloadDelta(two.proposal.plan,plan)}}:{}),
                             recovery:{muscle:'biceps',days:trial===three?3:2,minimumHours:recovery.minimumHours,from:'last_performed_workout_finish',

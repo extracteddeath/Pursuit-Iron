@@ -1,4 +1,4 @@
-import {brachialisCurl,isCurl} from './curl-bias.mjs';
+import {brachialisCurl,isCurl,FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
 import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {bonus} from './regional-allocation.mjs';
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
@@ -1934,12 +1934,12 @@ function timedPullTransfer(policy,base,defs,cycle,flexHours){
     const curl=find(pull,'elbow_flexion'),hip=find(legs,'hip_extension');
     const legCurl=find(legs,'knee_flexion'),pullCurl=find(pull,'knee_flexion');
     const row=old.find(v=>v.dayId===pull&&family(v)==='horizontal_pull'&&credit(v,'biceps')===.25);
-    if(!curl||!hip||!row||old.some(v=>v.dayId===legs&&credit(v,'biceps')>=.5))return base;
+    if(!curl||!hip||(!row&&!flexHours)||old.some(v=>v.dayId===legs&&credit(v,'biceps')>=.5))return base;
     const alternatives=(from,day=from.dayId)=>options.filter(v=>v.dayId===day&&!present.has(v.id)&&
         v.exclusiveGroup===from.exclusiveGroup&&family(v)===family(from)&&!defs.get(v.exerciseId).flags.barbell&&
         Object.keys(defs.get(from.exerciseId).muscles).every(m=>credit(v,m)>=credit(from,m)));
     const fast=alternatives(hip).filter(v=>v.restSeconds<hip.restSeconds&&v.setupSeconds<=hip.setupSeconds);
-    const rows=alternatives(row).filter(v=>credit(v,'biceps')===.5);
+    const rows=row?alternatives(row).filter(v=>credit(v,'biceps')===.5):[];
     const curls=alternatives(curl,legs).filter(v=>fatigue(v)?.elbow===1&&fatigue(v)?.systemic===1&&v.exerciseId!==curl.exerciseId);
     // Offset the additional elbow work and the shoulder load of overhead
     // extensions with lower-cost alternatives from the same movement lines.
@@ -1966,6 +1966,66 @@ function timedPullTransfer(policy,base,defs,cycle,flexHours){
         const t=w.audit.ledgers.find(t=>t.id==='fractional.biceps');
         return t?Math.ceil((t.preferred-t.actual)/1000):0;
     }));
+    if(flexHours){
+        const gap=Math.min(...weeks.map(w=>{
+            const t=w.audit.ledgers.find(t=>t.id==='direct.biceps');
+            return t?Math.min(FLEXIBLE_PPL_CURL_GOAL,Math.round(t.preferred/1000))-t.actual/1000:0;
+        }));
+        if(gap<=0)return base;
+        // Keep a suitable row. Replace a compound only when the actual
+        // prescribed setup, work and rest leave space for a separate curl.
+        // No shared-station discount is assumed.
+        const lighter=new Map(relief);
+        for(const v of old){
+            if(v===hip||v===row||v===curl||v===pullCurl)continue;
+            const alt=alternatives(v).find(o=>o.role===v.role&&o.restSeconds===v.restSeconds&&
+                o.setupSeconds<=v.setupSeconds&&o.activeSeconds<=v.activeSeconds&&
+                Object.keys(fatigue(v)).every(k=>fatigue(o)[k]<=fatigue(v)[k])&&
+                (fatigue(o).elbow<fatigue(v).elbow||fatigue(o).systemic<fatigue(v).systemic));
+            if(alt)lighter.set(v.id,alt.id);
+        }
+        const pullOptions=alternatives(curl).filter(v=>v.role===curl.role&&v.restSeconds===curl.restSeconds&&
+            fatigue(v).elbow<fatigue(curl).elbow&&fatigue(v).systemic<=fatigue(curl).systemic);
+        const direct=w=>w.audit.ledgers.find(t=>t.id==='direct.biceps').actual;
+        for(let gain=gap;gain>=1;gain--)for(const lift of fast)for(const extra of curls){
+            const primary=pullOptions.find(v=>v.exerciseId!==extra.exerciseId)??curl;
+            for(const better of [...rows.slice(0,1),null]){
+                const moves=new Map([...lighter,[hip.id,lift.id],[curl.id,primary.id]]);
+                if(better)moves.set(row.id,better.id);
+                for(const shift of shifts){
+                    const trial=weeks.map(w=>{
+                        const released=better?Math.ceil(w.rows.find(r=>r.optionId===row.id).sets*
+                            (credit(better,'biceps')-credit(row,'biceps'))):0;
+                        return [...w.rows.map(r=>({optionId:moves.get(r.optionId)??r.optionId,
+                            sets:r.sets+(r.optionId===curl.id?-released:r.optionId===legCurl?.id?-shift:r.optionId===pullCurl?.id?shift:0)})),
+                            {optionId:extra.id,sets:gain+released}];
+                    });
+                    if(trial.some((rs,i)=>rs.at(-1).sets<extra.minimumVisitSets||rs.at(-1).sets>extra.maximumSets||
+                        Object.keys(fatigue(extra)).some(k=>!(cost(rs,k)<=cost(weeks[i].rows,k)))))continue;
+                    const built=reconstructPriorityBlock(policy,trial);
+                    if(built.status!=='cycle_constructed_for_review')continue;
+                    const next=built.proposal.weeks;
+                    if(!next.every((w,i)=>{
+                        const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+                        return direct(w)===direct(weeks[i])+gain*1000&&weeks[i].audit.ledgers.every(t=>
+                            ledger.get(t.id)?.actual>=t.actual&&ledger.get(t.id).preferred===t.preferred);
+                    }))continue;
+                    for(const [i,w] of next.entries()){
+                        const changes=weeks[i].rows.flatMap((r,j)=>{
+                            const after=trial[i][j];
+                            return r.optionId===after.optionId&&r.sets===after.sets?[]:
+                                [{from:r.optionId,to:after.optionId,before:r.sets,after:after.sets}];
+                        });
+                        w.evidence={...w.evidence,flexibleCurlHours:flexHours,
+                            priorityExchanges:[...(weeks[i].evidence.priorityExchanges??[]),...changes],
+                            timedTransfer:{from:pull,to:legs,optionId:extra.id,sets:trial[i].at(-1).sets,hamstringSetsMoved:shift}};
+                    }
+                    return {...base,proposal:built.proposal};
+                }
+            }
+        }
+        return base;
+    }
     for(const lift of fast)for(const better of rows)for(const extra of curls){
         for(let n=Math.min(desired,extra.maximumSets);n>=extra.minimumVisitSets;n--)for(const shift of shifts){
             const moves=new Map([...relief,[hip.id,lift.id],[row.id,better.id]]);
@@ -1999,7 +2059,6 @@ function timedPullTransfer(policy,base,defs,cycle,flexHours){
                     const {optionId:to,sets:after}=trial[i][j];
                     return from===to&&before===after?[]:[{from,to,before,after}];
                 });
-                if(flexHours)w.evidence.flexibleCurlHours=flexHours;
                 w.evidence.timedTransfer={from:pull,to:legs,optionId:extra.id,sets:n,hamstringSetsMoved:shift};
             }
             return {...base,proposal:built.proposal};
@@ -2058,7 +2117,7 @@ function thirdCurlDay(contract,base,defs){
     const weeks=base.proposal.weeks;
     if(!weeks.every(w=>{
         const direct=w.audit.ledgers.find(t=>t.id==='direct.biceps');
-        return w.evidence.timedTransfer&&direct&&direct.actual<1000*Math.round(direct.preferred/1000);
+        return w.evidence.timedTransfer&&direct&&direct.actual<1000*Math.min(w.evidence.flexibleCurlHours?FLEXIBLE_PPL_CURL_GOAL:Infinity,Math.round(direct.preferred/1000));
     }))return base;
     const phase=contract.blocks[0],[push,pull]=phase.weeks[0].days.map(d=>d.id);
     const visits=phase.weeks[0].visits.filter(v=>!v.requiredSets&&!v.reviewedRestSeconds&&!v.balanceProtected&&

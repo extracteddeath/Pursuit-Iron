@@ -2,9 +2,13 @@
 
 Start here for the current pass on draft/m3e-numeric-history-after-b926. Check the remote SHA and issue #1336 before edits. Preserve production 1111 and frozen PR #1334. Native issuance, receipts and crash recovery have a separate owner.
 
+## Flexible PPL preference and builder counts
+
+Nine direct sets satisfy the advanced unpaired high-volume three-day PPL preference. Preserve higher hard minimums and authored prescriptions. The shared builderDayChoices method returns quick candidate counts and, on request, verified counts for one day selection. Zero fits is valid. See [the matrix and builder contract](docs/PRIORITY-VOLUME-PLAN.md). UI integration and independent native acceptance remain separate.
+
 ## Flexible PPL with three exposures
 
-Weekly optimization can now review nine direct sets across all three sessions for the 90-minute advanced case. The ordinary six-set draft and reviewed eight-set alternative remain available. See [the comparison and recovery tests](docs/PRIORITY-VOLUME-PLAN.md). Four direct sets remain unmet. This only changes the shared engine.
+Weekly optimization can now review nine direct sets across all three sessions for the 90-minute advanced case. The ordinary six-set draft and reviewed eight-set alternative remain available. See [the comparison and recovery tests](docs/PRIORITY-VOLUME-PLAN.md). The later nine-set preference supersedes the earlier thirteen-set goal. This only changes the shared engine.
 
 ## Flexible PPL with a second exposure
 

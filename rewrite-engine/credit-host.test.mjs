@@ -1402,3 +1402,46 @@ test('flexible PPL rebuilds three curl days and checks logged finishes through t
         raw=end.saved;
     }
 });
+
+test('builder day counts separate candidates from verified fits and allow zero',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-28',newId:()=>'counts-'+(++id)});
+    const draft={state:{kind:0,goal:0,exp:2,len:20,mus:{chest:1,biceps:1,triceps:1}},
+        adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+    const {result:r,saved}=JSON.parse(await host.call('builderDayChoices',JSON.stringify({draft,verifyDays:3})));
+    assert.equal(saved,undefined);
+    assert.equal(r.status,'builder_day_choices_ready');
+    const selected=r.choices.find(row=>row.days===3);
+    assert.ok(selected.candidates.includes('ppl'));
+    assert.equal(selected.verifiedCount,0);
+    assert.ok(selected.candidates.every(id=>selected.unavailable.some(x=>x.id===id&&x.reason)));
+    for(const row of r.choices){
+        assert.equal(new Set(row.candidates).size,row.candidateCount);
+        if(row.days!==3)assert.equal(row.verifiedCount,undefined);
+    }
+});
+
+test('flexible curl search saves real setup time and stops at nine across priorities',async()=>{
+    let id=0;
+    const host=await createSharedEngine({today:'2026-12-27',newId:()=>'setup-'+(++id)});
+    const call=async(name,value)=>JSON.parse(await host.call(name,JSON.stringify(value)));
+    for(const [len,mus,sets] of [[70,{biceps:1},9],[75,{chest:1,biceps:1,triceps:1},8],
+        [80,{chest:1,biceps:1,triceps:1},9]]){
+        const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len,mus},
+            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        const {result:r,saved}=await call('reviewWeeklyOptimization',{draft});
+        assert.equal(saved,undefined);
+        assert.equal(r.recovery?.days,2,len);
+        assert.deepEqual(r.setupSecondsSaved,[75,75,75,75]);
+        assert.ok(r.timing.flat().every(d=>d.withinTime&&d.seconds<=len*60));
+        for(const week of r.comparison.weeks){
+            const target=week.changes.find(x=>x.muscle==='biceps');
+            assert.equal(target.from,6);
+            assert.equal(target.to,sets);
+            assert.ok(week.changes.every(m=>m.delta>=0));
+        }
+        for(const gaps of r.before)assert.equal(gaps.find(t=>t.muscle==='biceps').additionalWholeSets,3);
+        for(const gaps of r.after)assert.equal(gaps.find(t=>t.muscle==='biceps')?.additionalWholeSets??0,9-sets);
+        assert.equal(r.twoDayAlternative,undefined);
+    }
+});

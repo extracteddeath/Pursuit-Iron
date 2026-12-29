@@ -1,3 +1,4 @@
+import {flexibleCurlGoal} from './curl-bias.mjs';
 // Prospective review, not a migration. Historical ledgers and load history stay intact.
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {regionalCredit} from './catalog-contract.mjs';
@@ -127,7 +128,8 @@ export function reviewPlanCredits(plan){
         });
         // A scaled preference of 14.003 is a target of 14. Only a hard floor rounds up.
         const directTargets=[...preferences].map(([muscle,n])=>{
-            const preferred=Math.max(Math.ceil(floors.get(muscle)/1000),Math.round(n/1000));
+            const goal=muscle==="biceps"?flexibleCurlGoal(plan,w):Infinity;
+            const preferred=Math.max(Math.ceil(floors.get(muscle)/1000),Math.min(goal,Math.round(n/1000)));
             const direct=muscles[muscle].direct;
             return {muscle,preferred,direct,additionalWholeSets:unknown.length?null:Math.max(0,preferred-direct)};
         });

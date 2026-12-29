@@ -81,6 +81,12 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
         new Set(stored.map(r=>r.receiptId)).size!==stored.length||
         exerciseFeedbackIndex(events).status!=='feedback_index_ready')return fail('INVALID_LOCAL_EVIDENCE');
     const feedback=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
+    // Discomfort looks across the whole run of this phase, skipped weeks included: the
+    // comparison window above stops at a skipped week, and a skipped week must not clear
+    // pain faster than training cleanly (Haiden's engine audit, Dec 29). Review only.
+    const phaseWeeks=new Set();
+    for(let i=history.indexOf(exit);i>=0&&phaseWeeks.size<8&&history[i].phase===exit.phase;i--)phaseWeeks.add(history[i].id);
+    const earlier=stored.filter(r=>r.planId===plan.id&&phaseWeeks.has(r.weekId)&&r.completedAt<=asOf&&asOf-r.completedAt<=42*86400000);
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),receiptMap=new Map(stored.map(r=>[r.receiptId,r]));
     const streams=new Map(),amplifiers=new Map(),comparisonContexts=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
     for(const week of weeks){
@@ -132,7 +138,10 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
             const report=summarizeExerciseFeedback(feedback,[r],asOf);
             return report.stimulus.low===1&&report.fatigue.high===1;
         });
-        const flag=series.some(adverse)||exposures.some(e=>e.pain)||summary.discomfort.limiting>0?'review_discomfort':
+        const before=earlier.filter(r=>identity(r)===identity(latest)&&!series.some(x=>x.receiptId===r.receiptId));
+        const hurt=series.some(adverse)||exposures.some(e=>e.pain)||summary.discomfort.limiting>0||
+            before.some(adverse)||summarizeExerciseFeedback(feedback,before,asOf).discomfort.limiting>0;
+        const flag=hurt?'review_discomfort':
             summary.preference.avoid>=2?'review_preference':
             repeated&&plateau?.status==='plateau_candidate'?'review_stalled_high_fatigue':
             repeated?'review_reported_fatigue':

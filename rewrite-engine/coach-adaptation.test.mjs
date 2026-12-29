@@ -2931,3 +2931,39 @@ test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate dra
         actualWorkouts:16,receipts:122,originalWeeklySets:[80,86,89,91],excludedRenewalWeeks:4,phaseDecisionReplayed:true,
         draftPreserved:true,sourcePreserved:true,missingActualRefused:true,forgedPhaseRefused:true,forgedDisclosureRefused:true,coldUndo:true}));
 });
+test('discomfort in the block is reviewed after a missed week too, as after clean training',async()=>{
+    const run=async dates=>{
+        const empty={revision:0,plans:[]};
+        const made=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('guided').configuration,
+            construction:construction('hurt',4),calendar:{}});
+        let w=(await accept(empty,made)).workspace;
+        for(const [i,today] of dates.entries()){
+            if(today==='skip'){const p=w.plans[0],wk=calendarToday(p,'2026-12-08').next.weekId;
+                for(const e of p.calendar.entries.filter(e=>e.weekId===wk))Object.assign(e,{status:'skipped',skipReason:'athlete_missed',resolvedOn:'2026-12-08'});continue;}
+            const p=w.plans[0],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+            const issued=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+                planId:p.id,sessionId:entry.id,workoutId:'hurt-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+                equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+            assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+            const apply=(type,extra={})=>{const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;};
+            for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+            apply('finish');
+        }
+        // Limiting discomfort reported on the first workout's curl only.
+        const first=w.finishedWorkouts[0],slot=first.rows.find(r=>r.kind==='working').identity.slotId;
+        const recorded=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event:{id:'hurt-feedback',workoutId:first.workoutId,slotId:slot,
+            at:first.finishedAt+1000,previousEventId:null,feedback:{discomfort:'limiting'}}});
+        assert.equal(recorded.status,'training_ready',JSON.stringify(recorded));w=recorded.workspace;
+        const observed=reviewExerciseEffectiveness({workspace:w,planId:'p1',asOf:Date.parse('2026-12-15T23:00Z')});
+        return {observed,slot};
+    };
+    const clean=await run(['2026-12-01','2026-12-08','2026-12-15']);
+    const skipped=await run(['2026-12-01','skip','2026-12-15']);
+    const flag=r=>r.observed.exercises?.find(e=>e.identity.slotId===r.slot)?.flag;
+    assert.equal(flag(clean),'review_discomfort');
+    assert.equal(flag(skipped),'review_discomfort');
+});

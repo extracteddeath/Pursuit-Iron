@@ -33,6 +33,10 @@ on:
         type: choice
         options: [device_check, feature_check, extras_check, editor_check, about_check, old_webview_check]
         default: device_check
+      lint:
+        description: "Only run Android's own checker over the app: calls that older Android versions lack, missing permissions and the like"
+        type: boolean
+        default: false
       shrunk:
         description: 'With device: walk the release build, shrunk by R8, instead of the debug one'
         type: boolean
@@ -69,11 +73,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && format('device-{0}-{1}', inputs.walk, inputs.android) || 'tests' }}
+  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && format('device-{0}-{1}', inputs.walk, inputs.android) || inputs.lint && 'lint' || 'tests' }}
   cancel-in-progress: ${{ !inputs.app_file }}
 jobs:
   build:
-    if: ${{ !inputs.device && !inputs.app_file }}
+    if: ${{ !inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -126,7 +130,7 @@ jobs:
           if-no-files-found: error
   # Beside the app's tests, not before them: together they outlast the job's time.
   bridge:
-    if: ${{ !inputs.device && !inputs.app_file }}
+    if: ${{ !inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -155,9 +159,31 @@ jobs:
           name: shared-engine-bridge-report
           path: native/engine-js/build/reports/tests/
           if-no-files-found: ignore
+  lint:
+    if: ${{ inputs.lint }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Android lint
+        working-directory: native
+        run: |
+          for i in 1 2 3; do ./gradlew --no-daemon help -q && break; sleep 20; done
+          code=0; ./gradlew --no-daemon :app:lintDebug || code=$?
+          cat app/build/intermediates/lint_intermediate_text_report/debug/*/*.txt app/build/reports/lint-results-debug.txt 2>/dev/null | head -400
+          exit $code
   # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py).
   device:
-    if: ${{ inputs.device && !inputs.app_file }}
+    if: ${{ inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

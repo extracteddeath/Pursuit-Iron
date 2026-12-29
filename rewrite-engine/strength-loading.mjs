@@ -79,7 +79,10 @@ export function reviewPercentageLoading(input){
             typeof row.amrap!=='boolean')return refuse('INVALID_PERCENTAGE_ROW');
         seen.add(row.position);
         const ceiling=Math.floor(base*row.permille/1000);
-        const load=loadAtOrBelow(inventory.loads,ceiling);
+        // A light share of a small max can be less than an empty bar: the
+        // bar (or lighter) stands in, unless it is more than the max.
+        const lightest=inventory.loads.find(n=>n>0),bar=inventory.unit==='kg'?2000:4500;
+        const load=loadAtOrBelow(inventory.loads,ceiling)||(lightest<=bar&&lightest*9<=base*10?lightest:null);
         if(load===null||load===0)return refuse('PERCENTAGE_LOAD_UNAVAILABLE',{position:row.position});
         targets.push({position:row.position,load:load/100,unit:inventory.unit,
             reps:row.reps,rir:row.rir,amrap:row.amrap,permille:row.permille});

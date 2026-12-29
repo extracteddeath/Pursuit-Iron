@@ -71,10 +71,15 @@ private fun change(r: JsonObject) = parse(r).let { LiveChange(it, if (it != null
 /** The workout under way, or null when the engine has none. */
 suspend fun SharedEngine.liveWorkout(): LiveWorkout? = parse(live("workout"))
 
-/** Starts the next session; [loads] gives a slot's first weight (pounds) where the engine must know it before it starts. */
-suspend fun SharedEngine.startLive(minutes: Int?, loads: Map<String, Double>): LiveChange = change(live("startWorkout", buildJsonObject {
+/**
+ * Starts the next session; [firstSets] gives each slot's first set where the
+ * engine must know its weight before it starts. A program built on a training
+ * max takes that lift's max from it.
+ */
+suspend fun SharedEngine.startLive(minutes: Int?, firstSets: Map<String, LoggedSet>): LiveChange = change(live("startWorkout", buildJsonObject {
   put("maximumMinutes", minutes)
-  putJsonObject("loads") { loads.forEach { (slot, lbs) -> put(slot, lbs) } }
+  putJsonObject("loads") { firstSets.forEach { (slot, set) -> put(slot, set.loadLbs) } }
+  putJsonObject("firstSets") { firstSets.forEach { (slot, set) -> putJsonObject(slot) { put("load", set.loadLbs); put("reps", set.reps); set.rir?.let { put("rir", it) } } } }
 }))
 
 /** One lift of a quick workout: its working sets, each [reps] at [rir]; the weight is the first set logged. */

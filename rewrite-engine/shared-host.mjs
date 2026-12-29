@@ -37,6 +37,7 @@ import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
+import {needsMethodMax,setMethodMaxes} from './method-maxes.mjs';
 import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,BUILDER_SPLITS,BUILDER_PHASES,BUILDER_EQUIPMENT,
     DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
@@ -536,7 +537,7 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
     const refused=[];
     // Nothing logged is not a workout: start nothing.
     if(!swaps.size&&!additions.length&&![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
-    let s=await session.read();
+    let s=await session.read(),maxes=false;
     if(s?.status!=='training_screen_ready')return {status:'workout_not_recorded',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     if(!s.view.activeWorkout){
         const ex=s.view.nextSession?.session?.exercises??[];
@@ -549,6 +550,13 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         for(let k=0;k<=ex.length+1;k++){
             start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit,...(choice?{substitutionChoice:choice}:{})});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
+            // A method's maxes come from each lift's first set (method-maxes.mjs).
+            if(needsMethodMax(start)&&!maxes){
+                maxes=true;
+                const problem=await setMethodMaxes(session,Object.fromEntries([...logged].map(([id,q])=>[id,q[0]])));
+                if(problem)return {status:'workout_not_recorded',reason:problem.reason,slotId:problem.slotId};
+                s=await session.read();calibrations=[];k=-1;continue;
+            }
             if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED')){
                 if(!choice||start?.status==='workout_start_review')break;
                 choice=null;calibrations=[];k=-1;continue; // not as a substitution; try it during the workout
@@ -1521,21 +1529,30 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // start with no weight: the first set logged sets it. A lift whose
         // scheme needs a first top set answers starting_load_required, with
         // its slotId, until loads[slotId] gives one.
-        startWorkout:async({maximumMinutes=null,loads={}}={})=>{
-            const s=await session.read();
+        startWorkout:async({maximumMinutes=null,loads={},firstSets={}}={})=>{
+            let s=await session.read(),maxes=false;
             if(s?.status!=='training_screen_ready')return {status:'workout_not_started',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
             if(liveView(s).activeWorkout)return liveWithRest(session,s);
             const ex=s.view.nextSession?.session?.exercises??[];
             if(!ex.length)return {status:'workout_not_started',reason:'NO_NEXT_SESSION'};
             const calibrations=[];let start;
+            const askLoad=slotId=>{const e=ex.find(x=>x.slotId===slotId);return {status:'starting_load_required',slotId,exerciseId:e?.exerciseId??null,name:e?exerciseName(s,e.exerciseId):null,
+                reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};};
             for(let k=0;k<=ex.length;k++){
                 start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes});
                 const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
+                // A method's maxes come from each lift's first set (method-maxes.mjs).
+                if(needsMethodMax(start)&&!maxes){
+                    maxes=true;
+                    const problem=await setMethodMaxes(session,firstSets);
+                    if(problem?.reason==='STARTING_LOAD_REQUIRED')return askLoad(problem.slotId);
+                    if(problem)return {status:'workout_not_started',reason:problem.reason,slotId:problem.slotId,...(problem.why?{why:problem.why}:{})};
+                    s=await session.read();calibrations.length=0;k=-1;continue;
+                }
                 if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
                 const slotId=start.detail.slotId,e=ex.find(x=>x.slotId===slotId),load=Number(loads?.[slotId]);
                 if(!e||!Number.isFinite(load)||load<0||calibrations.some(c=>c.slotId===slotId))
-                    return {status:'starting_load_required',slotId,exerciseId:e?.exerciseId??null,name:e?exerciseName(s,e.exerciseId):null,
-                        reps:e?.prescription?.reps??null,rir:e?.prescription?.rir??null};
+                    return askLoad(slotId);
                 calibrations.push({slotId,load,...(e.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
             }
             // A refusal names the lift and the engine's own reason where it has them.

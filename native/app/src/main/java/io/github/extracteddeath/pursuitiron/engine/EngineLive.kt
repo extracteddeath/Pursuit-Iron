@@ -92,10 +92,10 @@ class EngineLive {
     if (live == null) {
       refused.clear()
       engine.trainToday()
-      val loads = wanted.filter { it.swap == null && it.added == null && it.done.isNotEmpty() }.associate { it.exercise.slotId to it.done.first().second.load }
+      val first = wanted.filter { it.swap == null && it.added == null && it.done.isNotEmpty() }.associate { it.exercise.slotId to logged(it.done.first().second) }
       // A shorter workout can need a weight for a lift it leaves out. The whole one doesn't.
-      var start = engine.startLive(minutes.takeUnless { whole }, loads)
-      if (start.workout == null && minutes != null && !whole) start = engine.startLive(null, loads)
+      var start = engine.startLive(minutes.takeUnless { whole }, first)
+      if (start.workout == null && minutes != null && !whole) start = engine.startLive(null, first)
       live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
     var now: LiveWorkout = live

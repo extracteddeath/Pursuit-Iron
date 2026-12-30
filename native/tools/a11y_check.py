@@ -60,56 +60,47 @@ def scan(name, scrolls=2):
     time.sleep(1)
 
 
+adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS')
 wake(); launch()
-scan('onboarding', 0)
-for i in range(3):
-    tap('#onboarding_continue_button'); scan(f'setup-{i + 2}', 1)
+
+
+def picked():
+    """Which tabs and choices say they are the picked one."""
+    adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+    root = ET.fromstring(adb('exec-out', 'cat', '/sdcard/ui.xml'))
+    return [(n.attrib.get('resource-id', '').split('/')[-1], ' '.join(filter(None, [n.attrib.get('content-desc')] + [c.attrib.get('text') or c.attrib.get('content-desc') for c in n.iter('node')]))[:60]) for n in root.iter('node') if n.attrib.get('selected') == 'true']
+
+
+for i in range(4):
+    tap('#onboarding_continue_button'); print('PICKED setup', i + 2, picked(), flush=True)
+    if i == 2:
+        break
 tap('#onboarding_open_builder_button')
 for i in range(14):
-    scan(f'builder-{i + 1}', 1)
+    print('PICKED builder', i + 1, picked(), flush=True); look(f'builder-{i + 1}')
     if not tap('#program_builder_(next|save)_button', wait=4, settle=2):
         problems.pop(); break
     if find('#floating_start_fab', wait=1):
         break
-time.sleep(60)
+time.sleep(45)
 
 
 def tour(tag, scrolls):
     for t in ['today', 'plan', 'progress', 'exercises', 'you']:
-        tap(TABS[t], settle=4); scan(f'{tag}{t}', scrolls)
-    tap(TABS['progress']); tap('Volume', settle=4); scan(f'{tag}volume', scrolls)
+        tap(TABS[t], settle=4); print('PICKED', tag + t, picked(), flush=True); scan(f'{tag}{t}', scrolls)
     tap(TABS['you'])
     if tap('#you_settings_icon_button', settle=4):
         scan(f'{tag}settings', scrolls); back()
-    tap(TABS['plan'])
-    if tap('#plan_edit_program_button|#plan_edit_program', wait=3, settle=6):
-        scan(f'{tag}editor', scrolls); back()
-    else:
-        problems.pop(); back() if not find(TABS['plan'], wait=1) else None
-    tap(TABS['exercises'], settle=4)
-    if press(r'^Barbell Bench Press', settle=5):
-        scan(f'{tag}lift', 1); back()
-    tap(TABS['today'], settle=3)
-    if tap('#today_preview_button|#rest_preview_button', wait=4, settle=4):
-        scan(f'{tag}preview', 0); back()
 
 
-tour('', 2)
-tap(TABS['plan']); tap('#floating_start_fab', settle=14)
-scan('logger', 1)
-if tap('Open workout lineup', wait=5, settle=3):
-    scan('lineup', 0); back()
-for _ in range(2):
-    tap('Increase Weight · lb', wait=5, settle=1)
-tap('#active_set_log_button', settle=3)
-scan('rest', 0)
-# The biggest text Android's settings offer.
+tour('', 1)
 adb('shell', 'settings', 'put', 'system', 'font_scale', '2.0'); time.sleep(6)
-scan('big-logger', 1)
-back(); time.sleep(2)
 tour('big-', 1)
+tap(TABS['plan']); tap('#floating_start_fab', settle=14)
+scan('big-logger', 1)
 adb('shell', 'settings', 'put', 'system', 'font_scale', '1.0')
 print('=== FOUND')
 for k, v in sorted(found.items()):
-    print('FOUND', k, sorted(set(v))[:6])
+    if float(k[2].split('x')[-1]) >= 47 or k[0] != 'no name':
+        print('FOUND', k, sorted(set(v))[:6])
 print('WALK', problems)

@@ -1,4 +1,4 @@
-import {catalogExerciseEligible,executablePredecessor} from './catalog-contract.mjs';
+import {catalogExerciseEligible,executablePredecessor,NOT_OFFERED} from './catalog-contract.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
@@ -64,9 +64,13 @@ export const swapHeld=(e,w)=>!!e&&(e.userOwned===true||w?.protectedSlotIds?.incl
 const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||(e.userOwned&&!(replaceRecorded&&ownTargets(e)))||
     (w.protectedSlotIds?.includes(e.slotId)&&!replaceRecorded)||
     e.prescription.owner==='manual'||e.prescription.progressionSelection?.source==='manual'&&!(replaceRecorded&&ownTargets(e))||
-    Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique||
+    Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic'||
     e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.percentageProtocol||
     (s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));
+// A Builder amplifier (techniqueContext.source 'automatic') doesn't hold its
+// lift: the swap keeps the amplifier on the new one (Haiden, Dec 30: a curl,
+// fly, shrug or overhead extension with a drop set in weeks 7-10 read "Not
+// here" for every lift offered).
 // Whether reviewExerciseAlternatives takes this lift at all: an accessory that
 // nothing holds in place (a lift swapped or set by hand in the editor counts).
 export const swappableLift=(e,w,s)=>!!e&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
@@ -129,7 +133,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const adapt=prescriptionMode==='review_catalog_prescription';
     const blockWeeks=planWeekHistory(plan).filter(w=>w.blockId===week.blockId).length;
     for(const ex of catalog){
-        if(ex.id===source.id||ex.movementFamily!==source.movementFamily)continue;
+        if(ex.id===source.id||ex.movementFamily!==source.movementFamily||NOT_OFFERED.has(ex.id))continue;
         let reason=null,adaptation=null,loading=null;
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
@@ -248,7 +252,7 @@ export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,exclude
     if(baseline.status!=='predecessor_ready'||!targets.length||!baseline.predecessor.ledger.some(x=>x.id.startsWith('direct.')&&x.actual>0))return unavailable('SOURCE_DOSE_UNRESOLVED');
     const candidates=[];
     for(const ex of catalog){
-        if(ex.id===source.id||excluded.has(ex.id)||ex.movementFamily!==source.movementFamily||!ex.flags||
+        if(ex.id===source.id||excluded.has(ex.id)||NOT_OFFERED.has(ex.id)||ex.movementFamily!==source.movementFamily||!ex.flags||
             ['compound','barbell','bodyweight','unilateral'].some(k=>Boolean(ex.flags[k])!==Boolean(source.flags[k]))||
             (!allowBodyweight&&(ex.flags.bodyweight||ex.equipment?.includes('bodyweight')))||
             !validReps(ex.practicalReps))continue;

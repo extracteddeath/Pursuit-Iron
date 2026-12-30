@@ -2844,7 +2844,15 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         changed.exerciseId=q.exerciseId;Object.assign(changed,swapTiming(row,fromDef,toDef));
         // A loaded lift for a bodyweight one progresses by load (swapLoading).
         changed.prescription=withLoading(changed.prescription,candidate.loading);
-        const after=auditFixedSwapWeek(w,catalog);
+        // A Builder amplifier stays on an isolation it can run on; a custom or
+        // compound lift takes the week's sets without it.
+        const plain=()=>{const {advancedTechnique,techniqueContext,...rest}=changed.prescription;changed.prescription=rest;};
+        const automatic=changed.prescription.techniqueContext?.source==='automatic';
+        if(automatic&&(toDef?.custom||toDef?.flags?.compound!==false||String(q.exerciseId).startsWith('custom:')))plain();
+        let after=auditFixedSwapWeek(w,catalog);
+        // An amplifier the new lift can't run (lengthened partials on a high
+        // cable fly) leaves; the week's sets and doses are the same without it.
+        if((!after||after.status!=='pass')&&automatic&&changed.prescription.advancedTechnique){plain();after=auditFixedSwapWeek(w,catalog);}
         if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
         // Weekly sets stay the same and no muscle loses direct sets. Other
         // credits may move within the week's audited ranges (the audit above

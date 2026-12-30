@@ -63,6 +63,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,9 +79,12 @@ import io.github.extracteddeath.pursuitiron.model.TrainingProgram
 import io.github.extracteddeath.pursuitiron.model.VolumeZone
 import io.github.extracteddeath.pursuitiron.model.formatCredits
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 
 @Composable
@@ -112,7 +116,7 @@ internal fun VolumeLoadWaveCard(
                 Column {
                     Text(
                         text = "Volume load wave",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -149,7 +153,7 @@ internal fun VolumeLoadWaveCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSelectWeek(pt.week) }
+                            .clickable(role = Role.Button) { onSelectWeek(pt.week) }.chosen(isSelected)
                             .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
@@ -173,7 +177,7 @@ internal fun VolumeLoadWaveCard(
                             text = if (pt.isDeload) "DL" else "W${pt.week}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (pt.isDeload) extended.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (pt.isDeload) extended.amberText else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -272,7 +276,7 @@ internal fun ExpandableAnalyticsCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                             fontWeight = FontWeight.Bold,
                         )
                         Text(

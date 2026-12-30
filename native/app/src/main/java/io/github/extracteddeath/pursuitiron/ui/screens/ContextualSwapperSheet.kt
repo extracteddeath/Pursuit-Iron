@@ -6,6 +6,7 @@
 package io.github.extracteddeath.pursuitiron.ui.screens
 
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.CatalogLift
@@ -153,7 +154,7 @@ fun ContextualSwapperSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.headlineMedium)
+                    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("swapper_close_button")) {

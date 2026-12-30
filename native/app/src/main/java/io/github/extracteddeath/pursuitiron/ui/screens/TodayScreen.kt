@@ -12,6 +12,8 @@ import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 
@@ -352,7 +354,7 @@ private fun TodayTopHeader(
             )
             Text(
                 text = "Today",
-                style = MaterialTheme.typography.displayLarge,
+                style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(),
                 color = MaterialTheme.colorScheme.onBackground,
             )
         }
@@ -471,7 +473,7 @@ private fun ActiveWorkoutHeroCard(
                     Text(
                         text = "${uiState.activeGym.name} · ${uiState.activeGym.barWeights.barbellLbs} lb bar",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -481,7 +483,7 @@ private fun ActiveWorkoutHeroCard(
                     text = uiState.workoutTitle,
                     style = MaterialTheme.typography.displayMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = heroTitleModifier,
+                    modifier = heroTitleModifier.asHeading(),
                 )
 
                 val logged = uiState.loggedSetsCount
@@ -587,7 +589,7 @@ private fun RestDayHeroCard(
             )
             Text(
                 text = "Recover",
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.displayMedium, modifier = Modifier.asHeading(),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Text(
@@ -633,7 +635,7 @@ private fun RecoveryMetricsRow(stats: HistoryStats) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Recovery", style = MaterialTheme.typography.titleMedium)
+            Text("Recovery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -727,7 +729,7 @@ private fun FeelingReadinessCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "How do you feel?",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -789,7 +791,7 @@ private fun FeelingReadinessCard(
                         modifier = Modifier
                             .weight(if (selected) 1.08f else 1f)
                             .minimumInteractiveComponentSize()
-                            .testTag("today_mood_${mood.name.lowercase()}"),
+                            .testTag("today_mood_${mood.name.lowercase()}").chosen(selected),
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
@@ -976,7 +978,7 @@ private fun TodayPlanCard(plan: iron.shared.TodayPlan) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("today_plan")) {
         Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(plan.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
+                Text(plan.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(), color = cs.onSurface, fontWeight = FontWeight.Bold)
                 Text(plan.week, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             plan.muscles.forEach { m ->
@@ -1035,7 +1037,7 @@ private fun ThisWeekStripCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "This week",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 if (isFlexible) {
@@ -1233,7 +1235,7 @@ private fun DiscardWorkoutDialog(logged: Int, onDiscard: () -> Unit, onKeep: () 
 internal fun NoProgramCard(onBuildProgram: () -> Unit, onOpenTemplates: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().testTag("no_program_card")) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("No program yet", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("No program yet", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(
                 "Build one for your days, time and equipment, or start from a template.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,

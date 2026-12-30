@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import iron.shared.MeasuredSite
 import java.time.Instant
@@ -74,7 +75,7 @@ internal fun BodyMeasurementsCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Measurements", style = MaterialTheme.typography.titleLarge)
+            Text("Measurements", style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
             if (adding) {
                 val unit = if (newSite == "body_fat") "percent" else lengthUnit
                 val value = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it < if (unit == "percent") 100.0 else 390.0 }

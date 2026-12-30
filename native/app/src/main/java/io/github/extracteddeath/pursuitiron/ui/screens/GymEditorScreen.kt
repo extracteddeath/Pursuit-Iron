@@ -65,6 +65,8 @@ import io.github.extracteddeath.pursuitiron.model.GymType
 import io.github.extracteddeath.pursuitiron.model.MachineToggleItem
 import io.github.extracteddeath.pursuitiron.model.WeightStack
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
@@ -115,7 +117,7 @@ fun GymsAndEquipmentScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                     Column {
-                        Text("Gyms & equipment", style = MaterialTheme.typography.headlineMedium)
+                        Text("Gyms & equipment", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                         Text(
                             text = "${gym.gymType.label} · barbell ${gym.barWeights.barbellLbs} lb · plates to ${gym.maxLoadLbs()} lb",
                             style = MaterialTheme.typography.bodySmall,
@@ -484,7 +486,7 @@ internal fun GymSwitcherChipCard(
         ),
         modifier = Modifier
             .widthIn(min = 148.dp)
-            .testTag("gym_profile_${profile.id}"),
+            .testTag("gym_profile_${profile.id}").chosen(selected),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -631,7 +633,7 @@ private fun BarWeightRow(
                     border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("${tagPrefix}_preset_$preset"),
+                        .testTag("${tagPrefix}_preset_$preset").chosen(selected),
                 ) {
                     Text(
                         text = "$preset lb",

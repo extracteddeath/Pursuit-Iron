@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.LiftNotes
@@ -61,7 +62,7 @@ fun LiftNotesSheet(name: String, view: LiftNotes, onSave: (id: String?, text: St
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (!editing) "Notes for $name" else if (id == null) "New note for $name" else "Edit note for $name", style = MaterialTheme.typography.headlineMedium)
+            Text(if (!editing) "Notes for $name" else if (id == null) "New note for $name" else "Edit note for $name", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             if (!editing) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     view.notes.forEachIndexed { i, n ->

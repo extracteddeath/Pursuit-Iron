@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.PlanReview
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.ReviewedChange
@@ -135,7 +137,7 @@ fun ProgramTemplatesScreen(
                         )
                     }
                     Column {
-                        Text("Program templates", style = MaterialTheme.typography.headlineMedium)
+                        Text("Program templates", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                         Text(
                             text = "Start one now, or open any split in the builder",
                             style = MaterialTheme.typography.bodySmall,
@@ -243,7 +245,7 @@ private fun SplitList(onBuild: (ProgramSplit) -> Unit) {
     var named by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val splits = ProgramSplit.entries.filter { it.engineId != null && (named == null || it.method == named) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Every split", style = MaterialTheme.typography.titleLarge)
+        Text("Every split", style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(null to "All", true to "Named", false to "Splits").forEach { (value, label) ->
                 SelectablePill(label = label, selected = named == value, onClick = { named = value }, tag = "split_filter_${label.lowercase()}")
@@ -447,7 +449,7 @@ fun ProgramSwitcherSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Your programs", style = MaterialTheme.typography.headlineMedium)
+                Text("Your programs", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                 Text(
                     text = "Tap one to train it. Your place in each is kept.",
                     style = MaterialTheme.typography.bodySmall,
@@ -465,7 +467,7 @@ fun ProgramSwitcherSheet(
                         border = if (isActive) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("switcher_program_${prog.id}"),
+                            .testTag("switcher_program_${prog.id}").chosen(isActive),
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),

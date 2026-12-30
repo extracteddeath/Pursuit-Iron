@@ -86,6 +86,8 @@ import io.github.extracteddeath.pursuitiron.ui.components.CookieBadge
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -278,7 +280,7 @@ fun OnboardingScreen(
                             engineProblem()
                             Text(
                                 text = onboardingTitles[currentStep],
-                                style = MaterialTheme.typography.displayMedium,
+                                style = MaterialTheme.typography.displayMedium, modifier = Modifier.asHeading(),
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
@@ -863,7 +865,7 @@ private fun PreferencesOnboardingStep(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("onboarding_exp_${level.name.lowercase()}"),
+                        .testTag("onboarding_exp_${level.name.lowercase()}").chosen(selected),
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),

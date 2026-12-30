@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyweightEntry
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -104,7 +106,7 @@ fun LogBodyweightSheet(
                     )
                 }
                 Column {
-                    Text("Log bodyweight", style = MaterialTheme.typography.headlineSmall)
+                    Text("Log bodyweight", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading())
                     Text(
                         text = "Drives strength ratios and weekly trend",
                         style = MaterialTheme.typography.bodySmall,
@@ -338,7 +340,7 @@ fun AddInjurySheet(
                     )
                 }
                 Column {
-                    Text("Log injury", style = MaterialTheme.typography.headlineSmall)
+                    Text("Log injury", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading())
                     Text(
                         text = "Flags Auto Coach to protect affected patterns",
                         style = MaterialTheme.typography.bodySmall,
@@ -408,7 +410,7 @@ fun AddInjurySheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .testTag("injury_sev_${sev.lowercase()}"),
+                                .testTag("injury_sev_${sev.lowercase()}").chosen(selected),
                         ) {
                             Row(
                                 modifier = Modifier.padding(vertical = 10.dp),

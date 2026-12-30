@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.engine.EngineDetails
 import io.github.extracteddeath.pursuitiron.engine.currentWeek
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.PlanWeek
 import androidx.compose.foundation.background
@@ -89,7 +90,7 @@ internal fun EngineProgramDetailsSheet(
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(d?.name ?: programName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(d?.name ?: programName, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading(), fontWeight = FontWeight.Bold)
                     Text(
                         (d?.subtitle ?: "${weeks.size} weeks") + if (unsaved) " · your unsaved edits aren't counted" else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -119,7 +120,7 @@ internal fun EngineProgramDetailsSheet(
                         }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(d.heroTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text(d.heroTitle, style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading(), fontWeight = FontWeight.Bold)
                                 Text(d.heroDetail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

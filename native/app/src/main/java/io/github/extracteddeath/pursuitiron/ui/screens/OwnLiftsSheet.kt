@@ -45,9 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.OwnLiftOption
 import iron.shared.OwnLiftReview
@@ -112,7 +114,7 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your own lifts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Your own lifts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).asHeading())
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("own_lifts_close")) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close)) }
             }
             val o = own
@@ -154,7 +156,7 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String
                     val shown = options.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) && (only == null || only?.first in it.muscles) }.take(40)
                     if (options == null) item { Text("Reading your gym…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(shown, key = { "opt_" + it.exerciseId }) { x ->
-                        Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(x.name, style = MaterialTheme.typography.bodyLarge)
                                 val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ').replaceFirstChar(Char::uppercase) }.ifEmpty { null }, x.barbellNote).joinToString(" · ")

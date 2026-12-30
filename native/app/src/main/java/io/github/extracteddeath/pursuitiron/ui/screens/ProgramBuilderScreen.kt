@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.ui.semantics.Role
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
@@ -102,6 +103,8 @@ import io.github.extracteddeath.pursuitiron.model.weekdayLabels
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
@@ -235,7 +238,7 @@ fun ProgramBuilderScreen(
                     }
                     Text(
                         text = screenTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading(),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -269,7 +272,7 @@ fun ProgramBuilderScreen(
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(50))
-                                    .clickable {
+                                    .clickable(role = Role.Button) {
                                         if (step == reviewStep && idx < reviewStep) {
                                             jumpFromReview(idx)
                                         } else {
@@ -499,7 +502,7 @@ fun ProgramBuilderScreen(
                                                 ),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .testTag("builder_goal_${goal.name.lowercase()}"),
+                                                    .testTag("builder_goal_${goal.name.lowercase()}").chosen(selected),
                                             ) {
                                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(goal.label, style = MaterialTheme.typography.titleMedium)
@@ -847,7 +850,7 @@ private fun WizardStepHeader(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading(),
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
@@ -869,7 +872,7 @@ private fun ReviewJumpRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -938,7 +941,7 @@ private fun CyclePresetCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("cycle_preset_${preset.id}"),
+            .testTag("cycle_preset_${preset.id}").chosen(selected),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -1096,7 +1099,7 @@ fun VolumeStyleSelector(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("volume_style_${style.name.lowercase()}"),
+                    .testTag("volume_style_${style.name.lowercase()}").chosen(isSelected),
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -1294,7 +1297,7 @@ fun ProgramConstraintsEditor(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
-                Text("Training rules & constraints", style = MaterialTheme.typography.titleMedium)
+                Text("Training rules & constraints", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             }
 
             if (showBlockWeeks) {
@@ -1510,7 +1513,7 @@ internal fun SelectablePill(
         border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .testTag(tag),
+            .testTag(tag).chosen(selected),
     ) {
         Text(
             text = label,
@@ -1562,7 +1565,7 @@ private fun WeekdaySchedulePickerCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Weekly schedule", style = MaterialTheme.typography.titleMedium)
+                    Text("Weekly schedule", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(
                         text = if (flexibleSchedule) "Optional · rotating queue without fixed days" else "Pick which weekdays you lift & place rest days",
                         style = MaterialTheme.typography.bodySmall,
@@ -1630,7 +1633,7 @@ private fun WeekdaySchedulePickerCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp)
-                                    .testTag("builder_weekday_$day"),
+                                    .testTag("builder_weekday_$day").chosen(selected),
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,

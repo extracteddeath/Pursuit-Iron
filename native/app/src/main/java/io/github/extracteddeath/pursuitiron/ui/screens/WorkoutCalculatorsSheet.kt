@@ -63,6 +63,8 @@ import io.github.extracteddeath.pursuitiron.model.calculateInventoryBarbellPlate
 import io.github.extracteddeath.pursuitiron.model.estimateOneRepMax
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.InlineBarbellPlates
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -136,7 +138,7 @@ internal fun WorkoutCalculatorsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Calculators", style = MaterialTheme.typography.headlineMedium)
+                    Text("Calculators", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text("Quick math without leaving your set", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("calc_sheet_close")) {
@@ -174,7 +176,7 @@ internal fun WorkoutCalculatorsSheet(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(54.dp)
-                                        .testTag("calc_bar_$key"),
+                                        .testTag("calc_bar_$key").chosen(selected),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 12.dp),

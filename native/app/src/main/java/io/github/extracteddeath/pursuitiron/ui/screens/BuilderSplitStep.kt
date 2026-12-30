@@ -33,11 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.MainLiftChoice
 import io.github.extracteddeath.pursuitiron.model.ProgramSplit
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import iron.shared.BuilderLift
 import iron.shared.LiftChoices
@@ -58,7 +60,7 @@ internal fun RankedSplitSelector(options: List<SplitChoice>, days: Int, selected
                 shape = MaterialTheme.shapes.extraLarge,
                 color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth().testTag("ranked_split_${split.engineId}"),
+                modifier = Modifier.fillMaxWidth().testTag("ranked_split_${split.engineId}").chosen(on),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,7 +98,7 @@ internal fun BuilderLiftsCard(lifts: LiftChoices?, onChange: (Map<String, MainLi
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().let { if (lifts == null || lifts.method) it else it.clickable { open = !open }.testTag("builder_lifts_toggle") },
+                modifier = Modifier.fillMaxWidth().let { if (lifts == null || lifts.method) it else it.clickable(role = Role.Button) { open = !open }.testTag("builder_lifts_toggle") },
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(if (lifts?.method == true) "Main lifts" else "Choose your main lifts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

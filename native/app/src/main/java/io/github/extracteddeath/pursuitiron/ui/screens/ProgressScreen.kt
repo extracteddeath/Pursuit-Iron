@@ -69,6 +69,8 @@ import io.github.extracteddeath.pursuitiron.engine.currentWeek
 import io.github.extracteddeath.pursuitiron.engine.volumePoints
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.PlanWeek
 import iron.shared.StrengthView
 import androidx.compose.material3.IconButton
@@ -142,7 +144,7 @@ fun ProgressScreen(
                         scaleY = s
                         alpha = 1f - (headerCollapse * 0.25f)
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                    },
+                    }.asHeading(),
                 )
             }
 
@@ -255,7 +257,7 @@ fun ProgressScreen(
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Bodyweight trend", style = MaterialTheme.typography.titleLarge)
+                                        Text("Bodyweight trend", style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
                                         Text(
                                             text = latest?.let { "%.1f lb".format(it.weightLbs) } ?: "Not logged yet",
                                             style = MonoStatLarge,
@@ -306,7 +308,7 @@ fun ProgressScreen(
 
                     if (uiState.bodyweightHistory.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Recent weigh-ins", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
+                            Text("Recent weigh-ins", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp).asHeading())
                             val recent = uiState.bodyweightHistory.reversed().take(4)
                             recent.forEachIndexed { idx, entry ->
                                 Surface(
@@ -393,7 +395,7 @@ private fun ConsistencyCard(history: List<io.github.extracteddeath.pursuitiron.m
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Consistency", style = MaterialTheme.typography.titleMedium)
+                    Text("Consistency", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 ExpressiveChipBadge(text = c.badge, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -547,7 +549,7 @@ private fun PrVaultSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("PR Vault", style = MaterialTheme.typography.titleMedium)
+            Text("PR Vault", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             Text(
                 text = "${filtered.size} shown · ${events.size} all-time",
                 style = MaterialTheme.typography.bodySmall,
@@ -722,7 +724,7 @@ private fun PrVaultSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Starting points", style = MaterialTheme.typography.titleMedium)
+                Text("Starting points", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                 Text("Beat one to set a record", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             var allStarts by remember { mutableStateOf(false) }
@@ -767,7 +769,7 @@ private fun LiftTrendsSection(
 ) {
     val extended = LocalPursuitColors.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Lift trends", style = MaterialTheme.typography.titleMedium)
+        Text("Lift trends", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         TermChips("e1rm" to null, "top_set" to null, "deload" to null)
 
         if (trends.isNotEmpty()) Surface(
@@ -878,7 +880,7 @@ private fun WorkingSetsPerWeekCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Working sets per week", style = MaterialTheme.typography.titleMedium)
+                Text("Working sets per week", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                 Text("Tap a bar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
@@ -938,7 +940,7 @@ private fun WorkingSetsPerWeekCard(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .testTag("volume_week_bar_$idx"),
+                            .testTag("volume_week_bar_$idx").chosen(isSelected),
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1023,7 +1025,7 @@ private fun StrengthStandardsCard(strength: StrengthView?, onOpenStrengthStandar
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("progress_strength_card")) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Strength standards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("Strength standards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).asHeading())
                 if (lifts.isNotEmpty()) IconButton(
                     onClick = {
                         sharing = ShareCard(

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyPath
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
@@ -151,7 +153,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Muscle map", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Muscle map", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).asHeading())
                 Text("Tap a muscle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (map.hasPlan) SegmentedPillBar(
@@ -181,7 +183,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
                 rows.forEach { m ->
                     val s = of(m)
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable { open = m.key }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { open = m.key }
                             .semantics { contentDescription = "${m.label}, ${s.text}" }.testTag("muscle_map_row_${m.key}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -224,7 +226,7 @@ private fun MuscleSheet(map: MuscleMap, muscle: MapMuscle, onLift: (String) -> U
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(muscle.label, style = MaterialTheme.typography.headlineMedium)
+            Text(muscle.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             muscle.planned?.let { Lifts(map.plannedLabel.orEmpty(), it, "No lift in this week of your program trains it.", onLift) }
             Lifts(map.doneLabel, muscle.done, "Nothing logged for it yet this week.", onLift)
         }
@@ -235,7 +237,7 @@ private fun MuscleSheet(map: MuscleMap, muscle: MapMuscle, onLift: (String) -> U
 private fun Lifts(title: String, sets: MapSets, none: String, onLift: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).asHeading())
             Text(sets.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (sets.lifts.isEmpty()) Text(none, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

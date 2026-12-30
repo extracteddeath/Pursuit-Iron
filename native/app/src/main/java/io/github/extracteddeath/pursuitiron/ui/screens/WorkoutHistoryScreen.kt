@@ -64,6 +64,7 @@ import io.github.extracteddeath.pursuitiron.model.CompletedSet
 import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
 import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.ImportedWorkout
@@ -110,7 +111,7 @@ fun WorkoutHistoryScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
                 Column {
-                    Text("Workout history", style = MaterialTheme.typography.headlineMedium)
+                    Text("Workout history", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(
                         text = when (workouts.size) {
                             0 -> "Saved on this device"
@@ -139,7 +140,7 @@ fun WorkoutHistoryScreen(
                             modifier = Modifier.fillMaxWidth().testTag("history_empty"),
                         ) {
                             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("No workouts yet", style = MaterialTheme.typography.titleMedium)
+                                Text("No workouts yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                                 Text(
                                     "Finish a workout and it shows up here with every set you logged.",
                                     style = MaterialTheme.typography.bodyMedium,

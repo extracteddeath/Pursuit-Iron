@@ -76,11 +76,13 @@ import io.github.extracteddeath.pursuitiron.model.DropStage
 import io.github.extracteddeath.pursuitiron.model.EngineEvaluation
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.SetType
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import kotlinx.coroutines.delay
 
@@ -479,7 +481,7 @@ internal fun InlineClusterTracker(
                                 color = if (active) extended.amplifierAccent else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("inline_cluster_sec_$sec"),
+                                    .testTag("inline_cluster_sec_$sec").chosen(active),
                             ) {
                                 Text(
                                     text = "${sec}s",
@@ -563,7 +565,7 @@ internal fun InlineClusterTracker(
                                 fontWeight = FontWeight.Bold,
                                 color = when {
                                     !buttonsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    dropsOff -> extended.amberAccent
+                                    dropsOff -> extended.amberText
                                     else -> MaterialTheme.colorScheme.onSurface
                                 },
                             )
@@ -1013,7 +1015,7 @@ internal fun InlineTempoControl(
                         shape = RoundedCornerShape(50),
                         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("tempo_preset_$code"),
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("tempo_preset_$code").chosen(selected),
                     ) {
                         Text(
                             text = code,

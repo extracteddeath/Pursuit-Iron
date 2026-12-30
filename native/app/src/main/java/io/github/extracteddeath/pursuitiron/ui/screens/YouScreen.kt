@@ -47,6 +47,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.ActionListRow
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.CookieBadge
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -99,7 +100,7 @@ fun YouScreen(
                 ) {
                     Text(
                         text = "You",
-                        style = MaterialTheme.typography.displayLarge,
+                        style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(),
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     IconButton(
@@ -144,7 +145,7 @@ fun YouScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = displayName,
-                                style = MaterialTheme.typography.headlineLarge,
+                                style = MaterialTheme.typography.headlineLarge, modifier = Modifier.asHeading(),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
@@ -249,7 +250,7 @@ fun YouScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Next milestone", style = MaterialTheme.typography.titleMedium)
+                        Text("Next milestone", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         Text(
                             text = "${"%,d".format(workouts)} / ${"%,d".format(nextMilestone)} workouts",
                             style = MaterialTheme.typography.bodySmall,

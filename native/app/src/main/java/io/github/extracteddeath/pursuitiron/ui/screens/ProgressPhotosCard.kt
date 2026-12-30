@@ -49,11 +49,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.extracteddeath.pursuitiron.data.ProgressPhoto
 import io.github.extracteddeath.pursuitiron.data.pair
 import io.github.extracteddeath.pursuitiron.model.WeightUnit
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -94,7 +96,7 @@ internal fun ProgressPhotosCard(photos: List<ProgressPhoto>, unit: WeightUnit, a
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Progress photos", style = MaterialTheme.typography.titleLarge)
+            Text("Progress photos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
             Text(
                 if (photos.isEmpty()) "Add a check-in photo now and then to see what the scale can't show."
                 else "${photos.size} ${if (photos.size == 1) "check-in" else "check-ins"} · only on this phone",
@@ -177,7 +179,7 @@ private fun Picture(photo: ProgressPhoto, side: Int, actions: PhotoActions, modi
     val bitmap by produceState<Bitmap?>(null, photo.id, side) { value = actions.picture(photo.id, side) }
     Box(
         modifier = modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Check-in photo ${date(photo.takenAt)}", contentScale = scale, modifier = Modifier.fillMaxSize()) }

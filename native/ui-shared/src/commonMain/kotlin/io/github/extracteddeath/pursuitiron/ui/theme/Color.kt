@@ -39,7 +39,7 @@ enum class ThemePalette(
     Amethyst("Amethyst", 0xFFB888FF, 0xFF683BC4, 0xFF15121B, neutralChroma = 0.24f),
     Patrol("Patrol", 0xFF4D96FF, 0xFF1254C2, 0xFF0F141B, neutralChroma = 0.28f),
     Emerald("Emerald", 0xFF3DE8A4, 0xFF067349, 0xFF0F1714, neutralChroma = 0.22f),
-    Gold("Gold", 0xFFFFD340, 0xFF8F6600, 0xFF18150E, neutralChroma = 0.28f),
+    Gold("Gold", 0xFFFFD340, 0xFF866000, 0xFF18150E, neutralChroma = 0.28f),
 
     // Row 4-6 (Curated Light-origin palettes — full dual-polarity support)
     Mint("Mint", 0xFF4ED9AE, 0xFF0D6E55, 0xFF0F1715, neutralChroma = 0.21f),
@@ -51,7 +51,7 @@ enum class ThemePalette(
     Ochre("Ochre", 0xFFE6AC4E, 0xFF895205, 0xFF17140E, neutralChroma = 0.26f),
     Rosewater("Rosewater", 0xFFF27EA0, 0xFFB02650, 0xFF181114, neutralChroma = 0.26f),
     Ocean("Ocean", 0xFF4DC6E0, 0xFF06657B, 0xFF0E1618, neutralChroma = 0.24f),
-    Citrus("Citrus", 0xFFB8D43A, 0xFF5A7200, 0xFF15170E, neutralChroma = 0.22f),
+    Citrus("Citrus", 0xFFB8D43A, 0xFF567000, 0xFF15170E, neutralChroma = 0.22f),
 
     // System Wallpaper Dynamic (Material You on Android 12+)
     Dynamic("Wallpaper", 0xFF84D6CE, 0xFF146B65, 0xFF121517, neutralChroma = 0.16f, isDynamic = true);
@@ -172,6 +172,9 @@ data class PursuitExtendedColors(
 val LocalPursuitColors = staticCompositionLocalOf {
     EmberDarkExtended
 }
+
+/** The amber accent as words: in light it is darker, because the accent itself only reads as a shape there. */
+val PursuitExtendedColors.amberText: Color get() = if (amberAccent.luminance() < 0.4f) Color(0xFF7F5500) else amberAccent
 
 /** Harmonizes semantic status surfaces gently toward the active theme hue while preserving clarity. */
 fun buildExtendedColors(

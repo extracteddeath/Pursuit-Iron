@@ -119,11 +119,13 @@ import io.github.extracteddeath.pursuitiron.model.weightText
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.PrCelebrationBurstOverlay
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 
@@ -208,7 +210,7 @@ fun WorkoutLoggerScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(uiState.workoutTitle, style = MaterialTheme.typography.headlineMedium)
+            Text(uiState.workoutTitle, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             Text("Add your first exercise to start logging.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.Button(onClick = onOpenAddExercise, modifier = Modifier.testTag("workout_empty_add")) { Text("Add exercise") }
             androidx.compose.material3.TextButton(onClick = onCollapse) { Text("Back") }
@@ -691,7 +693,7 @@ fun WorkoutLoggerScreen(
                 onDismissRequest = { onOpenResetTimerDialog(false) },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 title = {
-                    Text("Reset session timer?", style = MaterialTheme.typography.headlineSmall)
+                    Text("Reset session timer?", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading())
                 },
                 text = {
                     Text(
@@ -807,7 +809,7 @@ private fun WorkoutLoggerBody(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier.weight(1f, fill = false).asHeading(),
                             )
                             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(24.dp)) {
                                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.ExpandMore, contentDescription = "Exercise info", modifier = Modifier.size(15.dp)) }
@@ -1064,7 +1066,7 @@ private fun WorkoutLoggerBody(
                         Text(
                             text = "PR in reach · ${prInReach.summaryText}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = extended.amberAccent,
+                            color = extended.amberText,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

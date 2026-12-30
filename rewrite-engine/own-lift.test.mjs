@@ -7,14 +7,15 @@ import {partLift,ownLiftParts} from './core-parts.mjs';
 import {weekDose,auditProgram} from './program-audit.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 const byId=new Map(EXERCISES.map(e=>[e.id,e]));
-async function plan(state,equipment='full'){
+async function plan(state,equipment='full',list=null){
     const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>Date.parse('2026-12-14T15:00:00Z')});
     const call=async(m,a)=>JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a))).result;
-    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:0,exp:1,...state},adv:{equipment},lifts:null})).status,'transaction_committed');
+    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:0,exp:1,...state},adv:{equipment},...(list?{equip:{list}}:{}),lifts:null})).status,'transaction_committed');
     return (await call('read')).view.plan;
 }
 const lifts=(w,part)=>w.sessions.flatMap(s=>s.exercises).filter(x=>partLift(byId.get(x.exerciseId),part));
-const every=(p,part)=>p.weeks.every(w=>lifts(w,part).length>0);
+// Peak weeks may hold no core work at all.
+const every=(p,part)=>p.weeks.filter(w=>w.phase!=='peak').every(w=>lifts(w,part).length>0);
 test('ULPPL, obliques: a chop and a crunch every week, no new audit findings, other muscles keep their sets',{timeout:600000},async()=>{
     const f=await plan({split:'ulppl',days:5,len:60,mus:{obliques:1}}),abs=await plan({split:'ulppl',days:5,len:60,mus:{abs:1}});
     assert.ok(every(f,'obliques')&&every(f,'abs'));
@@ -28,9 +29,17 @@ test('upper/lower with two core days, serratus: one day a serratus lift, the oth
     const p=await plan({split:'upper_lower',days:4,len:75,mus:{serratus:1}});
     assert.ok(every(p,'serratus')&&every(p,'abs'));
 });
-test('both picked: each has its lift, and a crunch stays',{timeout:600000},async()=>{
-    const p=await plan({split:'ulppl',days:5,len:75,mus:{obliques:1,serratus:1}});
-    assert.ok(['abs','obliques','serratus'].every(k=>every(p,k)));
+test('both picked: a chop works both, and a crunch stays; a serratus lift too where it costs nothing',{timeout:600000},async()=>{
+    const p=await plan({split:'ulppl',days:5,len:75,mus:{obliques:1,serratus:1}}),q=await plan({split:'upper_lower',days:4,len:60,goal:2,mus:{obliques:1,serratus:1}});
+    assert.ok(every(p,'obliques')&&every(p,'abs'));
+    assert.ok(['abs','obliques','serratus'].every(k=>every(q,k)));
+});
+test('powerbuilding with free weights only, as the Android walk built it: planks and an oblique lift',{timeout:600000},async()=>{
+    const p=await plan({split:'ulppl',days:5,len:60,goal:2,mus:{obliques:1}},'full',['barbell','bench','rack','dumbbell']);
+    assert.ok(every(p,'obliques')&&every(p,'abs'));
+});
+test('the saved plan is the one its recipe builds again',{timeout:600000},async()=>{
+    assert.ok(every(await plan({split:'full_body',days:3,len:60,mus:{serratus:1}},'full',['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','pullup_bar']),'serratus'));
 });
 test('a week with room for one core lift gives it to the focus; dumbbells only still gets one',{timeout:600000},async()=>{
     assert.ok(every(await plan({split:'full_body',days:3,len:60,mus:{obliques:1}}),'obliques'));

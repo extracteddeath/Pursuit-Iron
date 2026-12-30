@@ -484,6 +484,7 @@ fun WeeklySetsVolumeCard(
                         }
 
                         // MEV tick
+                        if (vol.mevTarget <= 0) return@Canvas
                         val tickX = (vol.mevTarget / totalScale).coerceIn(0f, 1f) * size.width
                         drawLine(
                             color = tickColor,

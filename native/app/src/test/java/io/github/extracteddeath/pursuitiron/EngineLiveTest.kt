@@ -11,6 +11,7 @@ import io.github.extracteddeath.pursuitiron.engine.EngineTargets
 import io.github.extracteddeath.pursuitiron.engine.engineLiftId
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import io.github.extracteddeath.pursuitiron.engine.withWorkout
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.BuilderRequest
@@ -29,6 +30,7 @@ import iron.shared.liveSwapOptions
 import iron.shared.liftNotes
 import iron.shared.liveWorkout
 import iron.shared.saveLiftNote
+import iron.shared.planWeeks
 import iron.shared.previewWorkout
 import iron.shared.registerHostGym
 import iron.shared.WorkoutAdvice
@@ -121,6 +123,8 @@ class EngineLiveTest {
       assertTrue(live.sync(engine, opened, null).complete)
       assertNull("nothing logged leaves the program free to change", engine.liveWorkout())
 
+      // The weeks as Plan last read them, before the swap.
+      val read = engine.planWeeks().weeks.first { it.current }
       var now = opened.log(0, 0, 50.0)
       assertTrue(live.sync(engine, now, null).complete)
       val (lift, option) = opened.drop(1).firstNotNullOf { ex -> engine.liveSwapOptions(ex.id).firstOrNull()?.let { ex to it } }
@@ -130,6 +134,12 @@ class EngineLiveTest {
       val swapped = live.sync(engine, now, null)
       assertTrue("$option $swapped", swapped.complete)
       assertEquals(LoggedSet(30.0, 8, 2), engine.liveWorkout()!!.lifts.first { it.exerciseId == option.exerciseId }.sets.first().done)
+      // Plan lists the lift swapped in, from the tap on and as the engine has it (Haiden, Dec 30).
+      fun lifts(week: iron.shared.PlanWeek) = week.days.first { d -> d.slots.any { it.first == opened[0].id } }.slots.map { it.second }
+      assertTrue(option.exerciseId !in lifts(read) && option.exerciseId in lifts(read.withWorkout(now)))
+      val fresh = engine.planWeeks().weeks.first { it.current }
+      assertEquals(lifts(fresh), lifts(read.withWorkout(now)))
+      assertEquals(lifts(fresh), lifts(fresh.withWorkout(now)))
 
       // A shortened workout with a lift added: the engine takes one only in the whole workout.
       assertNull(engine.discardLive())

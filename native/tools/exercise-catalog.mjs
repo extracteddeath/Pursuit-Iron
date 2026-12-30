@@ -9,6 +9,7 @@ import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {gearSetups,gearKind,gearWord} from '../../rewrite-engine/gym-gear.mjs';
 // Upper back, Lats and Lower back, never "Back" (the web's groups too).
 import {exerciseGroup,primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
+import {LABEL} from '../../rewrite-engine/muscle-parts.mjs';
 import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 
@@ -17,7 +18,8 @@ const PATTERN={chest_adduction:'ChestIsolation',horizontal_pull:'HorizontalPull'
     knee_flexion:'HamstringIsolation',hip_extension:'GluteIsolation',hip_abduction:'GluteIsolation',hip_adduction:'HipAdduction',calf:'CalfRaise',dorsiflexion:'CalfRaise',core:'Core',
     shrug:'ForearmTrap',wrist_flexion:'ForearmTrap',wrist_extension:'ForearmTrap',wrist_deviation:'ForearmTrap',grip:'ForearmTrap',neck:'Neck'};
 const ATTACHMENT={rope:'Rope',dual_rope:'Rope',straight_bar:'StraightBar',ez_bar:'EzBar',v_bar:'VBar',handle:'SingleHandle',lat_bar:'LatBar',neutral_grip:'MagGrip',ankle_strap:'Cuff'};
-const muscle=m=>({core:'Core'})[m]??m.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+// Named as every breakdown names them.
+const muscle=m=>LABEL[m]??m;
 
 const ORDER=new Map([...EXERCISES].sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id)).map((e,i)=>[e.id,i]));
 

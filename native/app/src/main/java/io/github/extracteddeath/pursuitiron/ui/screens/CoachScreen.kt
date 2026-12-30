@@ -181,6 +181,7 @@ fun CoachReviewScreen(
                         if (draft.added.isEmpty() && draft.removed.isEmpty() && draft.changed.isEmpty()) ChangeRow("Exercises", "Unchanged")
                     }
                 }
+                if (draft.muscles.isNotEmpty()) item { DraftMusclesCard(coach.block, draft) }
                 if (draft.reconsiders == null) item { MuscleFocusCard(focus, onFocus) }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -193,6 +194,26 @@ fun CoachReviewScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private fun plain(n: Double) = if (n % 1.0 == 0.0) "${n.toInt()}" else "%.1f".format(n)
+
+/** Weekly direct sets for every muscle, this block against the draft, as the web shows them. */
+@Composable
+private fun DraftMusclesCard(block: Int, draft: CoachDraft.Ready) = CoachCard {
+    Column(modifier = Modifier.testTag("coach_draft_muscles"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Weekly sets: block $block → block ${draft.block}", style = MaterialTheme.typography.titleMedium)
+        draft.muscles.forEach { m ->
+            val moved = m.before != m.after
+            Row(modifier = Modifier.fillMaxWidth().testTag("coach_draft_muscle_${m.id}"), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(m.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(
+                    if (moved) "${plain(m.before)} → ${plain(m.after)}" else plain(m.after),
+                    style = MaterialTheme.typography.labelLarge, color = if (moved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

@@ -151,13 +151,13 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String
                         OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Exercise name, like neck") },
                             modifier = Modifier.fillMaxWidth().testTag("own_search"))
                     }
-                    val shown = options.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) && (only == null || it.muscle == only?.first) }.take(40)
+                    val shown = options.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) && (only == null || only?.first in it.muscles) }.take(40)
                     if (options == null) item { Text("Reading your gym…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(shown, key = { "opt_" + it.exerciseId }) { x ->
                         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(x.name, style = MaterialTheme.typography.bodyLarge)
-                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ') }.ifEmpty { null }, x.barbellNote).joinToString(" · ")
+                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ').replaceFirstChar(Char::uppercase) }.ifEmpty { null }, x.barbellNote).joinToString(" · ")
                                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (pick?.exerciseId == x.exerciseId) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

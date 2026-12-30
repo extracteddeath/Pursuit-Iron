@@ -27,6 +27,7 @@ import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
 import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
+import {exerciseMuscles} from './exercise-groups.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
@@ -76,7 +77,8 @@ import {noteLastsOf} from './lift-notes-view.mjs';
 import {createEditorDraft} from './editor-draft.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {muscleWithSets} from './editor-muscles.mjs';
-import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {shownSession} from './week-muscles.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 import {trainingTerms} from './training-terms.mjs';
 import {backupList,copyDue} from './auto-backup-plan.mjs';
 import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
@@ -99,7 +101,7 @@ export function todayView(screen,readiness=null){
     const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
     const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
     const days=(week?.sessions??[]).map(s=>{
-        s=sessionWithWeekSwap(plan,week,s,EXERCISES);
+        s=shownSession(plan,week,s,screenOwnLiftCatalog(screen),v.doneLifts);
         const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
         const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
@@ -734,9 +736,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // A builder draft as a reviewed plan, exactly as the web builder reviews it:
     // the same request, the same checks of the reviewed program (equipment,
     // time cap) and the same words when it can't. Not yet saved.
-    const reviewOf=(r,week,byHead)=>{if(r?.status!=='operation_review')return r;
+    const reviewOf=(r,week)=>{if(r?.status!=='operation_review')return r;
         const share=r.proposal.transition?.coverageSharePermille;
-        return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
+        return cycleReview(r.proposal.plan,EXERCISES,{week,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
     const flexibleEligible=({state:s,adv:a,recoverySchedule})=>!recoverySchedule&&s?.kind===0&&s.exp===2&&
         s.split==='ppl'&&s.days===3&&s.mus?.biceps===1&&a?.volumeApproach==='high_volume'&&a.allowSupersets===false;
@@ -1084,7 +1086,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
         // Names as screens show them (DISPLAY_NAMES); the data stays as saved plans hold it.
-        catalog:()=>EXERCISES.map(e=>DISPLAY_NAMES[e.id]?{...e,name:DISPLAY_NAMES[e.id]}:e),
+        // Muscles too: abs, obliques, serratus, brachialis, tibialis, lats and upper back by name.
+        catalog:()=>EXERCISES.map(e=>({...e,name:DISPLAY_NAMES[e.id]??e.name,
+            muscles:Object.fromEntries(exerciseMuscles(e).map(m=>[m.key,{role:m.role,credit:m.credit}]))})),
         // Alternate display directory. Preserve the raw catalog for existing callers.
         exerciseDirectory:async(options={})=>{
             const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});
@@ -2082,9 +2086,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The cycle review screen for these choices (cycle-review.mjs): sets
         // each week, sets by muscle for one week against its range, the lifts
         // behind each number and the audit's notes. Both apps render it as is.
-        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(choices,await lookChoices(choices),reviewChoices),week,byHead),
+        cycleReviewFromChoices:async ({choices,week=0}={})=>reviewOf(await withSwapsIn(choices,await lookChoices(choices),reviewChoices),week),
         // The same review for a builder draft (the Android builder's request).
-        cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week,byHead),
+        cycleReviewFromDraft:async ({draft,week=0}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week),
         // Read-only projections. Existing plan and historical ledgers are immutable.
         planQualityReview:async()=>{
             const plan=(await session.read())?.view?.plan;

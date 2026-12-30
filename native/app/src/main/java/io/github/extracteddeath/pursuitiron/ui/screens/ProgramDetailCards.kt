@@ -210,6 +210,8 @@ internal fun BlockMatrixGridRow(
                 val isSelected = (idx + 1) == selectedWeek
                 val (bg, fg) = when {
                     isDeload -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                    // Trained by nothing that week and owed nothing.
+                    row.belowMinimum != null && value == 0f && !row.belowMinimum[idx] -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
                     row.belowMinimum != null -> if (row.belowMinimum[idx]) extended.amberContainer to extended.onAmberContainer else extended.successContainer to extended.onSuccessContainer
                     value < row.mev -> extended.amberContainer to extended.onAmberContainer
                     value > row.mrv -> extended.dangerContainer to extended.onDangerContainer

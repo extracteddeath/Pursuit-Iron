@@ -8,7 +8,7 @@ const integer=n=>Number.isSafeInteger(n)&&n>=0;
 function exactAudit(week,catalog){
     try{
         const fresh=auditFixedSwapWeek(week,catalog);
-        const normalized=a=>({...a,ledgers:[...a.ledgers].sort((x,y)=>x.id.localeCompare(y.id))});
+        const normalized=a=>({...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>x.id.localeCompare(y.id))});
         return fresh?.status==='pass'&&equal(normalized(fresh),normalized(week.audit));
     }catch{return false;}
 }

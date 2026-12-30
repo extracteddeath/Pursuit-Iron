@@ -2,10 +2,11 @@
 // each muscle its sets in the program's current week and the sets done since
 // Monday, with the lifts behind them. Sets count as they do in the cycle review
 // and the program audit: 1 for a lift's target muscle, less for a helper. Back
-// shows as lats, upper back and lower back. Read-only; both apps render it as is.
-import {weekDose,muscleRange} from './program-audit.mjs';
+// shows as lats, upper back and lower back, and every muscle is listed, also
+// with no sets (muscle-parts.mjs). Read-only; both apps render it as is.
+import {shownSession,shownSessions} from './week-muscles.mjs';
+import {ORDER,LABEL,muscleDose,partRange} from './muscle-parts.mjs';
 import {splitCredit} from './muscle-rows.mjs';
-import {LABEL,ORDER} from './cycle-review.mjs';
 import {sessionTitle,phaseTitle} from './today-view.mjs';
 import {readWeeklyVolume} from './weekly-volume.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -13,7 +14,6 @@ import {BODY_ART,BODY_SIZE} from './body-map-art.mjs';
 
 const r1=n=>Math.round(n*10)/10;
 const setsText=n=>`${n} ${n===1?'set':'sets'}`;
-const KEYS=ORDER.filter(k=>BODY_ART.front.muscles[k]||BODY_ART.back.muscles[k]);
 export const MAP_LEVELS=Object.freeze({none:'No sets',low:'Under its range',ok:'In its range',high:'Over its range',some:'Trained'});
 // The week so far: each muscle against the program's sets for the days done.
 export const DONE_LEVELS=Object.freeze({none:'Not trained yet',low:'Behind the days done',ok:'On track',high:'Past its range',some:'Trained'});
@@ -54,17 +54,18 @@ export function catalogWithCustom(customExercises=[]){
 
 // plan: the selected program, or null; weekId: its current week; workouts: the
 // finished workouts since Monday, any program or none.
-export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises=[]}={}){
+// doneLifts: where a day was done with other lifts than planned (done-lifts.mjs).
+export function muscleMapView({plan=null,weekId=null,workouts=[],customExercises=[],doneLifts=null}={}){
     const catalog=catalogWithCustom(customExercises),index=plan?Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)):-1,week=plan?.weeks[index]??null;
-    const planned=week?weekDose(week,catalog):{},titles=dayTitles(week);
+    const planned=week?muscleDose({sessions:shownSessions(plan,week,catalog,doneLifts)},catalog):{},titles=dayTitles(week);
     // The days of this program done this week, as the program planned them.
-    const daysDone=plan?workouts.filter(w=>!w.freestyle&&w.planId===plan.id).map(w=>plan.weeks.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId)).filter(Boolean):[];
-    const soFarDose=week?weekDose({sessions:daysDone},catalog):null;
-    const done=weekDose({sessions:workouts.map(w=>{const sets=new Map();
+    const daysDone=plan?workouts.filter(w=>!w.freestyle&&w.planId===plan.id).map(w=>{const wk=plan.weeks.find(x=>x.id===w.weekId),d=wk?.sessions?.find(x=>x.dayId===w.dayId);return d?shownSession(plan,wk,d,catalog,doneLifts):null;}).filter(Boolean):[];
+    const soFarDose=week?muscleDose({sessions:daysDone},catalog):null;
+    const done=muscleDose({sessions:workouts.map(w=>{const sets=new Map();
         for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'&&r.actual)sets.set(r.identity.exerciseId,(sets.get(r.identity.exerciseId)??0)+1);
         return {dayId:w.workoutId,exercises:[...sets].map(([exerciseId,n])=>({exerciseId,sets:n}))};})},catalog);
-    const muscles=KEYS.map(key=>{
-        const range=plan&&week?muscleRange(plan.preferences??{},week.phase,key):null,p=planned[key],d=done[key];
+    const muscles=ORDER.map(key=>{
+        const range=plan&&week?partRange(plan.preferences,week.phase,key):null,p=planned[key],d=done[key];
         const plan1=p?.sets??0,done1=d?.sets??0;
         return {key,label:LABEL[key],range:range?{min:range.min,max:range.max}:null,
             planned:week?{sets:plan1,...splitCredit(p?.lifts),level:level(plan1,range),text:setsText(plan1)+(range?` · range ${range.min}–${range.max}`:''),
@@ -92,5 +93,5 @@ export async function readMuscleMap(session,{workspaceRevision,screen,today=null
     const monday=volume.rows.at(-1)?.date;
     const weekId=v?.nextSession?.weekId??v?.activeWorkout?.issuance?.weekId??[...plan?.weeks??[]].reverse().find(w=>w.status==='completed')?.id??null;
     return {...muscleMapView({plan,weekId,workouts:volume.workouts.filter(w=>w.completedDate>=monday),
-        customExercises:profile?.profile?.customExercises??[]}),workspaceRevision};
+        customExercises:profile?.profile?.customExercises??[],doneLifts:v?.doneLifts??null}),workspaceRevision};
 }

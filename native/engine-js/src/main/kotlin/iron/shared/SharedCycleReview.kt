@@ -30,12 +30,8 @@ data class ReviewLift(val name: String, val day: Int, val sets: Int, val credit:
 /** low, ok, high, or none when the muscle has no range. */
 data class ReviewMuscle(
   val key: String, val label: String, val sets: Double, val range: ReviewRange?, val status: String,
-  val lifts: List<ReviewLift>, val heads: List<ReviewMuscle>,
-  /** Under Biceps: how many of its curl sets are brachialis curls (curl-bias.mjs). */
-  val share: ReviewShare? = null,
+  val lifts: List<ReviewLift>,
 )
-
-data class ReviewShare(val label: String, val sets: Double, val of: Double)
 
 data class ReviewDayLift(val name: String, val sets: Int, val reps: String, val rir: Int?, val main: Boolean, val exerciseId: String = "")
 
@@ -44,7 +40,7 @@ data class ReviewDay(val day: Int, val label: String, val sets: Int, val minutes
 data class ReviewNote(val rule: String, val week: Int?, val text: String)
 
 data class CycleReview(
-  val ok: Boolean, val weeks: List<ReviewWeek>, val maxTotal: Int, val selected: Int, val byHead: Boolean,
+  val ok: Boolean, val weeks: List<ReviewWeek>, val maxTotal: Int, val selected: Int,
   val days: List<ReviewDay>, val muscles: List<ReviewMuscle>, val scale: Double, val notes: List<ReviewNote>,
 ) {
   companion object {
@@ -55,7 +51,7 @@ data class CycleReview(
         weeks = r.arr("weeks").map { x -> x.obj().let {
           ReviewWeek(it.int("index"), it.int("week"), it.str("phaseLabel"), it.int("total"), it.bool("taper"), it.bool("deload"), it.bool("blockStart"))
         } },
-        maxTotal = r.int("maxTotal").coerceAtLeast(1), selected = r.int("selected"), byHead = r.bool("byHead"),
+        maxTotal = r.int("maxTotal").coerceAtLeast(1), selected = r.int("selected"),
         days = r.arr("days").map { x -> x.obj().let { d ->
           ReviewDay(d.int("day"), d.str("label"), d.int("sets"), d.num("minutes"), d.arr("lifts").map { l -> l.obj().let {
             val reps = (it["reps"] as? JsonArray)?.mapNotNull { n -> (n as? JsonPrimitive)?.intOrNull }?.distinct()?.joinToString("–")
@@ -76,8 +72,6 @@ data class CycleReview(
       lifts = m.arr("lifts").map { x -> x.obj().let {
         ReviewLift(it.str("name"), it.int("day"), it.int("sets"), it.num("credit"), it.num("counts"), it.bool("direct"))
       } },
-      heads = m.arr("heads").map { muscle(it.obj()) },
-      share = (m["share"] as? JsonObject)?.let { ReviewShare(it.str("label"), it.num("sets"), it.num("of")) },
     )
 
     private fun JsonElement?.obj(): JsonObject = this as? JsonObject ?: JsonObject(emptyMap())
@@ -96,10 +90,10 @@ sealed interface CycleReviewResult {
   data class Refused(val message: String) : CycleReviewResult
 }
 
-/** [week]: index of the week whose muscles to show; [byHead]: the delts instead of Shoulders. Nothing is saved. */
-suspend fun SharedEngine.cycleReview(request: BuilderRequest, week: Int = 0, byHead: Boolean = false): CycleReviewResult {
+/** [week]: index of the week whose muscles to show. Nothing is saved. */
+suspend fun SharedEngine.cycleReview(request: BuilderRequest, week: Int = 0): CycleReviewResult {
   val answer = call("cycleReviewFromDraft", buildJsonObject {
-    put("draft", request.toJson()); put("week", week); put("byHead", byHead)
+    put("draft", request.toJson()); put("week", week)
   })
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   val r = answer.result as? JsonObject ?: JsonObject(emptyMap())

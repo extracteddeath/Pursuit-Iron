@@ -1,6 +1,7 @@
 import {frequencyHistory,frequencyDecision,blocksTrainingIncrease} from './frequency-review.mjs';
 import {acceptedBelowRange} from './rep-flex.mjs';
 import {regions} from './regional-allocation.mjs';
+import {muscleDose} from './muscle-parts.mjs';
 import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
@@ -45,7 +46,7 @@ function comparabilityReasons(r){
     return reasons;
 }
 
-function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComparabilityDiagnostics=false}={},internal=false){
+function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComparabilityDiagnostics=false,includeMuscles=false}={},internal=false){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!int(maximumWeeks,4,12)||
         !Array.isArray(catalog)||!catalog.length||new Set(catalog.map(e=>e.id)).size!==catalog.length||
@@ -109,6 +110,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComp
         weeks.push({weekId:w.id,blockId:w.blockId,workoutIds,firstCompletion,lastCompletion:priorEnd,
             workingSets:dose.predecessor.workingSets,
             directAndFractional:Object.fromEntries(dose.predecessor.ledger.map(x=>[x.id,x.actual])),
+            ...(includeMuscles===true?{muscles:muscleDose({sessions:rows},catalog)}:{}),
             comparable:full});
         all.push(compared);
     }

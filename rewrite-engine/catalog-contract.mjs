@@ -1,6 +1,7 @@
 import {validateCatalogPairs,normalizePairs} from './pair-policy.mjs';
 import {compileRecoveryBudgets,recoveryCredits} from './recovery-policy.mjs';
 import {compileTechnique} from './technique-policy.mjs';
+import {CORE_PARTS,partLift} from './core-parts.mjs';
 
 // Read-only bridge from the existing exercise catalog data shape. No
 // legacy generation or ranking imports. Day placement, timing and dose
@@ -84,6 +85,8 @@ function creditOf(ex,target){
     // deadlift, not a back extension, superman or rack pull), and a vertical
     // pull only when it is a pulldown or pull-up, not a straight-arm pulldown.
     if(kind==='daypattern')return Object.hasOwn(DAY_PATTERN_CREDITS,name)?(DAY_PATTERN_CREDITS[name](ex)?1000:0):null;
+    // One per working set of a lift for that part of the midsection.
+    if(kind==='pattern'&&CORE_PARTS.includes(name))return partLift(ex,name)?1000:0;
     if(kind==='pattern')return PATTERN_LEDGERS.includes(name)?((PATTERN_FAMILIES[name]??[name]).includes(ex.movementFamily)&&
         (name!=='hip_hinge'||(ex.muscles.hamstrings?.credit??0)>=.5)&&(name!=='vertical_pull'||ex.flags.compound===true)?1000:0):null;
     // Regional direct dose is not the aggregate back ledger or partial regional credit.

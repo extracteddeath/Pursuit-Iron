@@ -66,6 +66,7 @@ import iron.shared.MapFigure
 import iron.shared.MapMuscle
 import iron.shared.MapSets
 import iron.shared.MuscleMap
+import iron.shared.setsWithCredit
 
 /** Sets as the engine rounds them: 7, or 6.8. */
 private fun sets(n: Double) = if (n % 1.0 == 0.0) "${n.toInt()}" else "$n"
@@ -132,7 +133,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val done = showDone || !map.hasPlan
     fun of(m: MapMuscle) = if (done) m.done else m.planned ?: m.done
-    val rows = map.muscles.filter { it.range != null || it.done.sets > 0 || (it.planned?.sets ?: 0.0) > 0 }
+    val rows = map.muscles
     val top = (rows.maxOfOrNull { maxOf(of(it).sets, it.range?.max ?: 0.0, it.done.soFar ?: 0.0) } ?: 1.0).coerceAtLeast(1.0) * 1.05
     val used = map.muscles.map { of(it).level }.toSet()
     val levels = (if (done) map.doneLevels.ifEmpty { map.levels } else map.levels).filter { it.id in used }
@@ -141,7 +142,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     val tickColor = MaterialTheme.colorScheme.onSurface
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val barColors = rows.associate { it.key to levelColor(of(it).level) }
-    fun right(m: MapMuscle): String = if (!done) m.range?.let { "${sets(m.planned?.sets ?: 0.0)} / ${whole(it.min)}–${whole(it.max)}" } ?: sets(m.planned?.sets ?: 0.0)
+    fun right(m: MapMuscle): String = if (!done) setsWithCredit(m.planned?.direct ?: 0.0, m.planned?.credited ?: 0.0) + (m.range?.let { " / ${whole(it.min)}–${whole(it.max)}" } ?: "")
         else m.done.soFar?.let { "${sets(m.done.sets)} / ${sets(it)}" } ?: sets(m.done.sets)
 
     Surface(
@@ -198,7 +199,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
                             if (s.sets > 0) drawRoundRect(barColors[m.key] ?: trackColor, topLeft = Offset(0f, inset), size = androidx.compose.ui.geometry.Size(x(s.sets).coerceAtLeast(2.dp.toPx()), size.height - 2 * inset), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
                             if (done) s.soFar?.takeIf { it > 0 }?.let { drawRoundRect(tickColor, topLeft = Offset(x(it) - 1.5.dp.toPx(), -3.dp.toPx()), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height + 6.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())) }
                         }
-                        Text(right(m), style = MonoStatSmall, maxLines = 1, modifier = Modifier.width(76.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        Text(right(m), style = MonoStatSmall, maxLines = 1, modifier = Modifier.width(100.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                     }
                 }
             }

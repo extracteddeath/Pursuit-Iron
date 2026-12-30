@@ -35,6 +35,7 @@ import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.platform.ShareCardPicture
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -61,7 +62,7 @@ fun ShareCardSheet(card: ShareCard, onDismiss: () -> Unit) {
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Show weights", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Switch(checked = weights, onCheckedChange = { weights = it }, modifier = Modifier.testTag("share_weights"))
+                Switch(checked = weights, onCheckedChange = { weights = it }, modifier = Modifier.testTag("share_weights").called("Show weights"))
             }
             Button(
                 onClick = {

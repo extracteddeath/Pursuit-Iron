@@ -10,6 +10,9 @@ import {auditConstructedWeek} from './construct-week.mjs';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const types=['lengthened_partials','myo_reps','drop_set'];
+// Newly reviewed variants require explicit slot selection so previously
+// saved automatic policies keep their original candidate pool.
+const reviewedPartials=new Set(['seated-calf','rear-fly','lying-db-ext']);
 const phases=new Set(['hypertrophy_accumulation','mixed_accumulation']);
 const focus=new Set(['high','specialization','primary']);
 const fail=(reason)=>({status:'automatic_techniques_unresolved',reason});
@@ -28,9 +31,25 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         return fail('INVALID_AUTOMATIC_TECHNIQUE_POLICY');
     if(!phases.has(phase)||settings.experience==='novice'||!settings.weeklyMaximum||!settings.dailyMaximum)
         return unchanged('PHASE_OR_EXPERIENCE_NOT_ELIGIBLE');
+    // Inclusive, one-based weeks within this block. An explicit window
+    // narrows automatic selection only. Authored techniques stay intact.
+    if(settings.startWeek!==undefined||settings.endWeek!==undefined){
+        const {startWeek=1,endWeek=weeks}=settings;
+        if(!int(weeks,1,104)||!int(week,1,weeks)||!int(startWeek,1,weeks)||!int(endWeek,startWeek,weeks))
+            return fail('INVALID_AUTOMATIC_TECHNIQUE_WINDOW');
+        if(week<startWeek||week>endWeek)return unchanged('OUTSIDE_AUTOMATIC_TECHNIQUE_WINDOW');
+    }
+    if(settings.slotIds!==undefined&&(!Array.isArray(settings.slotIds)||!settings.slotIds.length||
+        settings.slotIds.some(id=>typeof id!=='string'||!id.trim())||
+        new Set(settings.slotIds).size!==settings.slotIds.length))
+        return fail('INVALID_AUTOMATIC_TECHNIQUE_SLOTS');
     const recovery=compileRecoveryBudgets(policy.recoveryBudgets,policy.days);
     if(recovery.status!=='ready')return fail(recovery.reason);
-    if(!recovery.budgets.length)return unchanged('REVIEWED_RECOVERY_BUDGET_REQUIRED');
+    // Builder amplifiers (Haiden, Dec 29) rest on the week's own time cap,
+    // the daily affected-muscle dose and the week audit instead of a
+    // reviewed recovery budget.
+    const builder=settings.source==='builder';
+    if(!recovery.budgets.length&&!builder)return unchanged('REVIEWED_RECOVERY_BUDGET_REQUIRED');
     let current=contract,currentPolicy=policy,audit=auditConstructedWeek(contract,rows);
     if(audit.status!=='pass')return fail('BASE_WEEK_AUDIT_FAILED');
     const defs=new Map(catalog.map(e=>[e.id,e]));
@@ -49,6 +68,7 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
     for(const {row,visit} of selected){
         const ex=defs.get(visit.exerciseId);
         const reject=reason=>ineligible.push({slotId:visit.id,reason});
+        if(settings.slotIds&&!settings.slotIds.includes(visit.id)){reject('OUTSIDE_REVIEWED_SLOTS');continue;}
         if(visit.techniqueType!==undefined){reject('ALREADY_ASSIGNED');continue;}
         if(paired.has(visit.id)||visit.userOwned===true||visit.protected===true){reject('PROTECTED_OR_PAIRED');continue;}
         if(visit.reviewedRestSeconds!==undefined){reject('REVIEWED_REST_PRESCRIPTION');continue;}
@@ -61,13 +81,14 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         if(!prescription||prescription.rir>2){reject('EFFORT_NOT_ELIGIBLE');continue;}
         // Require a reviewed systemic budget covering this day. Other
         // declared dimensions also remain hard constraints.
-        if(!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId))){reject('NO_DAY_RECOVERY_BUDGET');continue;}
+        if(!builder&&!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId))){reject('NO_DAY_RECOVERY_BUDGET');continue;}
         const ms=muscles(ex);
         const dose=ms.map(m=>selected.filter(x=>x.visit.dayId===visit.dayId)
             .reduce((n,x)=>n+x.row.sets*Math.round((defs.get(x.visit.exerciseId).muscles[m]?.credit??0)*1000),0));
         if(dose.some(d=>d>settings.maximumAffectedDailyMilliSets)){reject('DAILY_MUSCLE_DOSE_LIMIT');continue;}
         const before=candidates.length;
         for(const type of types.filter(t=>settings.allowedTypes.includes(t))){
+            if(type==='lengthened_partials'&&reviewedPartials.has(ex.id)&&!settings.slotIds)continue;
             const compiled=compileTechnique(ex,visit.role,phase,settings.experience,type);
             if(compiled.status==='technique_compiled')
                 candidates.push({visit,ex,ms,technique:compiled.proposal});

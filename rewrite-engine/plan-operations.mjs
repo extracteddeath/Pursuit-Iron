@@ -3320,7 +3320,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
         if(baseline.phase!==last.phase||(paired&&(!last.coachMaintenanceDecision||!exactMaintenanceGroups(baseline,last)))||
             last.reviewedPairEdit||last.reviewedExerciseOrder||
             last.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||e.prescription?.strengthScheme||
-                e.prescription?.straightCurve||e.prescription?.advancedTechnique||e.prescription?.legacyAdvancedProgression||
+                e.prescription?.straightCurve||e.prescription?.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic'||
+                e.prescription?.legacyAdvancedProgression||
                 e.prescription?.legacyPercentageReference||e.prescription?.legacyEffortProfile||e.prescription?.manualRirRange)))
             return refuse('SPECIALIZED_OR_CHANGED_ROUND_REQUIRES_REVIEW');
         const saved=await restoreFutureIntentRecipe(source,catalog);
@@ -5105,7 +5106,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||
                         w.sessions.some(d=>d.exercises.some(e=>!supportedRole(w,e.prescription)||
                             terminalStrength&&w.blockId===terminalBlockId&&e.prescription.progressionMethod!=='double'||
-                            e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
+                            e.prescription.percentageProtocol||e.prescription.strengthScheme||
+                            e.prescription.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic'||
                             e.prescription.owner==='manual'))))
                     return fail('FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK');
                 const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
@@ -5760,7 +5762,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     exactMaintenanceGroups(baseline,appended[0])&&
                     [baseline,appended[0]].every(w=>w.sessions.every(s=>s.exercises.every(e=>
                         !e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
-                        !e.prescription.advancedTechnique&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
+                        !(e.prescription.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic')&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
                         !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange)))){
                     const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
                     const inputs=await deriveBrowserRenewalInputs(source,constructionInput.catalog,appended[0].blockId);
@@ -5797,8 +5799,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         !source.customCatalogSnapshots&&!source.legacyContinuousRehearsal&&
                         !source.legacyPercentageMigration&&!source.peakEvent&&!adaptation.recoveryAmplifierSuspensions?.length&&
                         !adaptation.amplifierSuspension&&!adaptation.amplifierRestoration&&
+                        // A Builder amplifier (automatic source) comes from the same
+                        // recipe, so the replay rebuilds it; any other technique doesn't.
                         [...priorWeeks.slice(-2),appended[0]].every(w=>w.sessions.every(s=>s.exercises.every(e=>
-                            !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
+                            !(e.prescription.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic')&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
                             !e.prescription.straightCurve&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
                             !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange)))){
                         const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
@@ -6010,8 +6014,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             let w=originalWeek;
             if(generatedPairReview){
                 w=reviewGeneratedPairs(originalWeek,constructionInput.catalog,generatedPairMode)??originalWeek;
-                generatedPairReview.weeks.push({absoluteWeek:w.absoluteWeek,groups:w===originalWeek?0:w.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0),
-                    workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
+                generatedPairReview.weeks.push({absoluteWeek:w.absoluteWeek,groups:w.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0),
+                    workingSets:w.audit.workingSets,savedSeconds:w.audit.days.reduce((n,d)=>n+(d.savedSeconds??0),0)});
             }
             const old=source?.weeks[i];
             if(personalPrescriptionRetention&&old){

@@ -1,4 +1,9 @@
-import {prioritize,priorityOptions} from './regional-allocation.mjs';
+import {blockProgressionHost} from './block-progression.mjs';
+import {programOptions,priorityInspection,flexiblePrioritySafe,flexibleWorkloadDelta} from './program-options.mjs';
+import {frequencyOptions} from './frequency-review.mjs';
+import {fitCalendar,recoveryClock} from './timed-calendar.mjs';
+import {adaptiveWeek} from './observed-volume.mjs';
+import {prioritize,priorityOptions,optimizeDraftWeek,regions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
 // scripts/build-shared-engine.mjs) in an on-device JavaScript engine, so
@@ -11,7 +16,8 @@ import {prioritize,priorityOptions} from './regional-allocation.mjs';
 // the same integrity hash and active-workout replay check).
 import {doseReductionRows} from './dose-reductions.mjs';
 import {reviewPlanCredits,comparePlanCredits} from './muscle-credit-review.mjs';
-import {auditProgram} from './program-audit.mjs';
+import {FLEXIBLE_PPL_CURL_GOAL} from './curl-bias.mjs';
+import {auditProgram,builderTimeConflict,pressSwapConflict} from './program-audit.mjs';
 import {cycleReview} from './cycle-review.mjs';
 import {consistencyModel} from './consistency-view.mjs';
 import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
@@ -27,7 +33,7 @@ import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,han
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
 import {effectiveBuilderLifts,builderMusclePriorities,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
-import {builderSplitChoices,builderLiftChoices} from './builder-guide.mjs';
+import {builderSplitChoices,builderLiftChoices,splitFit,rankVerifiedSplits,splitAuditHint} from './builder-guide.mjs';
 import {defaultMainLifts} from './main-lifts.mjs';
 import {rankReviewedSwaps} from './substitution-purpose.mjs';
 import {exerciseDirectory} from './exercise-directory.mjs';
@@ -39,7 +45,7 @@ import {copyWorkspace,keepWorkspace,normalizeWorkspace,shareWorkspace} from './h
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {needsMethodMax,setMethodMaxes} from './method-maxes.mjs';
-import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,BUILDER_SPLITS,BUILDER_PHASES,BUILDER_EQUIPMENT,
+import {describeBuilderConstructionFailure,normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,BUILDER_SPLITS,BUILDER_PHASES,BUILDER_EQUIPMENT,
     DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -61,7 +67,7 @@ import {nextLiftBar} from './next-lift.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
-import {feelCard,feelCheckIn} from './feel-view.mjs';
+import {feelCard,feelCheckIn,feelOf} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
 import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
@@ -732,7 +738,16 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         const share=r.proposal.transition?.coverageSharePermille;
         return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
-    const reviewDraft=async(draft,sess=session)=>{
+    const flexibleEligible=({state:s,adv:a,recoverySchedule})=>!recoverySchedule&&s?.kind===0&&s.exp===2&&
+        s.split==='ppl'&&s.days===3&&s.mus?.biceps===1&&a?.volumeApproach==='high_volume'&&a.allowSupersets===false;
+    const curlInterval=observed=>Math.max(48,Math.ceil(observed?.rows?.find(
+        row=>row.target==='direct.biceps')?.frequency?.trialGapHours??0));
+    const reviewDraft=async (draft,opts={})=>{
+        // A second argument is a scratch session (swap options while creating)
+        // or the flexible-calendar review options.
+        const sess=typeof opts?.reviewCreatePlan==='function'?opts:(opts?.session??session);
+        // let: a third-curl-day review fills in its two-day review below.
+        let {searchPriorityDates=false,twoDayReview=null,ordinaryReview=null}=sess===opts?{}:opts;
         draft=withoutSwaps(draft);
         // Lifts the lifter banned stay out, except main lifts the draft names.
         const bans=bannedIds(await profileNow());
@@ -743,14 +758,90 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 draft={...draft,adv:{...(draft.adv??{}),excludedExerciseIds:withBans(own,bans,named)}};
             }
         }
+        if(draft?.recoverySchedule&&(!draft.recoverySchedule.input||!draft.recoverySchedule.offsets))return {status:"calendar_review_held",reason:"INVALID_RECOVERY_CALENDAR"};
         const checked=reviewBuilderRequest(draft);
         if(checked.status!=='builder_request_ready')return checked;
         const q=checked.choices,n=checked.normalized,s=await sess.read();
+        const timed=draft.recoverySchedule?.priorityTrial===true;
+        const flex=draft.flexibleCurlRecovery;
+        let baseline,flexOriginal;
+        if(flex!==undefined){
+            const hold={status:'calendar_review_held',reason:'FLEXIBLE_RECOVERY_REVIEW_REQUIRED'};
+            if(!flexibleEligible(draft)||flex?.revision!==s.workspaceRevision||
+                !Number.isInteger(flex.minimumHours)||flex.minimumHours<48||flex.minimumHours>168)return hold;
+            const safe=await withRecovery({},async ({blocked,observed})=>{
+                const workspace=await store.read();
+                return !blocked.length&&flex.minimumHours>=curlInterval(observed)&&workspace.revision===flex.revision&&
+                    recoveryClock(workspace,now()).status==='clock_ready';
+            });
+            if(safe!==true)return hold;
+            if(flex.thirdCurlDay===true){
+                if(flex.minimumHours*3>=168)return hold;
+                twoDayReview??=await reviewDraft({...draft,flexibleCurlRecovery:{...flex,thirdCurlDay:false}},{session:sess});
+                if(!twoDayReview.flexibleBaseline||twoDayReview.screen.workspaceRevision!==s.workspaceRevision)return hold;
+                n.input.thirdCurlDay=true;
+                flexOriginal=twoDayReview.flexibleBaseline;
+            }else{
+                if(flex.thirdCurlDay!==undefined&&flex.thirdCurlDay!==false)return hold;
+                const ordinary=ordinaryReview??await reviewDraft({...draft,flexibleCurlRecovery:undefined},{session:sess});
+                if(ordinary.status!=='operation_review'||ordinary.screen.workspaceRevision!==s.workspaceRevision||
+                    ordinary.proposal.plan.calendar?.mode!=='flexible')return hold;
+                flexOriginal=ordinary.proposal.plan;
+            }
+            n.input.timedPriority=true;
+            n.input.flexibleCurlHours=flex.minimumHours;
+        }
+        if(timed){
+            baseline=await reviewDraft({...draft,recoverySchedule:undefined},{session:sess});
+            if(baseline.status!=='operation_review'||baseline.screen.workspaceRevision!==s.workspaceRevision)
+                return {status:'calendar_review_held',reason:'PRIORITY_BASELINE_REQUIRED'};
+            n.input.timedPriority=true;
+            if(draft.recoverySchedule.chestTrial===true)n.input.chestTrial=true;
+            if(draft.recoverySchedule.pairedCurlTrial===true){
+                if(q.automaticPairing!=='superset'||!q.allowSupersets||draft.recoverySchedule.thirdCurlDay)
+                    return {status:'calendar_review_held',reason:'SUPERSETS_NOT_AUTHORIZED'};
+                n.input.pairedCurlTrial=true;
+            }
+            if(draft.recoverySchedule.thirdCurlDay===true)n.input.thirdCurlDay=true;
+        }
         const r=await sess.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         if(r?.status!=='operation_review')return {...r,message:explainBuilderFailure(r,q.minutes)};
         const problem=builderProposalProblem(q,r);
         if(problem)return {status:'builder_request_refused',...problem};
+        if(flex){
+            const plan=r.proposal.plan;
+            if(plan.calendar?.mode!=='flexible'||!plan.weeks.every(w=>w.evidence?.timedTransfer&&
+                w.evidence.flexibleCurlHours===flex.minimumHours&&(!twoDayReview||w.evidence.thirdCurlDay))||
+                !flexiblePrioritySafe(flexOriginal,plan,twoDayReview?.proposal.plan))
+                return {status:'calendar_review_held',reason:'NO_SAFE_FLEXIBLE_TRANSFER'};
+            const after=auditProgram(plan,EXERCISES);
+            if(!twoDayReview&&after.violations.length)
+                return {status:'calendar_review_held',reason:'FLEXIBLE_PROGRAM_AUDIT_FAILED'};
+            if(twoDayReview){
+                const preserves=source=>auditProgram(source,EXERCISES).weeks.every((week,i)=>Object.entries(week.muscles).every(([m,v])=>{
+                    const next=after.weeks[i]?.muscles[m];
+                    return next&&next.direct>=v.direct&&next.sets>=v.sets;
+                }));
+                if(after.violations.length||!preserves(flexOriginal)||!preserves(twoDayReview.proposal.plan))
+                    return {status:'calendar_review_held',reason:'THIRD_EXPOSURE_VOLUME_LOSS'};
+            }
+            return {...r,screen:s,flexibleBaseline:flexOriginal};
+        }
+        if(draft.recoverySchedule){
+            const {input,offsets,revision}=draft.recoverySchedule;
+            const workspace=await store.read();
+            if(workspace.revision!==revision||revision!==s.workspaceRevision)return {status:'calendar_review_held',reason:'WORKSPACE_CHANGED'};
+            if(timed&&(!(input.byMuscle?.biceps>=48)||!r.proposal.plan.weeks.every(w=>w.evidence?.timedTransfer&&(!n.input.pairedCurlTrial||w.evidence.pairedCurlGain)&&(!n.input.thirdCurlDay||w.evidence.thirdCurlDay))))
+                return {status:'calendar_review_held',reason:'PRIORITY_TRANSFER_UNAVAILABLE'};
+            if(n.input?.chestTrial&&(!['chest','quads','glutes'].every(m=>input.byMuscle?.[m]>=48)||
+                !r.proposal.plan.weeks.every(w=>w.evidence?.chestTransfer)))
+                return {status:'calendar_review_held',reason:'CHEST_TRANSFER_UNAVAILABLE'};
+            const inspect=timed?priorityInspection(baseline.proposal.plan,r.proposal.plan):null;
+            if(timed&&!inspect)return {status:'calendar_review_held',reason:'WORKLOAD_LIMIT'};
+            const fit=fitCalendar(r.proposal.plan,input,recoveryClock(workspace,now()),timed&&searchPriorityDates?null:offsets,inspect);
+            if(fit.status!=='calendar_fit')return fit;
+        }
         return {...r,screen:s};
     };
     // Swaps the lifter picks while creating a program (Haiden, Dec 27):
@@ -828,6 +919,158 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         return creationSwapOptionsOn(sc,where,bannedIds(await profileNow()));
     });
     // Plain helpers the native screens need besides the session.
+    const readAdaptive=async({feedback=[]}={})=>{
+            const screen=await session.read(),check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return {status:'adaptive_review_stale'};
+            return adaptiveWeek({workspace,planId:screen.view?.plan?.id,catalog:EXERCISES,asOf:now(),
+                lowReadiness:feelOf(check)==='beat_up',feedback});
+        };
+    const withRecovery=async(request,run)=>{
+        const {feedback=[],blocked=[]}=request??{};
+        const hold=reason=>({status:'weekly_optimization_held',reason});
+        if(!Array.isArray(blocked)||!Array.isArray(feedback))return hold('INVALID_RECOVERY_CONSTRAINT');
+        const screen=await session.read();
+        const check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+        if(feelOf(check)==='beat_up')return hold('LOW_READINESS');
+        const avoid=new Set(blocked);
+        let observed;
+        if(screen.view?.plan||feedback.length){
+            const evidence=await readAdaptive({feedback});
+            observed=evidence;
+            if(evidence.status!=='adaptive_week_ready'&&(feedback.length||
+                screen.view?.plan?.weeks?.some(w=>w.status==='completed')||evidence.status==='adaptive_review_stale'))
+                return hold(evidence.reason??'RECOVERY_UNAVAILABLE');
+            for(const row of evidence.rows??[])if(row.action!=='hold'||row.repeatedMiss||
+                row.trend==='repeated_regression'||row.reason==='RECOVERY_LIMITED')avoid.add(row.target.slice(7));
+            if(evidence.stale)return hold('STALE_HISTORY');
+        }
+        for(const f of feedback)if(f.recovery==='poor'||f.discomfort==='pain')avoid.add(f.target.slice(7));
+        if([...avoid].some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))return hold('INVALID_RECOVERY_CONSTRAINT');
+        let schedule=null;
+        if(request?.availability!==undefined){
+            if(request.draft?.recoverySchedule)return hold('REVIEW_ORIGINAL_DRAFT');
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
+            const clock=recoveryClock(workspace,now()),input=structuredClone(request.availability);
+            if(clock.status!=='clock_ready')return hold(clock.reason);
+            if(Object.keys(input?.byMuscle??{}).some(m=>!Object.hasOwn(regions,m)&&!['lats','upper_back'].includes(m)))
+                return hold('INVALID_RECOVERY_MUSCLE');
+            const spacingTrials=[];
+            for(const row of observed?.rows??[]){
+                const hours=row.frequency?.trialGapHours,muscle=row.target.slice(7);
+                if(!input||!hours||hours>168||!Number.isFinite(input.minimumHours)||
+                    input.byMuscle!==undefined&&(typeof input.byMuscle!=='object'||!input.byMuscle||Array.isArray(input.byMuscle)))continue;
+                const prior=input.byMuscle?.[muscle]??input.minimumHours;
+                if(!Number.isFinite(prior)||prior<=0||prior>=hours)continue;
+                input.byMuscle={...input.byMuscle,[muscle]:hours};
+                spacingTrials.push({muscle,prior,hours});
+            }
+            schedule=(plan,draft,inspect)=>{
+                const trial=draft.recoverySchedule?.priorityTrial===true;
+                const constraints=trial?draft.recoverySchedule.input:input;
+                const calendar=fitCalendar(plan,constraints,clock,null,inspect);
+                if(calendar.status!=='calendar_fit')return calendar;
+                return {calendar:{...calendar,spacingTrials},draft:{...draft,
+                    recoverySchedule:{input:constraints,offsets:calendar.offsets,revision:workspace.revision,...(trial?{priorityTrial:true,...(draft.recoverySchedule.chestTrial?{chestTrial:true}:{}),...(draft.recoverySchedule.pairedCurlTrial?{pairedCurlTrial:true}:{}),...(draft.recoverySchedule.thirdCurlDay?{thirdCurlDay:true}:{})}:{})}}};
+            };
+        }
+        const result=await run({...request,blocked:[...avoid],schedule,observed});
+        return (await session.read()).workspaceRevision===screen.workspaceRevision?result:hold('WORKSPACE_CHANGED');
+    };
+    // Per-engine summaries only. Never cache a plan, approval or workout.
+    const dayPreviews=new Map();
+    const dayCounts=[...new Set(Object.entries(BUILDER_SPLITS).filter(([id])=>id!=='custom')
+        .flatMap(([,values])=>values))].sort((a,b)=>a-b);
+    const dayPicker=async({draft,verifyDays,verifyLimit}={})=>{
+        if(!draft?.state||draft.recoverySchedule||draft.flexibleCurlRecovery)return {status:'builder_draft_required'};
+        if(verifyDays!==undefined&&!dayCounts.includes(verifyDays))return {status:'invalid_training_days'};
+        if(verifyLimit!==undefined&&(verifyDays===undefined||!Number.isSafeInteger(verifyLimit)||verifyLimit<1))
+            return {status:'invalid_verification_limit'};
+        const screen=await session.read(),revision=screen.workspaceRevision,date=today??civil();
+        const seed={...draft,state:{...draft.state,days:undefined,split:undefined}};
+        const key=JSON.stringify([revision,date,seed]);
+        let preview=dayPreviews.get(key);
+        if(!preview){
+            preview=dayCounts.map(days=>{
+                const state={...seed.state,days},available=[],excluded=[];
+                for(const split of builderSplitChoices({...seed,state})){
+                    const checked=reviewBuilderRequest({...seed,state:{...state,split:split.id}});
+                    if(split.issue||checked.status!=='builder_request_ready'){
+                        excluded.push({id:split.id,reason:split.issue||checked.reason,hint:split.issue||checked.message});
+                    }else{
+                        const conflict=builderTimeConflict(checked,EXERCISES);
+                        if(conflict)excluded.push({id:split.id,...conflict});
+                        else available.push(split);
+                    }
+                }
+                return {days,available,excluded,checks:new Map()};
+            });
+            if(dayPreviews.size>=4)dayPreviews.delete(dayPreviews.keys().next().value);
+            dayPreviews.set(key,preview);
+        }
+        const priorities=Object.keys(seed.state.mus??{}).filter(m=>seed.state.mus[m]===1);
+        const choices=[];
+        for(const {days,available,excluded,checks} of preview){
+            const candidates=available.map(s=>s.id);
+            const row={days,candidates,candidateCount:candidates.length,unavailable:[...excluded]};
+            choices.push(row);
+            if(days!==verifyDays)continue;
+            const verified=[],pending=[];
+            let budget=verifyLimit??Infinity;
+            for(const {id,name,score} of available){
+                const option={...seed,state:{...seed.state,days,split:id}};
+                const flexible=flexibleEligible(option);
+                // A history-based spacing trial can change with elapsed time
+                // even if the workspace revision has stayed the same.
+                const context=flexible&&screen.view?.plan?await withRecovery({draft:option},q=>({
+                    blocked:q.blocked,hours:curlInterval(q.observed)
+                })):null;
+                const stamp=JSON.stringify(context);
+                let check=checks.get(id);
+                if(!check||check.stamp!==stamp){
+                    if(budget<=0){pending.push(id);continue;}
+                    budget--;
+                    if((await session.read()).workspaceRevision!==revision)return {status:'builder_review_stale'};
+                    const result=await reviewDraft(option);
+                    if(result.status!=='operation_review'){
+                        const info=describeBuilderConstructionFailure(result);
+                        const hint=info?.capacityClassification==='no_eligible_candidates'?
+                            'Check gym equipment and excluded exercises.':info?.capacityClassification==='time_saturated_attempt'?
+                            'Review the session cap or try a different split.':
+                            result.message?.replace(' Your draft is saved.','')||'Review the split and workout rules.';
+                        check={refused:{id,reason:result.reason??result.status,hint,
+                            ...(info?{week:info.week,deficits:info.deficits,capacity:info.capacityClassification}:{})}};
+                    }else{
+                        const plan=result.proposal.plan;
+                        const audit=auditProgram(plan,EXERCISES),issue=audit.violations[0];
+                        if(!issue){
+                            const credits=reviewPlanCredits(plan);
+                            check={fit:{id,name,score,...splitFit(credits,priorities),quality:programQuality(plan,audit,credits)}};
+                        }
+                        else{
+                            const proposal=flexible?await helpers.reviewWeeklyOptimization({draft:option},result):null;
+                            check=proposal?.draft?.flexibleCurlRecovery?
+                                {fit:{id,name,score,...proposal.splitFit,requiresRecoveryReview:true,recovery:proposal.recovery}}:
+                                {refused:{id,reason:issue.rule,hint:splitAuditHint(issue),issue,...pressSwapConflict(plan,issue,EXERCISES)}};
+                        }
+                    }
+                    checks.set(id,{...check,stamp});
+                }
+                if(check.fit)verified.push(check.fit);
+                else row.unavailable.push(check.refused);
+            }
+            row.pending=pending;
+            row.verified=rankVerifiedSplits(verified);
+            row.checkedCount=candidates.length-pending.length;
+            if(!pending.length){
+                row.verifiedCount=verified.length;
+                row.recommended=row.verified[0]?.id??null;
+            }
+        }
+        if((await session.read()).workspaceRevision!==revision||(today??civil())!==date)return {status:'builder_review_stale'};
+        return {status:'builder_day_choices_ready',choices,workspaceRevision:revision,mayAutoApply:false};
+    };
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
         percentageOptions:()=>BUILDER_PERCENTAGE_OPTIONS,
@@ -1437,6 +1680,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
         // The builder's split and Main lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
+        builderDayChoices:dayPicker,
         builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
         builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
         // Builds and selects the program for a builder draft, exactly as the web
@@ -1445,8 +1689,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         createPlanFromDraft:async draft=>{
             const r=await reviewDraft(withoutSwaps(draft));
             if(r?.status!=='operation_review')return r;
+            const quality=programQuality(r.proposal.plan);
             const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(draft);
-            return a?.status==='transaction_committed'&&swaps.length?{...a,liftSwaps:await applyLiftSwaps(session,swaps)}:a;
+            if(a?.status!=='transaction_committed')return a;
+            return swaps.length?{...a,quality,liftSwaps:await applyLiftSwaps(session,swaps)}:{...a,quality};
         },
         // What can take a lift's place in the program this draft builds.
         creationSwapOptions:({draft,dayId,slotId}={})=>creationSwapOptions(draft,reviewDraft,{dayId,slotId}),
@@ -1456,7 +1702,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             if(liftSwapsOf(draft).length)return previewWithSwaps(draft,reviewDraft);
             const r=await lookDraft(draft);
             if(r?.status!=='operation_review')return r;
-            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan:r.proposal.plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready',quality:programQuality(r.proposal.plan)};
         },
         // The live logger, the same engine calls the web logger makes:
         // startWorkout, then logSet / skipSet / editSet / undoSet per set, and
@@ -1585,6 +1831,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             }
             // A refusal names the lift and the engine's own reason where it has them.
             if(start?.status!=='workout_start_review')return {status:'workout_not_started',reason:start?.reason??'START_REFUSED',
+                ...(start?.reason==="BICEPS_RECOVERY_REQUIRED"?{recovery:start.detail}:{}),
                 ...(start?.detail?.slotId?{slotId:start.detail.slotId}:{}),
                 ...((start?.detail?.reviewed?.reason??start?.detail?.review?.reason)?{why:start.detail.reviewed?.reason??start.detail.review?.reason}:{})};
             const rd=start.request?.readiness;
@@ -1820,8 +2067,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         createPlanFromChoices:async choices=>{
             const r=await reviewChoices(withoutSwaps(choices));
             if(r?.status!=='operation_review')return r;
+            const quality=programQuality(r.proposal.plan);
             const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(choices);
-            return a?.status==='transaction_committed'&&swaps.length?{...a,liftSwaps:await applyLiftSwaps(session,swaps)}:a;
+            if(a?.status!=='transaction_committed')return a;
+            return swaps.length?{...a,quality,liftSwaps:await applyLiftSwaps(session,swaps)}:{...a,quality};
         },
         // What can take a lift's place in the program these choices build.
         creationSwapOptionsFromChoices:({choices,dayId,slotId}={})=>creationSwapOptions(choices,reviewChoices,{dayId,slotId}),
@@ -1837,20 +2086,73 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The same review for a builder draft (the Android builder's request).
         cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week,byHead),
         // Read-only projections. Existing plan and historical ledgers are immutable.
+        planQualityReview:async()=>{
+            const plan=(await session.read())?.view?.plan;
+            return plan?.weeks?.length?programQuality(plan):{status:'quality_review_unavailable',reason:'PLAN_REQUIRED'};
+        },
         planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
+        reviewAdaptiveWeek:readAdaptive,
+        ...blockProgressionHost(session,readAdaptive,EXERCISES),
+        reviewFrequencyOptions:request=>withRecovery(request,q=>frequencyOptions(q,q.observed,reviewDraft,optimizeDraftWeek)),
+        reviewProgramOptions:request=>withRecovery(request,q=>programOptions(q,reviewDraft)),
+        reviewWeeklyOptimization:(request,ordinaryReview=null)=>withRecovery(request,async q=>{
+            if(q.draft?.state?.kind===1&&q.schedule)return programOptions(q,reviewDraft);
+            if(q.schedule&&q.draft?.state?.split==='ppl'&&q.draft.state.days===3&&q.draft.adv?.volumeApproach==='high_volume'){
+                const priority=await programOptions({...q,splits:[]},reviewDraft);
+                if(priority.draft?.recoverySchedule?.priorityTrial)return priority;
+            }
+            if(!q.schedule&&!q.blocked.length&&!q.balance&&!q.budgets&&q.draft&&!q.draft.flexibleCurlRecovery&&
+                flexibleEligible(q.draft)){
+                const recovery={minimumHours:curlInterval(q.observed),revision:(await session.read()).workspaceRevision};
+                const twoDraft={...q.draft,flexibleCurlRecovery:recovery};
+                const two=await reviewDraft(twoDraft,{ordinaryReview});
+                const threeDraft={...q.draft,flexibleCurlRecovery:{...recovery,thirdCurlDay:true}};
+                const room=two.flexibleBaseline&&two.proposal.plan.weeks.every(w=>
+                    w.audit.ledgers.find(t=>t.id==='direct.biceps')?.actual<FLEXIBLE_PPL_CURL_GOAL*1000);
+                const three=room&&q.allowThirdCurlDay!==false&&recovery.minimumHours*3<168?
+                    await reviewDraft(threeDraft,{twoDayReview:two}):null;
+                const trial=three?.flexibleBaseline?three:two,draft=trial===three?threeDraft:twoDraft;
+                if(trial.flexibleBaseline){
+                    const original=trial.flexibleBaseline,plan=trial.proposal.plan;
+                    const a=reviewPlanCredits(original),b=reviewPlanCredits(plan);
+                    const gaps=r=>r.weeks.map(w=>w.directTargets.filter(t=>t.additionalWholeSets>0));
+                    const edits=b.weeks.flatMap((w,i)=>w.sessionFit.flatMap(({dayId})=>{
+                        const lifts=week=>week.lifts.filter(l=>l.dayId===dayId);
+                        const before=lifts(a.weeks[i]),after=lifts(w);
+                        return JSON.stringify(before)===JSON.stringify(after)?[]:[{week:w.weekNumber,dayId,before,after}];
+                    }));
+                    const comparison=comparePlanCredits(original,plan);
+                    if(comparison.status==='credit_comparison_ready'&&edits.length)
+                        return {status:'weekly_optimization_proposal',draft,edits,comparison,before:gaps(a),after:gaps(b),
+                            timing:b.weeks.map(w=>w.sessionFit),blocked:[],mayAutoApply:false,
+                            splitFit:{...splitFit(b,Object.keys(q.draft.state.mus).filter(m=>q.draft.state.mus[m]===1)),quality:programQuality(plan,undefined,b)},
+                            setupSecondsSaved:plan.weeks.map((w,i)=>{
+                                const setup=week=>week.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.setupSeconds,0);
+                                return setup(original.weeks[i])-setup(w);
+                            }),
+                            ...(trial===three?{twoDayAlternative:{draft:twoDraft,
+                                weeklyWorkloadChangeToThree:flexibleWorkloadDelta(two.proposal.plan,plan)}}:{}),
+                            recovery:{muscle:'biceps',days:trial===three?3:2,minimumHours:recovery.minimumHours,from:'last_performed_workout_finish',
+                                enforcedAt:'workout_start'}};
+                }
+            }
+            // The picker already audited this split. Only the recovery-gated
+            // alternative can qualify it here. The public optimizer still tries all exchanges.
+            return ordinaryReview?null:optimizeDraftWeek(q,reviewDraft);
+        }),
         reviewPriorityOptions:request=>{
             if(!request?.draft?.state)return {status:'priority_review_required',reason:'INVALID_PRIORITY_OPTIONS'};
             // Time-dependent default main lifts belong to the original draft.
             const lifts=effectiveBuilderLifts(request.draft),locked=builderMusclePriorities({},lifts);
             if(Array.isArray(request.rotate)&&request.rotate.some(m=>Object.hasOwn(locked,m)))
                 return {status:'priority_review_required',reason:'PRIORITY_LIFT_PROTECTED'};
-            return priorityOptions({...request,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft);
+            return withRecovery(request,q=>priorityOptions({...q,draft:lifts?{...request.draft,lifts}:request.draft},reviewDraft));
         },
-        reviewPriorityChange:request=>prioritize(request,reviewDraft),
+        reviewPriorityChange:request=>withRecovery(request,q=>prioritize(q,reviewDraft,{blocked:q.blocked,schedule:q.schedule})),
         compareDraftCredits:async({before,after}={})=>{
             const a=await reviewDraft(before);
             if(a?.status!=='operation_review')return a;
@@ -1864,18 +2166,28 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await reviewDraft(draft);
             return r?.status==='operation_review'?reviewPlanCredits(r.proposal.plan):r;
         },
+        auditPlanFromDraft:async draft=>{
+            const r=await reviewDraft(draft);
+            if(r?.status!=='operation_review')return r;
+            const share=r.proposal.transition?.coverageSharePermille;
+            const plan=r.proposal.plan,constrained=r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null);
+            const audit=auditProgram(plan,EXERCISES,{constrained});
+            return {...audit,quality:programQuality(plan,constrained?undefined:audit)};
+        },
         auditPlanFromChoices:async choices=>{
             const r=await reviewChoices(choices);
             if(r?.status!=='operation_review')return r;
             const share=r.proposal.transition?.coverageSharePermille;
-            return auditProgram(r.proposal.plan,EXERCISES,{constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null)});
+            const plan=r.proposal.plan,constrained=r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null);
+            const audit=auditProgram(plan,EXERCISES,{constrained});
+            return {...audit,quality:programQuality(plan,constrained?undefined:audit)};
         },
         previewPlanFromChoices:async choices=>{
             if(liftSwapsOf(choices).length)return previewWithSwaps(choices,reviewChoices);
             const r=await lookChoices(choices);
             if(r?.status!=='operation_review')return r;
             const plan=r.proposal.plan;
-            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready'};
+            return {...planWeeks({...r.screen,status:'training_screen_ready',view:{...r.screen.view,plan,nextSession:null,activeWorkout:null}}),status:'plan_preview_ready',quality:programQuality(r.proposal.plan)};
         }
     };
     return {
@@ -1897,4 +2209,33 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         created:()=>created,
         methods:()=>[...Object.keys(helpers),...Object.keys(session).filter(k=>typeof session[k]==='function')].sort()
     };
+}
+
+// Strict audit findings and preferred direct work are separate. A lack
+// of spare minutes can excuse a preference miss, never erase the gap.
+export function programQuality(plan,audit=auditProgram(plan,EXERCISES),credits=reviewPlanCredits(plan)){
+    const priorities=new Set(plan.preferences?.focus??[]);
+    for(const [m,p] of Object.entries(plan.preferences?.musclePriorities??{}))
+        if(['high','primary','specialization'].includes(p))priorities.add(m);
+    const gaps=[],unknown=[];
+    let checked=0;
+    for(const w of credits.weeks){
+        if(!['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase))continue;
+        for(const muscle of priorities){
+            const t=w.directTargets.find(x=>x.muscle===muscle);
+            if(!t||!(t.preferred>0)||t.additionalWholeSets===null){
+                unknown.push({week:w.weekNumber,muscle});continue;
+            }
+            checked++;
+            if(t.additionalWholeSets>0)gaps.push({week:w.weekNumber,muscle,direct:t.direct,
+                preferred:t.preferred,missing:t.additionalWholeSets});
+        }
+    }
+    const rules=[...new Set(audit.violations.map(v=>v.rule))];
+    const incomplete=credits.status!=='credit_review_ready'||!credits.weeks.length||
+        credits.weeks.length!==plan.weeks.length||credits.weeks.some(w=>w.unknown.length||!w.sessionFit.length||
+            w.sessionFit.some(d=>d.withinTime!==true));
+    return {strictAudit:rules.length?'failed':incomplete?'unverified':'passed',rules,
+        priorityStatus:gaps.length?'shortfall':incomplete||unknown.length?'unverified':checked?'met':'not_applicable',
+        checked,gaps,unknown};
 }

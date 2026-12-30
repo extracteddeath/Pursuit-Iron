@@ -1,3 +1,4 @@
+import {flexibleCurlGoal} from './curl-bias.mjs';
 // Program audit (shared engine): checks a whole constructed plan against one
 // set of rules, every day, every week, every block and the cycle together.
 // It recomputes doses from the plan's rows and the catalog and does not read
@@ -47,10 +48,90 @@ const DAY_PATTERNS={push:['horizontal_press'],chest:['horizontal_press'],shoulde
     upper:['horizontal_press','pull'],torso:['horizontal_press','pull'],chest_back:['horizontal_press','pull'],
     legs:['squat','hamstrings'],lower:['squat','hamstrings'],limbs:['squat','hamstrings'],full:['press','pull','lower']};
 const BUILDING=new Set(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation']);
+const requiredPatterns=(intent,fullDays)=>intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERNS[intent]??[];
+
+// A sufficient reason to refuse a preview, never a guarantee of fit.
+// Skip pairing, optional secondary lifts and any gym-unavailable patterns.
+export function builderTimeConflict({choices,normalized},catalog){
+    const {days,phases}=normalized.input,phase=phases[0];
+    if(choices.allowSupersets!==false||choices.automaticPairing&&choices.automaticPairing!=='none'||
+        !BUILDING.has(phase?.phase)||phase.pairs?.length)return null;
+    const fullDays=days.filter(d=>d.intent==='full').length;
+    const gear=new Set(choices.equipment),excluded=new Set(choices.excludedExerciseIds);
+    for(const day of days){
+        const anchors=phase.anchors.filter(a=>a.dayId===day.id);
+        const primary=anchors.filter(a=>!a.role||a.role==='primary_strength');
+        let seconds=day.overheadSeconds;
+        for(const a of primary)seconds+=minimumVisitSeconds(true,true,a.sets,
+            a.restSeconds??roleRestSeconds('primary_strength',phase.phase));
+        if(!anchors.length){
+            const needs=requiredPatterns(day.intent,fullDays);
+            // All required patterns on these days are distinct families.
+            // Even three bilateral compounds fit most caps. Avoid catalog
+            // scanning when this lower-bound test cannot disqualify a day.
+            const cost=compound=>minimumVisitSeconds(false,compound,2,
+                roleRestSeconds(compound?'hypertrophy_compound':'hypertrophy_isolation',phase.phase));
+            if(seconds+needs.length*cost(true)<=day.maximumSeconds)continue;
+            for(const need of needs){
+                let least=Infinity;
+                for(const ex of catalog)if(PATTERN_TEST[need](ex)&&catalogExerciseEligible(ex,gear,choices.allowBodyweight,excluded))
+                    least=Math.min(least,cost(ex.flags.compound));
+                if(Number.isFinite(least))seconds+=least;
+            }
+        }
+        if(seconds>day.maximumSeconds)return {reason:primary.length?'PRIMARY_LIFTS_OVER_CAP':'REQUIRED_PATTERNS_OVER_CAP',
+            dayId:day.id,minimumSeconds:seconds,maximumSeconds:day.maximumSeconds,
+            hint:'Day '+day.id.slice(1)+' needs at least '+Math.ceil(seconds/60)+' minutes for '+
+                (primary.length?'mandatory main lifts':'required movements')+' and overhead. Try a different split or review the cap.'};
+    }
+    return null;
+}
+// Lower bound for the unpaired two-day retry only. The six reserved
+// compounds can double as direct work. Count only distinct additional
+// visits, giving every possible overlap the benefit of the doubt.
+export function compactWeekMayFit(input){
+    const phase=input.phases[0].phase;
+    const cost=compound=>minimumVisitSeconds(false,compound,2,
+        roleRestSeconds(compound?'hypertrophy_compound':'hypertrophy_isolation',phase));
+    const budget=input.days.reduce((n,d)=>n+d.maximumSeconds-d.overheadSeconds,0);
+    if(budget>=6*cost(true)+7*cost(false))return true;
+    const excluded=new Set(input.excludedExerciseIds),gear=new Set(input.equipment);
+    const required=new Set(DIRECT_REQUIRED.filter(m=>muscleRange(input.athlete,phase,m)));
+    for(const ex of input.catalog){
+        if(!catalogExerciseEligible(ex,gear,input.allowBodyweight,excluded))continue;
+        const direct=[...required].filter(m=>ex.muscles[m]?.role==='primary');
+        if(direct.length>1)return true;
+        if(ex.flags.compound&&['horizontal_press','horizontal_pull','squat','hip_hinge'].includes(ex.movementFamily))
+            required.delete(direct[0]);
+    }
+    const visits=[...required].reduce((n,m)=>n+(['biceps','triceps'].includes(m)?2:1),0);
+    return budget>=6*cost(true)+visits*cost(false);
+}
+// Explain the cost of a like-for-like fly to press swap without
+// claiming that this is the minimum duration for a different roster.
+export function pressSwapConflict(plan,issue,catalog){
+    if(issue.rule!=='DAY_MISSING_PATTERN'||!['press','horizontal_press'].includes(issue.pattern)||
+        plan.preferences?.allowSupersets!==false)return null;
+    const week=plan.weeks[issue.week-1],day=week?.sessions.find(d=>d.dayId===issue.dayId);
+    const time=week?.audit.days.find(d=>d.dayId===issue.dayId);
+    const fly=day?.exercises.find(e=>catalog.some(x=>x.id===e.exerciseId&&x.movementFamily==='chest_adduction'&&
+        !x.flags.compound&&x.muscles.chest?.credit===1));
+    if(!fly||!time||time.savedSeconds||fly.prescription?.advancedTechnique)return null;
+    const p=plan.preferences,gear=new Set(p.equipment),excluded=new Set(p.excludedExerciseIds);
+    if(!catalog.some(e=>PATTERN_TEST.horizontal_press(e)&&!e.flags.barbell&&e.muscles.chest?.credit===1&&
+        catalogExerciseEligible(e,gear,p.allowBodyweight,excluded)))return null;
+    const old=fly.setupSeconds+fly.activeSeconds*fly.sets+(fly.sets-1)*fly.prescription.restSeconds;
+    const replacement=minimumVisitSeconds(false,true,fly.sets,roleRestSeconds('hypertrophy_compound',week.phase));
+    const remaining=p.minutes*60-time.seconds,over=replacement-old-remaining;
+    if(!(over>0&&remaining>=0))return null;
+    return {remainingSeconds:remaining,minimumOverrunSeconds:over,
+        hint:'Day '+issue.dayId.slice(1)+' has '+remaining+' seconds left. Replacing the fly with the same number of press sets would exceed the cap by at least '+over+' seconds.'};
+}
 const LIMITS=Object.freeze({setsPerLift:5,strengthSetsPerLift:6,musclePerSession:10,sameFamilyPerDay:3,
     pushPull:[2/3,1.5],quadHam:[.5,2],dayRatio:2});
 const r1=n=>Math.round(n*10)/10;
-import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES} from './automatic-intent.mjs';
+import {roleRestSeconds} from './prescription-policy.mjs';
+import {DAY_INTENT_MUSCLES,SESSION_CAP_MUSCLES,minimumVisitSeconds} from './automatic-intent.mjs';
 import {regionalCredit,catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 // A plan the engine built below the reference minimums (its days can't hold
 // them) is judged on a fair share: each muscle at least this part of the
@@ -100,6 +181,8 @@ export function muscleRange(prefs,phase,muscle){
     // are left as the engine leaves them: no weekly floor of their own (Dec 27
     // sweep: setting one to Maintain flagged every week as below minimum).
     if(pri==='maintenance'&&OPTIONAL_MUSCLES.includes(muscle))return null;
+    // A Builder grip pause: no forearm floor in strength and peak blocks.
+    if(muscle==='forearms'&&prefs.gripPause==='on'&&['strength_accumulation','intensification','peak'].includes(phase))return null;
     const m=PRIORITY[pri]??1;
     // Lats and upper back each carry part of back's range.
     // (a row also trains the lats, a pulldown the upper back: their parts
@@ -117,6 +200,11 @@ export function muscleRange(prefs,phase,muscle){
     return {min:r1(min*p*Math.min(a,1)*part),target:r1(band.target*p*a*m*partTarget*small),max:r1(band.max*ceiling*a*m*partMax)};
 }
 
+export function pushPullViolation(chest,front,back){
+    const push=chest+front*.5;
+    return back>0&&push>0&&(push/back<LIMITS.pushPull[0]||push/back>LIMITS.pushPull[1]);
+}
+
 // Every rule, every day and week, and every block and the cycle together.
 // Returns the violations and the per-week summary the review screen shows.
 // constrained: the engine's review of a plan built below the reference
@@ -125,7 +213,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
     const prefs=plan?.preferences??{},weeks=plan?.weeks??[],violations=[];
     const v=(rule,detail)=>violations.push({rule,...detail});
     const byId=new Map(catalog.map(e=>[e.id,e]));
-    const dayLimits=new Map((limits??weeks[0]?.constructionLimits?.days??[]).map(d=>[d.dayId,d]));
+    const requested=Number.isSafeInteger(prefs.minutes)&&prefs.minutes>0?prefs.minutes*60:Infinity;
     let lastBuilding=null;
     // A pattern the plan's gym has no lift for (a vertical pull with only
     // dumbbells and a bench) is not a missing pattern (Dec 27 sweep).
@@ -134,14 +222,27 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         catalogExerciseEligible(x,gear,prefs.allowBodyweight!==false,excluded)));return inGym.get(need);};
     const summary=weeks.map((w,wi)=>{
         const week=wi+1,dose=weekDose(w,catalog),days=[];
+        // A later block can change the available time on the same day ID.
+        const dayLimits=new Map();
+        for(const {dayId} of w.sessions??[]){
+            const caps=[requested];
+            for(const source of [limits,w.constructionLimits?.days]){
+                const cap=source?.find(d=>d.dayId===dayId)?.maximumSeconds;
+                if(cap!==undefined)caps.push(cap);
+            }
+            const maximumSeconds=Math.min(...caps);
+            if(Number.isSafeInteger(maximumSeconds)&&maximumSeconds>0)dayLimits.set(dayId,{maximumSeconds});
+        }
         for(const s of w.sessions??[]){
-            const lim=dayLimits.get(s.dayId),seconds=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds??null;
+            const lim=dayLimits.get(s.dayId),timing=w.audit?.days?.filter(d=>d.dayId===s.dayId);
+            const seconds=timing?.length===1&&Number.isSafeInteger(timing[0].seconds)&&timing[0].seconds>0?timing[0].seconds:null;
             const sets=s.exercises.reduce((n,e)=>n+e.sets,0);
             days.push({dayId:s.dayId,intent:s.intent,sets,minutes:seconds==null?null:Math.ceil(seconds/60),
                 lifts:s.exercises.map(e=>({exerciseId:e.exerciseId,name:displayName(byId.get(e.exerciseId))??e.exerciseId,sets:e.sets,
                     reps:e.prescription?.reps??null,rir:e.prescription?.rir??null,role:e.prescription?.role??null}))});
             // D1 time
-            if(lim&&seconds!=null&&seconds>lim.maximumSeconds)v('DAY_OVER_TIME',{week,dayId:s.dayId,minutes:Math.ceil(seconds/60),cap:lim.maximumSeconds/60});
+            if(!lim||seconds===null)v('DAY_TIMING_UNVERIFIED',{week,dayId:s.dayId});
+            else if(seconds>lim.maximumSeconds)v('DAY_OVER_TIME',{week,dayId:s.dayId,minutes:Math.ceil(seconds/60),cap:lim.maximumSeconds/60});
             // D2 one lift once, at most two of one movement pattern
             const ids=s.exercises.map(e=>e.exerciseId);
             for(const id of new Set(ids))if(ids.filter(x=>x===id).length>1)v('DAY_REPEATED_LIFT',{week,dayId:s.dayId,exerciseId:id});
@@ -153,7 +254,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             // days around these; isolations alone don't make the day).
             // Four or more full-body days: a lower lift and an upper one each day.
             const fullDays=(w.sessions??[]).filter(x=>x.intent==='full').length;
-            const needs=s.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERNS[s.intent]??[];
+            const needs=requiredPatterns(s.intent,fullDays);
             if(BUILDING.has(w.phase))for(const need of needs){
                 if(!s.exercises.some(e=>{const x=byId.get(e.exerciseId);return x&&PATTERN_TEST[need](x);})&&patternInGym(need))
                     v('DAY_MISSING_PATTERN',{week,dayId:s.dayId,intent:s.intent,pattern:need});
@@ -201,7 +302,8 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         // through a building block; the week's total work for that muscle may
         // fall short of it by less than one set (Haiden, Dec 27: chest at
         // Priority gave lower chest volume than the plan's target).
-        if(BUILDING.has(phase)&&!limited)for(const [m,range] of ranged){
+        // A planned light week (lightWeek) is below the ramp on purpose.
+        if(BUILDING.has(phase)&&!limited&&w.lightWeek!==true)for(const [m,range] of ranged){
             if(!FOCUS.has(prefs.musclePriorities?.[m]))continue;
             const t=(w.audit?.ledgers??[]).find(x=>x.id==='fractional.'+m);
             const got=dose[m]?.sets??0,want=Number.isFinite(t?.preferred)?r1(t.preferred/1000):null;
@@ -210,6 +312,8 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
             // minimum first (W1), and the review marks it limited.
             const room=new Set((dose[m]?.lifts??[]).filter(l=>l.direct).map(l=>l.dayId)),
                 spare=(w.audit?.days??[]).some(d=>room.has(d.dayId)&&dayLimits.get(d.dayId)&&dayLimits.get(d.dayId).maximumSeconds-d.seconds>=300);
+            // Only dedicated sets can satisfy the flexible PPL preference.
+            if(m==='biceps'&&dose[m]?.direct>=flexibleCurlGoal(plan,w))continue;
             if(want!==null&&spare&&got<want-1+.01)v('WEEK_FOCUS_BELOW_TARGET',{week,phase,muscle:m,sets:got,target:want});
         }
         // W2 small muscles get their own sets
@@ -228,7 +332,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         const pushes=(dose.chest?.sets??0)+(dose.front_delts?.sets??0)*.5,pulls=(dose.back?.sets??0);
         // A peak follows its main lifts (a bench peak presses more than it
         // pulls), so the balance check is for building and lighter weeks.
-        if(phase!=='peak'&&pulls>0&&pushes>0&&(pushes/pulls<LIMITS.pushPull[0]||pushes/pulls>LIMITS.pushPull[1]))
+        if(phase!=='peak'&&pushPullViolation(dose.chest?.sets??0,dose.front_delts?.sets??0,pulls))
             v('WEEK_PUSH_PULL_BALANCE',{week,push:r1(pushes),pull:r1(pulls)});
         const q=dose.quads?.sets??0,h=dose.hamstrings?.sets??0;
         if(q>0&&h>0&&(q/h<LIMITS.quadHam[0]||q/h>LIMITS.quadHam[1]))v('WEEK_QUAD_HAM_BALANCE',{week,quads:q,hamstrings:h});
@@ -251,8 +355,13 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
                 .map(t=>[t.id,[t.min,t.preferred,t.max,t.actual].map(n=>Number.isFinite(n)?r1(n/1000):null)]))};
     });
     // Blocks: the same lifts each week; sets only climb or hold while building.
+    // A planned light week (plan.weeks[i].lightWeek) may drop sets; the week
+    // after it is held to the week before it.
+    const light=new Set((plan.weeks??[]).flatMap((w,i)=>w.lightWeek===true?[i]:[]));
     for(let i=1;i<summary.length;i++){
-        const a=summary[i-1],b=summary[i];if(a.blockId!==b.blockId)continue;
+        if(light.has(i))continue;
+        const j=light.has(i-1)&&i>=2&&summary[i-2].blockId===summary[i].blockId?i-2:i-1;
+        const a=summary[j],b=summary[i];if(a.blockId!==b.blockId)continue;
         const roster=d=>d.lifts.map(l=>l.exerciseId).sort().join(',');
         // A taper (peak) or recovery week may drop lifts; a building block keeps them.
         if(!BUILDING.has(b.phase))continue;
@@ -264,7 +373,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         if(b.total<a.total)v('BLOCK_TOTAL_DROPS',{week:b.week,from:a.total,to:b.total});
     }
     // Cycle: strength below hypertrophy, peak and recovery lowest.
-    const blocks=[];for(const s of summary){const last=blocks.at(-1);if(last?.blockId===s.blockId)last.weeks.push(s);else blocks.push({blockId:s.blockId,phase:s.phase,weeks:[s]});}
+    const blocks=[];for(const s of summary){const last=blocks.at(-1);if(last&&last.blockId===s.blockId&&last.phase===s.phase)last.weeks.push(s);else blocks.push({blockId:s.blockId,phase:s.phase,weeks:[s]});}
     const mean=b=>b.weeks.reduce((n,w)=>n+w.total,0)/b.weeks.length;
     for(let i=1;i<blocks.length;i++){
         const a=blocks[i-1],b=blocks[i];
@@ -277,7 +386,7 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
 // day valid (time, lifts, patterns, per-session dose), each week at its
 // minimums with direct arm and delt work, each block steady. Tests check
 // these in place of pinned set counts.
-export const CORE_RULES=Object.freeze(['DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
+export const CORE_RULES=Object.freeze(['DAY_TIMING_UNVERIFIED','DAY_OVER_TIME','DAY_REPEATED_LIFT','DAY_PATTERN_REPEATED','DAY_MUSCLE_OVERLOAD','DAY_LIFT_SETS',
     'DAY_MISSING_PATTERN','WEEK_MUSCLE_LOW','WEEK_FOCUS_BELOW_TARGET','WEEK_MUSCLE_UNFAIR_SHARE','WEEK_NO_DIRECT_WORK','BLOCK_ROSTER_CHANGED','BLOCK_VOLUME_DROPS','BLOCK_TOTAL_DROPS']);
 export function coreViolations(plan,catalog,options){
     return auditProgram(plan,catalog,options).violations.filter(v=>CORE_RULES.includes(v.rule));

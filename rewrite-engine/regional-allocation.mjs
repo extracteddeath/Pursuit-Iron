@@ -16,7 +16,15 @@ const record=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const known=m=>Object.hasOwn(regions,m);
 const validMin=x=>record(x)&&Object.entries(x).every(([m,n])=>(known(m)||['lats','upper_back'].includes(m))&&Number.isSafeInteger(n)&&n>=0&&n<=100);
 export const validAllocation=x=>record(x)&&record(x.focus)&&Object.entries(x.focus).every(([m,k])=>known(m)&&regions[m].includes(k))&&
- Array.isArray(x.floors)&&x.floors.length>0&&x.floors.length<=52&&x.floors.every(validMin);
+ Array.isArray(x.floors)&&x.floors.length>0&&x.floors.length<=52&&x.floors.every(validMin)&&(x.weekly===undefined||record(x.weekly)&&Array.isArray(x.weekly.reserve)&&
+ (x.weekly.balance===undefined||known(x.weekly.balance)||['lats','upper_back'].includes(x.weekly.balance))&&
+ (x.weekly.budgets===undefined||Array.isArray(x.weekly.budgets)&&x.weekly.budgets.length===x.floors.length&&
+    x.weekly.budgets.every(row=>record(row)&&Object.entries(row).every(([k,v])=>/^d[1-6]$/.test(k)&&Number.isSafeInteger(v)&&v>0&&v<=86400)))&&
+ Array.isArray(x.weekly.roster)&&x.weekly.roster.length===x.floors.length&&
+ x.weekly.roster.every(w=>Array.isArray(w)&&w.length<=180&&w.every(e=>Array.isArray(e)&&e.length===2&&
+    typeof e[0]==='string'&&e[0].length<=160&&Number.isSafeInteger(e[1])&&e[1]>0&&e[1]<=100))&&
+ x.weekly.reserve.length===x.floors.length&&x.weekly.reserve.every(validMin)&&Array.isArray(x.weekly.blocked)&&
+ x.weekly.blocked.every(m=>known(m)||['lats','upper_back'].includes(m)));
 const cache=new Map();
 export function matches(id,m,k){
  if(!cache.has(id))cache.set(id,reviewExerciseCredit(id));
@@ -51,9 +59,14 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
     }
  }
  const attempts=[];
+ // An explicit minimum may itself prevent construction. For an existing
+ // priority, the original reviewed week is still a valid search seed.
+ let retry=!trial.minutes&&!trial.rotate&&!Object.keys(focus).length&&
+    Object.keys(minimum).length&&add.every(m=>draft.state.mus?.[m]===1)?{draft,before:a}:null;
  const added=add.some(m=>draft.state.mus?.[m]!==1);
- for(const mode of (added?['all','priority','surplus']:['preference','all'])){
-    const protectAll=mode==='all'||!added;
+ for(const mode of (added?['all','priority','surplus','weekly']:['preference','all','weekly'])){
+    if(mode==='weekly'&&!retry)break;
+    const protectAll=mode==='all'||(!added&&mode!=='weekly');
     const floors=a.weeks.map(w=>{
         const f={...minimum};
         for(const [m,v] of Object.entries(w.muscles)){
@@ -67,13 +80,21 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
     const enforce=floors.map((row,i)=>mode==='preference'||mode==='priority'?
         {...draft.adv?.allocation?.floors?.[i],...Object.fromEntries(Object.entries(row).filter(([m])=>
             Object.hasOwn(minimum,m)||mode==='priority'&&priorities.has(m)))}:row);
-    const proposal={...draft,state:{...draft.state,mus,...(trial.minutes?{len:trial.minutes}:{})},adv:{...draft.adv,allocation:{focus:{...draft.adv?.allocation?.focus,...focus},floors:enforce}}};
+    let proposal={...draft,state:{...draft.state,mus,...(trial.minutes?{len:trial.minutes}:{})},adv:{...draft.adv,allocation:{focus:{...draft.adv?.allocation?.focus,...focus},floors:enforce}}};
+    if(mode==='weekly')proposal=weeklyDraft(retry.draft,retry.before,floors,trial.blocked??[],retry.budgets);
     const r=await review(proposal);
     if(r?.status!=='operation_review'){attempts.push({mode,protectAll,reason:r?.reason,message:r?.message});continue;}
     if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return refuse('WORKSPACE_CHANGED');
     const plan=r.proposal.plan,b=reviewPlanCredits(plan),comparison=comparePlanCredits(original,plan);
     if(comparison.status!=='credit_comparison_ready')return refuse(comparison.reason);
+    let edits;
+    if(mode!=='weekly')retry={draft:proposal,before:b,budgets:trial.schedule?.(plan,proposal).detail?.budgets};
+    else if(!(edits=safeChanges(retry.before,b,trial.blocked??[],priorities,plan))) {
+        attempts.push({mode,reason:'NO_SAFE_WEEKLY_EXCHANGE'});continue;
+    }
     const deficits=[],actions=[];
+    if((trial.blocked??[]).some(m=>b.weeks.some((w,i)=>(w.muscles[m]?.direct??0)>(a.weeks[i].muscles[m]?.direct??0))))
+        return refuse('RECOVERY_CONSTRAINT');
     for(const [i,w] of b.weeks.entries()){
         const prior=a.weeks[i];
         for(const [m,n] of Object.entries(floors[i])){
@@ -90,8 +111,13 @@ export async function prioritize({draft,add=[],focus={},minimum={}}={},review,tr
     for(const m of add)if(draft.state.mus?.[m]!==1&&!b.weeks.some((w,i)=>(w.muscles[m]?.direct??0)>(a.weeks[i].muscles[m]?.direct??0)))
         deficits.push({m,reason:'NO_DIRECT_GAIN'});
     if(!deficits.length){
+        const scheduled=trial.schedule?.(plan,proposal);
+        if(scheduled?.reason){
+            attempts.push({mode,reason:scheduled.reason,detail:scheduled.detail});
+            continue;
+        }
         const losses=comparison.weeks.flatMap(w=>w.changes.filter(c=>c.delta<0).map(c=>({week:w.weekNumber,...c})));
-        return {status:'priority_proposal',...(trial.report?{timing:measure(plan,proposal.state)}:{}),draft:proposal,comparison,actions,protectAll:!losses.length,losses,attempts};
+        return {status:'priority_proposal',...(mode==='weekly'?{redistributed:true,edits}:{}),...(trial.report?{timing:measure(plan,proposal.state)}:{}),draft:proposal,...scheduled,comparison,actions,protectAll:!losses.length,losses,attempts};
     }
     attempts.push({mode,protectAll,deficits});
  }
@@ -126,7 +152,7 @@ export async function priorityOptions(request,review){
  if(base?.status!=='operation_review')return base;
  const original=base.proposal.plan,first=measure(original,draft.state);
  if(!first)return fail('UNVERIFIED_ORIGINAL_TIMING');
- const tryPlan=async trial=>prioritize({draft,add,focus,minimum},d=>d===draft?base:review(d),{...trial,report:true});
+ const tryPlan=async trial=>prioritize({draft,add,focus,minimum},d=>d===draft?base:review(d),{...trial,blocked:request.blocked,schedule:request.schedule,report:true});
  const current=await tryPlan({});
  const verified=x=>x.status==='priority_proposal'&&x.timing;
  const blocked=x=>x.reason==='NO_VERIFIED_FIT';
@@ -148,4 +174,118 @@ export async function priorityOptions(request,review){
     if(verified(next)&&next.protectAll)break;
  }
  return result;
+}
+
+function weeklyDraft(draft,before,reserve,blocked,budgets,balance){
+    const roster=before.weeks.map(w=>w.lifts.map(e=>[e.slotId,e.sets]).sort());
+    const allocation=draft.adv?.allocation??{focus:{},floors:before.weeks.map(()=>({}))};
+    return {...draft,adv:{...draft.adv,allocation:{...allocation,weekly:{roster,reserve,blocked,...(balance?{balance}:{}),...(budgets?{budgets}:{})}}}};
+}
+
+// Reject incidental roster changes or lost targets from a different fallback.
+function safeChanges(before,after,blocked,priorities,plan){
+    if(after.weeks.length!==before.weeks.length)return null;
+    const edits=[];
+    const ordered=plan.weeks.flatMap(w=>w.sessions);
+    for(const [i,w] of before.weeks.entries()){
+        const v=after.weeks[i];
+        if(v.unknown.length||v.lifts.length!==w.lifts.length||v.sessionFit.some(d=>d.withinTime!==true))return null;
+        let net=0;
+        for(const e of w.lifts){
+            const next=v.lifts.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.dayId===e.dayId);
+            if(!next){
+                const swap=plan.weeks[i].evidence?.weeklyReallocation?.find(x=>x.replacement&&x.from===e.slotId);
+                const added=swap&&v.lifts.find(x=>x.slotId===swap.to&&x.exerciseId===swap.exerciseId&&x.dayId===e.dayId);
+                if(!added||w.lifts.some(x=>x.slotId===swap.to))return null;
+                const session=plan.weeks[i].sessions.find(d=>d.dayId===added.dayId);
+                const index=ordered.indexOf(session);
+                if(index<0)return null;
+                for(const muscle of swap.addedExposure){
+                    for(const neighbor of [ordered[index-1],ordered[index+1]]){
+                        if(neighbor?.exercises.some(x=>(reviewExerciseCredit(x.exerciseId)?.proposed[muscle]??0)>=.5))return null;
+                    }
+                }
+                net+=added.sets-e.sets;
+                edits.push({week:w.weekNumber,dayId:e.dayId,exerciseId:e.exerciseId,
+                    replacementExerciseId:added.exerciseId,from:e.sets,to:added.sets,step:swap.step,
+                    fromCompound:swap.fromCompound,toCompound:swap.toCompound,addedExposure:swap.addedExposure});
+                continue;
+            }
+            if(e.sets!==next.sets){
+                net+=next.sets-e.sets;
+                edits.push({week:w.weekNumber,dayId:e.dayId,exerciseId:e.exerciseId,from:e.sets,to:next.sets});
+            }
+        }
+        if(net)return null;
+        for(const [m,x] of Object.entries(w.muscles)){
+            const y=v.muscles[m]?.direct??0;
+            if(blocked.includes(m)&&y>x.direct)return null;
+            if(y<x.direct&&(priorities.has(m)||y<Math.ceil(x.direct*.8)||
+                y<Math.ceil(x.minimum??0)||y<(w.directTargets.find(t=>t.muscle===m)?.preferred??0)))return null;
+        }
+    }
+    return edits.length?edits:null;
+}
+
+export async function optimizeDraftWeek({draft,blocked=[],schedule=null,budgets=null,balance=null}={},review){
+    if(schedule){
+        const baseline=await review(draft);
+        if(baseline?.status!=='operation_review')return baseline;
+        const original=baseline.proposal.plan;
+        const fallback=schedule(original,draft);
+        const checked=reviewPlanCredits(original);
+        if(checked.status!=='credit_review_ready'||checked.weeks.some(w=>w.unknown.length||!w.hasDirectFloors))
+            return {status:'weekly_optimization_held',reason:'INCOMPLETE_BASELINE'};
+        let candidate,conflict;
+        // Try the ordinary exchanges first. If the best roster cannot be
+        // scheduled, retry without the conflicting increase before holding.
+        for(let attempt=0;attempt<2;attempt++){
+            let plan;
+            const result=await optimizeDraftWeek({draft,blocked,balance,budgets:conflict?.detail?.budgets??fallback.detail?.budgets},async d=>{
+                if(d===draft)return baseline;
+                const r=await review(d);
+                plan=r?.proposal?.plan;
+                return r;
+            });
+            if(result.status!=='weekly_optimization_proposal'){
+                if(result.status!=='weekly_optimization_held'||!['NO_SAFE_WEEKLY_EXCHANGE','TARGETS_ALREADY_MET','NO_DIRECT_IMPROVEMENT'].includes(result.reason))return result;
+                break;
+            }
+            candidate=schedule(plan,result.draft);
+            if(candidate.calendar)return {...result,...candidate};
+            conflict=candidate;
+            const muscle=candidate.detail?.muscle??result.edits.filter(e=>e.to>e.from||e.replacementExerciseId)
+                .flatMap(e=>Object.keys(reviewExerciseCredit(e.replacementExerciseId??e.exerciseId)?.proposed??{}))
+                .find(m=>known(m)&&!blocked.includes(m));
+            if(!muscle||blocked.includes(muscle))break;
+            blocked=[...blocked,muscle];
+        }
+        if(!fallback.calendar)return conflict??fallback;
+        return {status:'calendar_optimization_proposal',...fallback,edits:[],mayAutoApply:false,
+            after:checked.weeks.map(w=>w.directTargets.filter(t=>t.additionalWholeSets>0)),
+            ...(conflict?{rejectedExchange:conflict}:{})};
+    }
+    const hold=reason=>({status:'weekly_optimization_held',reason});
+    if(!Array.isArray(blocked)||blocked.some(m=>!known(m)&&!['lats','upper_back'].includes(m)))return hold('INVALID_RECOVERY_CONSTRAINT');
+    const base=await review(draft);
+    if(base?.status!=='operation_review')return base;
+    const original=base.proposal.plan,a=reviewPlanCredits(original);
+    if(a.status!=='credit_review_ready'||a.weeks.some(w=>w.unknown.length||!w.hasDirectFloors))return hold('INCOMPLETE_BASELINE');
+    const gaps=r=>r.weeks.map(w=>w.directTargets.filter(t=>t.additionalWholeSets>0));
+    const before=gaps(a);
+    if(!balance&&!budgets&&!before.flat().length)return hold('TARGETS_ALREADY_MET');
+    const proposal=weeklyDraft(draft,a,a.weeks.map(()=>({})),blocked,budgets,balance);
+    const r=await review(proposal);
+    if(r?.status!=='operation_review')return r;
+    if(r.screen.workspaceRevision!==base.screen.workspaceRevision)return hold('WORKSPACE_CHANGED');
+    const plan=r.proposal.plan,b=reviewPlanCredits(plan),comparison=comparePlanCredits(original,plan);
+    if(comparison.status!=='credit_comparison_ready')return hold(comparison.reason);
+    const priorities=new Set(original.preferences?.focus??[]);
+    const edits=safeChanges(a,b,blocked,priorities,plan);
+    if(!edits)return hold('NO_SAFE_WEEKLY_EXCHANGE');
+    const after=gaps(b);
+    const missing=rows=>rows.flat().reduce((n,t)=>n+t.additionalWholeSets,0);
+    if(missing(after)>missing(before)||!balance&&!budgets&&missing(after)===missing(before))return hold('NO_DIRECT_IMPROVEMENT');
+    return {status:'weekly_optimization_proposal',draft:proposal,edits,comparison,before,after,
+        timing:b.weeks.map(w=>w.sessionFit),blocked,mayAutoApply:false};
 }

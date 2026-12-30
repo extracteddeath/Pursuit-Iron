@@ -152,7 +152,13 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         const event=(type,extra={})=>{const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day,
             event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000,...extra}});
             assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,3000));w=r.workspace;};
-        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:hardMisses?1:row.target.reps,rir:hardMisses?0:row.target.rir,unit:row.target.unit}});
+        // The next pending row each time: a Builder amplifier's extension rows
+        // (Haiden's Dec 29 pick) follow their working set, done in full.
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+            const row=w.activeWorkout.rows.find(r=>r.status==='pending'),ext=row.kind==='extension';
+            const reps=ext?row.issuedTarget?.repRange?.[0]??row.target.reps:hardMisses?1:row.target.reps;
+            event('complete',{rowId:row.id,actual:{load:row.target.load,reps,rir:ext?0:hardMisses?0:row.target.rir,unit:row.target.unit}});
+        }
         event('finish');
     };
     while(w.plans[0].weeks.some(x=>x.status!=='completed')){

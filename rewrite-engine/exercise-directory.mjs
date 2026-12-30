@@ -47,6 +47,8 @@ const names={
     'rev-grip-curl':'Reverse-Grip Barbell Curl','underhand-pushdown':'Reverse-Grip Cable Triceps Pushdown'
 };
 // Collapse a display choice only. Never redirect a historical record or combine PRs.
+// The generator also builds with the preferred entry only (SAME_LIFT), so a
+// plan never holds one lift twice under two names.
 const preferred={
     deadlift:'conventional_deadlift','pinwheel-curl':'cross-hammer',
     'incline-shrug':'db-incline-shrug','glute-bridge':'bodyweight-floor-glute-bridge',
@@ -55,6 +57,10 @@ const preferred={
     'oh-cable-ext':'overhead_cable_triceps',pushdown:'straight-bar-pushdown',
     'rear-fly':'db_rear_delt_raise',crunch:'bodyweight_crunch'
 };
+// Also the same lift under a second legacy name (Dec 30 catalog check), kept
+// apart in the directory's display: the generator offers only the first name.
+export const SAME_LIFT=Object.freeze({...preferred,'pause-bench':'paused_bench','hip-thrust':'hip_thrust',
+    'standing-cable-abduction':'cable-abduction','split-squat':'db_split_squat'});
 const specific={
     'seated-row:v_bar':'close-cable-row','neutral_pulldown:v_bar':'close-pulldown',
     'cable_triceps:rope':'rope-pushdown','cable_triceps:v_bar':'v-bar-pushdown',

@@ -13,3 +13,13 @@ export function curlShare(lifts,catalog){
     for(const l of lifts??[]){const ex=byId.get(l.exerciseId);if(!isCurl(ex))continue;curls+=l.sets;if(brachialisCurl(ex))brachialis+=l.sets;}
     return curls>0?{label:'Brachialis curls',sets:brachialis,of:curls}:null;
 }
+
+// Stop automatic specialization at this dose. Authored sets and hard
+// minimums are independent of the search preference.
+export const FLEXIBLE_PPL_CURL_GOAL=9;
+export function flexibleCurlGoal(plan,week){
+    const p=plan?.preferences;
+    return p?.split==='ppl'&&p.experience==='advanced'&&p.volumeApproach==='high_volume'&&
+        p.allowSupersets===false&&p.focus?.includes('biceps')&&plan.calendar?.mode==='flexible'&&
+        week.sessions?.length===3&&week.phase==='hypertrophy_accumulation'?FLEXIBLE_PPL_CURL_GOAL:Infinity;
+}

@@ -1,3 +1,4 @@
+import {reallocateWeek} from './weekly-reallocation.mjs';
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
 import {constructWeek,auditConstructedWeek,visitFloorActive} from './construct-week.mjs';
 import {memo,nameOf} from './pure-memo.mjs';
@@ -155,7 +156,25 @@ function buildCycle(input,options){
     if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
     return constructCycleOnce(input,options,false);
 }
-function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true){
+// Reuse the same catalog, continuity and realization gates as generation.
+// A supplemental visit is optional, never an authored ceiling override.
+export function reconstructPriorityBlock(input,rows){
+    if(input?.blocks?.length!==1||!Array.isArray(rows)||rows.length!==input.blocks[0]?.weeks?.length||
+        !['hypertrophy_accumulation','mixed_accumulation'].includes(input.blocks[0]?.phase)||
+        input.predecessorWeek||input.lockedWeeks?.length||input.retentionWeeks?.length||input.swapRetentionWeeks?.length)
+        return fail('INVALID_PRIORITY_BLOCK',null);
+    return constructCycleOnce(input,{},false,rows);
+}
+// Reaudit the complete sequence after a building block changes. Week
+// indices are absolute here, including the unchanged strength and peak rows.
+export function reconstructPriorityCycle(input,rows){
+    if(!Array.isArray(input?.blocks)||!Array.isArray(rows)||
+        input.blocks.reduce((n,b)=>n+b.weeks.length,0)!==rows.length||
+        input.predecessorWeek||input.lockedWeeks?.length||input.retentionWeeks?.length||input.swapRetentionWeeks?.length)
+        return fail('INVALID_PRIORITY_CYCLE',null);
+    return constructCycleOnce(input,{},false,rows);
+}
+function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true,priorityRows=null){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
         !Array.isArray(input.excludedExerciseIds)||typeof input.allowBodyweight!=='boolean')
@@ -275,8 +294,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                             exercises:s.exercises.filter(e=>ids.has(e.slotId))}))};
                     // Block-scoped protocols cannot be copied into a new
                     // block with stale identities. Require dedicated review.
+                    // A Builder amplifier (automatic source) is placed by this
+                    // construction's own policy, not copied as a stale protocol.
                     if(exact.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||
-                        e.prescription?.straightCurve||e.prescription?.strengthScheme||e.prescription?.advancedTechnique)))
+                        e.prescription?.straightCurve||e.prescription?.strengthScheme||
+                        e.prescription?.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic')))
                         return fail('PROTECTED_PROTOCOL_RENEWAL_REQUIRES_REVIEW',where,completed);
                     const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
                         excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},
@@ -379,6 +401,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     Math.floor(predecessor*policy.maximumPreviousSetRatioPermille/1000);
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
+                ...(policy.distinctVerticalPulls===true?{distinctVerticalPulls:true}:{}),
+                ...(policy.distinctRows===true?{distinctRows:true}:{}),
                 ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
                 ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
                 // A week below its block's working-set floor keeps filling any
@@ -412,7 +436,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             // climb or hold (program audit BLOCK_*). Where that can't build, the
             // ordinary construction decides.
             const building=['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase);
-            const kept=policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
+            const kept=!priorityRows&&policy.varyExercises===true&&index>0&&building&&!alternating&&!source&&!historical&&!protectedBaseline&&blockRows!==null&&
                 blockRows.every(r=>currentOptions.has(r.optionId))?blockRows:null;
             // Paired lines only distinguish lifts inside a movement family.
             // When retrying an already valid roster with its family constraints
@@ -444,7 +468,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     if(r.status==='constructed_for_review'){heldRoster=r;break;}
                 }
             }
-            if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
+            if(priorityRows){
+                const rows=priorityRows[completed.length],audit=auditConstructedWeek(contract,rows);
+                if(audit.status!=='pass')return fail('PRIORITY_ROSTER_REFUSED',{...where,issues:audit.issues},completed);
+                baseline={status:'constructed_for_review',proposal:{rows,audit},evidence:{priorityReconstruction:true}};
+            }else if(heldRoster?.status==='constructed_for_review')baseline=heldRoster;
             else if(archivedStrengthCeiling!==null&&contract.targets.length<100){
                 const id='construction.archived_strength_sets';
                 const originalMin=savedDose.predecessor.workingSets*1000;
@@ -686,6 +714,9 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                         previousRows:[...prior.values()].map(o=>({id:o.id,dayId:o.dayId,exerciseId:o.exerciseId})),
                         novelRows:rows.filter(r=>!identityMatches(currentOptions.get(r.optionId)))},completed);
             }
+            if(policy.weekly&&!source&&!historical&&!protectedBaseline&&block.phase==='hypertrophy_accumulation')
+                result=reallocateWeek(contract,result,input.catalog,policy.weekly,
+                    index>0&&!completed.at(-1)?.historicalSource?completed.at(-1)?.evidence?.weeklyReallocation:undefined);
             const sets=result.proposal.audit.workingSets;
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,

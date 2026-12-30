@@ -1,3 +1,4 @@
+import {flexibleCurlStart,recoveryClock} from './timed-calendar.mjs';
 import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis,verifyInitialPercentageReplacementSource} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
@@ -893,6 +894,10 @@ function startWorkout(workspace,request,shadow){
         sessionSubstitution=review;
         session={...structuredClone(session),exercises:session.exercises.map(e=>e.slotId===review.slotId?
             structuredClone(review.replacement):structuredClone(e))};
+    }
+    if(week.evidence?.flexibleCurlHours!==undefined){
+        const hold=flexibleCurlStart(session,week.evidence.flexibleCurlHours,recoveryClock(workspace,request.issuedAt));
+        if(hold)return fail(hold.reason,hold.detail);
     }
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:')&&!isOwnLiftSlot(e.slotId));

@@ -164,7 +164,8 @@ export function compileCyclePolicy(input){
                 if(!weekVisits.length)return invalid('INVALID_TERMINAL_PRIMER',phase.id);
                 for(const t of targets){t.min=0;t.preferred=0;delete t.basePreferred;}
             }
-            weeks.push({days:weekDays,visits:weekVisits,...(primer?{terminalPrimer:true}:{}),
+            weeks.push({days:weekDays,visits:weekVisits,
+                ...(phase.weekly?{weekly:{...phase.weekly,...(phase.weekly.budgets?{seconds:phase.weekly.budgets[index]}:{}),roster:phase.weekly.roster[index],reserve:phase.weekly.reserve[index]}}:{}),...(primer?{terminalPrimer:true}:{}),
                 ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
                 ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
@@ -179,6 +180,8 @@ export function compileCyclePolicy(input){
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.varyExercises===true?{varyExercises:true}:{}),
+                ...(phase.distinctVerticalPulls===true?{distinctVerticalPulls:true}:{}),
+                ...(phase.distinctRows===true?{distinctRows:true}:{}),
                 ...(phase.exerciseOrder?{exerciseOrder:copyOf(phase.exerciseOrder)}:{}),
                 ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
                 ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),

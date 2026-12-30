@@ -25,7 +25,7 @@ export function render(v){
                 (L.std?.ratios??[]).length>0&&h('div',{className:'ratios'},L.std.ratios.map(r=>h('div',{key:r.lift},
                     h('div',{className:'l'},r.lift),h('div',{className:'r emph'},r.ratio),h('div',{className:'k'},r.tier))))),
             h('section',{className:'nx-ymile'},
-                h('div',{className:'hd'},h('span',{className:'emph'},'Next milestone'),h('span',{className:'s'},L.mile?.count)),
+                h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Next milestone'),h('span',{className:'s'},L.mile?.count)),
                 h(Wavy,{progress:L.mile?.progress??0,label:'Workouts toward the next milestone'}),
                 h('div',{className:'tiles'},(L.mile?.tiles??[]).map(t=>h('div',{key:t.l},h('div',{className:'v emph'},t.v),h('div',{className:'l'},t.l)))))),
             h(Group,{label:'You'},(L.rows??[]).map(r=>h(ActionRow,{key:r.t,badge:r.badge,icon:r.icon,title:r.t,sub:r.s,trail:r.trail,onClick:r.go,danger:r.danger}))),

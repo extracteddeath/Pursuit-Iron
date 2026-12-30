@@ -642,7 +642,7 @@ export class WorkoutAdapter extends Adapter{
             mainMax:wide?'780px':'100%',mainTop:wide?'28px':'10px',footPad:wide?'12px 24px 16px':'10px 12px 18px',
             shX:wide?'calc(50% - 300px)':'0',shB:wide?'40px':'0',shR:wide?'28px':'28px 28px 0 0',shMax:wide?'720px':'760px',
             title,ex:{n:ex.n,bar:ex.bar,db:ex.db&&!(nextRow&&this.draft(nextRow).w==='')},unit,step:stepTxt,wLbl:'Weight · '+unit,repsLbl:HOLD_EXERCISES.has(ex.exerciseId)?'Sec':'Reps',
-            elapsed:fmt(elapsedS),paused:!!paused,timerAria:paused?'Resume workout timer':'Pause workout timer',
+            elapsed:fmt(elapsedS),paused:!!paused,timerAria:fmt(elapsedS)+(paused?', paused. Resume workout timer':'. Pause workout timer'),
             toggleTimer:()=>void this.ev(paused?'resume_workout_duration':'pause_workout_duration').then(r=>this.fail(r,'Timer unchanged')),
             pos:pos+1,total:list.length,doneAll,workAll,sessWave:wv(358,frac),sideWave:wv(272,frac),
             rail:list.map((e,p)=>{const sel=p===pos,fin=exWork(e)>0&&exDone(e)===exWork(e),skipped=exWork(e)===0&&e.rows.some(r=>r.status==='skipped');

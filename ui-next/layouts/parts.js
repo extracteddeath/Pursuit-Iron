@@ -40,10 +40,11 @@ export function Wavy({progress,height=12,label}){
         p>0&&h('path',{d,fill:'none',stroke:'var(--p)',strokeWidth:4,strokeLinecap:'round',vectorEffect:'non-scaling-stroke'}),
         x1+10<W&&h('path',{d:`M${Math.min(W,x1+10)},${y} L${W},${y}`,fill:'none',stroke:'var(--schh)',strokeWidth:4,strokeLinecap:'round',vectorEffect:'non-scaling-stroke'}));
 }
-// Grouped rows (outer corners 24, inner 6), Android's groupedCardShape.
-export function Group({children,label}){return h('div',{className:'nx-gr',role:'list','aria-label':label},children);}
+// Grouped rows (outer corners 24, inner 6), Android's groupedCardShape. The rows are
+// buttons, and stay buttons to a screen reader.
+export function Group({children,label}){return h('div',{className:'nx-gr',role:'group','aria-label':label},children);}
 export function ActionRow({badge,icon,title,sub,trail,onClick,danger}){
-    return h('button',{type:'button',className:'nx-arow',role:'listitem',onClick},
+    return h('button',{type:'button',className:'nx-arow',onClick},
         h('span',{className:'bdg','data-danger':danger?'':undefined,'data-icon':icon?'':undefined},icon?h(Icon,{name:icon,size:20}):badge),
         h('span',{className:'b'},h('span',{className:'t'},title),sub&&h('span',{className:'s'},sub)),
         trail&&h('span',{className:'r'},trail),

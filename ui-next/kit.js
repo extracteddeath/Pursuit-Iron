@@ -37,7 +37,7 @@ export function DetailBar({title,sub,onBack}){
         h('button',{type:'button',className:'back','aria-label':'Back',onClick:onBack},h(Icon,{name:'back',size:24})),
         h('div',{style:{flex:1,minWidth:0}},h('h1',{className:'emph'},title),sub&&h('div',{className:'sub'},sub)));
 }
-export function Overline({children}){return h('div',{className:'ov',style:{padding:'0 4px'}},children);}
+export function Overline({children}){return h('div',{className:'ov',role:'heading','aria-level':2,style:{padding:'0 4px'}},children);}
 // Tinted note card with optional icon title, body and outlined actions.
 export function Note({tone,icon,title,children,actions}){
     return h('div',{className:'nx-note','data-tone':tone,role:tone==='ec'?'alert':undefined},
@@ -66,14 +66,14 @@ export function Segmented({options,value,onChange,label}){
 export function Button({kind,full,children,...rest}){
     return h('button',{type:'button',...rest,className:'nx-btn','data-kind':kind,'data-full':full?'':undefined},children);
 }
-export function Bar({value}){return h('div',{className:'nx-bar',role:'progressbar','aria-valuenow':Math.round(value),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:{width:value+'%'}}));}
+export function Bar({value,label}){return h('div',{className:'nx-bar',role:'progressbar','aria-label':label,'aria-valuenow':Math.round(value),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:{width:value+'%'}}));}
 export function Footer({children}){return h('div',{className:'nx-foot'},h('div',null,children));}
 // fixed: only the list inside scrolls; what is around it (Start) stays in view.
 export function Sheet({title,label,fixed,onClose,children}){
     useEffect(()=>{const k=e=>{if(e.key==='Escape')onClose?.();};addEventListener('keydown',k);return ()=>removeEventListener('keydown',k);},[onClose]);
     return h(Fragment,null,h('button',{type:'button',className:'nx-scrim','aria-label':'Close',onClick:onClose}),
         h('section',{className:'nx-sheet',role:'dialog','data-fixed':fixed?'':undefined,'aria-modal':'true','aria-label':label??title},
-            h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
+            onClose?h('button',{type:'button',className:'handle','aria-label':'Close',onClick:onClose}):h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
 }
 // A short message in the theme's own colors. It leaves by itself unless `stay`,
 // and a swipe to either side puts it away sooner. A press that never travels

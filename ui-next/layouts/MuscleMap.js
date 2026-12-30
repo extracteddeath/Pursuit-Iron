@@ -13,7 +13,7 @@ const FILL={none:'var(--schh)',low:'var(--amb)',ok:'var(--suc)',high:'var(--err)
 const n1=n=>String(Math.round(n*10)/10),n0=n=>String(Math.round(n));
 
 export function MuscleMap({map,mode,setMode,onOpen}){
-    if(map?.status!=='muscle_map_ready')return h('section',{className:'nx-wk'},h('div',{className:'hd'},h('span',{className:'emph'},'Muscle map')),h('div',{className:'nx-empty'},'Your weekly sets can’t be read right now.'));
+    if(map?.status!=='muscle_map_ready')return h('section',{className:'nx-wk'},h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Muscle map')),h('div',{className:'nx-empty'},'Your weekly sets can’t be read right now.'));
     const side=map.hasPlan&&mode!=='done'?'planned':'done',of=k=>map.muscles.find(m=>m.key===k)[side];
     const rows=map.muscles,used=new Set(map.muscles.map(m=>m[side].level));
     const levels=(side==='done'?map.doneLevels??map.levels:map.levels).filter(l=>used.has(l.id));
@@ -21,7 +21,7 @@ export function MuscleMap({map,mode,setMode,onOpen}){
     const right=m=>side==='planned'?(m.range?setsWithCredit(m.planned.direct,m.planned.credited)+' / '+n0(m.range.min)+'–'+n0(m.range.max):setsWithCredit(m.planned.direct,m.planned.credited)):
         m.done.soFar!=null?n1(m.done.sets)+' / '+n1(m.done.soFar):n1(m.done.sets);
     return h('section',{className:'nx-wk','data-muscle-map':side},
-            h('div',{className:'hd'},h('span',{className:'emph'},'Muscle map'),h('span',{className:'s'},'Tap a muscle')),
+            h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Muscle map'),h('span',{className:'s'},'Tap a muscle')),
             map.hasPlan&&h('div',{className:'nx-seg',role:'radiogroup','aria-label':'Sets to show'},[['planned',map.plannedLabel],['done',map.doneLabel]].map(([k,t])=>
                 h('button',{key:k,type:'button',role:'radio','aria-checked':side===k?'true':'false',onClick:()=>setMode(k)},t))),
             h('div',{className:'nx-body'},map.figures.map(f=>h('figure',{key:f.id},
@@ -47,7 +47,7 @@ export function MuscleSheet({map,open,onOpen,onLift}){
     const m=open&&map?.muscles?.find(x=>x.key===open);
     return m?h(Sheet,{title:m.label,onClose:()=>onOpen(null)},
             [m.planned&&[map.plannedLabel,m.planned,'No lift in this week of your program trains it.'],[map.doneLabel,m.done,'Nothing logged for it yet this week.']].filter(Boolean).map(([title,s,none])=>
-                h('section',{key:title,className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},title),h('span',{className:'s'},s.text)),
+                h('section',{key:title,className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':3},title),h('span',{className:'s'},s.text)),
                     s.lifts.length?h('div',{className:'nx-gr'},s.lifts.map((l,i)=>h('button',{key:i,type:'button',className:'nx-note',onClick:()=>onLift(l.exerciseId)},
                         h('span',{className:'t'},l.name),h('span',{className:'s'},l.text)))):h('div',{className:'nx-empty'},none)))):null;
 }

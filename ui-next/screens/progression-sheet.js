@@ -91,7 +91,7 @@ export function ProgressionSheet({session,screen,dayId,exerciseId,current,inWork
     const diffCount=step?.r?.proposal?.diff?.length??0;
     return h(Sheet,{title:'Progression engine',label:'Progression engine for '+m.exercise,onClose},
         h('div',{className:'hint',style:{marginTop:-10}},m.exercise+' · '+(inWorkout?'applies after this workout':'applies to your upcoming sessions')),
-        h('div',{className:'nx-ptabs',role:'tablist'},['Standard','Strength schemes'].map((t,i)=>h('button',{key:t,type:'button',role:'tab',
+        h('div',{className:'nx-ptabs',role:'tablist','aria-label':'Kind of progression'},['Standard','Strength schemes'].map((t,i)=>h('button',{key:t,type:'button',role:'tab',
             'aria-selected':tab===i?'true':'false',onClick:()=>{setTab(i);setStep(null);setMsg('');}},t))),
         tab===0?h(Fragment,null,
             h('div',{className:'nx-pwhy'},h(Icon,{name:'star',size:16}),h('span',null,m.methodNote)),

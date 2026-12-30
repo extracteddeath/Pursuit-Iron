@@ -151,7 +151,7 @@
 /* Segmented (sheet) */
 .nx-seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;background:var(--schh);border-radius:999px;padding:4px}
 .nx-seg button{height:44px;border-radius:999px;font-size:14px;font-weight:700}
-.nx-seg button[aria-checked="true"]{background:var(--p);color:var(--op)}
+.nx-seg button:is([aria-checked="true"],[aria-selected="true"]){background:var(--p);color:var(--op)}
 /* Field */
 .nx-fld{height:48px;border-radius:14px;background:var(--sch);color:var(--os);padding:0 14px;font-size:16px;width:100%;cursor:text;outline:none}
 .nx-fld:focus{box-shadow:inset 0 0 0 2px var(--p)}
@@ -802,3 +802,25 @@
     :root:not([data-blur="off"]) .nx-nav .bar{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
   }}
 }
+
+/* Room for a finger: every control takes taps in at least 48 x 48, however
+   small it is drawn. The extra room is an invisible ::before. :where keeps any
+   rule of a screen's own ahead of it. */
+:where(.nx) :where(button,a[href],summary){position:relative}
+:where(.nx) :where(button,a[href],summary)::before{content:"";position:absolute;inset:min(0px,(100% - 48px)/2)}
+/* The bar on top of a sheet closes it; the title under it stays plain text. */
+.nx .nx-sheet>.handle{padding:0;flex:none}
+.nx .nx-sheet>.handle::before{inset:-10px -40px -8px}
+/* The workout's clock sits right on top of the line that opens the lineup. */
+:is(.b-Workout,.b-WorkoutTablet) header button[aria-label$="workout timer"]::before{inset:-14px -8px 0}
+:is(.b-Workout,.b-WorkoutTablet) header button[aria-label^="Exercise lineup"]::before{inset:0 -8px -14px}
+/* Rows that scroll sideways don't start scrolling up and down for it. */
+.nx [style*="overflow-x: auto"]{overflow-y:hidden}
+/* A sheet takes focus itself when it opens (dialog-focus.js), without a ring. */
+.nx [role=dialog]:focus-visible{outline:none}
+/* The boards' own fields show where typing goes, as the kit's do. */
+.nx [class^="b-"] :is(input:not([type=range],[type=checkbox],[type=radio],[type=file]),textarea):focus-visible,
+.nx [class^="b-"] :is(.b-Search label,label.fld):has(>input:focus-visible){box-shadow:inset 0 0 0 2px var(--p)}
+.nx [class^="b-"] :is(.b-Search label,label.fld)>input:focus-visible{box-shadow:none}
+/* Rows of narrow controls side by side: they are tall enough as they are. */
+:is(.nx-chips,.bars)>button::before{content:none}

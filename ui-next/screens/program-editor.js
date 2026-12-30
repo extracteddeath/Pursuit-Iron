@@ -270,7 +270,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
         sheet?.kind==='muscle'&&v.muscles.some(m=>m.key===sheet.key)&&h(MuscleSheet,{key:v.weekId+sheet.key,act,v,muscle:v.muscles.find(m=>m.key===sheet.key),busy,onClose:close,onRun:runSets,
             onPick:key=>setSheet({kind:'muscle',key}),onAdd:(d,m)=>setSheet({kind:'own',day:d,muscle:{key:m.key,label:m.label}})}),
-        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,replacing:sheet.replacing??null,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,replacing:sheet.replacing??null,canMove:!!v.moves,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session:ds,act,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
         sheet?.kind==='gyms'&&h(GymCompareSheet,{session:ds,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
         sheet?.kind==='pair'&&h(PairSheet,{session:ds,act,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),

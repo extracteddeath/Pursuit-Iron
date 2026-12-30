@@ -5,7 +5,7 @@
 // engine review accepted in the same call (the button is the lifter's
 // acceptance), for the weeks still to come, with one Undo (undoPlanChange).
 // A week the engine won't change stays as planned and is reported.
-import {changeableMainLift,mainLiftOnDay,mainLiftVersions} from './main-lift-versions.mjs';
+import {changeableMainLift,mainLiftOnDay,mainLiftVersions,mainLiftVersionsIn} from './main-lift-versions.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
 import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
@@ -137,7 +137,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&changeableMainLift(plan,e)||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&!!day&&mainLiftVersionsIn(plan,week,day.dayId,e).length>0||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 
@@ -282,7 +282,7 @@ export async function moveProgramLift(session,{to,scope='block',...where}={}){
 export async function programSwapOptions(session,where={}){
     const x=await at(session,where);if(x.refused)return {status:'swap_options_unavailable',reason:x.refused,why:cap(editorWhy(x.refused))+'.',options:[]};
     if(changeableMainLift(x.plan,x.row))return {status:'swap_options_ready',slotId:x.row.slotId,name:x.name,mainLift:true,
-        options:await mainLiftOptions(session,x.s,x.day,x.row)};
+        options:await mainLiftOptions(session,x.s,x.week,x.day,x.row)};
     const r=await session.readExerciseAlternatives({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId});
     if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',why:cap(editorWhy(r?.reason))+'.',options:[]};
     const gear=await defaultGear(session,x.s),byId=new Map(EXERCISES.map(e=>[e.id,e])),last=await lastSets(session,x.s,r.candidates.map(c=>c.exerciseId));
@@ -292,9 +292,9 @@ export async function programSwapOptions(session,where={}){
                 sets:c.preservedWorkingSets,last:last.get(c.exerciseId)??null};})};
 }
 // The other versions of a main lift this gym can do, for the same day.
-export async function mainLiftOptions(session,s,day,row){
+export async function mainLiftOptions(session,s,week,day,row){
     const gear=await defaultGear(session,s),byId=new Map(EXERCISES.map(e=>[e.id,e])),taken=new Set(day.exercises.map(e=>e.exerciseId));
-    const ids=mainLiftVersions(row.exerciseId).filter(id=>byId.has(id)&&!taken.has(id)&&(!gear||gearAllows(byId.get(id),gear))),last=await lastSets(session,s,ids);
+    const ids=mainLiftVersionsIn(s.view.plan,week,day.dayId,row).filter(id=>!taken.has(id)&&(!gear||gearAllows(byId.get(id),gear))),last=await lastSets(session,s,ids);
     return ids.map(id=>({exerciseId:id,name:exerciseName(s,id),equipment:[...(byId.get(id).equipment??[])],muscle:mainMuscle(byId.get(id)),
         kind:'compound',sets:row.sets,last:last.get(id)??null}));
 }

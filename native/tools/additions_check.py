@@ -60,7 +60,14 @@ def preview_swap():
     shot('swap-today-only')
     expect('the choice', 'Today only', 'Also update program', r'For this workout only')
     need(press(r'new to you', settle=1), 'nothing to swap to')
-    wait_for('the swap', r'for this workout only$|for this workout only \|')
+    for _ in range(60):
+        now = words()
+        refused = re.search(r"[^|]*(would|couldn't|doesn't|isn't|can't) [^|]*", now)
+        if refused or re.search(r'for this workout only$|for this workout only \|', now):
+            break
+    if refused:
+        print('REFUSED ' + refused.group(0).strip(), flush=True)
+    expect('the swap', r'for this workout only$|for this workout only \|')
     shot('preview-swapped')
     expect('Preview names the lift it is in for', r'In for .* this workout')
     need(press(r'^Undo$', settle=1), 'no Undo')

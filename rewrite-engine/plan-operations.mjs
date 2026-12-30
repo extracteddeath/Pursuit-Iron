@@ -4036,7 +4036,7 @@ async function reviewWeekSwapsOperation(workspace,request,source){
             if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
             const candidate=structuredClone(nextDay?weekWithEdits(source,week,EXERCISES):week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
             d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES,week,source):e);
-            const after=auditFixedSwapWeek(candidate,EXERCISES);
+            const after=weekWithMainVersions(source,week,candidate,EXERCISES).audit;
             if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
             if(second)edits.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:row.exerciseId,to:q.exerciseId});
             else list.push({weekId:week.id,dayId:day.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
@@ -4051,6 +4051,24 @@ async function reviewWeekSwapsOperation(workspace,request,source){
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');
     return envelopeReview(workspace,request,source,next,[diff],null,{weekSwapRequest:structuredClone(request),metadataOnly:true});
 }
+// A main lift done as another version keeps its sets, so the muscles it trains
+// a little more or less that week move their range with it. Every other lift,
+// the time and the equipment are held to the week's own limits.
+function weekWithMainVersions(plan,week,edited,catalog){
+    const audit=auditFixedSwapWeek(edited,catalog);
+    if(audit?.status!=='fail'||!audit.issues.every(i=>i.startsWith('DOSE:')))return {week:edited,audit};
+    let versions=0;
+    const sessions=edited.sessions.map(d=>{const own=week.sessions.find(x=>x.dayId===d.dayId);return {...d,exercises:d.exercises.map(e=>{
+        const row=own?.exercises.find(x=>x.slotId===e.slotId);
+        if(!row||row.exerciseId===e.exerciseId||!changeableMainLift(plan,row)||!mainLiftVersions(row.exerciseId).includes(e.exerciseId))return e;
+        versions++;return {...e,exerciseId:row.exerciseId};})};});
+    const planned=versions?auditFixedSwapWeek({...edited,sessions},catalog):null;
+    if(!planned?.ledgers)return {week:edited,audit};
+    const moved=new Map(planned.ledgers.map(l=>[l.id,audit.ledgers.find(x=>x.id===l.id).actual-l.actual]));
+    const room={...edited,audit:{...week.audit,ledgers:week.audit.ledgers.map(l=>{const by=moved.get(l.id)??0;
+        return by?{...l,min:Math.max(0,l.min+Math.min(0,by)),max:l.max+Math.max(0,by)}:l;})}};
+    return {week:room,audit:auditFixedSwapWeek(room,catalog)};
+}
 // A lift's new targets, or a day's new order, for a day still to come in a
 // week under way (week-swaps.mjs plan.weekEdits), as the editor made them for
 // the weeks after it. Only plan.weekEdits changes. The targets are the ones the
@@ -4062,8 +4080,7 @@ export function weekWithEdits(plan,week,catalog,activeDayId=null){
     if(!week||!['issued','planned'].includes(week.status))return week;
     const sessions=weekSessionsWithEdits(plan,week,activeDayId);
     if(sessions.every((d,i)=>d===week.sessions[i]))return week;
-    const edited={...week,sessions};
-    const audit=auditFixedSwapWeek(edited,catalog);
+    const {week:edited,audit}=weekWithMainVersions(plan,week,{...week,sessions},catalog);
     return audit?.status==='pass'?{...edited,audit}:week;
 }
 async function reviewWeekEditOperation(workspace,request,source,q){
@@ -4118,7 +4135,7 @@ async function reviewWeekEditOperation(workspace,request,source,q){
     // Every open day of the week with its edits and swap still fits.
     const edited={...week,sessions:weekSessionsWithEdits(next,week).map(d=>{const sw=weekSwapFor(next,week.id,d.dayId);
         return sw&&weekSwapDayOpen(next,week,d.dayId)?{...d,exercises:d.exercises.map(e=>e.slotId===sw.slotId?weekSwapRow(e,sw.exerciseId,EXERCISES,week,next):e)}:d;})};
-    const after=auditFixedSwapWeek(edited,EXERCISES);
+    const after=weekWithMainVersions(next,week,edited,EXERCISES).audit;
     if(after?.status!=='pass')return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
     next.revision++;
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_WEEK_SWAP_RESULT');

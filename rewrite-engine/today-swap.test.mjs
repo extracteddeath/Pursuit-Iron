@@ -169,3 +169,15 @@ test('a lift that is only in some weeks of its block can be swapped in the progr
     assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
     assert.deepEqual(await block(),rows);
 });
+
+test('a workout planned for a later weekday offers the same swaps as one due today',async()=>{
+    const call=await engine();
+    assert.equal((await call('createPlanFromDraft',ULPPL)).status,'transaction_committed');
+    const lift=(await names(call)).outline.find(x=>x.swap&&!x.main),list=async()=>(await call('swapOptions',{slotId:lift.slotId})).options.map(o=>o.exerciseId);
+    const due=await list();assert.ok(due.length);
+    // Dec 14 is a Monday: with these days it is a rest day.
+    assert.equal((await call('changeSchedule',{action:'weekdays',weekdays:[1,2,3,4,5]})).status,'schedule_changed');
+    assert.equal((await call('schedule')).canStart,false);
+    assert.deepEqual(await list(),due);
+    assert.equal((await call('swapTodayLift',{slotId:lift.slotId,exerciseId:due[0]})).status,'today_lift_swapped');
+});

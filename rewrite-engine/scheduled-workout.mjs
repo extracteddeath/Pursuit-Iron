@@ -798,7 +798,8 @@ export function reviewSessionOnlySubstitution(workspace,request){
         plan.customCatalogSnapshots||plan.legacyPercentageMigration)
         return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
     const next=calendarToday(plan,request.today);
-    if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
+    // ahead: only asking what fits, for a workout planned on a later date.
+    if(!next.issueEligible&&!(request.ahead===true&&next.next?.status==='planned')||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
     // A week under way is checked with its open days' edits (week-swaps.mjs).
     const week=weekWithEdits(plan,plan.weeks.find(w=>w.id===next.next.weekId),EXERCISES),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
     const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;

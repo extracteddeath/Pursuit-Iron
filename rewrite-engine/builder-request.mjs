@@ -110,7 +110,6 @@ export function builderRequest(draft){
 }
 
 const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Main lifts to use a rotating strength or powerbuilding plan.',
-    REQUIRED_LIFT_EXCLUDED:'A main lift is on your exclusion list. Open Advanced settings → Exclude exercises to remove the conflict.',
     BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
     REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
     FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'A flat weekly ramp works only for a fixed hypertrophy program. Change it in Advanced, or pick that program type.',
@@ -138,6 +137,10 @@ export function reviewBuilderRequest(draft){
         if(bad)return refused('MAIN_LIFT_UNPLACED',LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Main lifts or change the split.');
     }
     const choices=builderRequest(draft),n=normalizeBuilderChoices(choices);
+    if(n.reason==='REQUIRED_LIFT_EXCLUDED'){
+        const id=choices.anchors.find(a=>choices.excludedExerciseIds.includes(a.exerciseId))?.exerciseId;
+        return refused(n.reason,(displayName(EXERCISES.find(e=>e.id===id))??'A main lift')+' can\'t be a main lift here. Your gym has no equipment for it, or it is on your exclusion list. Pick another version under Main lifts, or change your gym or the list.');
+    }
     if(n.status!=='builder_ready')return refused(n.reason,REFUSAL_TEXT[n.reason]??'These choices don’t build · '+words(n.reason));
     const conflict=n.input.days.find(d=>choices.anchors.filter(a=>a.dayId===d.id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length>choices.barbellCap);
     if(conflict)return refused('MAIN_LIFTS_EXCEED_BARBELL_CAP','Day '+conflict.id.slice(1)+' needs more barbell movements than you allow. Edit workout rules or strength lifts.');

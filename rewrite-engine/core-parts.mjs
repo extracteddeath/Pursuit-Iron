@@ -22,8 +22,15 @@ const BY_REGION=Object.freeze({obliques:{obliques:1,abs:.5},serratus:{serratus:1
 export const coreSplit=ex=>CORE[ex.id]??BY_REGION[ex.legacySubregion]??
     (ex.custom===true&&/oblique|twist|chop|side (bend|plank)|pallof/i.test(ex.name??'')?BY_REGION.obliques:{abs:1});
 
+// A lift that is for one of the three: a chop for obliques, a protraction for
+// serratus, a crunch for abs.
+export const partLift=(ex,part)=>ex?.muscles?.core?.credit===1&&coreSplit(ex)[part]===1;
+
 export const FOCUS_LEVELS=Object.freeze(['high','specialization','primary']);
 const LEVELS=['maintenance','normal',...FOCUS_LEVELS];
+// Obliques and serratus picked as a focus: each gets a lift of its own
+// (Haiden, Dec 30: "Yes, its own lift"). Abs already have the crunches.
+export const ownLiftParts=(priorities={})=>['obliques','serratus'].filter(k=>FOCUS_LEVELS.includes(priorities?.[k]));
 // The planner's own muscles in a lifter's priorities: the highest choice among
 // abs, obliques and serratus is core's. One of them set lower lowers core only
 // when all three are. Without a choice for them, what is there stands.

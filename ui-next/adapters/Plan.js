@@ -79,8 +79,8 @@ export class PlanAdapter extends Adapter{
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
         const rows=weekMuscleRows(plan,week,cat,v.doneLifts);
-        const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
-        const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:setsWithCredit(r.dv,r.fv)}));
+        const mx=Math.max(8,...rows.map(r=>r.dv+r.fv),...rows.map(r=>r.mev))*1.1;
+        const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:r.mev>0?(r.mev/mx*100).toFixed(1)+'%':'-10%',t:setsWithCredit(r.dv,r.fv)}));
         const sel=days[selIdx]??days[0];
         const chips=plan.weeks.map((w,i)=>{const on=i===wk,n=w.sessions.length,c=entries.filter(e=>e.weekId===w.id&&e.status==='completed').length;
             return {l:'W'+w.absoluteWeek,sel:on?'true':'false',r:on?'16px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',

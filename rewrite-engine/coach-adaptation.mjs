@@ -193,7 +193,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
                 return fail('RECOVERY_AMPLIFIER_SUSPENSION_CONFLICT',e.slotId);
             const suspend=!!recoveryHold||reviewedSuspension||recovery||(!restoring&&!maintaining&&ctx.source==='automatic');
             if(!suspend)technique={techniqueType:p.advancedTechnique.type,techniquePhase:ctx.phase,
-                techniqueExperience:ctx.experience,techniqueSource:ctx.source};
+                techniqueExperience:ctx.experience,techniqueSource:ctx.source,
+                ...(p.builderExtension===true&&ctx.source==='automatic'?{builderExtension:true}:{})};
             techniqueChanges.push({slotId:e.slotId,type:p.advancedTechnique.type,source:ctx.source,
                 action:suspend?'suspend':restoring?'restore':'retain',
                 reason:recoveryHold?'RECOVERY_ADVERSE_AMPLIFIER_SUSPENSION':reviewedSuspension?'REVIEWED_AMPLIFIER_SUSPENSION':recovery?'RECOVERY_WEEK':suspend?'REVIEWED_VOLUME_REDUCTION':restoring?
@@ -205,7 +206,16 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
                 compiled.status!=='technique_compiled'||JSON.stringify(compiled.proposal)!==JSON.stringify(a.protocol)||
                 (v.techniqueType!==undefined&&v.techniqueType!==a.type))
                 return fail('AMPLIFIER_RESTORATION_CONTEXT_CONFLICT',e.slotId);
-            technique={techniqueType:a.type,techniquePhase:targetPhase,techniqueExperience:ctx.experience,techniqueSource:'automatic'};
+            // A suspension may outlive the slot id. Recover the runtime
+            // guard from the reviewed source. Copies without that source
+            // still require fresh evidence before issuing optional work.
+            const suspended=history.find(w=>w.id===a.suspensionWeekId);
+            const decision=[suspended?.amplifierSuspension,...(suspended?.recoveryAmplifierSuspensions??[])]
+                .find(d=>d?.dayId===dayId&&d.exerciseId===e.exerciseId&&d.slotId===a.originalSlotId&&d.type===a.type);
+            const original=decision&&history.find(w=>w.id===decision.sourceWeekId)?.sessions
+                .find(d=>d.dayId===dayId)?.exercises.find(x=>x.slotId===decision.slotId&&x.exerciseId===e.exerciseId);
+            technique={techniqueType:a.type,techniquePhase:targetPhase,techniqueExperience:ctx.experience,techniqueSource:'automatic',
+                ...(!original||original.prescription.builderExtension===true?{builderExtension:true}:{})};
             techniqueChanges.push({slotId:e.slotId,type:a.type,source:'automatic',action:'restore',reason:'REVIEWED_AMPLIFIER_RESTORATION'});
         }else if(v.techniqueType!==undefined)return fail('AMPLIFIER_ADAPTATION_TEMPLATE_CONFLICT',e.slotId);
         let proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
@@ -379,7 +389,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     }
     const nextVisits=rows.filter(r=>r.sets>0).map(({v,e,sets,technique})=>{
         const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
-        for(const field of ['techniqueType','techniquePhase','techniqueExperience','techniqueSource'])delete copy[field];
+        for(const field of ['techniqueType','techniquePhase','techniqueExperience','techniqueSource','builderExtension','optionalSingle'])delete copy[field];
         if(technique)Object.assign(copy,technique);
         delete copy.reviewedRestSeconds;
         copy.restSeconds=e.prescription.restSeconds;

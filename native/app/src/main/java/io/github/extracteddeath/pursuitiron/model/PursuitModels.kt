@@ -327,6 +327,8 @@ data class WorkoutExercise(
     val addedAs: String? = null,
     /** The engine's id of the lift its slot holds today when a swap saved for the day makes it another than the slot's own. */
     val plannedAs: String? = null,
+    /** The lift this one was swapped in for today, with the sets it took over, so it can go back. */
+    val insteadOf: WorkoutExercise? = null,
     /** The engine's tip for this lift today; null for a lift it didn't plan. */
     val tip: iron.shared.LoggerTip? = null,
 )
@@ -577,7 +579,8 @@ fun calculateInventoryBarbellPlates(
     val denominations = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5)
     val result = mutableListOf<Double>()
     for (plate in denominations) {
-        val maxPairs = platePairsOwned?.get(plate) ?: 99
+        // A plate the gym doesn't list is one it doesn't have.
+        val maxPairs = if (platePairsOwned == null) 99 else platePairsOwned[plate] ?: 0
         var used = 0
         while (used < maxPairs && remaining + 0.001 >= plate) {
             result.add(plate)
@@ -630,7 +633,7 @@ object StartingGyms {
             dumbbells = DumbbellInventory(minLbs = 5, maxLbs = 75, stepLbs = 5, hasFractional = true),
             platePairsOwned = linkedMapOf(
                 45.0 to 4,
-                35.0 to 1,
+                35.0 to 0,
                 25.0 to 2,
                 10.0 to 2,
                 5.0 to 2,

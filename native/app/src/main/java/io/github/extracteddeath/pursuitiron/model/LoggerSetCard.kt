@@ -27,9 +27,9 @@ object LoggerSetCard {
         return if (plates.isEmpty()) "Bar only · $barLbs lb" else plates.joinToString(" · ") { if (it % 1.0 == 0.0) "${it.toInt()}" else "$it" } + " / side"
     }
 
-    /** The plates on one side, heaviest first. A gym without plates draws a standard rack. */
+    /** The plates on one side, heaviest first. With no gym known it draws a standard rack; a plate the gym has none of is never used. */
     fun plates(loadLbs: Double, barLbs: Int, platePairs: Map<Double, Int>?): List<Double>? {
-        val rack = platePairs?.filterValues { it > 0 }?.takeIf { it.isNotEmpty() } ?: listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5).associateWith { if (it == 45.0) 10 else 4 }
+        val rack = platePairs?.filterValues { it > 0 } ?: listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5).associateWith { if (it == 45.0) 10 else 4 }
         var left = (loadLbs - barLbs) / 2
         if (left < -0.001) return null
         val out = mutableListOf<Double>()

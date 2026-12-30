@@ -137,7 +137,7 @@ class EngineBuilderTest {
       engine.start(bundle)
       val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(deloadAtEndOfBlock = false))
       fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
-      fun with(lifts: Map<String, BuilderLift>) = draft.copy(constraints = draft.constraints.copy(mainLifts = lifts.mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant) }))
+      fun with(lifts: Map<String, BuilderLift>) = draft.copy(constraints = draft.constraints.copy(mainLifts = lifts.mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant, x.first) }))
       val before = engine.liftChoices(request(draft))
       assertEquals("Bench press 2× · Squat 1× · Deadlift 1×", before.summary)
       assertEquals(null, before.refused)
@@ -151,6 +151,13 @@ class EngineBuilderTest {
       }
       val often = engine.liftChoices(request(with(before.chosen + ("squat" to BuilderLift(on = true, perWeek = 3)))))
       assertTrue(often.refused!!.text, often.refused!!.text.contains("only 2 fitting days"))
+      // The first bench of the week incline, the other one flat.
+      val inclineFirst = with(before.chosen + ("bench" to before.chosen.getValue("bench").copy(first = 1)))
+      val said = engine.liftChoices(request(inclineFirst))
+      assertEquals("Bench press 2× (incline, flat) · Squat 1× · Deadlift 1×", said.summary)
+      assertEquals(listOf("first", "variant"), said.lifts.first().versions.map { it.first })
+      val benches = (engine.previewProgram(request(inclineFirst)) as PlanPreview.Ready).weeks.weeks.first().days.flatMap { d -> d.preview.map { it.first } }.filter { it.endsWith("Barbell Press") || it == "Barbell Bench Press" }
+      assertEquals(listOf("Incline Barbell Press", "Barbell Bench Press"), benches)
       // A saved program keeps them.
       assertEquals(own.constraints.mainLifts, ProgramCatalog.draftOf(ProgramCatalog.record(own, "p")).constraints.mainLifts)
     }

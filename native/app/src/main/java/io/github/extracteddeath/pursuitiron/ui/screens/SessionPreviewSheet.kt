@@ -134,7 +134,7 @@ fun SessionPreviewSheet(
             if (swaps) Text(
                 buildAnnotatedString {
                     append("Tap "); appendInlineContent("swap", "the swap button"); append(" to swap a lift.")
-                    if (exercises.any { it.slotId in mainLifts }) append(" Main lifts stay the same all program, so their weights can build. To train others, pick them under Strength lifts in a new program.")
+                    if (exercises.any { it.slotId in mainLifts }) append(" This program's method sets its main lifts, so they stay.")
                 },
                 inlineContent = mapOf("swap" to InlineTextContent(Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.TextCenter)) {
                     Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -216,7 +216,7 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
             Column(modifier = Modifier.weight(1f)) {
                 Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (swapped != null) Text("In for $swapped this workout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (main) Text("Main lift, stays in your program", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (main) Text("Main lift, set by the program's method", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when {
                         keep == 0 -> "Left out today"

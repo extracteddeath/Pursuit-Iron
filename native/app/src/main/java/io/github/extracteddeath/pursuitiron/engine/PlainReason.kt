@@ -11,6 +11,7 @@ object PlainReason {
     Regex("^STARTING_LOAD_REQUIRED$") to "a main lift has no set yet, and this program needs one to set its weights",
     Regex("^NO_LOGGED_SETS$") to "no set was logged",
     Regex("^TRAINING_COMMAND_PENDING$") to "the last change is still being saved. Try again in a moment",
+    Regex("^ACTIVE_WORKOUT_USES_THIS_EQUIPMENT$") to "the workout you have open uses it. Everything else in the gym can change now",
     Regex("^ACTIVE_WORKOUT|ACTIVE_WORKOUT_(LOCK|REQUIRED_FINISH)|INACTIVE_.*WORKSPACE_REQUIRED$|WORKOUT_GYM_SETTINGS_LOCK") to "finish or discard the workout you have open first",
     Regex("STALE_OR_ACTIVE$") to "something changed in the meantime, or a workout is open. Try again",
     Regex("STALE|INVALIDATED$|^CONCURRENT_WORKSPACE_CHANGE$") to "something changed in the meantime. Try again",

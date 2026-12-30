@@ -26,9 +26,18 @@ object EngineSwap {
     val (done, left) = ex.sets.partition { it.isLogged }
     when {
       ex.id != id || left.isEmpty() -> listOf(ex)
-      done.isEmpty() -> listOf(make(ex))
-      else -> listOf(ex.copy(sets = done), make(ex.copy(sets = left)))
+      done.isEmpty() -> listOf(make(ex).copy(insteadOf = ex))
+      else -> listOf(ex.copy(sets = done), ex.copy(sets = left).let { make(it).copy(insteadOf = it) })
     }
+  }
+
+  /** [exercises] with the swap [id] came from taken back: the lift it stood in for has its sets again. Null once a set of [id] is done. */
+  fun back(exercises: List<WorkoutExercise>, id: String): List<WorkoutExercise>? {
+    val ex = exercises.find { it.id == id } ?: return null
+    val from = ex.insteadOf?.takeIf { ex.sets.none { s -> s.isLogged } } ?: return null
+    // Sets of it done before the swap are still in the list, so the others join them.
+    return if (exercises.any { it.id == from.id }) exercises.filter { it.id != id }.map { if (it.id == from.id) it.copy(sets = (it.sets + from.sets).sortedBy { s -> s.number }) else it }
+    else exercises.map { if (it.id == id) from else it }
   }
 
   /**
@@ -48,12 +57,15 @@ object EngineSwap {
     )
   }
 
-  /** [option] in place of [planned], with its sets, reps and effort and no weight yet. */
+  /**
+   * [option] in place of [planned], with its sets, reps and effort and no weight yet.
+   * For a lift the lifter added, it is simply the lift they added instead.
+   */
   fun lift(planned: WorkoutExercise, option: SwapOption, catalog: CatalogLift? = null): WorkoutExercise {
     val id = "${planned.slotId}>${option.exerciseId}"
     val words = { s: String -> s.replace('_', ' ').replaceFirstChar { it.uppercase() } }
     return planned.copy(
-      id = id, swappedTo = option.exerciseId, name = option.name, catalogId = ExerciseCatalog.findByIdOrName(option.exerciseId)?.id,
+      id = id, swappedTo = option.exerciseId.takeIf { planned.addedAs == null }, addedAs = option.exerciseId.takeIf { planned.addedAs != null }, name = option.name, catalogId = ExerciseCatalog.findByIdOrName(option.exerciseId)?.id,
       initials = option.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() },
       equipment = option.equipment.joinToString(", ") { words(it) }, usesBarbell = catalog?.barbell ?: ("barbell" in option.equipment),
       equipmentType = ExerciseCatalog.equipmentOf(option.exerciseId) ?: gearType(option.equipment),

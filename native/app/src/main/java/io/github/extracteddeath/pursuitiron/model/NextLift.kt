@@ -14,6 +14,9 @@ data class NextLiftBar(
     val done: Boolean,
     val text: String,
     val spoken: String,
+    /** The lift the arrow beside it goes back to, finished or not; null on the first one. */
+    val back: Int?,
+    val backSpoken: String,
 )
 
 object NextLift {
@@ -32,8 +35,10 @@ object NextLift {
     fun bar(lifts: List<Lift>, current: Int): NextLiftBar {
         val next = next(lifts, current)
         val done = lifts.none { it.open }
-        return if (next == null) NextLiftBar(null, done, "Finish workout", "Finish workout")
-        else NextLiftBar(next, done, "Next · ${shortName(lifts[next].name)}", "Next exercise: ${lifts[next].name}")
+        val back = (current - 1).takeIf { it >= 0 }
+        val behind = if (back == null) "No previous exercise" else "Previous exercise: ${lifts[back].name}"
+        return if (next == null) NextLiftBar(null, done, "Finish workout", "Finish workout", back, behind)
+        else NextLiftBar(next, done, "Next · ${shortName(lifts[next].name)}", "Next exercise: ${lifts[next].name}", back, behind)
     }
 
     private val words = mapOf(

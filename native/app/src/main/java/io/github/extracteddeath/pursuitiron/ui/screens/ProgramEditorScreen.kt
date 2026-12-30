@@ -679,7 +679,7 @@ private fun SwapSheet(r: EditorLift, busy: Boolean, load: suspend () -> SwapPick
         if (o == null) { Quiet("Finding lifts that fit…"); LinearProgressIndicator(modifier = Modifier.fillMaxWidth()); return@HandSheetFrame }
         if (o.options.isEmpty()) Notice { Text(o.why ?: "No lift does the same job with your gym's equipment.") }
         else {
-            Quiet("Best match first. The new lift keeps your ${some(r.sets, "set")} for the rest of this block.")
+            Quiet(if (r.mainLift) "A main lift changes to another version of it, on this day for the rest of the program." else "Best match first. The new lift keeps your ${some(r.sets, "set")} for the rest of this block.")
             if (o.options.size > 8) OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Links(o.options.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { x ->

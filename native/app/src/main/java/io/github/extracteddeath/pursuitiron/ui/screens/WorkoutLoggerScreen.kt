@@ -50,6 +50,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -1317,7 +1319,7 @@ private fun WorkoutLoggerBody(
     }
 }
 
-/** One button: the next lift with sets left, by its short name, or the way to finish. The rest is in the lineup and the lift's own sheet. */
+/** Back one lift, and the next lift with sets left, by its short name, or the way to finish. The rest is in the lineup and the lift's own sheet. */
 @Composable
 private fun WorkoutBottomBar(
     uiState: PursuitUiState,
@@ -1329,11 +1331,18 @@ private fun WorkoutBottomBar(
     val scheme = MaterialTheme.colorScheme
 
     Surface(color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Box(
+        Row(
             // The screen around it already keeps clear of the phone's own bar.
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
-            contentAlignment = Alignment.Center,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            FilledTonalIconButton(
+                onClick = { haptics.tick(); bar.back?.let(onGo) },
+                enabled = bar.back != null,
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier.size(52.dp).testTag("workout_previous_exercise").semantics { contentDescription = bar.backSpoken },
+            ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(24.dp)) }
             Button(
                 onClick = {
                     haptics.confirm()
@@ -1344,6 +1353,7 @@ private fun WorkoutBottomBar(
                 else ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)

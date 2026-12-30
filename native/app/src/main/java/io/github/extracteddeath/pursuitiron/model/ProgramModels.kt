@@ -293,7 +293,7 @@ data class CyclePreset(
 
 /** One of the big four as a main lift, as the engine takes it (builder-request.mjs lifts). */
 @Serializable
-data class MainLiftChoice(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0)
+data class MainLiftChoice(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0, val first: Int = 0)
 
 /** The builder's advanced options, as on the web. Muscle keys are the engine's ids. */
 @Serializable

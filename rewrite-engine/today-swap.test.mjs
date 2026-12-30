@@ -21,10 +21,11 @@ test('swaps in the first workout of a week show everywhere, leave the program al
     const call=await engine();
     assert.equal((await call('createPlanFromDraft',ULPPL)).status,'transaction_committed');
     const before=await names(call),program=programLifts(await call('programEditor'));
-    const open=before.outline.filter(x=>x.swap);
+    const open=before.outline.filter(x=>x.swap&&!x.main);
     assert.ok(open.length>=2,'accessory lifts can be swapped: '+JSON.stringify(before.outline));
-    assert.ok(before.outline.some(x=>!x.swap),'the main lift can\'t');
     for(const x of before.outline.filter(x=>!x.swap))assert.notEqual((await call('swapOptions',{slotId:x.slotId})).options.length>0,true,x.name+' has no swaps, so no button');
+    const main=before.outline.find(x=>x.main);
+    assert.ok(main.swap,'a main lift has its own versions: '+main.name);
     const want=[...before.today],undos=[];
     for(const lift of open.slice(0,2)){
         const o=(await call('swapOptions',{slotId:lift.slotId})).options;
@@ -132,7 +133,9 @@ test('a swap for the program changes this workout and the weeks after it, and un
         assert.match(r.text,/ in your program, weeks? \d/);
         const want=before.today.map(id=>id===lift.exerciseId?pick.exerciseId:id);
         assert.deepEqual(now.today,want);assert.deepEqual(now.plan,want);assert.deepEqual(now.workout,want);
-        assert.ok(!now.outline.find(x=>x.slotId===lift.slotId).swapped,'it is the program\'s lift now');
+        // A main lift's new version has its own slot.
+        const row=now.outline.find(x=>x.exerciseId===pick.exerciseId);
+        assert.ok(!row.swapped,'it is the program\'s lift now');
         assert.ok(after[1].flat().includes(pick.exerciseId),'week 2 has it');assert.notDeepEqual(after[1],weeks[1]);
         const u=await call('swapTodayLift',r.undo);
         assert.equal(u.status,'today_lift_swapped',JSON.stringify(u));

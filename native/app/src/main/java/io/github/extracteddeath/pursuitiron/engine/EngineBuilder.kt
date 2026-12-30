@@ -190,7 +190,7 @@ object EngineBuilder {
       allowBodyweight = c.allowBodyweight,
       allowSupersets = c.allowSupersets,
       options = options(draft),
-      lifts = c.mainLifts?.mapValues { (_, x) -> BuilderLift(x.on, x.importance, x.perWeek, x.variant) },
+      lifts = c.mainLifts?.mapValues { (_, x) -> BuilderLift(x.on, x.importance, x.perWeek, x.variant, x.first) },
       liftSwaps = draft.liftSwaps.map { iron.shared.LiftSwap(it.dayId, it.slotId, it.exerciseId) },
     )
   }

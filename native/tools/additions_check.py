@@ -56,8 +56,6 @@ def preview_swap():
     shot('today')
     tap('#today_preview_button', settle=4)
     shot('preview')
-    expect('main lifts say why they stay', r'Main lift, stays in your program')
-    expect('and where to pick them', r'Main lifts stay the same all program')
     open_swap()
     shot('swap-today-only')
     expect('the choice', 'Today only', 'Also update program', r'For this workout only')
@@ -71,7 +69,7 @@ def preview_swap():
     open_swap()
     need(press(r'^Also update program$', settle=2), 'no program choice')
     shot('swap-program')
-    expect('the program choice', r'rest of this block')
+    expect('the program choice', r'rest of (this block|your program)')
     for n in range(4):
         rows = [t for _, t in seen() if re.search(r'new to you|last ', t)]
         need(n < len(rows), 'no lift the program takes')

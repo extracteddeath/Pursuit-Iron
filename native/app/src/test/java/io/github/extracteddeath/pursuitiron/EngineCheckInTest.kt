@@ -180,8 +180,8 @@ class EngineCheckInTest {
           put("lifts", buildJsonArray { lifts.forEach { add(buildJsonObject { put("name", it.name); put("open", it.open); put("group", it.group) }) } })
         }).result as JsonObject
         val mine = NextLift.bar(lifts, current)
-        assertEquals("$open $current $pair", listOf("${said["next"]}", "${said["done"]}", (said["text"] as JsonPrimitive).content, (said["spoken"] as JsonPrimitive).content),
-          listOf("${mine.next}", "${mine.done}", mine.text, mine.spoken))
+        assertEquals("$open $current $pair", listOf("${said["next"]}", "${said["done"]}", (said["text"] as JsonPrimitive).content, (said["spoken"] as JsonPrimitive).content, "${said["back"]}", (said["backSpoken"] as JsonPrimitive).content),
+          listOf("${mine.next}", "${mine.done}", mine.text, mine.spoken, "${mine.back}", mine.backSpoken))
       }
     }
   }

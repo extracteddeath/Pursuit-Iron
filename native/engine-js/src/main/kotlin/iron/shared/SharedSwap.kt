@@ -19,11 +19,13 @@ import kotlinx.serialization.json.put
 data class SwapOption(
   val exerciseId: String, val name: String, val equipment: List<String>,
   /** The lift the program has here, offered back once it was swapped. */
-  val planned: Boolean = false, val muscle: String? = null, val last: EditorLast? = null,
+  val planned: Boolean = false,
+  /** Takes today's swap back instead of making another. */
+  val back: Boolean = false, val muscle: String? = null, val last: EditorLast? = null,
 )
 
-/** Best first; empty when this lift can't be swapped. [program]: a later week of the block has the lift, so the program can take the swap too. */
-data class SwapChoices(val options: List<SwapOption>, val program: Boolean)
+/** Best first; empty when this lift can't be swapped. [program]: a later week of the block has the lift, so the program can take the swap too. [mainLift]: it changes to another version of it, through the whole program. */
+data class SwapChoices(val options: List<SwapOption>, val program: Boolean, val mainLift: Boolean = false)
 
 suspend fun SharedEngine.swapOptions(slotId: String): SwapChoices {
   val answer = call("swapOptions", buildJsonObject { put("slotId", slotId) })
@@ -33,10 +35,10 @@ suspend fun SharedEngine.swapOptions(slotId: String): SwapChoices {
     SwapOption(
       (o["exerciseId"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (o["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
       (o["equipment"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-      (o["planned"] as? JsonPrimitive)?.booleanOrNull == true, (o["muscle"] as? JsonPrimitive)?.contentOrNull,
-      (o["last"] as? JsonObject)?.let { viewJson.decodeFromJsonElement<EditorLast>(it) },
+      (o["planned"] as? JsonPrimitive)?.booleanOrNull == true, muscle = (o["muscle"] as? JsonPrimitive)?.contentOrNull,
+      last = (o["last"] as? JsonObject)?.let { viewJson.decodeFromJsonElement<EditorLast>(it) },
     )
-  }, (found?.get("program") as? JsonPrimitive)?.booleanOrNull == true)
+  }, (found?.get("program") as? JsonPrimitive)?.booleanOrNull == true, (found?.get("mainLift") as? JsonPrimitive)?.booleanOrNull == true)
 }
 
 @Serializable

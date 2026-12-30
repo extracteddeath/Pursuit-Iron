@@ -88,6 +88,7 @@ import iron.shared.workoutReviews
 import iron.shared.discardLive
 import iron.shared.finishLive
 import iron.shared.liveSwapOptions
+import iron.shared.startLive
 import iron.shared.liveWorkout
 import iron.shared.removeMeasurement
 import iron.shared.setRecords
@@ -252,6 +253,8 @@ data class SwapperSheetState(
     val editorExerciseId: String? = null,
     /** The lift of the workout to swap; null is the active one. */
     val workoutExerciseId: String? = null,
+    /** The workout is the engine's, or a quick one: a swap in it is for today, and the program changes on its own page. */
+    val todayOnly: Boolean = false,
     val query: String = "",
     val onlyInGym: Boolean = false,
     val selectedBenchAngles: Set<BenchAngle> = emptySet(),
@@ -1111,7 +1114,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     // Finished or discarded while this waited: that ends the engine's workout itself.
                     val s = _uiState.value
                     if (s.engineWorkoutPlanId == null && !s.isQuickWorkout) return@withLock
-                    val sync = runCatching { live.sync(if (liveStarted) engine() else engineWithGym(s), s.workoutExercises, s.workoutMinutes, s.isQuickWorkout) }
+                    val sync = runCatching { live.sync(if (liveStarted && s.activeGym == followedGym) engine() else engineWithGym(s).also { followedGym = s.activeGym }, s.workoutExercises, s.workoutMinutes, s.isQuickWorkout) }
                         .onFailure { android.util.Log.w("PursuitEngine", "live workout", it) }.getOrNull() ?: return@withLock
                     liveStarted = s.hasActiveWorkout
                     android.util.Log.i("PursuitEngine", "live workout: ${s.loggedSetsCount} logged, ${if (sync.complete) "in step" else "not in step"}${if (sync.reasons.isEmpty()) "" else " (${sync.reasons.joinToString()})"}")
@@ -1126,6 +1129,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     @Volatile private var liveStarted = false
+    /** The gym as the engine last got it, so one edited during the workout reaches it with the next set. */
+    private var followedGym: GymProfile? = null
 
     /** Ends an engine workout the app left behind when it closed. */
     private suspend fun settleLive() = liveLock.withLock {
@@ -2655,7 +2660,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             dumbbells = DumbbellInventory(),
             platePairsOwned = linkedMapOf(
                 45.0 to 4,
-                35.0 to 1,
+                35.0 to 0,
                 25.0 to 2,
                 10.0 to 2,
                 5.0 to 2,
@@ -2797,7 +2802,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     ) {
         val id = workoutExerciseId ?: _uiState.value.activeExercise.id
         if (mode == SwapperMode.AddToLogger && _uiState.value.engineWorkoutPlanId != null) loadCustomLifts() else _customLifts.value = null
-        loadSwapOptions(if (mode == SwapperMode.SwapInPreview || mode == SwapperMode.SwapInLogger && _uiState.value.engineWorkoutPlanId != null && ':' in id) id.substringBefore('>') else null)
+        loadSwapOptions(if (mode == SwapperMode.SwapInPreview || mode == SwapperMode.SwapInLogger && _uiState.value.engineWorkoutPlanId != null && ':' in id) id.substringBefore('>') else null, inWorkout = mode == SwapperMode.SwapInLogger, swapped = _uiState.value.workoutExercises.find { it.id == id })
         _uiState.update {
             it.copy(
                 swapperState = SwapperSheetState(
@@ -2806,6 +2811,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                     sourceExerciseName = sourceExerciseName,
                     editorExerciseId = editorExerciseId,
                     workoutExerciseId = workoutExerciseId,
+                    todayOnly = it.engineWorkoutPlanId != null || it.isQuickWorkout,
                 ),
             )
         }
@@ -2813,19 +2819,28 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     // What the engine takes instead of the lift being swapped: null when the
     // engine didn't plan it, with a null list while it is still working it out.
-    data class EngineSwapChoices(val options: List<iron.shared.SwapOption>?, val program: Boolean = false)
+    data class EngineSwapChoices(val options: List<iron.shared.SwapOption>?, val program: Boolean = false, val mainLift: Boolean = false)
     private val _swapChoices = MutableStateFlow<EngineSwapChoices?>(null)
     val swapChoices: StateFlow<EngineSwapChoices?> = _swapChoices.asStateFlow()
     private var swapJob: Job? = null
 
-    private fun loadSwapOptions(slotId: String?) {
+    private fun loadSwapOptions(slotId: String?, inWorkout: Boolean = false, swapped: WorkoutExercise? = null) {
         swapJob?.cancel()
         _swapChoices.value = slotId?.let { EngineSwapChoices(null) }
         if (slotId == null) return
         swapJob = viewModelScope.launch {
-            _swapChoices.value = withContext(Dispatchers.Default) { runCatching { engineWithGym(_uiState.value).let { e ->
-                if (_uiState.value.engineHasWorkout) EngineSwapChoices(e.liveSwapOptions(slotId)) else e.swapOptions(slotId).let { EngineSwapChoices(it.options, it.program) }
-            } }.getOrDefault(EngineSwapChoices(emptyList())) }
+            _swapChoices.value = withContext(Dispatchers.Default) { runCatching { (if (liveStarted) engine() else engineWithGym(_uiState.value)).let { e ->
+                if (!inWorkout) return@let e.swapOptions(slotId).let { EngineSwapChoices(it.options, it.program, it.mainLift) }
+                // The workout's own swaps. Before its first set the engine hasn't started it, so it is started just to ask.
+                val options = liveLock.withLock {
+                    if (e.liveWorkout() != null) e.liveSwapOptions(slotId)
+                    else if (e.startLive(null, emptyMap()).workout == null) emptyList()
+                    else try { e.liveSwapOptions(slotId) } finally { withContext(kotlinx.coroutines.NonCancellable) { e.discardLive() } }
+                }.ifEmpty { e.swapOptions(slotId).options }
+                // With none, any lift can still be done instead, as one added for today.
+                val back = swapped?.insteadOf?.takeIf { swapped.sets.none { s -> s.isLogged } }?.let { iron.shared.SwapOption(it.engineLiftId, "Back to ${it.name}", emptyList(), back = true) }
+                EngineSwapChoices(listOfNotNull(back) + options.filter { it.exerciseId != back?.exerciseId }).takeIf { options.isNotEmpty() }
+            } }.getOrElse { if (inWorkout) null else EngineSwapChoices(emptyList()) } }
         }
     }
 
@@ -2853,6 +2868,15 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(swapperState = null) }
             postNotice("Swapping in ${option.name}…")
             swapToday(slot, option.exerciseId, if (program) "program" else "today")
+            return
+        }
+        if (option.back) {
+            val before = _uiState.value.workoutExercises
+            val id = st.workoutExerciseId?.takeIf { want -> before.any { it.id == want } } ?: _uiState.value.activeExercise.id
+            val from = before.find { it.id == id }?.insteadOf
+            val after = io.github.extracteddeath.pursuitiron.engine.EngineSwap.back(before, id)
+            _uiState.update { it.copy(swapperState = null, workoutExercises = after ?: before, activeExerciseIndex = after?.indexOfFirst { ex -> ex.id == from?.id }?.coerceAtLeast(0) ?: it.activeExerciseIndex, activeSetIndex = 0) }
+            postNotice(if (after != null) "${from?.name} is back" else "A set of this lift is done, so it stays")
             return
         }
         viewModelScope.launch {
@@ -2921,7 +2945,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         when (st.mode) {
             SwapperMode.SwapInLogger -> {
                 val oldName = _uiState.value.workoutExercises.find { it.id == st.workoutExerciseId }?.name ?: _uiState.value.activeExercise.name
-                val planned = _uiState.value.engineWorkoutPlanId != null && _swapChoices.value != null
+                // In the engine's workout the lift counts as one added for the day.
+                val counted = catalog.id.takeIf { _uiState.value.engineWorkoutPlanId != null }
                 if (permanentInProgram) _uiState.update { s ->
                     s.copy(
                         programDirty = true,
@@ -2932,8 +2957,8 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                         },
                     )
                 }
-                swapInWorkout(st, catalog.name, if (permanentInProgram) " (program & today)" else if (planned) ". Its sets stay on this phone; your program won't count them" else " (today only)") {
-                    ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true)
+                swapInWorkout(st, catalog.name, if (permanentInProgram) " (program & today)" else " (today only)") {
+                    ExerciseCatalog.toWorkoutExercise(catalog).copy(isToday = true, addedAs = counted)
                 }
             }
             SwapperMode.SwapInPreview -> return

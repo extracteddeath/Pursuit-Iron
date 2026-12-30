@@ -28,6 +28,7 @@ import iron.shared.startQuickLive
 import iron.shared.swapLive
 import iron.shared.trainToday
 import iron.shared.undoLive
+import iron.shared.undoSwapLive
 
 /**
  * After a sync: [complete] when the engine holds every set it can plan for,
@@ -56,7 +57,9 @@ class EngineLive {
       own.mapIndexed { n, s -> places[n] to s } + extra.mapIndexed { n, s -> after + n to s }
     }
     val done = sets.filter { (_, s) -> s.isLogged && s.reps > 0 }
-    fun isIn(l: LiveLift) = if (swap != null || added != null) l.exerciseId == (swap ?: added) else l.slotId == exercise.slotId
+    /** What the engine holds it as, when that isn't the planned lift. */
+    val other = swap ?: added
+    fun isIn(l: LiveLift) = if (other != null) l.exerciseId == other else l.slotId == exercise.slotId
   }
 
   // Sets the engine turned down, so the same one isn't sent again after every tap.
@@ -85,7 +88,7 @@ class EngineLive {
       // The lifts with a set logged; the others join once they have one.
       val start = engine.startQuickLive(wanted.filter { it.done.isNotEmpty() }.map { w ->
         val first = logged(w.done.first().second)
-        QuickLift(w.added!!, w.sets.size, first.reps, first.rir)
+        QuickLift(w.other!!, w.sets.size, first.reps, first.rir)
       })
       live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
@@ -96,6 +99,9 @@ class EngineLive {
       // A shorter workout can need a weight for a lift it leaves out. The whole one doesn't.
       var start = engine.startLive(minutes.takeUnless { whole }, first)
       if (start.workout == null && minutes != null && !whole) start = engine.startLive(null, first)
+      // A main lift needs its weight before the start, also when it is swapped before its first set.
+      val swapped = wanted.filter { it.swap != null && it.done.isNotEmpty() && it.exercise.slotId !in first }.associate { it.exercise.slotId to logged(it.done.first().second) }
+      if (start.workout == null && swapped.isNotEmpty()) start = engine.startLive(null, swapped + first)
       live = start.workout ?: return LiveSync(false, outside, emptyMap(), setOfNotNull(start.reason))
     }
     var now: LiveWorkout = live
@@ -109,13 +115,18 @@ class EngineLive {
       val w = wanted.find { it.isIn(l) }
       l.sets.forEachIndexed { place, set -> if (set.done != null && w?.done?.none { it.first == place } != false && !take(engine.undoLive(set))) missed++ }
     }
+    // A swap the logger took back, the newest first, gives the lift it stood in for its sets again.
+    while (true) {
+      val gone = now.lifts.lastOrNull { l -> l.swappedFrom != null && wanted.none { it.isIn(l) } && l.sets.all { it.done == null } && now.lifts.none { it.swappedFrom == l.slotId } } ?: break
+      if (!take(engine.undoSwapLive(gone.slotId))) break
+    }
     for (w in wanted) {
       if (w.done.isEmpty()) continue
       val first = logged(w.done.first().second)
       if (lift(w) == null) {
         val key = "${w.exercise.id}:${first.loadLbs}"
         val made = if (key in refused) false else take(when {
-          w.added != null -> engine.addLive(w.added, w.sets.size, first)
+          w.added != null -> engine.addLive(w.other!!, w.sets.size, first)
           w.swap != null -> engine.swapLive(w.exercise.slotId, w.swap, first)
           else -> LiveChange(null, "NOT_IN_WORKOUT")
         })
@@ -124,7 +135,7 @@ class EngineLive {
           engine.discardLive()
           return sync(engine, exercises, minutes, quick)
         }
-        if (!made) { refused += key; missed += w.done.size; continue }
+        if (!made || lift(w) == null) { refused += key; missed += w.done.size; continue }
       }
       for ((place, s) in w.done) {
         val set = logged(s)

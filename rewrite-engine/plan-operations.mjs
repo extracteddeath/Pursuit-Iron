@@ -1,3 +1,4 @@
+import {changeableMainLift,mainLiftVersions} from './main-lift-versions.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -219,6 +220,33 @@ export async function restoreSavedConstruction(plan,catalog){
         return {status:'saved_construction_ready',construction:{kind:r.kind,
             preferences:structuredClone(plan.preferences),input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
     }catch{return fail('SAVED_CONSTRUCTION_INVALID');}
+}
+// A main lift the lifter changed in a program under way (its second bench made
+// incline): the same place in the same block, another lift. The weeks still to
+// come keep everything else, so what a rebuild holds on to names the new lift.
+export function mainLiftChanges(recipe,input){
+    const changes=[];
+    if(recipe?.kind!=='automatic')return changes;
+    for(const phase of input?.phases??[]){
+        const was=recipe.input?.phases?.find(p=>p.id===phase.id)?.anchors??[],now=phase.anchors??[];
+        if(was.length!==now.length)continue;
+        now.forEach((a,i)=>{const b=was[i];
+            // Making the heavy bench incline makes the other bench the heavy one, so a role can move with it.
+            if(a.dayId===b.dayId&&(a.exerciseId!==b.exerciseId||a.role!==b.role))changes.push({blockId:phase.id,dayId:a.dayId,from:b.exerciseId,to:a.exerciseId,role:a.role});});
+    }
+    return changes;
+}
+function withMainLifts(week,changes){
+    const made=new Set(changes.filter(q=>q.blockId===week.blockId).flatMap(q=>[q.dayId+':'+q.from,q.dayId+':'+q.to]));
+    if(!changes.length)return week;
+    const w=structuredClone(week);
+    // The changed lift is made anew by the builder; every other lift stays.
+    for(const s of w.sessions){
+        s.exercises=s.exercises.filter(e=>!made.has(e.slotId));
+        if(s.executionGroups)s.executionGroups=s.executionGroups.filter(g=>!g.optionIds.some(id=>made.has(id)));
+    }
+    w.protectedSlotIds=w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId)).sort();
+    return w;
 }
 // A continuous renewal recipe describes its new round, not the immutable
 // earlier rounds. Locate that coverage by exact block/week identities,
@@ -3954,6 +3982,8 @@ function plannedNext(plan){
     }
     return null;
 }
+// Its reps are in that version's range, two either side as for any swap.
+const versionFits=(catalog,row,id)=>{const r=catalog.find(e=>e.id===id)?.practicalReps,p=row.prescription.reps;return !!r&&p[0]>=r[0]-2&&p[1]<=r[1]+2;};
 async function reviewWeekSwapsOperation(workspace,request,source){
     if(Object.keys(request).sort().join(',')!=='expectedPlanRevision,expectedWorkspaceRevision,operation,sourcePlanId,targetPolicyVersion,weekSwapEdit')
         return fail('EXACT_WEEK_SWAP_SCOPE_REQUIRED');
@@ -3985,12 +4015,17 @@ async function reviewWeekSwapsOperation(workspace,request,source){
             if(sessionWithWeekSwap(source,week,day,EXERCISES).exercises.some(e=>e.slotId!==row.slotId&&e.exerciseId===q.exerciseId))
                 return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE','ALREADY_IN_THE_WORKOUT');
             const policy=week.constructionLimits?.swapPolicy;
-            if(!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
-                !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
+            // A main lift takes another version of itself, with the same sets.
+            const main=changeableMainLift(source,row);
+            if(main&&(!mainLiftVersions(row.exerciseId).includes(q.exerciseId)||!versionFits(EXERCISES,row,q.exerciseId)))return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE');
+            if(main)second=true;
+            if(!main&&(!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
+                !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)))
                 return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
-            const equipment=policy.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment;
+            const equipment=policy?.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment;
             if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
-            const alternatives=reviewExerciseAlternatives({workspace,planId:source.id,weekId:week.id,dayId:day.dayId,
+            const alternatives=main?{status:'swap_review_ready',candidates:EXERCISES.filter(e=>e.id===q.exerciseId&&catalogExerciseEligible(e,new Set(equipment),policy.allowBodyweight,new Set(policy.excludedExerciseIds??[]))).map(e=>({exerciseId:e.id}))}:
+                reviewExerciseAlternatives({workspace,planId:source.id,weekId:week.id,dayId:day.dayId,
                 slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
                 excludedExerciseIds:policy.excludedExerciseIds??[],asOf:q.asOf,openDayOfIssuedWeek:week.status==='issued',
                 ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
@@ -5442,7 +5477,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const first=source.weeks.findIndex(w=>scope.includes(w.id));
                 if(source.weeks.slice(first).some(w=>!scope.includes(w.id)))return fail('CONSTRUCTIVE_SCOPE_MUST_BE_SUFFIX');
                 constructionInput.lockedWeeks=source.weeks.map((w,i)=>i<first?w:null);
-                constructionInput.retentionWeeks=source.weeks.map((w,i)=>i>=first?w:null);
+                const changes=mainLiftChanges(source.constructionRecipe,constructionInput);
+                constructionInput.retentionWeeks=source.weeks.map((w,i)=>i>=first?withMainLifts(w,changes):null);
             }else constructionInput.retentionWeeks=source.weeks;
         }
         if(op==='advance_continuous'){

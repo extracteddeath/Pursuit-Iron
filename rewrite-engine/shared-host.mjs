@@ -356,7 +356,18 @@ const LB_PER_KG=2.20462262185;
 // Effort the host didn't record stays unknown, never a reported target.
 // A load in the host's unit is recorded as entered when the unit matches.
 // Makes one swap in the workout under way; its sets still to do become the new lift's.
-async function swapDuring(session,s,sourceSlotId,{exerciseId,sets}){
+// A lift swapped already goes on as the one that stands in for it now, so a
+// second swap of the same planned lift is a swap of that one.
+function standingSlot(w,slotId){
+    for(let n=0;n<30;n++){
+        const next=w?.liveAddedExercises?.find(e=>e.liveSubstitution?.sourceSlotId===slotId);
+        if(!next)break;
+        slotId=next.identity.slotId;
+    }
+    return slotId;
+}
+async function swapDuring(session,s,slotId,{exerciseId,sets}){
+    const sourceSlotId=standingSlot(liveView(s).activeWorkout,slotId);
     const at={workspaceRevision:s.workspaceRevision,workoutRevision:liveView(s).activeWorkout.revision};
     const o=await session.readLiveSubstitutionOptions({...at,sourceSlotId});
     const loads=[...new Set(sets.map(x=>x.load))].filter(x=>x>0).sort((a,b)=>a-b);
@@ -438,13 +449,16 @@ function liveWorkoutView(s){
         if(!by.has(slotId)){
             // The lift's own notes that show now (the web's pin).
             const pins=(v.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===exerciseId);
-            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pins.map(n=>n.text).join(' · ')||null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
+            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pins.map(n=>n.text).join(' · ')||null,sets:[]};
+            // The slot a lift swapped in today stands in for.
+            const from=w.liveAddedExercises?.find(e=>e.identity.slotId===slotId)?.liveSubstitution?.sourceSlotId;if(from)lift.swappedFrom=from;
+            by.set(slotId,lift);lifts.push(lift);}
         const t=row.target??row.issuedTarget??{},a=row.actual;
         by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},
             done:a?{load:a.load,unit:a.unit,reps:a.reps,rir:a.rir??null}:null,completedAt:row.completedAt??null,
             // What the logger fills in for a set to do (the web logger's own rule).
-            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,v.previousActuals,(v.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100))}:{})});
+            ...(row.status==='pending'?{start:loggerPrefill(row,w.rows,v.previousActuals,(v.actualEntryStock?.bySlotId?.[slotId]?.loads??[]).map(x=>x/100),w.events)}:{})});
     }
     const next=w.rows.find(r=>r.status==='pending');
     const working=w.rows.filter(r=>r.kind==='working');
@@ -542,7 +556,13 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
     const additions=list.filter(e=>typeof e?.added==='string').map(e=>({exerciseId:e.added,sets:queue({...e,slotId:'+'+e.added})})).filter(x=>x.sets.length);
     // Lifts done in place of a planned one: slot → the lift and its sets. Sets
     // logged on the planned lift before the swap stay that lift's own.
-    const swaps=new Map(list.filter(e=>e?.swappedTo).map(e=>[e.slotId,{exerciseId:e.swappedTo,sets:queue(e,'>'+e.swappedTo)}]).filter(([,x])=>x.sets.length));
+    // One slot can be swapped more than once: each takes the sets the last left.
+    const swaps=new Map();
+    for(const e of list.filter(e=>e?.swappedTo)){
+        const x={exerciseId:e.swappedTo,sets:queue(e,'>'+e.swappedTo)};
+        if(x.sets.length)swaps.set(e.slotId,[...(swaps.get(e.slotId)??[]),x]);
+    }
+    const later=(slotId,rest)=>{if(rest.length)swaps.set(slotId,rest);else swaps.delete(slotId);};
     const refused=[];
     // Nothing logged is not a workout: start nothing.
     if(!swaps.size&&!additions.length&&![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
@@ -554,8 +574,8 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         // One swap from the start is the plan's own session substitution. The
         // engine takes only one that way; others are made during the workout.
         const [only]=swapAtStart&&swaps.size===1?swaps:[];
-        let calibrations=[],limit=maximumMinutes,start,choice=only&&!logged.get(only[0])?.length?{slotId:only[0],exerciseId:only[1].exerciseId}:null;
-        const firstLoad=slotId=>(choice?.slotId===slotId?swaps.get(slotId).sets:logged.get(slotId))?.[0];
+        let calibrations=[],limit=maximumMinutes,start,choice=only&&!logged.get(only[0])?.length?{slotId:only[0],exerciseId:only[1][0].exerciseId}:null;
+        const firstLoad=slotId=>(choice?.slotId===slotId?swaps.get(slotId)[0].sets:logged.get(slotId))?.[0];
         for(let k=0;k<=ex.length+1;k++){
             start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations,maximumMinutes:limit,...(choice?{substitutionChoice:choice}:{})});
             const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
@@ -583,7 +603,7 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         const st=await session.acceptStart({...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
             ...(choice?{sessionSubstitutionAccepted:true,sessionSubstitutionReview:start.request.sessionSubstitution.review}:{})});
         if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_recorded',reason:st?.reason??'START_REFUSED'};
-        if(choice){logged.set(choice.slotId,swaps.get(choice.slotId).sets);swaps.delete(choice.slotId);}
+        if(choice){const [first,...rest]=swaps.get(choice.slotId);logged.set(choice.slotId,first.sets);later(choice.slotId,rest);}
     }
     for(const add of additions){
         const to=await addDuring(session,await session.read(),add);
@@ -598,10 +618,11 @@ async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false
         if(!row)break;
         const slotId=row.identity?.slotId;
         if(swaps.has(slotId)&&row.kind==='working'&&!logged.get(slotId)?.length){
-            const swap=swaps.get(slotId),to=await swapDuring(session,s,slotId,swap);
-            swaps.delete(slotId);
+            const [swap,...rest]=swaps.get(slotId),to=await swapDuring(session,s,slotId,swap);
+            swaps.delete(slotId);later(to.slotId??slotId,rest);
             if(to.slotId){logged.set(to.slotId,swap.sets.map((x,n)=>({...x,position:n+1})));continue;}
             refused.push({key:null,slotId,exerciseId:swap.exerciseId,sets:swap.sets.length,reason:to.reason});
+            if(rest.length)continue;
         }
         const queue=row.kind==='working'?logged.get(slotId):null;
         const position=row.kind==='working'?w.rows.filter(r=>r.kind==='working'&&r.identity?.slotId===slotId).indexOf(row)+1:0;
@@ -1414,7 +1435,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         reviewOwnLift:q=>reviewOwnLiftOf(ed(q),bare(q)),
         saveOwnLift:q=>edit('saveOwnLift',q,saveOwnLiftOf),
         handLift:({exerciseId,goal='size'}={})=>{const lift=handLiftDefaults(exerciseId,goal);return lift?{status:'hand_lift_ready',lift,reps:handRepLimits(exerciseId),methods:handMethods(exerciseId)}:{status:'hand_lift_unavailable'};},
-        // The builder's split and Strength lifts steps for a draft, as the web
+        // The builder's split and Main lifts steps for a draft, as the web
         // draws them (rewrite-engine/builder-guide.mjs). Nothing is saved.
         builderSplitChoices:draft=>draft?.state?{status:'split_choices_ready',splits:builderSplitChoices(draft)}:{status:'builder_draft_required'},
         builderLiftChoices:draft=>typeof draft?.state?.split==='string'?{status:'lift_choices_ready',model:builderLiftChoices(draft)}:{status:'builder_draft_required'},
@@ -1615,9 +1636,10 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         workoutSwapOptions:({slotId}={})=>withClock(session,async()=>{
             const s=await session.read(),w=liveView(s)?.activeWorkout;
             if(!w)return {status:'swap_options_unavailable',reason:'NO_ACTIVE_WORKOUT',options:[]};
-            const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:slotId});
+            const at=standingSlot(w,slotId);
+            const o=await session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:at});
             if(o?.status!=='live_substitution_options_ready')return {status:'swap_options_unavailable',reason:o?.reason??'SWAP_REFUSED',options:[]};
-            const pending=w.rows.filter(r=>r.kind==='working'&&r.status==='pending'&&r.identity?.slotId===slotId);
+            const pending=w.rows.filter(r=>r.kind==='working'&&r.status==='pending'&&r.identity?.slotId===at);
             const reps=pending.flatMap(r=>(r.target??r.issuedTarget)?.reps??[]).filter(Number.isSafeInteger);
             const repRange=reps.length?[Math.min(...reps),Math.max(...reps)]:null;
             return {status:'swap_options_ready',slotId,options:rankReviewedSwaps(
@@ -1631,6 +1653,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await withClock(session,async()=>swapDuring(session,await session.read(),slotId,{exerciseId,sets:[{load}]}));
             return r.slotId?liveWithRest(session,await session.read()):{status:'workout_not_changed',reason:r.reason};
         },
+        // A swap taken back before any set of the new lift: the lift it stood in
+        // for has its sets to do again. slotId is either of the two.
+        undoSwapInWorkout:({slotId}={})=>withClock(session,async()=>{
+            const s=await session.read(),w=liveView(s)?.activeWorkout;
+            if(!w)return {status:'workout_not_changed',reason:'NO_ACTIVE_WORKOUT'};
+            const e=(w.liveAddedExercises??[]).findLast(e=>e.liveSubstitution&&[e.identity.slotId,e.liveSubstitution.sourceSlotId].includes(slotId));
+            if(!e)return {status:'workout_not_changed',reason:'NO_SWAP_TO_UNDO'};
+            const review=await session.reviewLiveSubstitutionUndo({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,sourceSlotId:e.liveSubstitution.sourceSlotId});
+            if(review?.status!=='live_substitution_undo_review')return {status:'workout_not_changed',reason:review?.reason??'SWAP_UNDO_REFUSED'};
+            return liveResult(session,await session.acceptLiveSubstitution({workspaceRevision:s.workspaceRevision,review,accepted:true}));
+        }),
         // Lifts that can be added today (the web logger's Add exercise). When
         // the plan has no room, extra work outside the plan (outsidePlan true).
         workoutAddOptions:()=>withClock(session,async()=>{

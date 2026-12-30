@@ -101,6 +101,13 @@ function straightReviewSlot(w,active){
 function actualEntryStock(w,active){
     if(!active)return null;
     const registry=readGymRegistry(w),bySlotId=Object.create(null);
+    const gyms=registry.status==='gym_registry_ready'?registry.registry.gyms.filter(g=>g.active):[];
+    // The gym as it is now: plates taken out or added while training count at once.
+    const now=identity=>{
+        const gym=gyms.find(g=>g.id===identity.gymId),movement=gym?.movements.find(m=>m.exerciseId===identity.exerciseId);
+        const variant=movement?.variants.find(v=>v.id===identity.equipmentInstanceId&&v.active&&v.attachments.includes(identity.attachmentId));
+        return gym?.stocks.find(s=>s.id===variant?.stockId)?.inventory;
+    };
     for(const slotId of new Set(active.rows.map(r=>r.identity.slotId))){
         const row=active.rows.find(r=>r.identity.slotId===slotId),ex=workoutExerciseBySlot(active,slotId);
         const switches=effectiveEquipmentSwitches(active.events,slotId);
@@ -108,18 +115,19 @@ function actualEntryStock(w,active){
         let stock=switches.at(-1)?.review?.inventory;
         if(!switches.length){
             stock=active.issuance.freestyle?.inventory.find(x=>x.slotId===slotId)?.inventory??(ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory??ex.firstExposureLoad?.inventory);
-            if(!stock&&registry.status==='gym_registry_ready'){
-                const gym=registry.registry.gyms.find(g=>g.id===row.identity.gymId&&g.active);
-                const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);
-                const variant=movement?.variants.find(v=>v.id===row.identity.equipmentInstanceId&&v.active&&v.attachments.includes(row.identity.attachmentId));
-                stock=gym?.stocks.find(s=>s.id===variant?.stockId)?.inventory;
-            }
         }
+        const current=now(row.identity);
+        if(['barbell','smith'].includes(current?.kind)&&(!stock||stock.kind===current.kind&&stock.unit===current.unit))stock=current;
+        else if(!stock)stock=current;
         const resolved=resolveLoadInventory(stock);
         if(resolved.status==='inventory_ready'&&resolved.unit===row.target.unit)bySlotId[slotId]={unit:resolved.unit,loads:resolved.loads,
             ...(['barbell','smith'].includes(stock?.kind)?{plateInventory:clone(stock)}:{})};
     }
-    return {bySlotId};
+    // The plates this gym has, for a bar lift it has no setup for (an EZ bar, a
+    // landmine): the bar is drawn with these, never with plates it doesn't have.
+    const used=active.rows.map(r=>r.identity.gymId),gym=gyms.find(g=>used.includes(g.id))??gyms.find(g=>g.id===registry.registry.defaultGymId);
+    const bar=['barbell','smith'].map(kind=>gym?.stocks.find(s=>s.inventory?.kind===kind)?.inventory).find(Boolean);
+    return {bySlotId,...(bar?{gymBar:clone(bar)}:{})};
 }
 // Original Progress overview, derived from actual completed workouts only.
 // Civil-day windows follow the supplied reporting zone, not 24-hour offsets.

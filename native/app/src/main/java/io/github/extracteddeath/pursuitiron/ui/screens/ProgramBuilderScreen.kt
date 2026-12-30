@@ -507,6 +507,11 @@ fun ProgramBuilderScreen(
                                                 }
                                             }
                                         }
+                                        BuilderLiftsCard(
+                                            lifts = guide?.lifts,
+                                            onChange = { next -> onUpdateDraft { it.copy(constraints = it.constraints.copy(mainLifts = next)) } },
+                                            edited = draft.constraints.mainLifts != null,
+                                        )
                                         if (draft.offersCoachBlocks) {
                                             ConstraintToggleRow(
                                                 title = "Use three blocks",
@@ -717,14 +722,6 @@ fun ProgramBuilderScreen(
                                             onClick = { jumpFromReview(2) },
                                             testTag = "review_edit_split",
                                         )
-                                        guide?.lifts?.let { lifts ->
-                                            ReviewJumpRow(
-                                                label = "Strength lifts",
-                                                value = lifts.summary,
-                                                onClick = { jumpFromReview(2) },
-                                                testTag = "review_edit_lifts",
-                                            )
-                                        }
                                         ReviewJumpRow(
                                             label = "Focus & reductions",
                                             value = focusSummary,
@@ -746,6 +743,12 @@ fun ProgramBuilderScreen(
                                         )
                                     }
                                 }
+
+                                BuilderLiftsCard(
+                                    lifts = guide?.lifts,
+                                    onChange = { next -> onUpdateDraft { it.copy(constraints = it.constraints.copy(mainLifts = next)) } },
+                                    edited = draft.constraints.mainLifts != null,
+                                )
 
                                 if (roadmap.isNotEmpty()) {
                                     Surface(

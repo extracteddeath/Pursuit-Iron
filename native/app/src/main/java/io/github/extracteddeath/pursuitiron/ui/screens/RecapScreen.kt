@@ -205,7 +205,7 @@ fun WorkoutRecapScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                RecapMiniTile("%02d:%02d".format(mins, secs), "time", Modifier.weight(1f))
+                                RecapMiniTile(if (mins >= 60) "%dh %02dm".format(mins / 60, mins % 60) else "%d:%02d".format(mins, secs), "time", Modifier.weight(1f))
                                 RecapMiniTile("${recap.loggedSets}/${recap.totalSets}", "sets", Modifier.weight(1f))
                                 RecapMiniTile(volume.first, volume.second, Modifier.weight(1f))
                                 RecapMiniTile("$prCount", "PRs", Modifier.weight(1f))

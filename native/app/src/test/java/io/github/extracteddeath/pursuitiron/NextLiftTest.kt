@@ -1,7 +1,9 @@
 package io.github.extracteddeath.pursuitiron
 
 import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
+import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
 import io.github.extracteddeath.pursuitiron.model.NextLift
+import io.github.extracteddeath.pursuitiron.model.calculateInventoryBarbellPlates
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +31,21 @@ class NextLiftTest {
     @Test fun anAddedOrSwappedLiftIsNamedAsItIsNow() {
         assertEquals("Next · Incl. DB Press", at(0, lift("Pec Deck", 3), lift("Incline Dumbbell Press", 0)).text)
         assertEquals("Next · Neck Curl", at(0, lift("Pec Deck", 3), lift("Barbell Row", 3), lift("Neck Curl", 0)).text)
+    }
+
+    @Test fun theArrowGoesBackOneLiftDoneOrNot() {
+        val day = arrayOf(lift("Barbell Row", 3), lift("Pec Deck", 1), lift("Leg Press", 0))
+        assertEquals(listOf(null, 0, 1), listOf(0, 1, 2).map { at(it, *day).back })
+        assertEquals("Previous exercise: Barbell Row", at(1, *day).backSpoken)
+        assertEquals("No previous exercise", at(0, *day).backSpoken)
+    }
+
+    @Test fun aPlateTheGymHasNoneOfIsNeverUsed() {
+        val none = mapOf(45.0 to 4, 35.0 to 0, 25.0 to 2, 10.0 to 2)
+        assertEquals(listOf(25.0, 10.0), LoggerSetCard.plates(115.0, 45, none))
+        assertEquals(listOf(25.0, 10.0), calculateInventoryBarbellPlates(115, 45, none).platesPerSide)
+        assertEquals("not listed is none too", listOf(25.0, 10.0), calculateInventoryBarbellPlates(115, 45, none - 35.0).platesPerSide)
+        assertNull(LoggerSetCard.plates(135.0, 45, mapOf(45.0 to 0)))
     }
 
     @Test fun aPairAlternatesUntilBothAreFinished() {

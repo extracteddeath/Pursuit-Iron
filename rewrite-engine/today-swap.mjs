@@ -6,6 +6,7 @@
 // Today, Plan, the preview and the started workout read the same lift and the
 // program's own weeks stay as they are; one for the program is the program
 // editor's own swap. The options and the swap are in today-swap-host.mjs.
+import {changeableMainLift,mainLiftOnDay} from './main-lift-versions.mjs';
 import {swappableLift} from './exercise-alternatives.mjs';
 import {exerciseName} from './today-view.mjs';
 
@@ -21,23 +22,24 @@ export function programLiftId(plan,next,slotId,shownId){
     const week=plan?.weeks?.find(w=>w.id===next?.weekId),planned=plannedLift(plan,next,slotId)?.exerciseId??null;
     if(!week||!shownId||planned===shownId)return planned;
     const later=plan.weeks.find(w=>w.blockId===week.blockId&&w.absoluteWeek>week.absoluteWeek&&w.status==='planned');
-    return later?.sessions.find(d=>d.dayId===next.session.dayId)?.exercises.find(e=>e.slotId===slotId)?.exerciseId===shownId?shownId:planned;
+    return mainLiftOnDay(later?.sessions.find(d=>d.dayId===next.session.dayId),slotId,shownId)?.exerciseId===shownId?shownId:planned;
 }
 // The name of the lift that e, a row of the next workout, stands in for; else null.
 export function swappedFrom(screen,e){
     const id=programLiftId(screen?.view?.plan,screen?.view?.nextSession,e?.slotId,e?.exerciseId);
     return id&&id!==e.exerciseId?exerciseName(screen,id):null;
 }
-// A main lift: its loads and tests are planned on that one lift from the first
-// week to the last, so the engine never swaps it (exercise-alternatives.mjs).
-// The preview says so on its row. Main lifts are picked in the builder's
-// Strength lifts step.
+// A main lift: its loads and tests are planned on that lift, so it only changes
+// to another version of itself (flat to incline bench; main-lifts.mjs), and a
+// method's percentage lift not at all.
 export const mainLift=e=>/_strength$/.test(e?.prescription?.role??'')||!!e?.prescription?.strengthScheme||!!e?.prescription?.percentageProtocol?.scheme;
 // Which lifts of the next workout have a swap button: the ones the engine can
 // swap for one workout (not the main lifts, and not in a deload or a peak).
 export function todaySwappable(screen){
     const plan=screen?.view?.plan,next=screen?.view?.nextSession,week=plan?.weeks?.find(w=>w.id===next?.weekId);
+    const main=!week||plan.legacyPercentageMigration||screen.view.activeWorkout||screen.freestyleView?.activeWorkout||screen.selectionLocked?[]:
+        next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>changeableMainLift(plan,e)).map(e=>e.slotId);
     if(!week||!week.constructionLimits?.swapPolicy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||!PHASES.includes(week.phase)||
-        plan.customCatalogSnapshots||plan.legacyPercentageMigration||screen.view.activeWorkout||screen.freestyleView?.activeWorkout||screen.selectionLocked)return new Set();
-    return new Set(next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>swappableLift(e,week,week.sessions.find(d=>d.dayId===next.session.dayId))).map(e=>e.slotId));
+        plan.customCatalogSnapshots||plan.legacyPercentageMigration||screen.view.activeWorkout||screen.freestyleView?.activeWorkout||screen.selectionLocked)return new Set(main);
+    return new Set([...main,...next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>swappableLift(e,week,week.sessions.find(d=>d.dayId===next.session.dayId))).map(e=>e.slotId)]);
 }

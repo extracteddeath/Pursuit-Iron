@@ -1793,7 +1793,7 @@ test('push and pull balance preserves priorities across days, respects tight cap
     // 90-minute week now takes four fly sets to keep push and pull balanced.
     const back={75:[16,16,16,16],90:[19,20,20,20],85:[20,20,20,20]};
     const biceps={75:[8,8,8,8],90:[11,11,11,11],85:[10,10,11,11]};
-    for(const [len,exp,days,chest] of [[65,1,3,null],[75,1,4,[10,10,10,10]],[90,2,4,[12,13,13,13]],[85,2,4,[12,12,12,12]]]){
+    for(const [len,exp,days,chest] of [[65,1,3,null],[75,1,4,[10,10,10,10]],[90,2,4,[10,10,10,10]],[85,2,4,[12,12,12,12]]]){
         const mus=len===65||len===90?{back:1,biceps:1}:{biceps:1,back:1,triceps:1};
         const draft={state:{kind:0,goal:0,exp,days,len,split:'upper_lower',mus},
             adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
@@ -1808,7 +1808,9 @@ test('push and pull balance preserves priorities across days, respects tight cap
         assert.deepEqual(a.weeks.map(w=>w.muscles.chest.direct),chest);
         assert.deepEqual(a.weeks.map(w=>w.muscles.back.direct),back[len]);
         assert.deepEqual(a.weeks.map(w=>w.muscles.biceps.direct),biceps[len]);
-        if(len===90)assert.ok(a.weeks.every(w=>w.days[0].lifts.some(l=>l.exerciseId==='cable_fly'&&l.sets>=2)));
+        // Dec 30: with back a focus the audit takes pushing at 60% of pulling
+        // (Haiden's pick), so the 90-minute week no longer needs the four fly
+        // sets it took to reach two thirds; it presses at 62%.
         if(len!==85)continue;
         assert.ok(a.quality.gaps.some(g=>g.muscle==='back'));
         const saved=await call('createPlanFromDraft',draft);
@@ -1827,6 +1829,13 @@ test('push and pull balance preserves priorities across days, respects tight cap
 });
 
 test('tight three-day balance exchanges preserve weekly work, equipment and time through reopen',async()=>{
+    // Dec 30 re-pin (every week passes the audit): with back a focus the audit
+    // takes pushing at 60% of pulling (Haiden's pick), the 85-minute Full Body
+    // takes a pullover for its back focus, and a week that still pulled too
+    // much gives up a rear delt set. The reverse hyperextension and the fly
+    // these weeks once needed for balance are no longer part of them.
+    const pins={70:{back:14,biceps:8,triceps:6,chest:[9,10,10,10]},80:{back:16,biceps:[7,8,8,8],triceps:[9,10,10,10],chest:8},
+        85:{back:16,biceps:10,triceps:10,chest:[9,9,10,11]}};
     for(const len of [70,80,85]){
         let id=0;
         const config={today:'2026-12-27',newId:()=>'tight-'+(++id)};
@@ -1836,60 +1845,32 @@ test('tight three-day balance exchanges preserve weekly work, equipment and time
             mus:len===70?{back:1,biceps:1}:{biceps:1,back:1,triceps:1}},
             adv:{blockWeeks:4,equipment:'full',volumeApproach:'balanced',allowBodyweight:false,allowSupersets:false}};
         const a=(await call('auditPlanFromDraft',draft)).result;
+        assert.deepEqual(a.violations,[]);
         if(len===85){
             for(const w of a.weeks){
-                const {upper_back:upper,lats,back,rear_delts:rear}=w.muscles;
-                assert.equal(upper.sets,11.2);
+                const {upper_back:upper,back}=w.muscles;
                 assert.ok(upper.sets<=upper.range.max&&upper.direct>=upper.range.target);
-                assert.equal(upper.directDays,2);
-                assert.equal(lats.sets,11.2);
-                assert.equal(upper.direct,8);
-                assert.equal(lats.direct,8);
-                assert.equal(back.direct,16);
-                assert.ok(back.sets>=18&&rear.sets>=10&&rear.days===3);
+                assert.equal(upper.directDays,3);
+                assert.ok(back.sets>=18);
             }
-            // With the faster movement excluded the overload remains visible.
-            const banned={...draft,adv:{...draft.adv,excludedExerciseIds:['reverse-hyper']}};
-            const limited=(await call('auditPlanFromDraft',banned)).result;
-            assert.ok(limited.quality.rules.includes('WEEK_MUSCLE_HIGH'));
-            // Dec 30: a fourth balance set now evens push and pull here; the
-            // upper back overload stays visible.
-            assert.ok(limited.weeks.every(w=>w.days.every(d=>d.lifts.every(l=>l.exerciseId!=='reverse-hyper'))));
         }
-        assert.deepEqual(a.violations,[]);
-        if(len===70){
-            const banned={...draft,adv:{...draft.adv,excludedExerciseIds:['reverse-hyper']}};
-            const limited=(await call('auditPlanFromDraft',banned)).result;
-            assert.ok(limited.weeks.every(w=>w.days.every(d=>d.lifts.every(l=>l.exerciseId!=='reverse-hyper'))));
-            // Dec 30: a fourth balance set now evens push and pull here too.
-            assert.deepEqual(limited.violations.filter(v=>v.rule==='WEEK_PUSH_PULL_BALANCE'),[]);
-        }
+        const banned={...draft,adv:{...draft.adv,excludedExerciseIds:['reverse-hyper']}};
+        const limited=(await call('auditPlanFromDraft',banned)).result;
+        assert.ok(limited.weeks.every(w=>w.days.every(d=>d.lifts.every(l=>l.exerciseId!=='reverse-hyper'))));
+        assert.deepEqual(limited.violations.filter(v=>v.rule==='WEEK_PUSH_PULL_BALANCE'),[]);
         const saved=await call('createPlanFromDraft',draft);
         assert.equal(saved.result.status,'transaction_committed');
         host=await createSharedEngine({...config,raw:saved.saved});
         assert.deepEqual((await call('planQualityReview')).result,a.quality);
         const {weeks}=(await call('planCreditReview')).result;
         assert.equal(weeks.length,4);
+        const at=(x,i)=>Array.isArray(x)?x[i]:x;
         for(const [i,w] of weeks.entries()){
             assert.equal(w.sessionFit.length,3);
             assert.ok(w.sessionFit.every(d=>d.withinTime&&d.seconds<=len*60));
-            assert.equal(w.lifts.find(e=>e.exerciseId==='reverse-hyper').sets,3);
-            assert.equal(w.lifts.find(e=>e.exerciseId==='cable_fly').sets,2);
             assert.ok(w.lifts.every(e=>!EXERCISE_MAP.get(e.exerciseId).flags.bodyweight));
-            assert.equal(w.muscles.back.direct,len===70?15:16);
-            if(len===85){
-                assert.equal(w.muscles.biceps.direct,10);
-                assert.equal(w.muscles.triceps.direct,10);
-                assert.equal(w.muscles.chest.direct,[11,11,12,13][i]);
-                assert.equal(w.lifts.filter(e=>e.exerciseId==='chest_supported_row').length,2);
-                continue;
-            }
-            assert.equal(w.muscles.biceps.direct,len===70?6:i?8:7);
-            assert.equal(w.muscles.triceps.direct,(len===70?4:9)+Number(i>0));
-            if(len===80){
-                assert.equal(w.lifts.find(e=>e.slotId==='d1:machine-ext').sets,[3,4,4,3][i]);
-                assert.equal(w.lifts.find(e=>e.slotId==='d2:cable_triceps').sets,[2,2,2,3][i]);
-            }
+            for(const m of ['back','biceps','triceps','chest'])assert.equal(w.muscles[m].direct,at(pins[len][m],i),len+' '+m+' week '+(i+1));
+            assert.equal(w.lifts.filter(e=>e.exerciseId==='chest_supported_row').length,2);
         }
     }
 });

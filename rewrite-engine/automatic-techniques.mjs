@@ -74,6 +74,11 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         if(visit.reviewedRestSeconds!==undefined){reject('REVIEWED_REST_PRESCRIPTION');continue;}
         if(visit.amplifierSuspended===true){reject('OPEN_AMPLIFIER_SUSPENSION');continue;}
         if(visit.role!=='hypertrophy_isolation'||row.sets<2){reject('ROLE_OR_SET_COUNT');continue;}
+        // A personal copy of a lift (Custom) keeps straight sets: a saved
+        // plan's custom rows take no technique, so the Builder's amplifiers
+        // leave them out (Dec 30: a Custom triceps copy got one and the plan
+        // could no longer be created).
+        if(ex?.custom||String(visit.exerciseId).startsWith('custom:')){reject('CUSTOM_EXERCISE');continue;}
         // No arbitrary three-set ceiling: the reviewed affected-muscle
         // daily dose and fatigue/time budgets already limit extension use.
         if(!Object.entries(ex.muscles).some(([m,v])=>v.credit===1&&focus.has(settings.musclePriorities[m]))){reject('MUSCLE_PRIORITY');continue;}

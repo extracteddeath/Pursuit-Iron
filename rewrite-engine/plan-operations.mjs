@@ -1148,7 +1148,7 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
     const a=bySlot(baseline),b=bySlot(w);
     if(!a||!b||a.size!==b.size||[...a].some(([id,row])=>!b.has(id)||!same(row,b.get(id))))
         return failRound('EXACT_PRODUCTIVE_ROWS_REQUIRED');
-    const normalized=audit=>audit?{...audit,ledgers:[...audit.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=audit=>audit?{...audit,ledgers:[...audit.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const old of source.weeks){
         const check=auditFixedSwapWeek(old,catalog);
         if(!check||check.status!=='pass'||!same(normalized(check),normalized(old.audit)))
@@ -1226,7 +1226,7 @@ async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source
     const catalog=saved.construction.input.catalog,prior=prefix.at(-1);
     if(decision.sourceWeekId!==prior.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
         return refuse('EXACT_PHASE_EVIDENCE_BOUNDARY_REQUIRED');
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const old of source.weeks){
         const audit=auditFixedSwapWeek(old,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(old.audit)))
@@ -1288,7 +1288,7 @@ function reviewGeneratedPairs(week,catalog,kind){
     const policy=week.constructionLimits?.swapPolicy,defs=new Map(catalog.map(e=>[e.id,e]));
     if(!policy||kind==='superset'&&policy.allowSupersets!==true||
         week.sessions.some(s=>s.executionGroups?.length)||policy.pairs?.length)return null;
-    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     const before=auditFixedSwapWeek(week,catalog);
     if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(week.audit)))return null;
     const candidate=structuredClone(week),pairs=[];
@@ -1326,7 +1326,10 @@ function reviewGeneratedPairs(week,catalog,kind){
 // Athlete-owned week-local ordering of ordinary isolation exercises.
 const orderEditable=e=>e&&e.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
     !e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
-const auditSorted=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+// A stored week's audit is checked against its re-audit apart from what each
+// ledger counts, which a changed credit rule moves without anything the lifter
+// did (the seated cable row's lat credit, Dec 30); every bound and status holds.
+const auditSorted=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
 // The generated row must be byte-equivalent to the original reference
 // prescription (or already retained exactly). Only the saved rest choice
 // may be carried over. Independently re-audit both the source and result.
@@ -2661,7 +2664,7 @@ async function reviewExercisePairEdit(workspace,request,source){
         return fail('UNISSUED_PAIR_SCOPE_REQUIRED');
     const next=structuredClone(source),diff=[];
     let methodPairTouched=false;
-    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     const defs=new Map(catalog.map(e=>[e.id,e]));
     for(const old of selected){
         const w=next.weeks.find(x=>x.id===old.id),session=w.sessions.find(s=>s.dayId===q.dayId);
@@ -2904,7 +2907,9 @@ async function restoreFutureIntentRecipe(plan,catalog,{allowRecoveryTail=false}=
     if(!productive||productive.absoluteWeek<history[end-1].absoluteWeek||
         productive.absoluteWeek===history[end-1].absoluteWeek&&!(allowRecoveryTail&&history.slice(end).every(w=>w.phase==='recovery')))return exact;
     const audit=auditFixedSwapWeek(productive,catalog);
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    // Apart from what each ledger counts, which a changed credit rule moves
+    // (the seated cable row's lat credit, Dec 30) without anything the lifter did.
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(productive.audit)))return exact;
     return {status:'saved_construction_ready',futureOnly:true,productive,
         construction:{kind:r.kind,preferences:structuredClone(plan.preferences),
@@ -3078,7 +3083,7 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
     if(saved.status!=='saved_construction_ready'||saved.futureOnly!==true)return refuse('EXACT_HISTORICAL_RECIPE_REQUIRED');
     const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix.slice(-2));
     if(problem)return refuse(problem);
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
@@ -3146,7 +3151,7 @@ async function reviewNativePhaseReconstruction(workspace,request,source,catalog)
         return refuse('EXACT_HISTORICAL_PHASE_RECIPE_REQUIRED');
     const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,evidence);
     if(problem)return refuse(problem);
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const w of source.weeks){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
@@ -3213,7 +3218,7 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('FUTURE_INTENT_SOURCE_CHANGED');
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
@@ -3272,7 +3277,7 @@ async function reviewRenewedTopologyReconstruction(workspace,request,source,cata
     }
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
-    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
     for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))return refuse('TOPOLOGY_AUDIT_MISMATCH');
@@ -3344,7 +3349,7 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                     !same(baseline.coachRecoveryDecision.evidenceWeekIds,prefix.slice(-3,-1).map(w=>w.id))||
                     !same(last.sessions,baseline.sessions))))
                 return refuse('EXACT_MAINTENANCE_DECISION_REQUIRED');
-            const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+            const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
             for(const w of planWeekHistory(source)){
                 const audit=auditFixedSwapWeek(w,catalog);
                 if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
@@ -4696,8 +4701,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             source.customCatalogSnapshots?.every(s=>s.schemaVersion===1)&&
             source.weeks.every(w=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)&&
                 !w.reviewedPairEdit&&!w.reviewedExerciseOrder&&!w.coachPhaseDecision&&!w.coachRecoveryDecision&&
+                // The Builder's own amplifiers (Dec 29) are rebuilt with the
+                // plan, and the copy below is compared session for session.
                 w.sessions.every(d=>!d.executionGroups?.length&&d.exercises.every(e=>!e.reviewedPrescription&&
-                    !e.prescription?.restAdjustment&&!e.prescription?.advancedTechnique)));
+                    !e.prescription?.restAdjustment&&(!e.prescription?.advancedTechnique||e.prescription.techniqueContext?.source==='automatic'))));
         const finitePersonalCopy=['restart','duplicate'].includes(op)&&!!source?.customCatalogSnapshots?.length&&
             source.customCatalogSnapshots.every(s=>[1,3].includes(s.schemaVersion))&&!source.continuous&&
             (source.constructionRecipe?.kind==='explicit'||automaticPersonalCopy);
@@ -5568,7 +5575,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             // Copies must not carry completion/coach evidence to a new plan.
             for(const w of coverage.prefix){
                 const audit=auditFixedSwapWeek(w,constructionInput.catalog);
-                const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+                const normalized=a=>a?{...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((x,y)=>order(x.id,y.id))}:null;
                 if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
                     return fail('RENEWED_PREFIX_AUDIT_REQUIRED',w.id);
                 if(isCopy&&(w.futureIntentDecision||w.coachPhaseDecision||w.coachRecoveryDecision||w.coachMaintenanceDecision||w.accessoryRecoverySlotIds?.length||

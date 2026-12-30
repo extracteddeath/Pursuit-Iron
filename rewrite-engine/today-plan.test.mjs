@@ -31,7 +31,10 @@ test('today\'s plan: today\'s sets per muscle, and the week split into done, tod
     for(const x of w.exercises)for(const s of x.sets.filter(s=>s.kind==='working'))w=await call('logSet',{rowId:s.rowId,load:50,reps:s.target.reps??8,rir:2});
     assert.equal((await call('finishWorkout',{})).status,'workout_finished');
     // A swap on the next day (calves to another calf lift) counts for the lift that will be done.
-    const ed=await call('programEditor'),at={weekId:ed.weekId,dayId:'d2',slotId:'d2:hack-calf'};
+    // Dec 30: day 2's calf lift by what it trains, not by its name.
+    const ed=await call('programEditor'),calf=ed.days.find(d=>d.dayId==='d2').rows.find(r=>/calf/.test(r.exerciseId));
+    assert.ok(calf,'day 2 has a calf lift');
+    const at={weekId:ed.weekId,dayId:'d2',slotId:calf.slotId};
     const o=await call('programSwapOptions',at);
     assert.equal((await call('swapProgramLift',{...at,exerciseId:o.options[0].exerciseId})).status,'program_changed');
     t=(await call('today')).model.todayPlan;
@@ -43,6 +46,10 @@ test('today\'s plan: today\'s sets per muscle, and the week split into done, tod
         assert.ok(Math.abs(m.week-(ledger.get('direct.'+m.key)??0))<.11,m.key+': '+m.week+' against the week\'s ledger '+ledger.get('direct.'+m.key));
         assert.ok(m.weekText.startsWith(m.week+' this week'));
     }
-    assert.ok(t.muscles.some(m=>m.done>0),'the finished day counts as done');
+    // The finished day counts as done for each of today's muscles it trained
+    // directly (Dec 30: Lower no longer shares a muscle with Upper in every plan).
+    const first=week.sessions.find(d=>d.dayId==='d1'),byId=new Map(cat.map(x=>[x.id,x]));
+    const trained=new Set(first.exercises.flatMap(e=>Object.entries(byId.get(e.exerciseId)?.muscles??{}).filter(([,v])=>v.credit===1).map(([m])=>m)));
+    for(const m of t.muscles.filter(m=>trained.has(m.key)))assert.ok(m.done>0,'the finished day counts as done: '+m.key);
     assert.ok(t.scale>=Math.max(...t.muscles.map(m=>Math.max(m.week,m.minimum))));
 });

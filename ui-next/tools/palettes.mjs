@@ -11,7 +11,7 @@ const dir=new URL('..',import.meta.url);
 
 // id → [label, darkPrimary, lightPrimary, neutralChroma] (Color.kt ThemePalette)
 export const ANDROID_PALETTES={
-    lime:['Lime',0xC8F73B,0x4C6E00,.22],ember:['Ember',0xFF8A3D,0xBA4908,.26],ice:['Ice',0x56D8F2,0x006780,.24],
+    lime:['Lime',0xC8F73B,0x4C6E00,.22],ember:['Ember',0xFFB5A0,0x8F4C38,.26],ice:['Ice',0x56D8F2,0x006780,.24],
     rose:['Rose',0xFF6D92,0xB52650,.25],forest:['Forest',0x9EE665,0x376B15,.21],graphite:['Graphite',0xD8DCE2,0x464B54,.04],
     amethyst:['Amethyst',0xB888FF,0x683BC4,.24],patrol:['Patrol',0x4D96FF,0x1254C2,.28],emerald:['Emerald',0x3DE8A4,0x067349,.22],
     gold:['Gold',0xFFD340,0x866000,.28],light:['Mint',0x4ED9AE,0x0D6E55,.21],clay:['Clay',0xEB9268,0x9F4620,.25],

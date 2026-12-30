@@ -295,7 +295,7 @@
 .nx-pprev .sets{display:flex;flex-wrap:wrap;gap:6px}
 .nx-pprev .sets span{padding:4px 8px;border-radius:8px;background:var(--surf);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .nx-pprev .sets span[data-amrap]{background:var(--pc);color:var(--opc)}
-.nx-pacts{display:flex;gap:8px;position:sticky;bottom:-24px;padding:8px 0 4px;background:var(--scl)}
+.nx-pacts{display:flex;gap:8px;position:sticky;bottom:-24px;padding:8px 0 4px;background:var(--sheet)}
 /* Timed hold (Android InlineTimedHoldControl), above the logger's bottom bar. */
 .nx-hold{position:fixed;left:12px;right:12px;bottom:92px;z-index:15;max-width:560px;margin:0 auto;border-radius:24px;padding:14px;display:flex;flex-direction:column;gap:10px;
   background:color-mix(in srgb,var(--tc) 92%,var(--s));color:var(--otc);box-shadow:0 6px 18px rgba(0,0,0,.25)}
@@ -793,6 +793,17 @@
 .nx{--g-blur:32px;--g-corner:28px;--g-bar:color-mix(in srgb,var(--sch) 82%,transparent);--g-sheet:color-mix(in srgb,var(--sl) 90%,transparent);--g-dim:rgba(0,0,0,.32)}
 .nx[data-mode="dark"]{--g-sheet:color-mix(in srgb,var(--scl) 86%,transparent);--g-dim:rgba(0,0,0,.55)}
 .nx-scrim{background:var(--g-dim)}
+/* Rows on a sheet: a clear step from the sheet in every theme (tokens.json
+   "glass.rows", which Android's GlassSheet reads the same). The page's own tones
+   (s, scl, sc) are the sheet's color or next to it, so on a sheet they are the
+   row tone, and what stands on such a row goes a tone further (the page tone
+   there, a well or the picked half of a switch, is the sheet's). No screen has to
+   know that it is on a sheet; what already stood clear stays as it is. */
+.nx{--sheet:var(--sl);--row:var(--sch);--row-on:color-mix(in srgb,var(--osv) 5%,var(--schh));--row-top:color-mix(in srgb,var(--osv) 12%,var(--schh))}
+.nx[data-mode="dark"]{--sheet:var(--scl)}
+.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--sheet)!important}
+:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"])>*{--s:var(--row);--scl:var(--row);--sc:var(--row)}
+:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]) :is(.nx-grp>*,.nx-gr>*,.nx-wk,.nx-mini>div,.card,.nx-extra,[style*="background: var(--s)"],[style*="background: var(--scl)"],[style*="background: var(--sc)"])>*{--s:var(--sheet);--scl:var(--row-on);--sc:var(--row-on);--sch:var(--row-on);--schh:var(--row-top)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
   :root:not([data-blur="off"]) .nx-sheet,:root:not([data-blur="off"]) .nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
 }}

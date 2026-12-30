@@ -709,7 +709,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // A second argument is a scratch session (swap options while creating)
         // or the flexible-calendar review options.
         const sess=typeof opts?.reviewCreatePlan==='function'?opts:(opts?.session??session);
-        const {searchPriorityDates=false,twoDayReview=null,ordinaryReview=null}=sess===opts?{}:opts;
+        // let: a third-curl-day review fills in its two-day review below.
+        let {searchPriorityDates=false,twoDayReview=null,ordinaryReview=null}=sess===opts?{}:opts;
         draft=withoutSwaps(draft);
         // Lifts the lifter banned stay out, except main lifts the draft names.
         const bans=bannedIds(await profileNow());

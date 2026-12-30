@@ -78,7 +78,10 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
     const floor=accumulating&&!strength&&effortContext?
         effortContext.experience==='novice'?2:kind==='isolation'?1:0:0;
     const rir=Math.max(referenceRir,floor);
-    const restSeconds=roleRestSeconds(role,phase);
+    // Wrist curls and reverse wrist curls need little rest between sets
+    // (Haiden, Dec 30: wrist flexion and extension "needs little rest in
+    // between"): a minute, not an isolation's ninety seconds.
+    const restSeconds=role==='hypertrophy_isolation'&&['wrist_flexion','wrist_extension'].includes(ex.movementFamily)?60:roleRestSeconds(role,phase);
     const repFlex=compileRepFlex(ex,role,phase,reps);
     return {role,reps,rir,restSeconds,...(repFlex&&rir>=1?{repFlex}:{}),
         progressionMethod:'double',

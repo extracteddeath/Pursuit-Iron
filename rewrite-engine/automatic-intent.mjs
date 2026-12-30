@@ -115,12 +115,21 @@ const FOCUS_APPROACH={minimalist:750,balanced:1000,high_volume:1200};
 // the focus's own weight), then a set every two weeks, never above the
 // muscle's ceiling nor below the ordinary curve. Small muscles (front delts,
 // abs, traps, forearms, neck) keep the ordinary focus dose.
-function focusRampCurves(bounds,athlete,p,skipChest,upperBesidePull=false){
+function focusRampCurves(bounds,athlete,p,skipChest,upperBesidePull=false,abTwo=false){
     // A bound the athlete reviewed keeps its reviewed dose (the planner's
     // 1168 review: the ramp did not skip reviewed IDs).
     const out={},base=phaseCurves[p.phase],reviewed=new Set((athlete.reviewedDoseBounds??[]).map(t=>t.id));
     for(const t of bounds){
         const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
+        // Abs on two days (abTwoDays): about 4 direct sets in week one, a set
+        // every three weeks, up to 6, so a rotation lift and a crunch both fit.
+        if(abTwo&&m&&m[2]==='core'&&!reviewed.has(t.id)&&t.preferred>0&&t.weight<3){
+            const last=Math.min(t.max,6000,4000+Math.floor((p.weeks-1)/3)*1000);
+            const entry=Math.max(base.entryPermille,Math.round(Math.min(4000,t.max)*1000/t.preferred));
+            const exit=Math.max(base.exitPermille,entry,Math.round(last*1000/t.preferred));
+            out[t.id]=curve(Math.min(2000,entry),Math.min(2000,exit));
+            continue;
+        }
         if(!m||reviewed.has(t.id)||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||skipChest&&m[2]==='chest')continue;
         // Focused traps in a week with an Upper and a Pull day (ULPPL) keep
         // their small starting dose (about 5 direct sets,
@@ -186,8 +195,16 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
         bounds.push(band('direct.'+muscle,directMin,directPreferred,directMax,weight));
         if(muscle==='back'){
             for(const region of ['lats','upper_back']){
+                // Each region's ceiling is the program audit's own (its range
+                // for lats or upper back in a building week): with the seated
+                // cable row's full lat credit (Dec 29) a back-heavy week could
+                // otherwise pass that ceiling on lats. Seven tenths of this
+                // band's back ceiling was stricter than the audit and cost a
+                // back-focus Upper/Lower its chest work (Dec 30).
+                const audited=muscleRange(athlete,'hypertrophy_accumulation',region);
+                const regionMax=audited?Math.min(max,Math.round(audited.max*1000)):Math.round(max*.7);
                 bounds.push(band('region.'+region,Math.round(min*.4),
-                    Math.round(preferred*.55),max,weight));
+                    Math.min(regionMax,Math.round(preferred*.55)),regionMax,weight));
                 // Provisional direct regional floors: do not substitute partial rows/pulls.
                 // Advanced high-volume normal/focused lats use a distinct reference band;
                 // ordinary phase curves still scale this dose for strength/peak/recovery.
@@ -196,7 +213,7 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
                 const directRegionMin=Math.min(max,higherLatDose?Math.round(12000*mult/1000):Math.round(min*.3));
                 const directRegionPreferred=Math.min(max,Math.max(directRegionMin,
                     higherLatDose?Math.round(14000*mult/1000):Math.round(preferred*.45)));
-                bounds.push(band('direct.'+region,directRegionMin,directRegionPreferred,max,weight));
+                bounds.push(band('direct.'+region,Math.min(regionMax,directRegionMin),Math.min(regionMax,directRegionPreferred),regionMax,weight));
             }
         }
     }
@@ -374,8 +391,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const bicepsDays=days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('biceps')).map(d=>d.id);
     // curlMix 'first': the first, third... biceps day instead (a second
     // try when the second day's turn moves another muscle).
-    const turnParity=input.curlMix==='first'?0:1;
-    const curlTurn=(ex,day)=>(input.curlMix===true||input.curlMix==='first')&&day&&bicepsDays.indexOf(day.id)%2===turnParity&&brachialisCurl(ex)?CURL_TURN:0;
+    // 'supinated' and 'supinated_first' turn the other way, for a week of
+    // hammer curls only (a forearm focus ranks hammer curls first: a 5-day
+    // full body built 19 biceps sets with no supinated curl).
+    const turnParity=['first','supinated_first'].includes(input.curlMix)?0:1;
+    const supinatedTurn=['supinated','supinated_first'].includes(input.curlMix);
+    const curlTurnDay=day=>[true,'first','supinated','supinated_first'].includes(input.curlMix)&&day&&bicepsDays.indexOf(day.id)%2===turnParity;
+    const curlTurn=(ex,day)=>curlTurnDay(day)&&isCurl(ex)&&brachialisCurl(ex)!==supinatedTurn?CURL_TURN:0;
     // A focused small muscle on a day of more than an hour may take two
     // distinct variants (a curl and a hammer curl, a pushdown and an
     // overhead extension, a shrug and a Kelso shrug, wrist flexion and
@@ -472,9 +494,17 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     // A trap focus's second shrug day (Upper beside Pull) is for building
     // blocks; a strength or peak block's smaller trap dose stays on Pull.
     const buildingPhase=['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase);
+    const coreDays=days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('core')).map(d=>d.id);
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(coached&&ex.movementFamily==='shrug'&&!buildingPhase&&trapsSecondDay(input)&&day.intent==='upper')&&
+        // A supinated turn's days take no hammer or reverse curl: ranking
+        // alone loses to a forearm focus, which every hammer curl also feeds.
+        !(supinatedTurn&&curlTurnDay(day)&&isCurl(ex)&&brachialisCurl(ex))&&
+        // Abs on two days: a rotation lift on the first ab day, a crunch on
+        // the second; any later ab day takes either.
+        !(coached&&ex.movementFamily==='core'&&!ex.flags.compound&&abTwoDays(input)&&
+            [0,1].includes(coreDays.indexOf(day.id))&&ROTATION_CORE(ex)!==(coreDays.indexOf(day.id)===0))&&
         // Where a trap focus puts its second shrug on Upper (ULPPL), a
         // triceps focus trains on Push, with its pair, and on the lower days,
         // so Upper keeps room for chest (Haiden's pick, Dec 30: an Upper
@@ -754,7 +784,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // beside it (an incline press beside barbell bench).
             const anchored=anchorGroups.has(JSON.stringify([day.id,family(ex,day)])),line=pairedGroup(ex,day);
             if(anchored&&(!line||anchorLines.has(JSON.stringify([day.id,line]))))continue;
-            const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
+            const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)||coached&&ex.movementFamily==='core'&&!ex.flags.compound&&abTwoDays(input)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             // A focus muscle's own work on a lower day (lowerDayArms) competes
             // like any other visit; otherwise it only balances a crowded week.
@@ -875,6 +905,22 @@ export function sessionRangeFloor(maximumSeconds){
 // A trap focus takes a second shrug day on Upper beside a Pull day (ULPPL,
 // Haiden's pick, Dec 30) only where Upper has room for it: 90 minutes or more.
 // At 75 minutes the shrug cost chest and biceps three sets each.
+// Abs on two days (Haiden, Dec 30: "abs are once a week. I like to train my
+// abs with one serratus focused lift like a high to low wood chopper, and a
+// total abs workout like machine crunch"). A Builder week with exactly two
+// days that train abs (Lower and Legs in ULPPL, the two lower days of an
+// upper/lower week) takes a rotation lift (a cable chop, a serratus pull) on
+// the first and a crunch on the second, each up to 3 sets, and the building
+// blocks aim abs at about 4 sets a week rising to 6, so both days hold one.
+// Full body weeks, where every day may train abs, keep their own placement.
+// Abs at Maintenance keep one lift.
+function abTwoDays(input){
+    // A split with its own core day (Glute Focus) trains abs there; full body
+    // days keep their own placement.
+    return input?.visitBalance==='session_budget_v1'&&input.athlete?.musclePriorities?.core!=='maintenance'&&
+        !(input.days??[]).some(d=>['core_day','full','strength_full'].includes(d.intent))&&(input.days??[]).filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('core')).length===2;
+}
+const ROTATION_CORE=ex=>ex.movementFamily==='core'&&(ex.legacyPattern==='anti-rotation'||ex.legacySubregion==='serratus');
 function trapsSecondDay(input){
     return ['high','specialization','primary'].includes(input?.athlete?.musclePriorities?.traps)&&
         (input.days??[]).some(d=>d.intent==='upper'&&sessionVisitBudget(d.maximumSeconds)>=10)&&(input.days??[]).some(d=>d.intent==='pull');
@@ -1092,7 +1138,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // focus never rests on what is left of a short day after the main
         // lifts (Haiden, Dec 27: chest at Priority gave lower chest volume).
         const focusRamp=builderPlan&&['hypertrophy_accumulation','mixed_accumulation','foundation'].includes(p.phase)&&p.weeklyVolumeRamp!=='flat'&&
-            !continuation?focusRampCurves(athlete.bounds,input.athlete,p,reviewedChestProfile,trapsSecondDay(input)):{};
+            !continuation?focusRampCurves(athlete.bounds,input.athlete,p,reviewedChestProfile,trapsSecondDay(input),abTwoDays(input)):{};
         let chestTargetCurve;
         const phaseTarget=p.weeklyVolumeRamp!=='flat'&&experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
             p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;
@@ -1193,7 +1239,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // and the taper keeps them, unless that cannot reach every floor
             // (then the ordinary choice decides).
             ...(p.rosterFirst===true?{rosterFirst:true}:focusRaised.size&&(PRODUCTIVE.includes(p.phase)||p.phase==='peak')?{rosterFirstSoft:true}:{}),
-            ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
+            ...(input.visitBalance==='session_budget_v1'?{varyExercises:true,distinctRows:true}:{}),
             // Two pulldowns a week in a split with an Upper and a Pull day are
             // two variants where the gym has them (construct-week).
             ...(input.visitBalance==='session_budget_v1'&&input.days.some(d=>d.intent==='upper')&&input.days.some(d=>d.intent==='pull')?{distinctVerticalPulls:true}:{}),
@@ -1224,6 +1270,14 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 startWeek:Math.floor(p.weeks/2)+(lightWeekIndexes(input,p).includes(Math.floor(p.weeks/2))?2:1),endWeek:p.weeks,
                 weeklyMaximum:6,dailyMaximum:2,maximumAffectedDailyMilliSets:10000,experience:input.athlete.experience,
                 musclePriorities:structuredClone(input.athlete.musclePriorities??{}),allowedTypes:['lengthened_partials','myo_reps','drop_set']};
+        }
+        if(['supinated','supinated_first'].includes(input.curlMix)&&builderPlan&&PRODUCTIVE.includes(p.phase)&&p.phase!=='strength_accumulation'&&
+            ['high','specialization','primary'].includes(input.athlete.musclePriorities?.forearms)){
+            const q=phases.at(-1),t=athlete.bounds.find(b=>b.id==='direct.forearms');
+            if(t?.preferred>0){
+                const now=q.targetCurves?.['direct.forearms']??phaseCurve,add=Math.round(2000*1000/t.preferred);
+                q.targetCurves={...q.targetCurves,'direct.forearms':curve(Math.min(2000,now.entryPermille+add),Math.min(2000,now.exitPermille+add))};
+            }
         }
         if(gripPaused){
             const q=phases.at(-1),ids=['direct.forearms','fractional.forearms'].filter(id=>athlete.bounds.some(t=>t.id===id));
@@ -1751,7 +1805,11 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         const tryRaise=ids=>{const inp=raised(ids),t=plan(inp);return accept(t)&&spread(t)<=Math.max(2,spread(r))&&underTarget(t)<underTarget(r,t)?{...t,budgetedInput:inp,
             assumptions:{...t.assumptions,sessionExerciseCap:{...r.assumptions.sessionExerciseCap,filledShortDays:ids.map(x=>x.dayId)}}}:null;};
         let best=tryRaise(short);
-        if(!best){let cur=r,done=[];for(const d of short){const t=tryRaise([...done,d]);if(t){cur=t;done.push(d);}}best=done.length?cur:null;}
+        // One day at a time, the shortest first: a muscle short of target
+        // takes its extra exercise on the lightest day, not the first in
+        // the week (Dec 30: a delts-and-biceps ULPPL put hip thrusts on
+        // Lower at 52 minutes and left Legs at 10 sets and 27 minutes).
+        if(!best){let cur=r,done=[];for(const d of [...short].sort((a,b)=>a.seconds-b.seconds||a.visits-b.visits)){const t=tryRaise([...done,d]);if(t){cur=t;done.push(d);}}best=done.length?cur:null;}
         return best??r;
     };
     // Session range: the Builder's session choices are ranges (40 = 20-40,
@@ -1999,7 +2057,17 @@ function withCurlMix(input,reference,focusedChestPhaseExperiment){
     // saved before it replays exactly as it was built.
     if(input.curlMix!=='review'||reference?.status!=='cycle_constructed_for_review'||!oneKindCurlWeeks(reference,input.catalog))return reference;
     const tried=[];
-    for(const turn of [true,'first']){
+    // Which kind the weeks lack: brachialis curls (the usual case) or
+    // supinated curls (every curl a hammer or reverse curl).
+    const byId=new Map(input.catalog.map(e=>[e.id,e]));
+    const hammersOnly=reference.proposal.weeks.some(w=>{
+        const curls=(w.sessions??[]).flatMap(s=>s.exercises).map(e=>byId.get(e.exerciseId)).filter(ex=>ex&&isCurl(ex));
+        return curls.length&&curls.every(ex=>brachialisCurl(ex));
+    });
+    // A turn to supinated curls asks two more direct forearm sets of the
+    // block, so a wrist curl set keeps forearms at target (Haiden, Dec 30:
+    // "Add the wrist curl set"); compileAutomaticIntent reads the turn.
+    for(const turn of hammersOnly?['supinated','supinated_first']:[true,'first']){
         const candidate=planStrictAutomaticCycle({...input,curlMix:turn},{focusedChestPhaseExperiment});
         const review=reviewCurlMix(reference,candidate,input);
         if(review.accepted){delete candidate.budgetedInput;
@@ -2036,7 +2104,11 @@ export function reviewCurlMix(reference,candidate,input){
         for(const [m,was,now,range] of rows){
             // A different curl, not less work: no muscle gives up more than
             // a set a week (a biceps focus lost 4 peak sets otherwise).
-            if(now<was-1.01)return reject('DROPPED:'+m+':'+w.week);
+            // Forearms may give up two sets where they stay at their weekly
+            // target (Haiden, Dec 30: "Allow 2 sets"): every hammer curl also
+            // trains them, so a turn of curls changes them most.
+            const allowed=m==='forearms'&&range&&now>=(range.target??range.min)-.01?2.01:1.01;
+            if(now<was-allowed)return reject('DROPPED:'+m+':'+w.week);
             if(!range)continue;
             if(was>=range.min-.01&&now<range.min-.01)return reject('BELOW_RANGE:'+m+':'+w.week);
             if(was<range.min-.01&&now<was-.01)return reject('FURTHER_BELOW:'+m+':'+w.week);
@@ -3276,7 +3348,11 @@ function repairBalance(input,base,options,defs){
             // Hold each lift's prior count as the baseline progresses.
             // This estimate only screens trials. Reconstruction prices setup,
             // work and rest, and the independent audit checks the full week.
-            let budget=3;
+            // Sets are added only while the week stays unbalanced, so the
+            // budget is a ceiling, not a target. Four, not three: a back focus
+            // at 20 sets needs push at two thirds of pull, and three pec deck
+            // sets left a 90-minute Upper/Lower 0.03 short (Dec 30).
+            let budget=4;
             for(const slot of slots){
                 const v=visits[i].get(slot.id),before=counts[i].get(v.id)??0;
                 const room=seconds.get(v.dayId)??(limits.find(x=>x.dayId===v.dayId).maximumSeconds-
@@ -3318,7 +3394,9 @@ function repairBalance(input,base,options,defs){
         built.proposal.weeks.forEach((w,i)=>{w.evidence={...weeks[i].evidence,...w.evidence,balanceSets:changes[i]};});
         return {...base,proposal:built.proposal};
     }
-    if(input.days.length===3&&muscle==='chest')
+    // A full four-day week makes room the same way as a three-day one
+    // (Dec 30: an 85-minute back-focus Upper/Lower had no time for a fly).
+    if([3,4].includes(input.days.length)&&muscle==='chest')
         return exchangeBalanceWork({base,policy:policy.contract,visits,counts,defs,mutable,extra,audit,review,limits,regional});
     return base;
 }

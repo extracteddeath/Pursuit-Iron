@@ -645,7 +645,25 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m))
                 .reduce((n,m)=>n+([...dayState.values()].filter(x=>x.covered.has(m)).length<2?2:1),0):0};
     }
+    // No row on more than two days a week (Haiden, Dec 30, Full Body: the
+    // chest-supported row was on four of five days). A row that would open
+    // on a third day becomes another row on that day with the same sets
+    // where one fits (his pick: back keeps its volume), else it stays.
+    const isRow=o=>o.compound&&o.exclusiveGroup==='horizontal_pull';
+    const rowDays=o=>[...(usedDays.get(o.exerciseId)??[])].filter(day=>day!==o.dayId).length;
+    function rowSwap(a){
+        if(input.distinctRows!==true||counts.get(a.o.id)||!isRow(a.o)||rowDays(a.o)<2)return null;
+        // The closest row first: the same credits (lats against upper back,
+        // biceps, rear delts) so the week's other doses hold.
+        const credit=new Map(a.o.credits),distance=x=>{const c=new Map(x.credits);
+            return [...new Set([...credit.keys(),...c.keys()])].reduce((n,k)=>n+Math.abs((credit.get(k)??0)-(c.get(k)??0)),0);};
+        const swaps=options.filter(x=>x!==a.o&&x.dayId===a.o.dayId&&isRow(x)&&!counts.get(x.id)&&rowDays(x)<2&&!x.balanceOnly&&!x.fillOnly)
+            .sort((x,y)=>distance(x)-distance(y)||y.preference-x.preference||order(x.id,y.id));
+        for(const x of swaps){const b=trial(x,a.n);if(b)return b;}
+        return null;
+    }
     function award(a){
+        a=rowSwap(a)??a;
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
         if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(group(o));if(o.pairedGroup)d.groups.add(o.pairedGroup);}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;

@@ -637,7 +637,7 @@ fun PursuitIronRoot(
                         onDiscardDraft = viewModel::discardEditorDraft,
                         onNotice = viewModel::notice,
                         onOpenLift = viewModel::openEngineLift,
-                        onChangeAnything = { viewModel.openHandProgram(edit = true) },
+                        onChangeAnything = if (uiState.activeProgram.handWritten) ({ viewModel.openHandProgram(edit = true) }) else null,
                         onBack = viewModel::closeOverlay,
                     )
 

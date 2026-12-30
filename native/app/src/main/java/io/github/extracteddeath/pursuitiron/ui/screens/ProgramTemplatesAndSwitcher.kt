@@ -550,7 +550,7 @@ fun ProgramSwitcherSheet(
                             }
                             if (isActive) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (uiState.enginePlans[prog.id] != null) {
+                                    if (uiState.enginePlans[prog.id] != null && uiState.activeProgram.handWritten) {
                                         FilledTonalButton(onClick = onChangeAnything, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_change_anything")) {
                                             Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Text(" Change anything", style = MaterialTheme.typography.labelMedium)

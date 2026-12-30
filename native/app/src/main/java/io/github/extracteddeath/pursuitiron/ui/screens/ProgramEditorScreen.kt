@@ -136,7 +136,7 @@ private sealed interface EditorSheet {
     data class More(val lift: EditorLift) : EditorSheet
     data class Pair(val first: String?) : EditorSheet
     /** [day] and [muscle] when a muscle's sheet asked for a lift. */
-    data class Own(val day: String? = null, val muscle: EditorMuscle? = null) : EditorSheet
+    data class Own(val day: String? = null, val muscle: EditorMuscle? = null, val replacing: String? = null) : EditorSheet
     /** The week's sets for one muscle. */
     data class Muscle(val key: String) : EditorSheet
     data object Moves : EditorSheet
@@ -168,7 +168,10 @@ fun ProgramEditorScreen(
     onDiscardDraft: () -> Unit = {},
     onNotice: (String) -> Unit,
     onOpenLift: (String) -> Unit,
-    onChangeAnything: () -> Unit,
+    // Null on a generated program (Haiden, Dec 30, "Hide it for now"): Change
+    // anything rewrites it as one hand-written week. Any other lift is added as
+    // the lifter's own, and the planned one left out under Move or remove lifts.
+    onChangeAnything: (() -> Unit)?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -301,7 +304,7 @@ fun ProgramEditorScreen(
                     val rows = listOfNotNull(
                         Triple("Pair two lifts", "Alternate their sets to save time", { if (free) sheet = EditorSheet.Pair(null) }),
                         if (v.moves) Triple("Move or remove lifts", "Changes that keep this block's volume", { if (free) sheet = EditorSheet.Moves }) else null,
-                        Triple("Change anything", "Any lift, day or order, saved as a new version", onChangeAnything),
+                        onChangeAnything?.let { Triple("Change anything", "Any lift, day or order, saved as a new version", it) },
                     )
                     Links(rows)
                 }
@@ -316,7 +319,7 @@ fun ProgramEditorScreen(
         is EditorSheet.Targets -> TargetsSheet(open.lift, v, busy, onSwap = { sheet = EditorSheet.Swap(open.lift) },
             onProgression = { onLoadProgression(open.lift.slotId); sheet = EditorSheet.Progression(open.lift) },
             onReset = { run { resetProgramTargets(at(open.lift)) } }, onSave = { block, sets, reps, rir, rest -> run { setProgramTargets(at(open.lift), block, sets, reps, rir, rest) } }, onClose = close)
-        is EditorSheet.Swap -> SwapSheet(open.lift, busy, load = { host.swaps(at(open.lift)) }, onPick = { id -> swap(at(open.lift), id) }, onAnything = onChangeAnything, onClose = close)
+        is EditorSheet.Swap -> SwapSheet(open.lift, busy, load = { host.swaps(at(open.lift)) }, onPick = { id -> swap(at(open.lift), id) }, onAnything = onChangeAnything ?: { sheet = EditorSheet.Own(day.dayId, replacing = open.lift.name) }, onClose = close)
         is EditorSheet.Progression -> EngineProgressionSheet(
             name = open.lift.name, slot = open.lift.slotId, planId = v.planId, afterWorkout = workoutOpen, waiting = waiting, progression = progression,
             onChange = { sheet = null; onChangeProgression(it) }, onDismiss = close,
@@ -334,7 +337,7 @@ fun ProgramEditorScreen(
                     lift.own -> Triple("Remove", "You added this lift yourself", { run { onRemoveOwnLift(lift) } })
                     v.locked != null -> null
                     v.moves -> Triple("Move to another day or remove", "", { sheet = EditorSheet.Moves })
-                    else -> Triple("Move to another day or remove", "In Change anything, saved as a new version", onChangeAnything)
+                    else -> onChangeAnything?.let { Triple("Move to another day or remove", "In Change anything, saved as a new version", it) }
                 },
             ))
         }
@@ -342,7 +345,7 @@ fun ProgramEditorScreen(
             onPair = { a, b, kind, block -> run { pairProgramLifts(EditorPlace(v.weekId, day.dayId, a), b, kind, block) } },
             onUnpair = { group, block -> run { unpairProgramLifts(v.weekId, day.dayId, group, block) } }, onClose = close)
         is EditorSheet.Own -> OwnLiftsSheet(
-            host = ownLifts, firstDay = v.days.indexOfFirst { it.dayId == (open.day ?: day.dayId) }.coerceAtLeast(0), muscle = open.muscle?.let { it.key to it.label },
+            host = ownLifts, firstDay = v.days.indexOfFirst { it.dayId == (open.day ?: day.dayId) }.coerceAtLeast(0), muscle = open.muscle?.let { it.key to it.label }, replacing = open.replacing,
             onSaved = { sheet = null; onNotice(it) }, onDismiss = close,
         )
         is EditorSheet.Muscle -> v.muscles.find { it.key == open.key }?.let { m ->
@@ -739,7 +742,7 @@ private fun Choose(title: String, options: List<Pair<String, String>>, value: St
 
 /** Move a program lift to another day, take it out or put one in: exactly what the engine would accept for this block. */
 @Composable
-private fun MovesSheet(busy: Boolean, load: suspend () -> LiftMoves, onAnything: () -> Unit, onChange: (String, kotlinx.serialization.json.JsonObject, Int?) -> Unit, onClose: () -> Unit) {
+private fun MovesSheet(busy: Boolean, load: suspend () -> LiftMoves, onAnything: (() -> Unit)?, onChange: (String, kotlinx.serialization.json.JsonObject, Int?) -> Unit, onClose: () -> Unit) {
     var moves by remember { mutableStateOf<LiftMoves?>(null) }
     var into by remember { mutableStateOf<String?>(null) }
     var pick by remember { mutableStateOf<LiftToAdd?>(null) }
@@ -750,7 +753,7 @@ private fun MovesSheet(busy: Boolean, load: suspend () -> LiftMoves, onAnything:
         val to = o?.days?.find { it.dayId == into }
         when {
             o == null -> { Quiet("Checking what fits this block… this can take a few seconds."); LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-            o.why != null -> { Notice { Text(o.why!!) }; OutlinedButton(onClick = onAnything) { Text("Change anything") } }
+            o.why != null -> { Notice { Text(o.why!!) }; onAnything?.let { OutlinedButton(onClick = it) { Text("Change anything") } } }
             to != null -> {
                 val chosen = pick
                 if (chosen == null) {

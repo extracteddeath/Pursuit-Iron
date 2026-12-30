@@ -447,7 +447,7 @@ data class DraftLiftSwap(val dayId: String, val slotId: String, val exerciseId: 
 
 @Serializable
 data class BuilderDraft(
-    val name: String = "My Pursuit Cycle",
+    val name: String = "",
     val mode: ProgramMode = ProgramMode.TrainingCycle,
     val split: ProgramSplit = ProgramSplit.ULPPL,
     val goal: TrainingGoal = TrainingGoal.Powerbuilding,

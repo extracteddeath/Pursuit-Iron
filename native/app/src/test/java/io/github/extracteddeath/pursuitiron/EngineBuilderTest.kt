@@ -47,6 +47,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 class EngineBuilderTest {
   @Test
@@ -54,8 +56,10 @@ class EngineBuilderTest {
     val draft = BuilderDraft(selectionSeed = 9381)
     fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
     assertEquals(9381, request(draft.copy(name = "Edited")).selectionSeed)
-    assertTrue(request(draft).toJson().toString().contains("\"selectionSeed\":9381"))
-    assertTrue(!request(BuilderDraft()).toJson().toString().contains("selectionSeed"))
+    fun state(d: BuilderDraft) = request(d).toJson().getValue("state").jsonObject
+    assertEquals(JsonPrimitive(9381), state(draft)["selectionSeed"])
+    assertEquals(JsonPrimitive(9381), state(draft.onDays(setOf(1, 2, 4, 5, 6)))["selectionSeed"])
+    assertNull(state(BuilderDraft())["selectionSeed"])
   }
 
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()

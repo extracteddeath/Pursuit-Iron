@@ -87,8 +87,11 @@ try{
         await snap('1-today');await p.evaluate(()=>globalThis.__nx.go('You'));await wait(300);await snap('2-you-300ms');await wait(3000);await snap('3-you-3s');await snap('4-you-surface',{captureBeyondViewport:false});
         await p.evaluate(()=>document.querySelector('.nx-main').scrollBy(0,40));await wait(1500);await snap('5-you-scrolled',{captureBeyondViewport:false});
         const css=async(n,t)=>{const h=await p.addStyleTag({content:t});await wait(700);await snap(n,{captureBeyondViewport:false});await h.evaluate(e=>e.remove());await wait(300);};
-        await css('6-noradius','.nx-nav .bar{border-radius:0!important}');await css('7-blur16','.nx-nav .bar{backdrop-filter:blur(16px)!important}');await css('8-bar-layer','.nx-nav .bar{will-change:transform}');await css('9-fab-gone','.nx-fab{display:none!important}');
-        await css('a-noshadow-fab','.nx-fab,.nx-nav .bar{box-shadow:none!important}');await css('b-saturate','.nx-nav .bar{background:none!important;backdrop-filter:blur(32px) saturate(1)!important}');await css('c-invert','.nx-nav .bar{background:none!important;backdrop-filter:invert(1)!important}');
+        const V=(o,b)=>'.nx .nx-nav .bar{background:none!important;backdrop-filter:none!important;position:relative}.nx .nx-nav .bar::before{content:"";position:absolute;z-index:-1;inset:-'+o+'px;clip-path:inset('+o+'px round 32px);background:var(--g-bar);backdrop-filter:blur('+b+'px)}';
+        await p.evaluate(()=>document.querySelector('.nx-main').scrollBy(0,-40));await wait(800);
+        await css('6-now','a{}');await css('7-out32',V(32,32));await css('8-out64',V(64,32));await css('9-out48',V(48,32));
+        await p.evaluate(()=>document.querySelector('.nx').dataset.mode='dark');await css('a-dark-now','a{}');await css('b-dark-out48',V(48,32));
+        await p.evaluate(()=>globalThis.__nx.go('Main'));await p.evaluate(()=>document.querySelector('.nx').dataset.mode='light');await wait(1500);await css('c-today-out48',V(48,32));
     }
     if(PART==='colors'){
         const N=process.env.NAME;await load('&history=5');if(process.env.CSS)await p.addStyleTag({content:process.env.CSS});

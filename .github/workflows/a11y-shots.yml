@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [colors, build, builder]
+        part: [bar]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,11 +25,6 @@ jobs:
           ROOT="$PWD/base/" PORT=8791 OUT=before node ui-next/tools/a11y-check.mjs &
           node ui-next/tools/a11y-check.mjs; wait
         env: {OUT: after, PART: look}
-      - if: matrix.part == 'bar'
-        run: |
-          git fetch -q --depth 1 origin ui/next-lift-bar && git worktree add -q older FETCH_HEAD
-          ROOT="$PWD/older/" PORT=8792 OUT=out PART=bar node ui-next/tools/a11y-check.mjs || true
-          for f in out/*.png; do mv "$f" "out/older-$(basename "$f")"; done
       - if: matrix.part == 'colors'
         run: |
           for c in main ui/a11y-colors; do git fetch -q --depth 2 origin $c; [ $c = main ] && git worktree add -q now FETCH_HEAD || { git worktree add -q tonal FETCH_HEAD; git worktree add -q orange FETCH_HEAD~1; }; done

@@ -799,7 +799,12 @@
 @media (max-width:839.98px){
   .nx-nav .bar{box-shadow:0 6px 16px rgba(0,0,0,.18)}
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
-    :root:not([data-blur="off"]) .nx-nav .bar{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+    /* Chrome fades a blur out within its radius of the edge, and the bar is no
+       taller than that, so sharp text showed through it. A light blur under the
+       heavy one leaves nothing sharp to show. */
+    :root:not([data-blur="off"]) .nx-nav .bar{position:relative;background:none}
+    :root:not([data-blur="off"]) .nx-nav .bar::before,:root:not([data-blur="off"]) .nx-nav .bar::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+    :root:not([data-blur="off"]) .nx-nav .bar::after{background:var(--g-bar);-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
   }}
 }
 
@@ -829,3 +834,5 @@
 .nx ::placeholder{color:var(--osv);opacity:.7}
 /* The TODAY tag reads as the other tags on this color do. */
 .nx-exrow .today{color:var(--opc)}
+/* What the keyboard reaches scrolls clear of the bar in front of the page. */
+@media (max-width:839.98px){.nx-frame[data-shell-nav] :is(.nx-main,[style*="overflow-y: auto"]){scroll-padding-bottom:96px}}

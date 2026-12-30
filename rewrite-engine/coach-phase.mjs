@@ -36,6 +36,38 @@ const anchors=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
     .map(e=>({dayId:s.dayId,exerciseId:e.exerciseId,slotId:e.slotId,role:e.prescription.role,sets:e.sets})));
 const roster=w=>new Set(w.sessions.flatMap(s=>s.exercises.map(e=>JSON.stringify([s.dayId,e.slotId,e.exerciseId]))));
 const schedule=w=>w.sessions.map(s=>[s.dayId,s.intent??null]);
+// A builder's last primer week has only the primary lifts. Identify it
+// from the recorded program and executed weeks, never from an arbitrary
+// shortened roster. Receipt and saved recipe replay still gate approval.
+export function terminalPrimerBaseline(plan,assessment){
+    const history=planWeekHistory(plan),[base,prep,exit]=history.slice(-3);
+    const recipe=plan.constructionRecipe,peak=recipe?.input?.phases?.at(-1);
+    if(!exit||!plan.calendar?.entries||recipe?.kind!=='automatic'||!plan.preferences?.phaseStrategy||
+        peak?.phase!=='peak'||peak.weeks!==2||peak.id!==exit.blockId||!Array.isArray(peak.anchors)||!peak.anchors.length||
+        !Array.isArray(recipe.input.days)||!same(schedule(base),recipe.input.days.map(d=>[d.id,d.intent??null]))||
+        !['strength_accumulation','intensification'].includes(base.phase)||
+        prep.phase!=='peak'||exit.phase!=='peak'||prep.blockId!==exit.blockId||
+        prep.weekInBlock!==1||exit.weekInBlock!==2||exit.absoluteWeek!==prep.absoluteWeek+1||
+        prep.absoluteWeek!==base.absoluteWeek+1||!same(schedule(base).map(([id])=>[id,'full']),schedule(prep))||
+        assessment.state!=='maintain'||assessment.evidence.length<2||
+        !same(assessment.evidence.slice(-2).map(e=>e.weekId),[prep.id,exit.id])||
+        assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||e.hardMisses!==0))return null;
+    for(const w of [base,prep,exit]){
+        const rows=w.sessions.flatMap(d=>d.exercises);
+        if(w.status!=='completed'||w.audit?.status!=='pass'||w.protectedSlotIds?.length||
+            rows.some(e=>e.prescription?.percentageProtocol||e.reviewedPrescription||e.prescription?.progressionSelection?.source==='manual')||
+            w.audit.workingSets!==rows.reduce((n,e)=>n+e.sets,0)||rows.some(e=>e.userOwned||e.protected)||
+            w.sessions.some(s=>s.executionGroups?.length))return null;
+    }
+    const required=anchors(base),primary=required.filter(a=>a.role==='primary_strength');
+    const matches=(a,b)=>a.dayId===b.dayId&&a.exerciseId===b.exerciseId&&a.role===b.role;
+    if(!primary.length||required.length!==peak.anchors.length||!required.every(a=>peak.anchors.some(b=>matches(a,b)))||
+        !same(schedule(exit),schedule(prep).filter(([id])=>primary.some(a=>a.dayId===id)))||
+        exit.sessions.flatMap(d=>d.exercises).length!==primary.length||anchors(exit).length!==primary.length||
+        exit.audit.workingSets>=prep.audit.workingSets||prep.audit.workingSets>=base.audit.workingSets||
+        !primary.every(a=>[prep,exit].every(w=>anchors(w).some(b=>matches(a,b)&&a.slotId===b.slotId&&int(b.sets,1,a.sets)))))return null;
+    return base;
+}
 function comparableRoster(a,b){
     const x=roster(a),y=roster(b),shared=[...x].filter(id=>y.has(id)).length;
     const anchorIdentity=w=>anchors(w).map(({dayId,exerciseId,slotId,role})=>[dayId,exerciseId,slotId,role]);
@@ -126,7 +158,8 @@ export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
         assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||
             e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
     const lastTwo=history.slice(-2);
-    const rosterEvidence=comparableRoster(lastTwo[0],lastTwo[1]);
+    const primer=terminalPrimerBaseline(plan,assessment);
+    const rosterEvidence=primer?{kind:'terminal_primer',productiveWeekId:primer.id}:comparableRoster(lastTwo[0],lastTwo[1]);
     if(!rosterEvidence)return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
     const nextPhase=sequence[(sequence.indexOf(exit.phase)+1)%sequence.length];
     const exitAnchors=anchors(exit);
@@ -135,7 +168,7 @@ export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     // must not carry that reduced set budget into the next cycle, where
     // another peak would compound the reduction. Only a matching prior
     // productive roster is a valid restoration source.
-    if(exit.phase==='peak'&&nextPhase!=='peak'){
+    if(primer){requiredAnchors=anchors(primer);productiveAnchorWeekId=primer.id;}else if(exit.phase==='peak'&&nextPhase!=='peak'){
         const priorPhase=sequence[(sequence.indexOf('peak')+sequence.length-1)%sequence.length];
         const firstPeak=history.findIndex(w=>w.blockId===exit.blockId);
         const baseline=history.slice(0,firstPeak).findLast(w=>w.phase!=='recovery');
@@ -164,7 +197,7 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
         !Array.isArray(template.days))return refuse('ONE_PHASE_TEMPLATE_REQUIRED');
     const phase=template.phases[0],exit=plan.weeks.at(-1);
     if(!phase?.id||planWeekHistory(plan).some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
-    if(!same(template.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
+    if(!same(template.days.map(d=>[d.id,d.intent??null]),schedule(selection.rosterEvidence?.kind==='terminal_primer'?planWeekHistory(plan).find(w=>w.id===selection.productiveAnchorWeekId):exit)))
         return refuse('COACH_PHASE_SPLIT_MISMATCH');
     // Future semantic isolation choices belong to the persisted, separately
     // approved preferences, not to the caller's next-phase template. Carry

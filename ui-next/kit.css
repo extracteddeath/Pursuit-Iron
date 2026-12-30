@@ -836,3 +836,5 @@
 .nx-exrow .today{color:var(--opc)}
 /* What the keyboard reaches scrolls clear of the bar in front of the page. */
 @media (max-width:839.98px){.nx-frame[data-shell-nav] :is(.nx-main,[style*="overflow-y: auto"]){scroll-padding-bottom:96px}}
+/* Create program while it can't be pressed: gray with readable words, not dark words on a dimmed color. */
+.nx :is(.b-Builder,.b-BuilderTablet) footer button.emph:disabled{background:var(--schh)!important;color:var(--osv)!important;opacity:1!important}

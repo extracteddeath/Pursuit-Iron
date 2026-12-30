@@ -132,7 +132,12 @@ def swap(first, want='#swapper_engine_.*'):
 
 
 def lifts():
-    return [c[0].split(', ')[0] for c in chips()]
+    """Today's lifts in order, from the lineup: the row along the top shows only some of them."""
+    need(tap('Open workout lineup', wait=5, settle=4), 'no lineup')
+    names = [d.removeprefix('Swap ') for d in (n.get('content-desc') or '' for n in nodes()) if d.startswith('Swap ')]
+    need(tap('Done', wait=5, settle=3), 'no Done')
+    print('-- lifts:', names, flush=True)
+    return names
 
 
 def evening():

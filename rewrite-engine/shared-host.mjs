@@ -84,7 +84,7 @@ import {trainingTerms} from './training-terms.mjs';
 import {backupList,copyDue} from './auto-backup-plan.mjs';
 import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
-import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {methodKey,todayModel,sessionTitle,exerciseName,doseText,liftDetail} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -108,7 +108,7 @@ export function todayView(screen,readiness=null){
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
             minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,done:e?.status==='completed',next:s.dayId===nextDay,
             date:e?.completedOn??e?.date??null,
-            preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};
+            preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:liftDetail(x)}))};
     });
     const name=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??plan.preferences?.name??'Program';
     const active=v.activeWorkout?(v.activeWorkout.rows??[]).filter(r=>r.kind==='working'):null;

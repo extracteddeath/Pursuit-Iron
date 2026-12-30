@@ -69,6 +69,8 @@ data class EditorLift(
   val banned: Boolean = false, val notInGym: Boolean = false,
   /** The lift the next workout has in its place, when it was swapped for that workout alone. */
   val once: String? = null,
+  /** The amplifier on its last set this week (Drop set, Myo-reps, ...), as the engine names it. */
+  val amplifier: String? = null,
 ) {
   val repsText: String get() = if (reps.first() == reps.last()) "${reps.first()}" else "${reps.first()}–${reps.last()}"
 }

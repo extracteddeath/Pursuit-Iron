@@ -3,7 +3,7 @@
 // by the engine's own short-session rules, so a preview matches what Start then
 // opens. It needs no start review, which would first ask for a weight for every
 // lift that has none.
-import {exerciseName,doseText,sessionTitle,METHODS,methodKey} from './today-view.mjs';
+import {exerciseName,doseText,liftDetail,sessionTitle,METHODS,methodKey} from './today-view.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {reviewShortSession} from './short-session.mjs';
@@ -29,7 +29,7 @@ export async function readSessionPreview(session,{minutes=PREVIEW_MINUTES,live=(
     const overheadSeconds=week?.audit?.days?.find(d=>d.dayId===day.dayId)?.overheadSeconds??420; // warm-up and set-up
     const total=overheadSeconds+day.exercises.reduce((n,e)=>n+seconds(e,e.sets),0)-saved;
     const swappable=todaySwappable(s);
-    const lifts=day.exercises.map((e,i)=>({n:i+1,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(s,e),slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(s,e.exerciseId),sets:e.sets,dose:doseText(e),
+    const lifts=day.exercises.map((e,i)=>({n:i+1,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(s,e),slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(s,e.exerciseId),sets:e.sets,dose:liftDetail(e),
         rir:Number.isFinite(e.prescription?.rir)?e.prescription.rir:null,restSeconds:e.prescription.restSeconds,seconds:seconds(e,e.sets),
         method:METHODS[methodKey(e.prescription)]??null}));
     const catalog=plan?planCustomCatalog(plan,EXERCISES)??EXERCISES:EXERCISES;

@@ -796,13 +796,14 @@
 /* Rows on a sheet: a clear step from the sheet in every theme (tokens.json
    "glass.rows", which Android's GlassSheet reads the same). The page's own tones
    (s, scl, sc) are the sheet's color or next to it, so on a sheet they are the
-   row tone, and what stands on such a row goes a tone further. No screen has to
+   row tone, and what stands on such a row goes a tone further (the page tone
+   there, a well or the picked half of a switch, is the sheet's). No screen has to
    know that it is on a sheet; what already stood clear stays as it is. */
 .nx{--sheet:var(--sl);--row:var(--sch);--row-on:color-mix(in srgb,var(--osv) 5%,var(--schh));--row-top:color-mix(in srgb,var(--osv) 12%,var(--schh))}
 .nx[data-mode="dark"]{--sheet:var(--scl)}
 .nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--sheet)!important}
 :is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"])>*{--s:var(--row);--scl:var(--row);--sc:var(--row)}
-:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]) :is(.nx-grp>*,[style*="background: var(--s)"],[style*="background: var(--scl)"],[style*="background: var(--sc)"])>*{--s:var(--row-on);--scl:var(--row-on);--sc:var(--row-on);--sch:var(--row-on);--schh:var(--row-top)}
+:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]) :is(.nx-grp>*,.nx-gr>*,.nx-wk,.nx-mini>div,.card,.nx-extra,[style*="background: var(--s)"],[style*="background: var(--scl)"],[style*="background: var(--sc)"])>*{--s:var(--sheet);--scl:var(--row-on);--sc:var(--row-on);--sch:var(--row-on);--schh:var(--row-top)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
   :root:not([data-blur="off"]) .nx-sheet,:root:not([data-blur="off"]) .nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
 }}

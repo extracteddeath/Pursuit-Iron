@@ -7,7 +7,7 @@ import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {Sheet} from '../kit.js';
 import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
-import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
+import {sessionTitle,exerciseName,doseText,liftDetail,phaseTitle} from '../models/today.mjs';
 import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
 import {setsWithCredit} from '../models/muscle-rows.mjs';
 import {weekMuscleRows,shownSession} from '../../rewrite-engine/week-muscles.mjs';
@@ -74,7 +74,7 @@ export class PlanAdapter extends Adapter{
                 st:stLabel,bg:hi?'var(--pc)':(done?'var(--sc)':'var(--scl)'),fg:hi?'var(--opc)':'var(--os)',
                 tbg:hi?'var(--surf)':(done?'var(--sucC)':'var(--schh)'),
                 open:(st.open??(isNext?i:-1))===i,exp:(st.open??(isNext?i:-1))===i?'true':'false',isToday:hi&&v.canStart,
-                lifts:ses.exercises.map(x=>({n:exerciseName(s,x.exerciseId),d:doseText(x)})),
+                lifts:ses.exercises.map(x=>({n:exerciseName(s,x.exerciseId),d:liftDetail(x)})),
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });

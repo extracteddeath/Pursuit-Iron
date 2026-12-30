@@ -18,7 +18,7 @@ import {weekMuscles} from './editor-muscles.mjs';
 import {LABEL,ORDER,muscleDose} from './muscle-parts.mjs';
 import {primaryRegions} from './exercise-groups.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
-import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
+import {exerciseName,sessionTitle,phaseTitle,methodKey,AMPLIFIER_NAMES} from './today-view.mjs';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
@@ -132,12 +132,12 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         p.role==='hypertrophy_isolation'&&!!b&&!plan.customCatalogSnapshots&&!!e.userOwned&&!!e.reviewedPrescription);
     return {slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),n:i+1,pair,mainLift:isMain,
         muscle:mainMuscle(ex),kind:ex?.flags?.compound?'compound':'isolation',last:last.get(e.exerciseId)??null,bodyweight:!!ex?.flags?.bodyweight,
-        sets:e.sets,reps:[...p.reps],rir:p.rir,restSeconds:p.restSeconds,
+        sets:e.sets,reps:[...p.reps],rir:p.rir,restSeconds:p.restSeconds,amplifier:AMPLIFIER_NAMES[p.advancedTechnique?.type]??null,
         progression:{method:key,label:scheme?'Percentage':METHOD_SHORT[key]??cap(words(key)),chosenBy:p.progressionSelection?.source==='manual'?'you':'program'},
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&!!day&&mainLiftVersionsIn(plan,week,day.dayId,e).length>0||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&!!day&&mainLiftVersionsIn(plan,week,day.dayId,e).length>0||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&(!p.advancedTechnique||p.techniqueContext?.source==='automatic'),
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 

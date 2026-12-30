@@ -13,7 +13,7 @@ import {Adapter} from '../board.js';
 import {ORDER,LABEL} from '../../rewrite-engine/muscle-parts.mjs';
 import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS,BUILDER_MUSCLES} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
-import {exerciseName,doseText} from '../models/today.mjs';
+import {exerciseName,doseText,liftDetail} from '../models/today.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
@@ -139,7 +139,7 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
  h('span',{style:{display:'block',marginLeft:18,color:'var(--osv)'}},s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets'+(secs?' · '+Math.ceil(secs/60)+' min':''))),
  ...s.exercises.map((e,j)=>{
   const id=e.exerciseId??e.identity?.exerciseId,at=onLift&&first?.exercises.find(x=>x.exerciseId===id),name=exerciseName(screen,id);
-  const body=[h('span',{key:'n'},name,swapped?.has(id)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('strong',{key:'d',style:{textAlign:'right',minWidth:78}},doseText(e))];
+  const body=[h('span',{key:'n'},name,swapped?.has(id)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('strong',{key:'d',style:{textAlign:'right',minWidth:78}},liftDetail(e))];
   return at?h('button',{key:j,'data-builder-lift':at.slotId,'data-builder-day':s.dayId,onClick:()=>onLift({dayId:s.dayId,slotId:at.slotId,exerciseId:id,name}),
     style:{...line,width:'100%',borderTop:'1px solid var(--ov)',padding:'6px 0',background:'none',color:'var(--os)',textAlign:'left',fontSize:14}},...body):
    h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},...body);

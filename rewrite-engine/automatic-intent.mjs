@@ -115,13 +115,26 @@ const FOCUS_APPROACH={minimalist:750,balanced:1000,high_volume:1200};
 // the focus's own weight), then a set every two weeks, never above the
 // muscle's ceiling nor below the ordinary curve. Small muscles (front delts,
 // abs, traps, forearms, neck) keep the ordinary focus dose.
-function focusRampCurves(bounds,athlete,p,skipChest){
+function focusRampCurves(bounds,athlete,p,skipChest,upperBesidePull=false){
     // A bound the athlete reviewed keeps its reviewed dose (the planner's
     // 1168 review: the ramp did not skip reviewed IDs).
     const out={},base=phaseCurves[p.phase],reviewed=new Set((athlete.reviewedDoseBounds??[]).map(t=>t.id));
     for(const t of bounds){
         const m=/^(direct|fractional)\.(.+)$/.exec(t.id);
-        if(!m||reviewed.has(t.id)||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||Object.hasOwn(SMALL_DOSE,m[2])||skipChest&&m[2]==='chest')continue;
+        if(!m||reviewed.has(t.id)||t.weight<3||t.preferred<=0||['lats','upper_back'].includes(m[2])||skipChest&&m[2]==='chest')continue;
+        // Focused traps in a week with an Upper and a Pull day (ULPPL) keep
+        // their small starting dose (about 5 direct sets,
+        // Haiden's SekuFit plan) and then, like his other priority muscles,
+        // gain a set every three weeks (SekuFit: "every 2-3 weeks"). One
+        // shrug caps at 5 sets, so the ramp brings a second trap day. The
+        // other small muscles keep the ordinary focus dose.
+        if(m[2]==='traps'&&upperBesidePull){
+            const first=Math.round(t.preferred/500)*500,last=Math.min(t.max,first+Math.floor((p.weeks-1)/3)*1000);
+            const entry=Math.max(base.entryPermille,1000),exit=Math.max(base.exitPermille,entry,Math.round(last*1000/t.preferred));
+            if(exit>base.exitPermille)out[t.id]=curve(Math.min(2000,entry),Math.min(2000,exit));
+            continue;
+        }
+        if(Object.hasOwn(SMALL_DOSE,m[2]))continue;
         const lift=[0,0,1000,1180,1340,1450][t.weight]??1180;
         // Back is lats and upper back together: a back focus aims each region
         // at a focus dose (Dec 27 sweep: a back focus at 9 sets for the whole
@@ -382,7 +395,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             return ['elbow-flexion-neutral','elbow-flexion-pronated'].includes(ex.legacyPattern)?'elbow_flexion_neutral':'elbow_flexion';
         if(ex.movementFamily==='elbow_extension'&&twice('triceps',day))
             return ex.legacyPattern==='elbow-extension-overhead'||/(^|[-_])(overhead|oh)([-_]|$)/.test(ex.id)?'elbow_extension_overhead':'elbow_extension';
-        if(ex.movementFamily==='shrug'&&twice('traps',day))return ex.id==='kelso-shrug'?'scapular_retraction_shrug':'shrug';
+        // Beside an Upper day, a Pull day's trap focus takes one shrug, and the
+        // second goes on Upper (Haiden's SekuFit plan shrugs on Upper and
+        // Pull, Dec 30: traps twice a week rather than twice on Pull).
+        if(ex.movementFamily==='shrug'&&twice('traps',day)&&!trapsSecondDay(input))return ex.id==='kelso-shrug'?'scapular_retraction_shrug':'shrug';
         if(FOREARM_ISOLATION.includes(ex.movementFamily)&&twice('forearms',day))return ex.movementFamily;
         return null;
     };
@@ -453,8 +469,17 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         for(let k=1;k<n&&tricepsDay(days[(i+n-k)%n]);k++)run++;
         for(let k=1;k<n&&tricepsDay(days[(i+k)%n]);k++)run++;
         return run>=3;};
+    // A trap focus's second shrug day (Upper beside Pull) is for building
+    // blocks; a strength or peak block's smaller trap dose stays on Pull.
+    const buildingPhase=['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase);
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
+        !(coached&&ex.movementFamily==='shrug'&&!buildingPhase&&trapsSecondDay(input)&&day.intent==='upper')&&
+        // Where a trap focus puts its second shrug on Upper (ULPPL), a
+        // triceps focus trains on Push, with its pair, and on the lower days,
+        // so Upper keeps room for chest (Haiden's pick, Dec 30: an Upper
+        // pushdown displaced the chest fly and held chest under its dose).
+        !(coached&&ex.movementFamily==='elbow_extension'&&!ex.flags.compound&&focused('triceps')&&trapsSecondDay(input)&&day.intent==='upper'&&days.some(d=>d.intent==='push'))&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
         // Its glute work is thrusts, bridges and abduction, not a second
@@ -478,7 +503,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // With two leg days, calves may also go on an upper day (not a
             // pull day) when the leg days can't hold their weekly minimum.
             (coached&&!singleLegDay&&!ex.flags.compound&&!ex.flags.barbell&&ex.movementFamily==='calf'&&
-                days.filter(d=>LEG_INTENTS.includes(d.intent)).length===2&&['upper','push','torso','chest','shoulders','arms'].includes(day.intent))||
+                days.filter(d=>LEG_INTENTS.includes(d.intent)).length===2&&['upper','push','torso','chest','shoulders','arms'].includes(day.intent)&&
+                // Not on the Upper day that holds a trap focus's second shrug
+                // (ULPPL): Push and Lower take the calf, Upper keeps its room.
+                !(day.intent==='upper'&&trapsSecondDay(input)&&days.some(d=>d.intent==='push')))||
             (coached&&!ex.flags.compound&&!ex.flags.barbell&&['calf','core'].includes(ex.movementFamily)&&singleLegDay&&
                 !(ex.movementFamily==='calf'&&['pull','back_day'].includes(day.intent)&&days.some(d=>['push','chest','shoulders','arms','upper','torso'].includes(d.intent))))||
             ((TIERED_WAVE_SCHEMES.includes(input.split)||input.split==='gzclp')&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
@@ -844,6 +872,13 @@ export function sessionRangeFloor(maximumSeconds){
     const m=maximumSeconds/60;
     return 60*(m>120?120:m>90?90:m>60?60:m>40?40:m>20?20:0);
 }
+// A trap focus takes a second shrug day on Upper beside a Pull day (ULPPL,
+// Haiden's pick, Dec 30) only where Upper has room for it: 90 minutes or more.
+// At 75 minutes the shrug cost chest and biceps three sets each.
+function trapsSecondDay(input){
+    return ['high','specialization','primary'].includes(input?.athlete?.musclePriorities?.traps)&&
+        (input.days??[]).some(d=>d.intent==='upper'&&sessionVisitBudget(d.maximumSeconds)>=10)&&(input.days??[]).some(d=>d.intent==='pull');
+}
 export function sessionVisitBudget(maximumSeconds){
     return Math.max(3,Math.min(12,Math.floor((maximumSeconds-420)/480)));
 }
@@ -1057,7 +1092,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // focus never rests on what is left of a short day after the main
         // lifts (Haiden, Dec 27: chest at Priority gave lower chest volume).
         const focusRamp=builderPlan&&['hypertrophy_accumulation','mixed_accumulation','foundation'].includes(p.phase)&&p.weeklyVolumeRamp!=='flat'&&
-            !continuation?focusRampCurves(athlete.bounds,input.athlete,p,reviewedChestProfile):{};
+            !continuation?focusRampCurves(athlete.bounds,input.athlete,p,reviewedChestProfile,trapsSecondDay(input)):{};
         let chestTargetCurve;
         const phaseTarget=p.weeklyVolumeRamp!=='flat'&&experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
             p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;

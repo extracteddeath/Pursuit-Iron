@@ -1533,11 +1533,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readArchivedHistory(request){
             return readArchivedLegacyHistory(await store.read(),clone(request));
         },
-        async readExerciseAlternatives({workspaceRevision,planId,weekId,dayId,slotId,catalog,asOf,gymId=null}={}){
+        async readExerciseAlternatives({workspaceRevision,planId,weekId,dayId,slotId,catalog,asOf,gymId=null,sessionOnly=false}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
-            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            // Only single-workout discovery may inspect an unstarted day
+            // after another workout in this week has already been logged.
+            const open=!!sessionOnly&&week?.status==='issued'&&p.calendar?.entries?.some(e=>
+                e.weekId===weekId&&e.dayId===dayId&&e.status==='planned');
+            if(!row||week.status!=='planned'&&!open)return refused('PLANNED_EXERCISE_REQUIRED');
             const saved=await restoreSavedConstruction(p,catalog);
             if(saved.status!=='saved_construction_ready')return saved;
             const input=saved.construction.input;
@@ -1560,10 +1564,27 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const personal=!p.continuous&&!p.customCatalogSnapshots&&fullBlock.every(x=>x.status==='planned'&&['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(x.phase)&&x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId&&e.sets>=2))?
                 (liveCustomExerciseSnapshots(w)??[]).filter(s=>s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false&&bindings.some(b=>b.exerciseId===s.entry.id&&reviewGymBinding(w,{slotId,exerciseId:b.exerciseId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId}).status==='gym_binding_ready')):[];
             const scopedCatalog=[...input.catalog,...personal.map(s=>s.entry)];
-            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,
+            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,openDayOfIssuedWeek:!!open,
                 equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
                 ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
             if(review.status!=='swap_review_ready')return review;
+            // Use one immutable snapshot for discovery and all per-candidate
+            // session audits. Do not return an approval or a block edit.
+            if(sessionOnly){
+                const candidates=[];
+                let reason;
+                for(const c of review.candidates){
+                    const checked=reviewSessionOnlySubstitution(w,{expectedWorkspaceRevision:workspaceRevision,
+                        expectedPlanRevision:p.revision,planId,sessionId:sessionOnly.sessionId,today:sessionOnly.date,
+                        issuedAt:asOf,choice:{slotId,exerciseId:c.exerciseId}});
+                    if(checked.status==='session_substitution_review'&&checked.weekId===weekId&&checked.dayId===dayId)
+                        candidates.push(c);
+                    else reason??=checked.reason;
+                    if(candidates.length===20)break;
+                }
+                if(!candidates.length&&reason)return refused(reason);
+                return {status:'swap_review_ready',sourceExerciseId:row.exerciseId,candidates,replacementScope:null};
+            }
             return {...review,candidateNames:Object.fromEntries(scopedCatalog.filter(e=>e.id.startsWith('custom:')).map(e=>[e.id,e.name])),gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
                 gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
                 registeredCandidateSetups:bindings.map(b=>({...b,labels:historyEquipmentLabels(registry.registry,b)})),

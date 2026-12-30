@@ -1280,14 +1280,11 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         swapOptions:async({slotId}={})=>{
             const s=await session.read(),n=s?.view?.nextSession;
             if(s?.status!=='training_screen_ready'||!n)return {status:'swap_options_unavailable',reason:s?.reason??'NO_NEXT_SESSION',options:[]};
-            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId});
+            const r=await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,
+                dayId:n.session.dayId,slotId,sessionOnly:true});
             if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',options:[]};
-            const options=[];
-            for(const c of r.candidates.slice(0,20)){
-                const v=await session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}});
-                if(v?.status==='session_substitution_review')options.push({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
-                    equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]});
-            }
+            const options=r.candidates.map(c=>({exerciseId:c.exerciseId,name:exerciseName(s,c.exerciseId),
+                equipment:[...(EXERCISES.find(e=>e.id===c.exerciseId)?.equipment??[])]}));
             const source=n.session.exercises?.find(e=>e.slotId===slotId);
             const p=source?.prescription,reps=p?.reps;
             const repRange=Number.isSafeInteger(reps)?[reps,reps]:Array.isArray(reps)?reps:null;

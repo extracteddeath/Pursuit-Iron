@@ -95,6 +95,8 @@ try{
         for(let i=0;i<9;i++){const h1=await p.evaluate(()=>(document.querySelector('h1,h2')?.innerText??'').slice(0,30));console.log('onboarding',i,h1);await audit('Onboarding-'+i);await tabs('Onboarding-'+i);await size(852);
             if(i===2||/gym/i.test(h1))console.log('preset',await press(/^(Home gym|Commercial gym|Full gym)/));await wait(500);
             if(i===0)await press(/^Start fresh/);await wait(300);const n=await press(/^(Continue|Save gym and continue|Skip for now|Next)/);console.log('press',n);if(!n)break;await wait(600);await settle();}
+    }
+    if(PART==='builder'){
         await load('&history=2');
         for(let s=0;s<6;s++){await p.evaluate(async s=>{const m=await import('/ui-next/models/builder-draft.mjs');m.builderDraft.state={step:s,kind:0,goal:0,exp:1,days:4,len:60,split:'upper_lower',splitPicked:true,mus:{chest:1},review:null,msg:''};},s);
             await go('Main');await go('Builder');if(s===5)for(let i=0;i<120&&!/Sets by muscle/.test(await p.evaluate(()=>document.body.innerText));i++)await wait(1000);await audit('Builder-'+s);await tabs('Builder-'+s);await explore('Builder-'+s,async()=>{if(await p.evaluate(()=>document.querySelector('.nx').dataset.route!=='Builder'))await go('Builder',{resume:1});},s===5?20:10);console.log('builder',s,errs.splice(0).slice(0,3).join(' | '));}

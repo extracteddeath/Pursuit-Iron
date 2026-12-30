@@ -20,11 +20,11 @@ const weeksText=w=>w.length<2?'week '+w[0]:w.length>2&&w.at(-1)-w[0]===w.length-
 const no=(reason,why)=>({status:'today_lift_not_swapped',reason:reason??'SWAP_REFUSED',why});
 const WHY={
     SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'That lift doesn\'t fit this workout.',
-    SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED:'That lift would make the workout run past its time.',
     WEEK_SWAP_DAY_NOT_OPEN:'This workout has started already.',
     ACTIVE_WORKOUT_LOCK:'Finish the workout you have open first.',
 };
-const why=r=>WHY[r]??'The engine couldn\'t make this swap.';
+const why=(r,detail)=>r==='SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED'?(detail?.issues?.length&&detail.issues.every(i=>i.startsWith('DOSE:'))?
+    'That lift would leave a muscle with too few or too many sets this week.':'That lift would make the workout run past its time.'):WHY[r]??'The engine couldn\'t make this swap.';
 
 // The week a change to the program starts from: this one while none of it is
 // done, else the next one of its block that still has the lift. The days left
@@ -49,7 +49,7 @@ export async function todaySwapOptions(session,{slotId}={}){
     if(changeableMainLift(s.view.plan,own0)){
         const shown=n.session.exercises.find(e=>e.slotId===slotId)??own0,prog=programLiftId(s.view.plan,n,slotId,shown.exerciseId);
         return {status:'swap_options_ready',slotId,program:!!programWeek(s.view.plan,n,slotId),mainLift:true,
-            options:(await mainLiftOptions(session,s,n.session,shown)).map(o=>o.exerciseId===prog?{...o,planned:true}:o).sort((a,b)=>!!b.planned-!!a.planned)};
+            options:(await mainLiftOptions(session,s,s.view.plan.weeks.find(w=>w.id===n.weekId),n.session,shown)).map(o=>o.exerciseId===prog?{...o,planned:true}:o).sort((a,b)=>!!b.planned-!!a.planned)};
     }
     const r=await free(()=>session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:n.weekId,dayId:n.session.dayId,slotId}));
     if(r?.status!=='swap_review_ready')return none(r?.reason??'SWAP_REFUSED');
@@ -85,7 +85,7 @@ export async function swapTodayLift(session,{slotId,exerciseId,scope='today',ope
     // A main lift changed in the program takes its new version's slot.
     let at=slotId;
     const shown=async()=>{const e=mainLiftOnDay((await free(()=>session.read()))?.view?.nextSession?.session,slotId,from);at=e?.slotId??slotId;return e?.exerciseId;};
-    let weeks=[],peak=false;
+    let weeks=[],peak=null;
     if(all){
         // Undo right after: the engine takes its own last change back.
         const back=operationId?await free(()=>session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId})):null;
@@ -95,7 +95,7 @@ export async function swapTodayLift(session,{slotId,exerciseId,scope='today',ope
             const there=mainLiftOnDay(w.sessions.find(d=>d.dayId===n.session.dayId),slotId,from);
             const r=there.exerciseId===exerciseId?{status:'program_changed',weeks:[],operationId:null}:await swapProgramLift(session,{weekId:w.id,dayId:n.session.dayId,slotId:there.slotId,exerciseId});
             if(r.status!=='program_changed')return no(r.reason,r.why);
-            weeks=r.weeks;operationId=r.operationId;peak=!!r.kept?.some(k=>/^peak weeks/.test(k.why));
+            weeks=r.weeks;operationId=r.operationId;peak=r.kept?.some(k=>/^peak weeks/.test(k.why))?there.exerciseId:null;
         }else operationId=null;
     }
     // This workout too, when the program's change didn't reach it (its own swap stood in the way).
@@ -103,13 +103,13 @@ export async function swapTodayLift(session,{slotId,exerciseId,scope='today',ope
         const now=await free(()=>session.read()),r=await free(()=>session.reviewPlanSettings({workspaceRevision:now.workspaceRevision,kind:'edit_week_swaps',
             weekSwapEdit:{action:'set',weekId:n.weekId,dayId:n.session.dayId,slotId:at,exerciseId}}));
         const a=r?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}):null;
-        if(a?.status!=='transaction_committed'&&!all)return no(r?.reason??a?.reason,why(r?.reason??a?.reason));
+        if(a?.status!=='transaction_committed'&&!all)return no(r?.reason??a?.reason,why(r?.reason??a?.reason,r?.detail));
         if(a?.status==='transaction_committed')operationId=null;
     }
     if(await shown()!==exerciseId)return no('SWAP_NOT_SHOWN',all?'The program has it from its next week, but this workout couldn\'t take it.':why());
     const name=exerciseName(s,exerciseId),span=[...new Set(weeks)].sort((a,b)=>a-b);
     return {status:'today_lift_swapped',slotId:at,exerciseId,scope:all?'program':'today',name,from:exerciseName(s,from),
-        text:all?name+(span.length?' in your program, '+weeksText(span)+(peak?'. Peak weeks keep '+exerciseName(s,from)+'.':''):' is back in your program'):
+        text:all?name+(span.length?' in your program, '+weeksText(span)+(peak?'. Peak weeks keep '+exerciseName(s,peak)+'.':''):' is back in your program'):
             exerciseId===planned?name+' is back in this workout':name+' for this workout only',
         undo:{slotId:at,exerciseId:from,scope:all?'program':'today',...(all&&operationId?{operationId}:{})}};
 }

@@ -6,7 +6,7 @@
 // Today, Plan, the preview and the started workout read the same lift and the
 // program's own weeks stay as they are; one for the program is the program
 // editor's own swap. The options and the swap are in today-swap-host.mjs.
-import {changeableMainLift,mainLiftOnDay} from './main-lift-versions.mjs';
+import {mainLiftOnDay,mainLiftVersionsIn} from './main-lift-versions.mjs';
 import {swappableLift} from './exercise-alternatives.mjs';
 import {exerciseName} from './today-view.mjs';
 
@@ -38,7 +38,7 @@ export const mainLift=e=>/_strength$/.test(e?.prescription?.role??'')||!!e?.pres
 export function todaySwappable(screen){
     const plan=screen?.view?.plan,next=screen?.view?.nextSession,week=plan?.weeks?.find(w=>w.id===next?.weekId);
     const main=!week||plan.legacyPercentageMigration||screen.view.activeWorkout||screen.freestyleView?.activeWorkout||screen.selectionLocked?[]:
-        next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>changeableMainLift(plan,e)).map(e=>e.slotId);
+        next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>mainLiftVersionsIn(plan,week,next.session.dayId,e).length).map(e=>e.slotId);
     if(!week||!week.constructionLimits?.swapPolicy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||!PHASES.includes(week.phase)||
         plan.customCatalogSnapshots||plan.legacyPercentageMigration||screen.view.activeWorkout||screen.freestyleView?.activeWorkout||screen.selectionLocked)return new Set(main);
     return new Set([...main,...next.session.exercises.map(e=>plannedLift(plan,next,e.slotId)).filter(e=>swappableLift(e,week,week.sessions.find(d=>d.dayId===next.session.dayId))).map(e=>e.slotId)]);

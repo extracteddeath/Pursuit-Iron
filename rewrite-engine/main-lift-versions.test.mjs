@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {changeMainLift,mainLiftVersions} from './main-lift-versions.mjs';
+import {changeMainLift,mainLiftVersions,mainLiftVersionsIn} from './main-lift-versions.mjs';
 import {builderLiftChoices} from './builder-guide.mjs';
 import {placeLifts} from './main-lifts.mjs';
 import {createSharedEngine} from './shared-host.mjs';
@@ -28,6 +28,14 @@ test('changing one version moves only that day',()=>{
     assert.equal(changeMainLift(a,{...d1,to:'back_squat'}),null);
     assert.deepEqual(mainLiftVersions('barbell_bench'),['inc-bb-bench','cgbp']);
 });
+test('a version the program leaves out, or this gym has no equipment for, is not offered',()=>{
+    const plan={constructionRecipe:{kind:'automatic'}},e={exerciseId:'barbell_bench',prescription:{role:'primary_strength'}};
+    const week=p=>({constructionLimits:{swapPolicy:{equipment:['barbell','bench','rack'],excludedExerciseIds:[],allowBodyweight:true,...p}}});
+    assert.deepEqual(mainLiftVersionsIn(plan,week({}),'d1',e),['inc-bb-bench','cgbp']);
+    assert.deepEqual(mainLiftVersionsIn(plan,week({excludedExerciseIds:['inc-bb-bench']}),'d1',e),['cgbp']);
+    assert.deepEqual(mainLiftVersionsIn(plan,week({dayEquipment:[{dayId:'d1',equipment:['dumbbell']}]}),'d1',e),[]);
+    assert.deepEqual(mainLiftVersionsIn({...plan,continuous:{}},week({}),'d1',e),[]);
+});
 test('Today changes a bench to incline for the rest of the program, and back',{timeout:600000},async()=>{
     let clock=Date.parse('2026-12-14T15:00:00Z');
     const e=await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:()=>clock+=200});
@@ -47,4 +55,30 @@ test('Today changes a bench to incline for the rest of the program, and back',{t
     assert.deepEqual(await day(2),push);
     assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
     assert.deepEqual(await day(0),was);
+});
+
+// Haiden, Dec 29: the first or second bench can be another version. Close-grip
+// trains the chest less, which this week's chest minimum refused.
+test('Today takes a version that trains a muscle less this week, and the workout is done with it',async()=>{
+    const equipment=['barbell','bench','rack','dumbbell','pullup_bar'];
+    let raw=null,clock=Date.parse('2026-12-29T15:00:00Z');
+    const opts={today:'2026-12-29',newId:randomUUID,now:()=>clock+=2000},e=await createSharedEngine(opts);
+    const call=async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));if(r.saved)raw=r.saved;assert.ok(!r.error,m+' '+r.error+' '+r.message);return r.result;};
+    await call('registerHostGym',{id:'home',label:'Home',unit:'lb',equipment,barbell:{barWeight:45,platePairs:[45,25,10,5,2.5].map(weight=>({weight,pairs:4}))},dumbbells:{minimum:5,maximum:75,increment:5}});
+    assert.equal((await call('createPlanFromDraft',{state:{kind:1,goal:1,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv:{blockWeeks:6},equip:{list:equipment}})).status,'transaction_committed');
+    const slotId=(await call('read')).view.nextSession.session.exercises[0].slotId;
+    const r=await call('swapTodayLift',{slotId,exerciseId:'cgbp',scope:'today'});
+    assert.equal(r.status,'today_lift_swapped',JSON.stringify(r));
+    // Another lift of the same day still swaps.
+    const other=(await call('read')).view.nextSession.session.exercises.find(x=>x.prescription.role==='hypertrophy_isolation'),more=(await call('swapOptions',{slotId:other.slotId})).options[0];
+    if(more)assert.equal((await call('swapTodayLift',{slotId:other.slotId,exerciseId:more.exerciseId,scope:'today'})).status,'today_lift_swapped');
+    const n=(await call('read')).view.nextSession;
+    assert.equal(n.session.exercises.find(x=>x.slotId===slotId).exerciseId,'cgbp');
+    let w=await call('startWorkout',{});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
+    assert.equal(w.exercises.find(x=>x.slotId===slotId).exerciseId,'cgbp');
+    for(const x of w.exercises)for(const s of x.sets)await call('logSet',{rowId:s.rowId,load:s.target.load??50,reps:s.target.reps??10,rir:2});
+    assert.equal((await call('finishWorkout')).status,'workout_finished');
+    // The other app opens the same program, on its next workout.
+    const o=await createSharedEngine({...opts,raw}),v=JSON.parse(await o.call('read',null)).result.view;
+    assert.notEqual(v.nextSession.session.dayId,n.session.dayId);
 });

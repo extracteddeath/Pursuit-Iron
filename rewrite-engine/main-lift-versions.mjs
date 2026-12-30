@@ -1,6 +1,9 @@
 // The big four, the versions each can be trained as (flat, incline or close-grip
 // bench), and changing one for another in a program under way. On its own, so
 // Today can read it without loading the builder.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+
 export const LIFTS=Object.freeze([
     {key:'bench',name:'Bench press',main:'barbell_bench',extra:[['barbell_bench','Flat'],['inc-bb-bench','Incline'],['cgbp','Close-grip']],
         fits:['full','upper','push','chest','torso','chest_back']},
@@ -24,6 +27,13 @@ export const mainLiftVersions=id=>(liftOf(id)?.extra??[]).map(e=>e[0]).filter(x=
 // builder made, not a method's own percentage lift.
 export const changeableMainLift=(plan,e)=>/_strength$/.test(e?.prescription?.role??'')&&!e.prescription.percentageProtocol&&
     plan?.constructionRecipe?.kind==='automatic'&&!plan.continuous&&!plan.customCatalogSnapshots&&mainLiftVersions(e.exerciseId).length>0;
+// The versions this program can have on that day: with the equipment it was
+// made for, and none it leaves out.
+export function mainLiftVersionsIn(plan,week,dayId,e){
+    if(!changeableMainLift(plan,e))return [];
+    const p=week?.constructionLimits?.swapPolicy,gear=new Set(p?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??p?.equipment??[]),out=new Set(p?.excludedExerciseIds??[]);
+    return mainLiftVersions(e.exerciseId).filter(id=>{const ex=EXERCISES.find(x=>x.id===id);return ex&&(!p||catalogExerciseEligible(ex,gear,p.allowBodyweight,out));});
+}
 // The day's lift that is this main lift: in its own slot, or, once the program
 // has another version of it, in that version's.
 export const mainLiftOnDay=(session,slotId,exerciseId)=>session?.exercises.find(e=>e.slotId===slotId)??

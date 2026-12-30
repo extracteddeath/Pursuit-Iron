@@ -5,7 +5,7 @@
 import {builderDays} from './browser-builder-choices.mjs';
 import {LIFTS,weighted} from './main-lift-versions.mjs';
 
-export {LIFTS,changeMainLift,changeableMainLift,mainLiftOnDay,mainLiftVersions} from './main-lift-versions.mjs';
+export {LIFTS,changeMainLift,changeableMainLift,mainLiftOnDay,mainLiftVersions,mainLiftVersionsIn} from './main-lift-versions.mjs';
 // Sets of the first exposure by importance; later exposures are lighter.
 export const IMPORTANCE=Object.freeze([['priority','Priority',5],['normal','Normal',4],['maintain','Maintain',2]]);
 // first: which version the first one of the week is; variant: the later ones.

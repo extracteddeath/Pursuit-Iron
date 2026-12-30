@@ -65,9 +65,14 @@ function describe(plan,reference,blocked,priorityTransfer=false){
             const day=blank();
             for(const e of s.exercises){
                 const f=EXERCISE_MAP.get(e.exerciseId)?.fatigue;
-                if(e.prescription?.advancedTechnique||!f||axes.some(k=>!Number.isFinite(f[k])))
+                // A Builder amplifier (an automatic technique on an isolation's
+                // last set) is counted as one more set of that lift: a drop set,
+                // myo-reps or lengthened partials extend the set, never more.
+                // Any other technique is still unmodeled.
+                const automatic=e.prescription?.techniqueContext?.source==='automatic';
+                if(e.prescription?.advancedTechnique&&!automatic||!f||axes.some(k=>!Number.isFinite(f[k])))
                     return fail('UNMODELED_WORKLOAD',n);
-                for(const k of axes)day[k]+=e.sets*f[k];
+                for(const k of axes)day[k]+=(e.sets+(e.prescription?.advancedTechnique?1:0))*f[k];
             }
             loads.push(day);
             for(const k of axes)stress[k]+=day[k];

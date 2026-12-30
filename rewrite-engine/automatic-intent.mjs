@@ -717,11 +717,18 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             if(anchored&&(!line||anchorLines.has(JSON.stringify([day.id,line]))))continue;
             const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
-            if(finisher(ex,day))row.balanceOnly=true;
+            // A focus muscle's own work on a lower day (lowerDayArms) competes
+            // like any other visit; otherwise it only balances a crowded week.
+            const armsHere=lowerDayArms(input,phase,days,day).some(m=>ex.muscles[m]?.credit===1&&!ex.flags.compound);
+            // One such lift a day for each muscle: triceps belong on Push and
+            // Upper, and a leg day takes one triceps lift at most (owner
+            // feedback, Dec 22: triceps work had moved to leg days).
+            if(armsHere)row.exclusiveGroup='lower_day_'+(ex.muscles.triceps?.credit===1?'triceps':'forearms');
+            if(finisher(ex,day)&&!armsHere)row.balanceOnly=true;
             // Triceps on a lower day ranks below the same work on Push or
             // Upper when the week has two such days; still available when
             // those days are full.
-            if(tricepsHomes>=2&&day.maximumSeconds>3600&&!matching(ex,dayIntent(input,day),false)&&matching(ex,dayIntent(input,day),true)){
+            if(!armsHere&&tricepsHomes>=2&&day.maximumSeconds>3600&&!matching(ex,dayIntent(input,day),false)&&matching(ex,dayIntent(input,day),true)){
                 row.awayFromHome=true;
                 // With the Builder's per-session caps, Push can fill its
                 // triceps cap with pressing; a lower day then takes triceps
@@ -1067,7 +1074,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // intends (triceps on Upper and Push), at least twice a week
             // (Schoenfeld et al. 2016): a priority in the allocator, not a bound.
             ...(input.visitBalance==='session_budget_v1'&&!Array.isArray(d.coverMuscles)&&MAJOR_MUSCLES.some(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))?
-                {coverMuscles:MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m))}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
+                {coverMuscles:[...MAJOR_MUSCLES.filter(m=>(INTENT[dayIntent(input,d)]??[]).includes(m)),...lowerDayArms(input,p,phaseInput.days,d)]}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             ...(input.allocation?{protectedDirect:input.allocation.floors}:{}),
             // Builder plans (not a named method, which keeps its own accessory
             // dose) give every major muscle at Normal priority or above at
@@ -1642,7 +1649,10 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     const cover=new Map(weeks[0].sessions.map(s=>[s.dayId,MAJOR_MUSCLES.filter(m=>armReach[m]<=2&&intended[m]>=2&&
         (s.exercises.some(e=>trains(e,m))||
             armReach[m]<2&&dayIntents.get(s.dayId)?.includes(m)))]));
-    const covered=days=>days.map(d=>cover.get(d.id)?.length?{...d,coverMuscles:cover.get(d.id)}:d);
+    // Small upper focus muscles a lower day may carry (lowerDayArms).
+    const building={phase:(input.phases??[]).some(q=>PRODUCTIVE.includes(q.phase))?'hypertrophy_accumulation':'peak'};
+    const covered=days=>days.map(d=>{const arms=[...lowerDayArms(input,building,input.days,input.days.find(x=>x.id===d.id)??d)];
+        return cover.get(d.id)?.length||arms.length?{...d,coverMuscles:[...(cover.get(d.id)??[]),...arms]}:d;});
     // Each day held at its first-week exercise count, when a later week adds one.
     const hold=(base,ws)=>{const first=new Map(ws[0].audit.days.map(d=>[d.dayId,d.visits]));
         return ws.some(w=>w.audit.days.some(d=>d.visits>first.get(d.dayId)))?
@@ -1991,6 +2001,25 @@ function planWithDayFloor(input,options){
 function samePrescription(a,b){
     const plain=p=>{if(p?.techniqueContext?.source!=='automatic')return p;const {advancedTechnique,techniqueContext,...rest}=p;return rest;};
     return JSON.stringify(plain(a))===JSON.stringify(plain(b));
+}
+// Small upper focus muscles on a ULPPL or PPLUL lower day (Dec 29, from
+// Haiden's SekuFit reference: a wrist curl on Lower, a triceps extension and a
+// reverse wrist curl on Legs). Those muscles are fresh there, it costs the legs
+// little, and it eases the crowded upper days. Only a focus muscle, only where
+// the lifter allows that muscle on lower days (Forearms on lower days, Triceps
+// on lower days), and triceps never where it makes three triceps days in a
+// row. A priority in the allocator, not a bound: the day's time, its exercise
+// cap and each muscle's weekly ceiling still hold.
+function lowerDayArms(input,p,days,d){
+    if(!['ulppl','pplul'].includes(input.split)||!['lower','legs'].includes(dayIntent(input,d))||!PRODUCTIVE.includes(p.phase))return [];
+    const focus=m=>['high','primary','specialization'].includes(input.athlete?.musclePriorities?.[m]);
+    const tricepsDay=x=>(INTENT[dayIntent(input,x)]??[]).includes('triceps');
+    const i=days.indexOf(d),n=days.length;
+    let run=1;
+    for(let k=1;k<n&&tricepsDay(days[(i+n-k)%n]);k++)run++;
+    for(let k=1;k<n&&tricepsDay(days[(i+k)%n]);k++)run++;
+    return [...(input.workloadPolicy==='spread_v2'&&focus('forearms')?['forearms']:[]),
+        ...(input.allowTricepsOnLower&&focus('triceps')&&run<3?['triceps']:[])];
 }
 export function planAutomaticCycle(input,options={}){
     const result=planWithDayFloor(input,options);

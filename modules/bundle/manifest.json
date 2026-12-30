@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-7DQK6FOE.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-66ADNME5.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-DPJT4O4I.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-4OLVIEGP.js"
   },
   "inputs": {
-    "files": 579,
-    "aggregate": "7cece197112667d6200eb8ab96dae84d58dc3218197ce71fe299a720e54a2d61"
+    "files": 583,
+    "aggregate": "1937432e1eca7ae8462ffb8d99c3f68d070b3805c0901891dcfdf8089099c50a"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -157,6 +157,7 @@
     "rewrite-engine/continuous-history.mjs",
     "rewrite-engine/continuous-policy.mjs",
     "rewrite-engine/continuous-renewal.mjs",
+    "rewrite-engine/core-parts.mjs",
     "rewrite-engine/csv-data-export.mjs",
     "rewrite-engine/csv-history-import.mjs",
     "rewrite-engine/curl-bias.mjs",
@@ -164,6 +165,7 @@
     "rewrite-engine/custom-lift.mjs",
     "rewrite-engine/cycle-review.mjs",
     "rewrite-engine/discovery-trends.mjs",
+    "rewrite-engine/done-lifts.mjs",
     "rewrite-engine/dose-reductions.mjs",
     "rewrite-engine/double-progression.mjs",
     "rewrite-engine/draft-set-effort.mjs",
@@ -241,6 +243,7 @@
     "rewrite-engine/mixed-equipment-receipts.mjs",
     "rewrite-engine/muscle-credit-review.mjs",
     "rewrite-engine/muscle-map-view.mjs",
+    "rewrite-engine/muscle-parts.mjs",
     "rewrite-engine/muscle-rows.mjs",
     "rewrite-engine/next-lift.mjs",
     "rewrite-engine/nsuns-progression.mjs",
@@ -326,6 +329,7 @@
     "rewrite-engine/training-terms.mjs",
     "rewrite-engine/warmup-policy.mjs",
     "rewrite-engine/wave-renewal.mjs",
+    "rewrite-engine/week-muscles.mjs",
     "rewrite-engine/week-swaps.mjs",
     "rewrite-engine/weekly-reallocation.mjs",
     "rewrite-engine/weekly-volume.mjs",

@@ -24,7 +24,7 @@ try{
     await go('ProgramEditor');await wait(2000);await every('Edit program');await size(852);
     await click('[data-week-muscle="obliques"]');await wait(800);await shot('editor-obliques');await p.keyboard.press('Escape');await size(2100);
     await go('Progress');await wait(3000);await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>/^Volume/.test(b.textContent.trim()))?.click());await wait(3000);await every('Muscle map');await size(2400);await shot('map');
-    await go('VolumeAnalytics');await wait(3000);await every('Volume');await shot('volume');
+    
     await go('Recap');await wait(3000);await every('Recap');await shot('recap');
     await go('BlockCompare');await wait(1500);await shot('compare');console.log('compare',(await text()).slice(0,300));
     await size(852);await go('Exercises');await wait(2500);await shot('exercises');
@@ -32,7 +32,7 @@ try{
     // Builder: the focus step and the review.
     await p.evaluate(async()=>{const m=await import('/ui-next/models/builder-draft.mjs');m.builderDraft.state={step:4,kind:0,goal:0,exp:1,days:4,len:60,split:'upper_lower',splitPicked:true,mus:{obliques:1},review:null,msg:''};});
     await size(1700);await go('Builder');await wait(1500);await shot('builder-focus');{const t=await text();ok('focus choices',['Abs','Obliques','Serratus'].every(x=>t.includes(x)),t.slice(0,600));}
-    await press('Next');await wait(2000);for(let i=0;i<120&&!/Sets by muscle/.test(await text());i++)await wait(1000);await size(3200);await wait(800);await every('Builder review');await shot('builder-review');
+    await press('Next');await wait(2000);for(let i=0;i<120&&!/Sets by muscle/.test(await text());i++)await wait(1000);await size(3200);await wait(800);await every('Builder review');await shot('builder-review');{const t=await text();ok('the focus has its own lift',/[Ww]oodchop/.test(t)&&/[Cc]runch/.test(t),(t.match(/[^·]{0,40}([Ww]oodchop|[Cc]runch)[^·]{0,30}/g)??[]).slice(0,3).join(' / '));}
     // A lift swapped from Today, then the workout opened: the same lift on each screen.
     await load('&history=2');await size(852);await go('Main');await wait(3000);
     await press('Preview');await until('[data-today-swap]');await wait(1000);
@@ -44,7 +44,7 @@ try{
     await lists('Today','Main');await lists('Plan','Plan');await shot('swap-plan-before');
     await go('ProgramEditor');await wait(1500);console.log('editor says',/Your next workout has [^.]{0,60} instead/.exec(await text())?.[0]);
     await size(852);await go('Main');await wait(1500);await press('Preview');await wait(2000);await p.evaluate(()=>[...document.querySelectorAll('.nx-sheet button')].find(b=>b.textContent.trim()==='Start workout')?.click());await wait(5000);await shot('swap-workout');
-    ok('workout has it',(await text()).includes(to));await size(1500);await lists('Plan, workout open','Plan');await shot('swap-plan-open');
+    ok('workout has it',(await text()).includes(to));await size(1500);await lists('Plan, workout open','Plan');await shot('swap-plan-open');await size(2100);
     await go('Progress');await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>/^Volume/.test(b.textContent.trim()))?.click());await wait(2000);
 }catch(e){bad++;console.log('CRASH',e.stack);}finally{await b.close();server.close();}
 process.exit(bad?1:0);

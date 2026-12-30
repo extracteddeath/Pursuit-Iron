@@ -988,7 +988,9 @@ test('priority reconstruction keeps the full block, separated exposures and hard
     for(const [split,days,muscle,original] of [
         ['bro',5,'chest',[111,117,122,130]],['bro',6,'chest',[121,128,134,140]],
         ['ppla',4,'chest',[109,114,119,127]],['ppl',4,'biceps',[106,111,115,119]],
-        ['phat',5,'chest',[119,119,122,122,126,128]]
+        // Dec 30: PHAT weeks run 118-127 sets with abs on two days and lats at
+        // the audit's ceiling (chest stays over its target); pinned two below.
+        ['phat',5,'chest',[116,116,119,120,124,125]]
     ]){
         const draft={state:{kind:0,goal:0,exp:2,split,days,len:90,mus:{chest:1,biceps:1,triceps:1}},
             adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};

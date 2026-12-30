@@ -115,7 +115,7 @@ function AdvancedPanel({a,model}){
      if(!r.mod&&((['maximumAccessorySets','weeklyVolumeRamp'].includes(id)&&!fixed)||(id==='automaticPairing'&&!cur.allowSupersets)||(id==='blockWeeks'&&cycle)))return null;
      const change=fn=>()=>fn();
      const desc=id==='strengthStyle'?(cycle?'Default for eligible heavy lifts. Open Blocks on review to choose a different style for each block.':'Eligible heavy lifts use this preference. The phase determines reps and effort. Lighter exposures keep their own targets.'):r.d;
-     return h('div',{key:id,style:{display:'grid',gap:6,padding:'14px 0',borderTop:'1px solid var(--olv)'}},
+     return h('div',{key:id,style:{display:'grid',gap:6,padding:'14px 0',borderTop:'1px solid var(--ov)'}},
         h('strong',null,r.t),h('div',{style:hint},desc),
         r.isPick?h('select',{'aria-label':r.t,value:String(value),style:{...chip,width:'100%'},onChange:e=>a.put(id,spec[1].find(([k])=>String(k)===e.target.value)[0])},...spec[1].map(([k,l])=>h('option',{value:String(k),key:String(k)},l))):
         r.isSw?h('button',{role:'switch','aria-checked':!!value,'aria-label':r.t,style:{...chip,background:value?'var(--p)':'var(--sch)',color:value?'var(--op)':'var(--os)'},onClick:()=>{if(id==='allowSupersets'&&value)a.put('automaticPairing','none');r.flip()}},value?'On':'Off'):

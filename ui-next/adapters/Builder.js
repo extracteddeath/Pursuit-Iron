@@ -200,7 +200,7 @@ function liftsCard(a,results){
  const pick=a.state.pick;
  return h('section',{style:{display:'grid',gap:8},'data-builder-lifts':''},
   ...results.map((r,i)=>h('div',{key:'s'+i,style:{...rowStyle,gridTemplateColumns:'1fr auto',alignItems:'center'},'data-builder-swap':String(i)},
-   h('small',{style:{color:r.kept?'var(--os)':'var(--er, #b3261e)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??'a lift')+' can\'t be kept. '+(r.why??'')),
+   h('small',{style:{color:r.kept?'var(--os)':'var(--err)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??'a lift')+' can\'t be kept. '+(r.why??'')),
    h('button',{style:{color:'var(--p)',background:'none',fontSize:14},onClick:()=>a.unswap(i)},r.kept?'Undo':'Remove'))),
   pick&&h(Sheet,{title:pick.name,label:'Swap or ban '+pick.name,onClose:()=>a.setState({pick:null,options:null})},
    h('div',{style:{display:'grid',gap:6,padding:'0 4px 16px'}},

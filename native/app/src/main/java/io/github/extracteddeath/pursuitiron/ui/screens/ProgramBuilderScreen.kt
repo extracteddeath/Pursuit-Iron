@@ -347,6 +347,11 @@ fun ProgramBuilderScreen(
                             },
                             // As on the web, a program the engine can't build isn't made: its review says why.
                             enabled = editingFromReview || step < reviewStep || enginePreview !is PreviewState.None,
+                            // Off, its words still read: gray, not the faint ones Material draws.
+                            colors = ButtonDefaults.buttonColors(
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .weight(1f)

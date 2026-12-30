@@ -40,13 +40,13 @@ def today():
     time.sleep(1)
 
 
-def open_swap():
+def open_swap(at=0):
     if not find('#preview_start_button', wait=2):
         need(tap('#today_preview_button', scroll=2, settle=4), 'no Preview on Today')
     need(settle_on('#preview_swap_.*'), 'no swap in Preview')
     boxes = [n for n, _ in seen() if re.search(r'preview_swap_(?!hint)', n.get('resource-id', ''))]
-    need(boxes, 'no swap button in Preview')
-    tap('#' + boxes[0]['resource-id'].split('/')[-1].split('#')[-1], settle=6)
+    need(len(boxes) > at, 'no swap button in Preview')
+    tap('#' + boxes[at]['resource-id'].split('/')[-1].split('#')[-1], settle=6)
 
 
 def preview_swap():
@@ -60,20 +60,13 @@ def preview_swap():
     shot('swap-today-only')
     expect('the choice', 'Today only', 'Also update program', r'For this workout only')
     need(press(r'new to you', settle=1), 'nothing to swap to')
-    for _ in range(60):
-        now = words()
-        refused = re.search(r"[^|]*(would|couldn't|doesn't|isn't|can't) [^|]*", now)
-        if refused or re.search(r'for this workout only$|for this workout only \|', now):
-            break
-    if refused:
-        print('REFUSED ' + refused.group(0).strip(), flush=True)
-    expect('the swap', r'for this workout only$|for this workout only \|')
+    wait_for('the swap', r'for this workout only$|for this workout only \|')
     shot('preview-swapped')
     expect('Preview names the lift it is in for', r'In for .* this workout')
     need(press(r'^Undo$', settle=1), 'no Undo')
     wait_for('the undo', r' is back')
-    # The same for the program.
-    open_swap()
+    # The same for the program, with an accessory: a main lift may have one version here.
+    open_swap(1)
     need(press(r'^Also update program$', settle=2), 'no program choice')
     shot('swap-program')
     expect('the program choice', r'rest of (this block|your program)')
@@ -96,7 +89,7 @@ def preview_swap():
         if done:
             break
         shot(f'swap-program-refused-{n}')
-        open_swap()
+        open_swap(1)
         press(r'^Also update program$', settle=2)
     shot('program-swapped')
     need(press(r'^Undo$', settle=1), 'no Undo for the program')

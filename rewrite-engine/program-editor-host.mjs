@@ -45,6 +45,7 @@ const WHY=Object.freeze({
     UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'main lifts and lifts set by hand can\'t be replaced here',
     AUTOMATIC_SWAP_AUDIT_UNRESOLVED:'it wouldn\'t fit that day\'s time or barbell limit',
     AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW:'it would take weekly sets away from a muscle',
+    DOSE_REDUCTION_REQUIRES_REVIEW:'the rest of the program would train a muscle too little with it',PROTECTED_SLOT_CHANGED:'the rest of the program couldn\'t stay as planned with it',
     ACTIVE_WORKOUT_LOCK:'finish your workout first',ONE_WEEK_SWAP_PER_WORKOUT:'a workout this week takes one swap, and that day already has one',
     SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED:'it would change that day\'s sets or time',SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'it isn\'t a swap the engine offers there',
     SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED:'this week\'s phase keeps its lifts',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});

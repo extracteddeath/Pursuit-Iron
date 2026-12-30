@@ -295,7 +295,7 @@
 .nx-pprev .sets{display:flex;flex-wrap:wrap;gap:6px}
 .nx-pprev .sets span{padding:4px 8px;border-radius:8px;background:var(--surf);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .nx-pprev .sets span[data-amrap]{background:var(--pc);color:var(--opc)}
-.nx-pacts{display:flex;gap:8px;position:sticky;bottom:-24px;padding:8px 0 4px;background:var(--scl)}
+.nx-pacts{display:flex;gap:8px;position:sticky;bottom:-24px;padding:8px 0 4px;background:var(--sheet)}
 /* Timed hold (Android InlineTimedHoldControl), above the logger's bottom bar. */
 .nx-hold{position:fixed;left:12px;right:12px;bottom:92px;z-index:15;max-width:560px;margin:0 auto;border-radius:24px;padding:14px;display:flex;flex-direction:column;gap:10px;
   background:color-mix(in srgb,var(--tc) 92%,var(--s));color:var(--otc);box-shadow:0 6px 18px rgba(0,0,0,.25)}
@@ -449,7 +449,7 @@
 .nx-expanes{display:grid;grid-template-columns:minmax(0,.45fr) minmax(0,.55fr);gap:18px;padding:0 20px 16px;flex:1;min-height:0;width:100%;max-width:1200px;margin:0 auto}
 .nx-expanes>.list{display:flex;flex-direction:column;gap:10px;overflow:auto;padding-bottom:104px;min-height:0}
 .nx-expanes>.pane{border-radius:28px;box-shadow:inset 0 0 0 1px var(--ov);background:var(--surf);padding:20px;overflow:auto;min-height:0}
-.nx-sheet .nx-wk,.nx-sheet .nx-mini>div,.nx-sheet .nx-gr>*{background:var(--sch)}
+.nx-sheet .nx-wk,.nx-sheet .nx-mini>div,.nx-sheet .nx-gr>*{background:var(--row)}
 .nx-expanes{padding-top:16px;height:100%}
 .nx-expanes>.list>*{flex:none}
 .nx-exttl{margin:4px 0 0;font-size:42px;line-height:44px;letter-spacing:-.4px}
@@ -793,6 +793,14 @@
 .nx{--g-blur:32px;--g-corner:28px;--g-bar:color-mix(in srgb,var(--sch) 82%,transparent);--g-sheet:color-mix(in srgb,var(--sl) 90%,transparent);--g-dim:rgba(0,0,0,.32)}
 .nx[data-mode="dark"]{--g-sheet:color-mix(in srgb,var(--scl) 86%,transparent);--g-dim:rgba(0,0,0,.55)}
 .nx-scrim{background:var(--g-dim)}
+/* Rows on a sheet: a clear step from the sheet in every theme (tokens.json
+   "glass.rows", which Android's GlassSheet reads the same). Cards take the tone
+   above the sheet's own, and what sits on a card the tones above that, so no
+   screen has to know that it is on a sheet. */
+.nx{--sheet:var(--sl);--row:var(--sch);--row-on:var(--schh);--row-top:color-mix(in srgb,var(--osv) 8%,var(--schh))}
+.nx[data-mode="dark"]{--sheet:var(--scl)}
+.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--sheet)!important}
+:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"])>*{--scl:var(--row);--sc:var(--row);--sch:var(--row-on);--schh:var(--row-top)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
   :root:not([data-blur="off"]) .nx-sheet,:root:not([data-blur="off"]) .nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
 }}

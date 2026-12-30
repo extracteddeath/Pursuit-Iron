@@ -1,3 +1,4 @@
+import {heldMax,unreadBlock} from './held-max.mjs';
 import {clockInterruptedExposure} from './workout-clock.mjs';
 import {reviewRecoveredBlock,validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
@@ -7,7 +8,7 @@ import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.
 import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
 import {reviewNsunsProgression} from './nsuns-progression.mjs';
 import {reviewGzclpProgression} from './gzclp-progression.mjs';
-import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
+import {planWeekHistory,validatePlanHistory,dayStillToTrain} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {validPercentagePrescription,reviewProtocolLoads,validPercentageLateEntry} from './percentage-prescription.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
@@ -137,7 +138,7 @@ export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
         !source||Object.keys(source).sort().join(',')!=='rowId,workoutId'||!key(source.rowId)||!key(source.workoutId)||
         isUnconfiguredWorkoutIdentity(request.identity))return fail('EXACT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
     const target=rows(plan,request.blockId,request.identity);
-    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
+    if(!validBlock(target,request.blockId)||target.some(x=>!dayStillToTrain(plan,x.week,x.session.dayId))||
         target[0].protocol.basisKind!=='training_max'||!['531','rippler','jt'].includes(target[0].protocol.scheme)||
         findTrainingMaxBasis(plan,request.blockId,request.identity)||
         requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId)||
@@ -246,7 +247,16 @@ export function reviewStaleInitialTrainingMaxReplacement({workspace,plan,request
 // A conservative reviewed advancement, not an automatic e1RM-driven TM.
 // All four prior sessions must replay cleanly, with the same basis.
 // Productive top work supplies a ceiling; deload work never supplies one.
-export function reviewTrainingMax({workspace,plan,request}={}){
+export function reviewTrainingMax(input={}){
+    const review=reviewEarnedMax(input);
+    if(input.request?.action!=='advance'||input.request.groupIdentities!==undefined||input.request.resetLoad!==undefined||!unreadBlock(review))return review;
+    const {workspace,plan,request}=input,held=heldMax({workspace,plan,request,predecessor:request.predecessorBlockId,identities:[request.identity],inventory:request.inventory});
+    const target=held&&rows(plan,request.blockId,request.identity)[0];
+    return target?{status:'training_max_review',policyVersion:'training-max-v1',basis:{approved:true,planId:plan.id,blockId:request.blockId,kind:target.protocol.basisKind,
+        identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:held.load/100,unit:request.unit},
+        evidence:{...held.evidence,refused:review.detail?.reason??review.reason},mayAutoApply:false}:review;
+}
+function reviewEarnedMax({workspace,plan,request}={}){
     if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
         !request||!['initialize','advance','recover'].includes(request.action)||
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
@@ -272,7 +282,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     if(requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId))return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED');
     if(texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3)return fail('TEXAS_SHARED_BASIS_REQUIRED');
     const target=rows(plan,request.blockId,request.identity);
-    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
+    if(!validBlock(target,request.blockId)||target.some(x=>!dayStillToTrain(plan,x.week,x.session.dayId))||
         findTrainingMaxBasis(plan,request.blockId,request.identity))return fail('UNISSUED_UNBOUND_PERCENTAGE_BLOCK_REQUIRED');
     if(request.trainingMaxPercent!==undefined&&request.action==='advance'&&!['531','531beg'].includes(target[0].protocol.scheme))return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     const prior=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
@@ -295,7 +305,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     }
     let load,evidence;
     if(request.action==='initialize'){
-        if(predecessor)return fail('PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');
+        // A block passed without a max (every day skipped) has none to go on from.
+        if(predecessor&&(plan.trainingMaxBases??[]).some(b=>b.blockId===predecessor&&b.identity.slotId===request.identity.slotId))return fail('PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');
         if(target[0].protocol.stage!==undefined&&target[0].protocol.stage!==1)return fail('GZCLP_INITIAL_STAGE_REQUIRED');
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');

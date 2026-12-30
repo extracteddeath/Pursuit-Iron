@@ -1,12 +1,17 @@
 // Pursuit Iron — ui/screens/BuilderSplitStep.kt
 //
 // The builder's split step: the engine's splits for the days picked, best fit
-// first, and which of the big four run as main lifts (the web's Strength lifts
+// first, and which of the big four run as main lifts (the web's Main lifts
 // screen). The ranking, the days and every sentence about them are the
 // engine's (builder-guide.mjs); this only draws them.
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,10 +88,22 @@ internal fun RankedSplitSelector(options: List<SplitChoice>, days: Int, selected
 @Composable
 internal fun BuilderLiftsCard(lifts: LiftChoices?, onChange: (Map<String, MainLiftChoice>?) -> Unit, edited: Boolean) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("builder_lifts_card")) {
+    // Colored, so it isn't missed among the splits (Haiden, Dec 29).
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge, color = if (open) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().testTag("builder_lifts_card"),
+    ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Strength lifts", style = MaterialTheme.typography.titleMedium)
-            Small(lifts?.summary ?: "Checking your lifts…")
+            Row(
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().let { if (lifts == null || lifts.method) it else it.clickable { open = !open }.testTag("builder_lifts_toggle") },
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(if (lifts?.method == true) "Main lifts" else "Choose your main lifts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(lifts?.summary ?: "Checking your lifts…", style = MaterialTheme.typography.bodySmall)
+                }
+                if (lifts?.method == false) Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = if (open) "Hide lifts" else "Choose lifts")
+            }
             if (lifts == null) return@Column
             if (lifts.method) {
                 Small("This method decides which lifts are trained heavy and on which day. Pick a general split to choose them yourself.")
@@ -95,11 +112,10 @@ internal fun BuilderLiftsCard(lifts: LiftChoices?, onChange: (Map<String, MainLi
             // Worth seeing without opening: the program can't be built like this.
             lifts.warnings.forEach { Small(it, error = true) }
             lifts.refused?.let { Small("${it.title}. ${it.text}", error = true) }
-            TextButton(onClick = { open = !open }, modifier = Modifier.testTag("builder_lifts_toggle")) { Text(if (open) "Hide lifts" else "Choose lifts") }
             if (!open) return@Column
 
             Small("Pick which of the big four you train as main lifts. None are required.")
-            fun set(key: String, next: BuilderLift) = onChange((lifts.chosen + (key to next)).mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant) })
+            fun set(key: String, next: BuilderLift) = onChange((lifts.chosen + (key to next)).mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant, x.first) })
             lifts.lifts.forEach { lift ->
                 val now = lifts.chosen.getValue(lift.key)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -107,9 +123,13 @@ internal fun BuilderLiftsCard(lifts: LiftChoices?, onChange: (Map<String, MainLi
                 if (now.on) {
                     Pills("Importance", lifts.importance, now.importance, "lift_${lift.key}_importance") { set(lift.key, now.copy(importance = it)) }
                     Pills("Per week", listOf(1, 2, 3).map { it to "$it×" }, now.perWeek, "lift_${lift.key}_per_week") { set(lift.key, now.copy(perWeek = it)) }
-                    if (now.perWeek > 1) {
-                        Pills("Later days, lighter than the first", lift.variants.mapIndexed { i, name -> i to name }, now.variant, "lift_${lift.key}_variant") { set(lift.key, now.copy(variant = it)) }
+                    // Flat, incline or close-grip, picked for each of its days.
+                    lift.versions.forEach { (key, day) ->
+                        Pills(day, lift.variants.mapIndexed { i, name -> i to name }, if (key == "first") now.first else now.variant, "lift_${lift.key}_$key") {
+                            set(lift.key, if (key == "first") now.copy(first = it) else now.copy(variant = it))
+                        }
                     }
+                    lift.note?.let { Small(it) }
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

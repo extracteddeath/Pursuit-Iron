@@ -22,7 +22,11 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /** [exerciseId]: the lift the workout does in the slot (a swap saved for the day can make it another than the slot's own). */
-data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String, val exerciseId: String? = null)
+data class TodayOutlineItem(val slotId: String?, val name: String, val dose: String, val tag: String, val exerciseId: String? = null,
+  /** It can be swapped for this workout; and the program's own lift when it already was. */
+  val swap: Boolean = false, val swapped: String? = null,
+  /** A main lift: it stays the same lift all program. */
+  val main: Boolean = false)
 
 /**
  * Today's plan (rewrite-engine/today-view.mjs todayPlanView): each muscle the
@@ -102,7 +106,9 @@ data class TodayView(
         primary = model.str("primary"),
         outline = model.arr("outline").map {
           val o = it.obj()
-          TodayOutlineItem(o.str("slotId"), o.str("name") ?: "", o.str("dose") ?: "", o.str("tag") ?: "", o.str("exerciseId"))
+          TodayOutlineItem(o.str("slotId"), o.str("name") ?: "", o.str("dose") ?: "", o.str("tag") ?: "", o.str("exerciseId"),
+            (o["swap"] as? JsonPrimitive)?.booleanOrNull == true, o.str("swapped"),
+            (o["main"] as? JsonPrimitive)?.booleanOrNull == true)
         },
         strip = model.arr("week").map {
           val o = it.obj()

@@ -9,6 +9,7 @@
 package io.github.extracteddeath.pursuitiron.engine
 
 import io.github.extracteddeath.pursuitiron.model.CyclePhase
+import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.WeekDayCell
@@ -67,6 +68,7 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
         )
       },
       category = ExerciseCategory.Today,
+      equipmentType = ExerciseCatalog.equipmentOf(item.exerciseId ?: item.slotId?.substringAfter(':')),
     )
   }
   val days = today.days.mapIndexed { i, d -> d.planDay(i) }
@@ -77,9 +79,7 @@ fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
     // On a rest day the title is about the day ("Recover"); the workout keeps its own name.
     workoutTitle = (if (today.state == "rest") today.days.firstOrNull { it.next }?.title else today.title) ?: workoutTitle,
     isRestDayPreview = today.state == "rest",
-    workoutExercises = if (exercises.isEmpty()) workoutExercises else exercises.map { ex ->
-      todaySwaps?.takeIf { it.isFor(today) }?.lifts?.get(ex.id)?.let { EngineSwap.lift(ex, it) } ?: ex
-    },
+    workoutExercises = exercises.ifEmpty { workoutExercises },
     planDays = days,
     weekStrip = if (today.strip.size == 7) today.strip.map { WeekDayCell(it.day, it.label, it.kind == "done", it.kind == "today") } else weekStrip,
   )

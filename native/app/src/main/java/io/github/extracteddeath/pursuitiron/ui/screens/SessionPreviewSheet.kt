@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,10 +34,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,11 +46,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.TextButton
+import io.github.extracteddeath.pursuitiron.viewmodel.SnackbarNotice
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import io.github.extracteddeath.pursuitiron.ui.components.TermChips
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.SessionLength
 import iron.shared.SessionPreview
@@ -81,6 +92,15 @@ fun SessionPreviewSheet(
     onStart: (Int?) -> Unit,
     onInspect: (String) -> Unit,
     onSwap: (WorkoutExercise) -> Unit,
+    /** The slots the engine can swap for this workout. */
+    swappable: Set<String>,
+    /** The slots with a main lift, which stays the same lift all program. */
+    mainLifts: Set<String>,
+    /** By slot, the program's lift that a swapped one stands in for. */
+    swapped: Map<String, String>,
+    /** What a swap made here just did, with its Undo: the app's own notice is behind the sheet. */
+    notice: SnackbarNotice?,
+    onNoticeAction: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var picked by remember { mutableStateOf<Int?>(null) }
@@ -88,10 +108,8 @@ fun SessionPreviewSheet(
     val seconds = length?.seconds ?: preview?.seconds
     val sets = length?.sets ?: exercises.sumOf { it.sets.size }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,15 +130,38 @@ fun SessionPreviewSheet(
                 }
             }
             if (preview != null && !inProgress && !restDay) TimeChoices(preview, picked) { picked = it }
+            val swaps = !inProgress && exercises.any { it.slotId in swappable }
+            if (swaps) Text(
+                buildAnnotatedString {
+                    append("Tap "); appendInlineContent("swap", "the swap button"); append(" to swap a lift.")
+                    if (exercises.any { it.slotId in mainLifts }) append(" This program's method sets its main lifts, so they stay.")
+                },
+                inlineContent = mapOf("swap" to InlineTextContent(Placeholder(16.sp, 16.sp, PlaceholderVerticalAlign.TextCenter)) {
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("preview_swap_hint"),
+            )
             LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(exercises, key = { _, ex -> ex.id }) { i, ex ->
-                    LiftRow(i, exercises.size, ex, preview, length?.keep?.get(ex.slotId), if (preview == null || inProgress || restDay) null else ({ onSwap(ex) })) { onInspect(ex.id) }
+                    LiftRow(i, exercises.size, ex, preview, swapped[ex.slotId], swaps && ex.slotId in mainLifts, length?.keep?.get(ex.slotId), if (inProgress || ex.slotId !in swappable) null else ({ onSwap(ex) })) { onInspect(ex.id) }
                 }
             }
+            if (!inProgress) TermChips("rir" to null, "rest" to null)
             if (length != null) Text(
                 "Today only. Keeps your main lifts and focus muscles first, with the same rest.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (notice != null && !inProgress) Surface(
+                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("preview_notice"),
+            ) {
+                Row(modifier = Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(notice.message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 14.dp))
+                    if (notice.actionLabel != null) TextButton(onClick = onNoticeAction, modifier = Modifier.testTag("preview_notice_action")) {
+                        Text(notice.actionLabel, color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
             Button(onClick = { onStart(length?.minutes) }, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("preview_start_button")) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                 Text(if (inProgress) "Resume workout" else if (length != null) "Start ${length.minutes}-minute workout" else if (restDay) "Train today anyway" else "Start workout", style = MaterialTheme.typography.titleMedium)
@@ -160,7 +201,7 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
 
 /** [keep]: the sets a shorter workout leaves of this lift; null shows all of it. */
 @Composable
-private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
+private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: SessionPreview?, swapped: String?, main: Boolean, keep: Int?, onSwap: (() -> Unit)?, onClick: () -> Unit) {
     val scale = LocalEffortScale.current
     val planned = preview?.lifts?.find { it.slotId == ex.slotId }
     val done = ex.sets.count { it.isLogged }
@@ -173,7 +214,9 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
                 Box(contentAlignment = Alignment.Center) { Text("${index + 1}", style = MaterialTheme.typography.labelLarge) }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(ex.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (swapped != null) Text("In for $swapped this workout", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (main) Text("Main lift, set by the program's method", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when {
                         keep == 0 -> "Left out today"
@@ -190,7 +233,7 @@ private fun LiftRow(index: Int, count: Int, ex: WorkoutExercise, preview: Sessio
                 Text("rest ${formatRestDuration(planned.restSeconds)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (onSwap != null && keep != 0) IconButton(onClick = onSwap, modifier = Modifier.testTag("preview_swap_${ex.slotId}")) {
-                Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name}")
+                Icon(Icons.Filled.SwapHoriz, contentDescription = "Swap ${ex.name}", tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

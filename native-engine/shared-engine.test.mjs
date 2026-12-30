@@ -163,7 +163,9 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.ok(ids.includes('lats')&&ids.includes('upper_back')&&!ids.includes('back'),ids.join());
     // Every muscle the plan trains directly has a row.
     const trained=plan.weeks[0].audit.ledgers.filter(l=>l.id.startsWith('direct.')&&l.actual>0&&l.id!=='direct.back').map(l=>l.id.slice(7));
-    assert.deepEqual(trained.filter(k=>!w.weeks[0].muscles.some(m=>m.id===k)),[]);
+    // Core shows as its parts, abs, obliques and serratus (Haiden, Dec 30).
+    const shown=k=>w.weeks[0].muscles.some(m=>m.id===k||k==='core'&&['abs','obliques','serratus'].includes(m.id));
+    assert.deepEqual(trained.filter(k=>!shown(k)),[]);
     console.log('PLAN_WEEKS',JSON.stringify(cur.muscles.map(m=>m.name+' '+m.direct+'+'+m.credited+'/'+m.minimum)));
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
@@ -251,7 +253,10 @@ test('session preview for a native host: time per lift, what fits in less, and a
     assert.equal(p.lengths[0].status,'fits');
     const short=p.lengths.find(l=>l.status==='shorter');
     assert.ok(short.seconds<=short.minutes*60&&short.sets<p.sets&&Object.values(short.keep).some(n=>n===0||n<p.lifts[0].sets));
-    assert.equal(p.lengths.at(-1).status,'too_short',p.lengths.at(-1).reason);
+    // Dec 30: wrist curls rest a minute, so ten minutes can now hold a short
+    // workout of them; it holds less than thirty minutes does.
+    const ten=p.lengths.at(-1);
+    assert.ok(ten.status==='too_short'||ten.status==='shorter'&&ten.sets<p.lengths.at(-2).sets,JSON.stringify(ten));
     // The shorter preview is what the shorter workout has, and it is recorded.
     const w=await ask('previewWorkout',{maximumMinutes:short.minutes});
     assert.equal(w.exercises.reduce((n,x)=>n+x.sets.length,0),short.sets);
@@ -845,7 +850,7 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     // A lift asked more often than the split has days for it is refused, with the web builder's words.
     const tooMany=(await host.call('createPlanFromDraft',{...draft,lifts:{...draft.lifts,squat:{on:true,imp:'normal',n:3,variant:0}}})).result;
     assert.equal(tooMany.status,'builder_request_refused');assert.equal(tooMany.reason,'MAIN_LIFT_UNPLACED');
-    assert.equal(tooMany.message,'Squat has only 2 fitting days. Edit Strength lifts or change the split.');
+    assert.equal(tooMany.message,'Squat has only 2 fitting days. Edit Main lifts or change the split.');
 });
 
 test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000},async()=>{
@@ -940,7 +945,6 @@ test('the live logger swaps a lift and adds one during the workout',{timeout:900
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,equipment:HOME_GYM.equipment})).status,'transaction_committed');
     let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     const pick=o=>o.anyWeight?40:o.loads[Math.floor(o.loads.length/3)];
-    // The engine takes either an addition or a swap in one workout, not both (on the web too).
     const adds=await ask('workoutAddOptions');
     assert.equal(adds.status,'add_options_ready',JSON.stringify(adds).slice(0,300));
     const add=adds.options.find(o=>!w.exercises.some(e=>e.exerciseId===o.exerciseId));
@@ -948,7 +952,8 @@ test('the live logger swaps a lift and adds one during the workout',{timeout:900
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     const added=w.exercises.find(e=>e.exerciseId===add.exerciseId);
     assert.equal(added.sets.filter(x=>x.kind==='working').length,2);
-    assert.equal((await ask('workoutSwapOptions',{slotId:w.exercises[0].slotId})).reason,'LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
+    // A lift added closes no other lift's swap, and can be swapped itself.
+    for(const e of [w.exercises[0],added])assert.equal((await ask('workoutSwapOptions',{slotId:e.slotId})).status,'swap_options_ready');
     assert.equal((await ask('discardWorkout')).status,'workout_discarded');
     w=await ask('startWorkout',{});
     let lift,to;
@@ -1104,7 +1109,7 @@ test('a weighted plank done with added weight still lets the next workouts start
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     await ask('registerHostGym',HOME_GYM);
     // Exercise the weighted-plank load path even if another core lift ranks first.
-    const coreAlternatives=(await ask('catalog')).filter(e=>e.muscles.core?.credit===1&&e.id!=='weighted-plank').map(e=>e.id);
+    const coreAlternatives=(await ask('catalog')).filter(e=>['abs','obliques','serratus'].some(m=>e.muscles[m]?.credit===1)&&e.id!=='weighted-plank').map(e=>e.id);
     assert.ok(coreAlternatives.includes('bicycle'));
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,excludedExerciseIds:coreAlternatives,split:'full_body',count:3,minutes:60,
         equipment:['barbell','rack','bench','dumbbell'],phases:[{phase:'hypertrophy_accumulation',weeks:4}]})).status,'transaction_committed');
@@ -1297,7 +1302,7 @@ test('a saved program is archived or deleted, undone, and the only one stays',{t
     assert.equal((await ask('removePlan',{planId:two,action:'erase'})).reason,'INVALID_REMOVAL');
 });
 
-test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{
+test('the split and Main lifts steps explain the draft they build',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     const state={kind:1,goal:2,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv={equipment:'full'};
@@ -1327,8 +1332,8 @@ test('the cycle review for a builder draft is the web builder\'s review of the s
     const ask=async(m,a)=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
     const draft={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:75,mus:{biceps:1}},adv:{equipment:'standard'}};
     const choices=(await ask('builderRequest',draft)).choices;
-    for(const [week,byHead] of [[0,false],[2,true]]){
-        const a=await ask('cycleReviewFromDraft',{draft,week,byHead}),b=await ask('cycleReviewFromChoices',{choices,week,byHead});
+    for(const week of [0,2]){
+        const a=await ask('cycleReviewFromDraft',{draft,week}),b=await ask('cycleReviewFromChoices',{choices,week});
         assert.equal(a.status,'cycle_review_ready',JSON.stringify(a).slice(0,300));
         assert.deepEqual(a,b,'the same review on both apps');
         assert.equal(a.selected,week);

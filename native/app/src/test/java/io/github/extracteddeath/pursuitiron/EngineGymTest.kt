@@ -42,7 +42,7 @@ class EngineGymTest {
   fun homeGymMapsToTheEnginesGym() {
     val g = EngineGym.from(equipped)
     assertEquals(45.0, g.barbellLbs)
-    assertEquals(listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5), g.platePairs.keys.toList())
+    assertEquals("a plate set to none isn't in the gym", listOf(45.0, 25.0, 10.0, 5.0, 2.5), g.platePairs.keys.toList())
     assertNull("smith is switched off at home", g.smithLbs)
     assertEquals(listOf(5.0, 75.0, 5.0), listOf(g.dumbbellMinLbs, g.dumbbellMaxLbs, g.dumbbellStepLbs))
     assertEquals(

@@ -126,10 +126,21 @@ android {
     debug {
       signingConfigs.findByName("appFile")?.let { signingConfig = it }
     }
+    // R8 removes unused code and resources and shortens names. A build's map from
+    // the short names back (outputs/mapping/release/mapping.txt) goes with it to
+    // the Play Store, so crash reports there stay readable.
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfigs.findByName("upload")?.let { signingConfig = it }
+    }
+    // The release build as it is, but signed with the debug key so an emulator can
+    // install it: CI walks it to show that shrinking broke nothing. Never handed out.
+    create("shrunk") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += "release"
     }
   }
   compileOptions {

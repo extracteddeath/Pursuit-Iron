@@ -9,7 +9,9 @@ import io.github.extracteddeath.pursuitiron.engine.EngineLive
 import io.github.extracteddeath.pursuitiron.engine.EngineSwap
 import io.github.extracteddeath.pursuitiron.engine.EngineTargets
 import io.github.extracteddeath.pursuitiron.engine.engineLiftId
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import io.github.extracteddeath.pursuitiron.engine.withWorkout
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.BuilderRequest
@@ -28,6 +30,7 @@ import iron.shared.liveSwapOptions
 import iron.shared.liftNotes
 import iron.shared.liveWorkout
 import iron.shared.saveLiftNote
+import iron.shared.planWeeks
 import iron.shared.previewWorkout
 import iron.shared.registerHostGym
 import iron.shared.WorkoutAdvice
@@ -120,6 +123,8 @@ class EngineLiveTest {
       assertTrue(live.sync(engine, opened, null).complete)
       assertNull("nothing logged leaves the program free to change", engine.liveWorkout())
 
+      // The weeks as Plan last read them, before the swap.
+      val read = engine.planWeeks().weeks.first { it.current }
       var now = opened.log(0, 0, 50.0)
       assertTrue(live.sync(engine, now, null).complete)
       val (lift, option) = opened.drop(1).firstNotNullOf { ex -> engine.liveSwapOptions(ex.id).firstOrNull()?.let { ex to it } }
@@ -129,6 +134,12 @@ class EngineLiveTest {
       val swapped = live.sync(engine, now, null)
       assertTrue("$option $swapped", swapped.complete)
       assertEquals(LoggedSet(30.0, 8, 2), engine.liveWorkout()!!.lifts.first { it.exerciseId == option.exerciseId }.sets.first().done)
+      // Plan lists the lift swapped in, from the tap on and as the engine has it (Haiden, Dec 30).
+      fun lifts(week: iron.shared.PlanWeek) = week.days.first { d -> d.slots.any { it.first == opened[0].id } }.slots.map { it.second }
+      assertTrue(option.exerciseId !in lifts(read) && option.exerciseId in lifts(read.withWorkout(now)))
+      val fresh = engine.planWeeks().weeks.first { it.current }
+      assertEquals(lifts(fresh), lifts(read.withWorkout(now)))
+      assertEquals(lifts(fresh), lifts(fresh.withWorkout(now)))
 
       // A shortened workout with a lift added: the engine takes one only in the whole workout.
       assertNull(engine.discardLive())
@@ -140,6 +151,62 @@ class EngineLiveTest {
       val added = short.sync(engine, (two + mine).log(two.size, 0, 25.0), 45)
       assertTrue(added.toString(), added.complete)
       assertEquals(3, engine.liveWorkout()!!.lifts.sumOf { l -> l.sets.count { it.done != null } })
+    }
+  }
+
+  /** The mix of an evening: a lift added, sets logged, then swaps, swaps of swaps and swaps taken back. */
+  @Test
+  fun swapsAfterTheWorkoutHasChanged() = runBlocking {
+    SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
+      val opened = open(engine)
+      val live = EngineLive()
+      suspend fun inStep(now: List<WorkoutExercise>, why: String) = live.sync(engine, now, null).let { assertTrue("$why: $it", it.complete) }
+      suspend fun held() = engine.liveWorkout()!!.lifts.associate { l -> l.exerciseId to l.sets.count { it.done != null } }.filterValues { it > 0 }
+      suspend fun options(ex: WorkoutExercise) = engine.liveSwapOptions(ex.slotId)
+
+      val base = engine.catalog().first { it.id == "hammer" }
+      val mine = EngineSwap.custom(engine.createCustomLift("My curl", base.id).lift!!, base)
+      var now = (opened + mine).log(0, 0, 50.0).log(opened.size, 0, 25.0)
+      inStep(now, "a set and an added lift")
+
+      // Every lift the program planned can still be swapped, the main lifts too.
+      val none = opened.filter { options(it).isEmpty() }.map { it.name }
+      assertEquals("lifts with nothing to swap to", emptyList<String>(), none)
+
+      // Swapped, then swapped again before a set, then logged.
+      val at = opened.indices.drop(1).first { options(opened[it]).size >= 3 }
+      val (one, two) = options(opened[at]).take(2)
+      now = EngineSwap.replace(now, opened[at].id) { EngineSwap.lift(it, one) }
+      now = now.log(at, 0, 30.0)
+      inStep(now, "the first swap")
+      now = now.log(at, 0, 30.0, on = false)
+      now = EngineSwap.replace(now, now[at].id) { EngineSwap.lift(it, two) }
+      now = now.log(at, 0, 30.0)
+      inStep(now, "the second swap")
+      assertEquals(1, held()[two.exerciseId]); assertNull(held()[one.exerciseId])
+
+      // Both taken back, one step at a time: the program's own lift is there again and takes its sets.
+      assertNull("not once a set of it is done", EngineSwap.back(now, now[at].id))
+      now = now.log(at, 0, 30.0, on = false)
+      now = EngineSwap.back(now, now[at].id)!!
+      assertEquals(one.name, now[at].name)
+      now = EngineSwap.back(now, now[at].id)!!
+      assertEquals(opened[at], now[at])
+      now = now.log(at, 0, 30.0)
+      inStep(now, "back to the program's lift")
+      assertEquals(1, held()[opened[at].engineLiftId])
+
+      // A lift the lifter added is swapped too: the set done stays its own.
+      now = EngineSwap.replace(now, mine.id) { EngineSwap.lift(it, iron.shared.SwapOption("hammer", "Hammer Curl", listOf("dumbbell"))) }
+      val curl = now.indexOfFirst { it.addedAs == "hammer" }
+      now = now.log(curl, 0, 25.0)
+      inStep(now, "an added lift swapped")
+      assertEquals(1, held()["hammer"])
+      // And back: its other sets join the one done.
+      val again = EngineSwap.back(now.log(curl, 0, 25.0, on = false), now[curl].id)!!
+      assertEquals(mine.sets.size, again.single { it.id == mine.id }.sets.size)
+      inStep(again, "the added lift back")
+      assertNull(engine.finishLive())
     }
   }
 

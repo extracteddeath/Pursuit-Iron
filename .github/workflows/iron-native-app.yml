@@ -29,10 +29,23 @@ on:
         type: boolean
         default: false
       walk:
-        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program'
+        description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program, or a swap from Today, sets by muscle, terms, automatic copies and the bar and sheets, or the next-lift button in a workout'
         type: choice
-        options: [device_check, feature_check, extras_check, editor_check]
+        options: [device_check, feature_check, extras_check, editor_check, additions_check, bar_check, about_check, old_webview_check]
         default: device_check
+      lint:
+        description: "Only run Android's own checker over the app: calls that older Android versions lack, missing permissions and the like"
+        type: boolean
+        default: false
+      shrunk:
+        description: 'With device: walk the release build, shrunk by R8, instead of the debug one'
+        type: boolean
+        default: false
+      android:
+        description: 'With device: the Android version of the emulator. 28 (Android 9) has a WebView too old for the engine'
+        type: choice
+        options: ['35', '28']
+        default: '35'
       app_file:
         description: 'Build the app file, signed with the PURSUIT_APP_KEY secret, and keep it once it installs, opens and updates on an emulator'
         type: boolean
@@ -60,11 +73,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && 'device' || 'tests' }}
+  group: iron-native-app-${{ github.ref }}-${{ inputs.app_file && 'app-file' || inputs.device && format('device-{0}-{1}', inputs.walk, inputs.android) || inputs.lint && 'lint' || 'tests' }}
   cancel-in-progress: ${{ !inputs.app_file }}
 jobs:
   build:
-    if: ${{ !inputs.device && !inputs.app_file }}
+    if: ${{ !inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -98,7 +111,7 @@ jobs:
       - name: Engine module
         run: ./gradlew --no-daemon :engine:build
       - name: Saving, history, program-operation and session-length tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ExerciseLibraryTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.ProgressPhotosTest' --tests 'io.github.extracteddeath.pursuitiron.TodaySnapshotTest' --tests 'io.github.extracteddeath.pursuitiron.EffortScaleTest' --tests 'io.github.extracteddeath.pursuitiron.RestClockTest' --tests 'io.github.extracteddeath.pursuitiron.ShareCardTest' --tests 'io.github.extracteddeath.pursuitiron.BodyPathTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCheckInTest' --tests 'io.github.extracteddeath.pursuitiron.EngineLiveTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCoachTest' --tests 'io.github.extracteddeath.pursuitiron.EngineScheduleTest' --tests 'io.github.extracteddeath.pursuitiron.EngineStrengthTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ExerciseLibraryTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest' --tests 'io.github.extracteddeath.pursuitiron.ProgressPhotosTest' --tests 'io.github.extracteddeath.pursuitiron.AutoBackupsTest' --tests 'io.github.extracteddeath.pursuitiron.TodaySnapshotTest' --tests 'io.github.extracteddeath.pursuitiron.EffortScaleTest' --tests 'io.github.extracteddeath.pursuitiron.RestClockTest' --tests 'io.github.extracteddeath.pursuitiron.ShareCardTest' --tests 'io.github.extracteddeath.pursuitiron.BodyPathTest' --tests 'io.github.extracteddeath.pursuitiron.EngineBuilderTest' --tests 'io.github.extracteddeath.pursuitiron.EngineTargetsTest' --tests 'io.github.extracteddeath.pursuitiron.EngineGymTest' --tests 'io.github.extracteddeath.pursuitiron.EngineWeeksTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCheckInTest' --tests 'io.github.extracteddeath.pursuitiron.EngineLiveTest' --tests 'io.github.extracteddeath.pursuitiron.EngineCoachTest' --tests 'io.github.extracteddeath.pursuitiron.EngineScheduleTest' --tests 'io.github.extracteddeath.pursuitiron.EngineStrengthTest' --tests 'io.github.extracteddeath.pursuitiron.AboutTextTest' --tests 'io.github.extracteddeath.pursuitiron.NextLiftTest' --tests 'io.github.extracteddeath.pursuitiron.MissingWeightTest' --tests 'io.github.extracteddeath.pursuitiron.SmoothnessTest'
       - name: Debug APK
         if: ${{ inputs.apk }}
         run: ./gradlew --no-daemon :app:assembleDebug
@@ -117,7 +130,7 @@ jobs:
           if-no-files-found: error
   # Beside the app's tests, not before them: together they outlast the job's time.
   bridge:
-    if: ${{ !inputs.device && !inputs.app_file }}
+    if: ${{ !inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -146,9 +159,31 @@ jobs:
           name: shared-engine-bridge-report
           path: native/engine-js/build/reports/tests/
           if-no-files-found: ignore
-  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py).
+  lint:
+    if: ${{ inputs.lint }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Android lint
+        working-directory: native
+        run: |
+          for i in 1 2 3; do ./gradlew --no-daemon help -q && break; sleep 20; done
+          code=0; ./gradlew --no-daemon :app:lintDebug || code=$?
+          cat app/build/intermediates/lint_intermediate_text_report/debug/*/*.txt app/build/reports/lint-results-debug.txt 2>/dev/null | head -400
+          exit $code
+  # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py, additions_check.py).
   device:
-    if: ${{ inputs.device && !inputs.app_file }}
+    if: ${{ inputs.device && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -162,22 +197,35 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - name: Debug APK
+      - name: ${{ inputs.shrunk && 'Shrunk APK' || 'Debug APK' }}
         working-directory: native
+        env:
+          SHRUNK: ${{ inputs.shrunk }}
         run: |
+          set -euo pipefail
           for i in 1 2 3; do ./gradlew --no-daemon help -q && break; sleep 20; done
-          ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p ../walk-apk
+          if [ "$SHRUNK" = true ]; then
+            ./gradlew --no-daemon :app:assembleShrunk
+            cp app/build/outputs/apk/shrunk/*.apk ../walk-apk/
+            unzip -l ../walk-apk/*.apk | awk '/classes[0-9]*\.dex/ {n += $1} END {print "DEX_BYTES " n}'
+            ls -l ../walk-apk app/build/outputs/mapping/shrunk
+          else
+            ./gradlew --no-daemon :app:assembleDebug
+            cp app/build/outputs/apk/debug/*.apk ../walk-apk/
+          fi
       - name: Emulator
         timeout-minutes: 12
         env:
           # avdmanager and the emulator otherwise look in different folders.
           ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+          API: ${{ inputs.android }}
         run: |
           set -euo pipefail
           mkdir -p "$ANDROID_AVD_HOME"; trap 'echo EMULATOR_LOG; tail -40 emulator.log || true' ERR
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"; IMAGE='system-images;android-35;google_apis;x86_64'
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"; IMAGE="system-images;android-${API};google_apis;x86_64"
           (yes || true) | "$SDK/sdkmanager" --install "$IMAGE" emulator platform-tools > /dev/null
           echo no | "$SDK/avdmanager" create avd -n check -k "$IMAGE" -d pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -no-metrics > emulator.log 2>&1 &
@@ -188,7 +236,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb shell dumpsys webviewupdate | grep -i current || true
-          adb install -r native/app/build/outputs/apk/debug/*.apk
+          adb install -r walk-apk/*.apk
           mkdir -p shots; python3 native/tools/${{ inputs.walk }}.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true

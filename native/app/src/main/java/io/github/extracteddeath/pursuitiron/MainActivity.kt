@@ -7,10 +7,18 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import io.github.extracteddeath.pursuitiron.ui.components.LocalTrainingTerms
 import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
+import io.github.extracteddeath.pursuitiron.ui.components.TrainingTermsSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.AboutScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.EngineProblemCard
+import io.github.extracteddeath.pursuitiron.ui.screens.LocalWorkoutClocks
+import io.github.extracteddeath.pursuitiron.ui.screens.rememberScreenState
 import io.github.extracteddeath.pursuitiron.ui.screens.ScheduleScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
 
@@ -57,6 +65,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -74,7 +83,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -89,7 +97,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -145,6 +152,11 @@ import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.HandProgramScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
+import io.github.extracteddeath.pursuitiron.ui.theme.LocalGlassBackdrop
+import io.github.extracteddeath.pursuitiron.ui.theme.glassBar
+import io.github.extracteddeath.pursuitiron.ui.theme.glassSource
+import io.github.extracteddeath.pursuitiron.ui.theme.rememberGlassBackdrop
 import iron.shared.HandDraft
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.ProgressScreen
@@ -182,7 +194,8 @@ class MainActivity : ComponentActivity() {
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         setContent {
             val viewModel = pursuitViewModel
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val (screenState, clocks) = rememberScreenState(viewModel.uiState.collectAsStateWithLifecycle())
+            val uiState by screenState
 
             PursuitIronTheme(
                 palette = uiState.themePalette,
@@ -195,8 +208,10 @@ class MainActivity : ComponentActivity() {
                     viewModel.useWidgetColors(SnapshotColors(scheme.surfaceContainerLow.toArgb(), scheme.primary.toArgb(), scheme.onSurface.toArgb(), scheme.onSurfaceVariant.toArgb()))
                 }
                 // Test tags double as resource ids, so native/tools/device_check.py can find controls.
-                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale) {
+                // The whole screen, for the glass of the sheets over it.
+                val backdrop = rememberGlassBackdrop()
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.glassSource(backdrop)) {
+                    CompositionLocalProvider(LocalEffortScale provides uiState.trainingPrefs.effortScale, LocalTrainingTerms provides viewModel.trainingTerms.collectAsStateWithLifecycle().value, LocalGlassBackdrop provides backdrop, LocalWorkoutClocks provides clocks) {
                         PursuitIronRoot(
                             uiState = uiState,
                             viewModel = viewModel,
@@ -319,6 +334,7 @@ fun PursuitIronRoot(
             onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
             onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
             onSkip = viewModel::skipOnboarding,
+            engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
         ) }
         return
     }
@@ -327,6 +343,7 @@ fun PursuitIronRoot(
     BackHandler(enabled = uiState.activeOverlay != ActiveOverlay.None) {
         when (uiState.activeOverlay) {
             ActiveOverlay.CoachReview -> viewModel.openOverlay(ActiveOverlay.Coach)
+            ActiveOverlay.About -> viewModel.openOverlay(ActiveOverlay.Settings)
             // Back from the recap is the same as Done: the workout is kept and the logger resets.
             ActiveOverlay.WorkoutRecap -> viewModel.finishRecap()
             else -> viewModel.closeOverlay()
@@ -378,7 +395,8 @@ fun PursuitIronRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { NoticeHost(snackbarHostState) },
+                    // Over a workout a message sits above the button to the next lift, as on the web.
+                    snackbarHost = { NoticeHost(snackbarHostState, if (currentOverlay == ActiveOverlay.WorkoutLogger) Modifier.padding(bottom = 74.dp) else Modifier) },
                 ) { innerPadding ->
                     Box(
                         modifier = Modifier
@@ -391,7 +409,6 @@ fun PursuitIronRoot(
                                 liveRecord = viewModel::liveRecord,
                                 onCollapse = viewModel::closeOverlay,
                                 onSelectExercise = viewModel::selectWorkoutExercise,
-                        onStepExercise = viewModel::stepWorkoutExercise,
                         onOpenExerciseSheet = viewModel::openExerciseSheet,
                         onToggleTargetOrLast = viewModel::toggleTargetOrLast,
                         onToggleWarmups = viewModel::toggleWarmupsExpanded,
@@ -417,7 +434,6 @@ fun PursuitIronRoot(
                         onOpenNotes = { viewModel.openPinnedSetupSheet(true) },
                         onOpenSetTypeSheet = { viewModel.openSetTypeSheet(it) },
                         onOpenLineup = { viewModel.openLineupSheet(true) },
-                        onOpenHurt = { viewModel.openHurtSheet(true) },
                         onToggleRestPillExpanded = viewModel::toggleRestPillExpanded,
                         onAdjustRest = viewModel::adjustRestTimer,
                         onSkipRest = viewModel::skipRestTimer,
@@ -520,10 +536,21 @@ fun PursuitIronRoot(
                         onToggleWeekday = viewModel::toggleTrainingWeekday,
                         onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
                         onReplayOnboarding = viewModel::replayOnboarding,
+                        engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
+                        onOpenAbout = { viewModel.openOverlay(ActiveOverlay.About) },
                         onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
                         onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                         onSetReminder = viewModel::setReminder,
+                        autoCopies = viewModel.autoBackupPlan.collectAsStateWithLifecycle().value,
+                        onRestoreCopy = viewModel::restoreAutoBackup,
                         onImportHistory = { historyFileLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) },
+                    )
+
+                    ActiveOverlay.About -> AboutScreen(
+                        engine = viewModel.engineStatus.collectAsStateWithLifecycle().value,
+                        onBack = { viewModel.openOverlay(ActiveOverlay.Settings) },
+                        onHelp = { viewModel.openOverlay(ActiveOverlay.Search) },
+                        onNotice = viewModel::notice,
                     )
 
                     ActiveOverlay.Tools -> ToolsScreen(
@@ -779,8 +806,11 @@ fun PursuitIronRoot(
                     }
                 }
             } else {
+                // What scrolls behind the bottom bar.
+                val behindBar = rememberGlassBackdrop()
                 Box(modifier = Modifier.fillMaxSize()) {
                     Scaffold(
+                        modifier = Modifier.glassSource(behindBar),
                         containerColor = MaterialTheme.colorScheme.background,
                         contentWindowInsets = WindowInsets.safeDrawing,
                         snackbarHost = {
@@ -815,10 +845,6 @@ fun PursuitIronRoot(
                             shape = RoundedCornerShape(32.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shadowElevation = 8.dp,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(64.dp),
@@ -826,6 +852,7 @@ fun PursuitIronRoot(
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .glassBar(behindBar, MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -935,11 +962,9 @@ fun PursuitIronRoot(
     val inspectedEx = uiState.inspectedExercise
     if (uiState.showExerciseSheet && inspectedEx != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = viewModel::closeExerciseSheet,
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
         ) {
             Column(
                 modifier = Modifier
@@ -960,6 +985,20 @@ fun PursuitIronRoot(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // The lift being trained, from before its first set on: what hurts is told here, as in the web's lift sheet.
+                    if ((uiState.activeOverlay == ActiveOverlay.WorkoutLogger || uiState.hasActiveWorkout) && inspectedEx.id == uiState.activeExercise.id) item {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                viewModel.closeExerciseSheet()
+                                viewModel.openHurtSheet(true)
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("exercise_sheet_hurt_button"),
+                        ) {
+                            Icon(Icons.Filled.Healing, contentDescription = null, modifier = Modifier.size(18.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                            Text("Something hurt?")
+                        }
+                    }
                     item {
                         ExerciseDetailContent(
                             exercise = inspectedEx,
@@ -1056,6 +1095,10 @@ fun PursuitIronRoot(
             engineWorkout = uiState.engineWorkoutPlanId != null,
             preview = viewModel.sessionPreview.collectAsStateWithLifecycle().value,
             onSelectScale = { scale -> viewModel.updateTrainingPreferences { it.copy(effortScale = scale) } },
+            onFinish = {
+                viewModel.openLineupSheet(false)
+                viewModel.openFinishEarlySheet(true)
+            },
             onDismiss = { viewModel.openLineupSheet(false) },
         )
     }
@@ -1077,7 +1120,6 @@ fun PursuitIronRoot(
     if (uiState.showFinishEarlySheet) {
         FinishEarlySheet(
             workoutTitle = uiState.workoutTitle,
-            elapsedSeconds = uiState.workoutClockSeconds,
             loggedSets = uiState.loggedSetsCount,
             totalSets = uiState.totalSetsCount,
             volumeLbs = uiState.totalVolumeMovedLbs,
@@ -1180,6 +1222,7 @@ private fun MainTabHost(
                 TodayScreen(
                     uiState = uiState.forToday(engineToday),
                     blockDone = uiState.engineCoach(viewModel.engineCoach.collectAsStateWithLifecycle().value)?.let { it.auto && it.blockDone } == true,
+                    engineProblem = { EngineProblemCard(viewModel.engineStatus.collectAsStateWithLifecycle().value, viewModel.engineRetrying.collectAsStateWithLifecycle().value, viewModel::retryEngine, viewModel::notice) },
                     onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
@@ -1196,6 +1239,8 @@ private fun MainTabHost(
                     onStartShorter = { minutes -> viewModel.startWorkoutFromToday(engineToday, minutes) },
                     onDiscard = viewModel::discardWorkout,
                     onSwap = { ex -> viewModel.openSwapper(SwapperMode.SwapInPreview, sourceExerciseName = ex.name, workoutExerciseId = ex.slotId) },
+                    onNoticeAction = viewModel::performSnackbarAction,
+                    outline = engineToday?.outline?.takeIf { uiState.enginePlans[uiState.activeProgramId] != null && !uiState.hasActiveWorkout }.orEmpty(),
                     onQuickWorkout = viewModel::startQuickWorkout,
                     onBuildProgram = { viewModel.openNewProgramBuilder() },
                     onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
@@ -1273,18 +1318,23 @@ private fun MainTabHost(
                 },
             )
 
-            AppTab.You -> YouScreen(
+            AppTab.You -> {
+            var termsOpen by remember { mutableStateOf(false) }
+            if (termsOpen) TrainingTermsSheet { termsOpen = false }
+            YouScreen(
                 uiState = uiState,
                 strength = viewModel.engineStrength.collectAsStateWithLifecycle().value,
                 you = viewModel.engineYou.collectAsStateWithLifecycle().value,
                 onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
                 onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
                 onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },
+                onOpenTerms = { termsOpen = true },
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onOpenInjuryJournal = { viewModel.openOverlay(ActiveOverlay.InjuryJournal) },
                 onLogBodyweight = { viewModel.openBodyweightSheet(true) },
                 onOpenHistory = { viewModel.openOverlay(ActiveOverlay.WorkoutHistory) },
             )
+            }
         }
     }
 }

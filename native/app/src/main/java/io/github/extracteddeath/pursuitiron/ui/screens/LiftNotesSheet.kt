@@ -19,12 +19,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.LiftNotes
 
@@ -54,11 +53,9 @@ fun LiftNotesSheet(name: String, view: LiftNotes, onSave: (id: String?, text: St
     val saved = view.notes.find { it.id == id }
     val changed = editing && text.isNotBlank() && (text.trim() != saved?.text.orEmpty() || lasts != (saved?.lasts ?: "always"))
 
-    ModalBottomSheet(
+    GlassSheet(
         // Closing keeps words typed but not saved.
         onDismissRequest = { if (changed) onSave(id, text.trim(), lasts); onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow, scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),

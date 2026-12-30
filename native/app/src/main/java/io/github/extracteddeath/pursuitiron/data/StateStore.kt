@@ -69,15 +69,19 @@ class StateStore(context: Context) {
         }
     }
 
-    fun save(state: PursuitUiState, nowMillis: Long = System.currentTimeMillis()) {
-        val bytes = encode(state, nowMillis)
-        val out = file.startWrite()
-        try {
+    /** False when it couldn't be written, as on a full phone; the save before it stays. */
+    fun save(state: PursuitUiState, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        var out: java.io.FileOutputStream? = null
+        return try {
+            val bytes = encode(state, nowMillis)
+            out = file.startWrite()
             out.write(bytes)
             file.finishWrite(out)
+            true
         } catch (e: Exception) {
-            file.failWrite(out)
+            out?.let(file::failWrite)
             Log.e(TAG, "Saving state failed; previous save kept", e)
+            false
         }
     }
 

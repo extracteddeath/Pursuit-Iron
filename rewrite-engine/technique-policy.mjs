@@ -1,7 +1,7 @@
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 
 const LENGTHENED=new Set(['cable_fly','preacher_curl','inc-curl','overhead_cable_triceps','oh-cable-ext',
-    'seated_leg_curl','calf_raise','cable_lateral_raise']);
+    'seated_leg_curl','calf_raise','seated-calf','rear-fly','lying-db-ext','cable_lateral_raise']);
 export const supportsLengthenedPartials=exercise=>!!exercise?.flags&&!exercise.flags.barbell&&!exercise.flags.bodyweight&&LENGTHENED.has(exercise.id)&&Number(exercise.stability)>=5;
 const PHASES=new Set(['hypertrophy_accumulation','mixed_accumulation']);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;

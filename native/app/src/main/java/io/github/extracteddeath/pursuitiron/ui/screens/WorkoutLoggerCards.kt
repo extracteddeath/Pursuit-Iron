@@ -59,6 +59,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.LoggerSetCard
 import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
+import io.github.extracteddeath.pursuitiron.model.weightText
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.InlineBarbellPlates
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -295,7 +297,7 @@ internal fun ActiveSetExpandedCard(
             if (set.type == SetType.TimedHold) {
                 StepperBox(
                     label = if (set.weightLbs == 0) "Load · Bodyweight (lb)" else "Load · lb",
-                    value = set.loadText,
+                    value = exercise.weightText(set),
                     onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                     onPlus = { haptics.tick(); onAdjustWeight(5) },
                     testTagPrefix = "active_weight",
@@ -305,7 +307,7 @@ internal fun ActiveSetExpandedCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StepperBox(
                         label = "Weight · lb",
-                        value = set.loadText,
+                        value = exercise.weightText(set),
                         onMinus = { if (set.weightLbs <= 0) haptics.reject() else haptics.tick(); onAdjustWeight(-5) },
                         onPlus = { haptics.tick(); onAdjustWeight(5) },
                         testTagPrefix = "active_weight",
@@ -613,7 +615,7 @@ internal fun ActiveSetExpandedCard(
 
 @Composable
 internal fun StickyRestTimerPill(
-    restSecondsRemaining: Int,
+    clocks: State<WorkoutClocks>,
     nextTargetLabel: String,
     expanded: Boolean,
     isRunning: Boolean,
@@ -634,6 +636,7 @@ internal fun StickyRestTimerPill(
         label = "restPillBg",
     )
     val contentColor = if (isRunning) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val restSecondsRemaining = clocks.value.restSeconds
     val safeTotal = maxOf(totalRestSeconds, restSecondsRemaining, 1)
     val arcActiveColor = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     val headerText = when {
@@ -834,6 +837,8 @@ private fun QuickFillPill(text: String, onClick: () -> Unit) {
 @Composable
 internal fun CompactSetRow(
     set: ExerciseSet,
+    /** Blank while the set waits for the weight the lifter used. */
+    weightText: String,
     showLast: Boolean,
     onClickRow: () -> Unit,
     onToggleLog: () -> Unit,
@@ -996,7 +1001,7 @@ internal fun CompactSetRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            SmallSetBadge(set.loadText, Modifier.width(SetTableMetrics.weightWidth))
+            SmallSetBadge(weightText, Modifier.width(SetTableMetrics.weightWidth))
             Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
             SmallSetBadge(
                 text = if (set.type == SetType.TimedHold) "${set.actualHoldSeconds}s" else "${set.reps}",

@@ -67,6 +67,8 @@ data class EditorLift(
   val restSeconds: Int, val progression: EditorProgression? = null, val own: Boolean = false, val can: EditorCan = EditorCan(),
   /** The lifter banned this lift; or it needs gear the default gym doesn't have. */
   val banned: Boolean = false, val notInGym: Boolean = false,
+  /** The lift the next workout has in its place, when it was swapped for that workout alone. */
+  val once: String? = null,
 ) {
   val repsText: String get() = if (reps.first() == reps.last()) "${reps.first()}" else "${reps.first()}–${reps.last()}"
 }
@@ -84,6 +86,8 @@ data class ProgramEditor(
   val phase: String, val locked: String? = null, val underWay: Int? = null, val workoutOpen: Boolean = false, val moves: Boolean = false, val days: List<EditorDay>,
   /** The week as Today and Plan count it, within its block. */
   val weekInBlock: Int = 0, val blockWeeks: Int = 0,
+  /** The week by muscle, every day together (SharedEditorMuscles.kt). */
+  val muscles: List<EditorMuscle> = emptyList(),
 ) {
   val block: EditorBlock get() = blocks.first { week in it.from..it.to }
 }
@@ -99,6 +103,8 @@ data class EditorKept(val week: Int, val why: String)
 data class EditorChange(
   val status: String, val label: String = "", val weeks: List<Int> = emptyList(), val kept: List<EditorKept> = emptyList(),
   val operationId: String? = null, val why: String? = null,
+  /** Lifts of a change to several that the engine left as they are (setMuscleSets). */
+  val refused: List<MuscleSetsRefused> = emptyList(),
 ) {
   val changed: Boolean get() = status == "program_changed"
 

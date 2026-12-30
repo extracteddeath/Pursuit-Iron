@@ -25,7 +25,9 @@ def lift_page(name):
     tap(TABS['exercises'])
     need(tap('#exercises_search_input', wait=5, settle=2), 'no lift search')
     shell('input', 'text', name.replace(' ', '%s')); time.sleep(3)
-    back()  # the keyboard
+    # Only when the keyboard shows: Back would leave the library without it.
+    if 'mInputShown=true' in shell('dumpsys', 'input_method'):
+        back()
     need(press(f'^{re.escape(name)}$', settle=6, last=True), f'{name} in the library')
 
 
@@ -89,9 +91,9 @@ def rest_and_note():
     shot('rest-skipped')
     close_shade()
     launch()
-    if find('#workout_finish_early_button', wait=5) is None:
+    if find('#workout_next_exercise', wait=5) is None:
         tap(TABS['today']); need(tap('Resume', wait=5, settle=6), 'Resume')
-    need(tap('#workout_finish_early_button', wait=5, settle=4), 'no way to finish')
+    need(open_finish(), 'no way to finish')
     need(press(r'^Note on this workout$', settle=2), 'no note on the Finish sheet')
     shell('input', 'text', 'Slept%sbadly'); time.sleep(1)
     back()

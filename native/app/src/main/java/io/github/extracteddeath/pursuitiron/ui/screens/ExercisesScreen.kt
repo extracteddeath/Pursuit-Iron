@@ -81,6 +81,7 @@ import io.github.extracteddeath.pursuitiron.model.RirDrift
 import io.github.extracteddeath.pursuitiron.model.TrainingPreferences
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.formatPrescription
+import io.github.extracteddeath.pursuitiron.model.prescription
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.formatRirRange
 import io.github.extracteddeath.pursuitiron.model.formatLoadDisplay
@@ -632,16 +633,8 @@ fun ExerciseDetailContent(
 
         when (selectedTab.coerceIn(0, 3)) {
             0 -> {
-                val rirLow = exercise.sets.minOfOrNull { it.targetRirLow } ?: trainingPrefs.defaultRirLow
-                val rirHigh = exercise.sets.maxOfOrNull { it.targetRirHigh } ?: trainingPrefs.defaultRirHigh
-                val repsText = exercise.sets.firstOrNull()?.targetLabel?.substringBefore(" @")?.trim()
-                    ?: "${trainingPrefs.defaultRepLow}–${trainingPrefs.defaultRepHigh}"
-                val repLowParsed = repsText.substringBefore("–").substringBefore("-").filter { it.isDigit() }.toIntOrNull() ?: trainingPrefs.defaultRepLow
-                val repHighParsed = if (repsText.contains("–") || repsText.contains("-")) {
-                    repsText.substringAfter("–").substringAfter("-").filter { it.isDigit() }.toIntOrNull() ?: repLowParsed
-                } else repLowParsed
-                val setCount = exercise.sets.size.coerceAtLeast(3)
-                val prescription = formatPrescription(setCount, repLowParsed, repHighParsed, rirLow, rirHigh)
+                val prescription = exercise.prescription()
+                    ?: formatPrescription(3, trainingPrefs.defaultRepLow, trainingPrefs.defaultRepHigh, trainingPrefs.defaultRirLow, trainingPrefs.defaultRirHigh)
                 val restLabel = formatRestDuration(exercise.defaultRestSeconds)
                 // An engine lift's own planned load, else the last session's heaviest set.
                 val startingLoad = exercise.sets.firstOrNull { it.type != SetType.WarmUp }?.load?.takeIf { it > 0 && ':' in exercise.id }

@@ -1,4 +1,5 @@
 import {normalizePairs} from './pair-policy.mjs';
+import {memo} from './pure-memo.mjs';
 
 // Independent construction kernel; not connected to the production worker.
 // All dose quantities are integer milli-sets; times are exact seconds.
@@ -82,7 +83,52 @@ function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restS
 // A focus-raised preferred dose is soft. When a week cannot reach every
 // floor with it, build the same week at the ordinary focus dose instead of
 // refusing; floors, ceilings, options and time limits are unchanged.
+// Set only while planAutomaticCycle retries a plan that every ordinary
+// construction refused for a day short of its visits. Synchronous, so it
+// cannot leak into another construction.
+let visitFloorFallback=false;
+export const visitFloorActive=()=>visitFloorFallback;
+export function withVisitFloor(run){
+    visitFloorFallback=true;
+    try{return run();}finally{visitFloorFallback=false;}
+}
+const unfloor=input=>({...input,targets:input.targets.map(t=>{
+    if(!Number.isInteger(t.floorMin))return t;
+    const {floorMin,floorPreferred,...rest}=t;
+    const min=Math.min(rest.min,floorMin);
+    return {...rest,min,preferred:Math.max(min,Math.min(rest.preferred,floorPreferred??rest.preferred))};
+})});
 export function constructWeek(input){
+    // The Builder's 4-set weekly floor only fills a gap: a week whose own
+    // minimums already give every floored muscle 4 sets is built exactly as
+    // it would be without the floor. Raising a minimum the week meets anyway
+    // still changed which accessories fit (ULPPL at 60 minutes traded a rear
+    // delt fly for front delt work).
+    if(Array.isArray(input?.targets)&&input.targets.some(t=>Number.isInteger(t.floorMin))){
+        const own=constructWeekPlain(unfloor(input));
+        if(own.status==='constructed_for_review'){
+            const actual=new Map(own.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
+            if(input.targets.every(t=>!Number.isInteger(t.floorMin)||(actual.get(t.id)??0)>=t.min))return own;
+            const floored=constructWeekPlain(input);
+            if(floored.status==='constructed_for_review'&&floored.evidence?.weeklyFloorUnmet!==true)return floored;
+            // The search can miss a week that a swap would reach: PPL 5 days
+            // at 40 minutes for strength, four exercises a day, had a row's
+            // sets to spare for rear delts. Start from the week built on its
+            // own minimums and exchange visits on the same day, within every
+            // time, dose and visit bound, until the floor is met.
+            const model=normalize(input);
+            const exchanged=model&&exchangeStrandedVisits(input,model,{rows:own.proposal.rows,stats:own.evidence??{}},{timeLimited:true});
+            return exchanged?balanceWorkload(input,model,exchanged):floored;
+        }
+    }
+    return constructWeekPlain(input);
+}
+// The same week is asked for by several tries of a plan; it is built once.
+const keptWeeks=memo(600);
+function constructWeekPlain(input){
+    return keptWeeks(JSON.stringify(input)+visitFloorFallback,()=>buildWeek(input));
+}
+function buildWeek(input){
     const result=constructWeekOnce(input);
     if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
     const lowered=t=>Number.isInteger(t?.basePreferred)&&t.basePreferred<t.preferred;
@@ -94,7 +140,25 @@ export function constructWeek(input){
         const r=constructWeekOnce(attempt);
         if(r.status==='constructed_for_review')return r;
     }
+    // A Builder week whose sessions cannot also fit the 4-set weekly floor of
+    // every major muscle keeps the week's own minimums instead (phase-policy
+    // floorMin); its time and every other bound stay as they are.
+    if(input.targets.some(t=>Number.isInteger(t.floorMin))){
+        const own=constructWeekPlain(unfloor(input));
+        if(own.status==='constructed_for_review')return {...own,evidence:{...own.evidence,weeklyFloorUnmet:true}};
+    }
+    // planAutomaticCycle's last resort (see withVisitFloor).
+    if(visitFloorFallback&&result.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+        const floor=constructVisitFloor(input);
+        if(floor)return floor;
+    }
     return result;
+}
+function constructVisitFloor(input){
+    const model=normalize(input);
+    if(!model||input.allocationPolicy==='capacity_balanced_v1'||!model.days.some(d=>d.minVisits>0))return null;
+    const floor=constructCandidate(input,{...model,visitFloor:true},new Map(),true);
+    return floor.status==='constructed_for_review'?balanceWorkload(input,model,{...floor,evidence:{...floor.evidence,visitFloor:true}}):null;
 }
 function constructWeekOnce(input){
     const model=normalize(input);
@@ -267,7 +331,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
         !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
     const credits=new Map(eligible.map(o=>[o.id,new Map(o.credits)]));
     const credit=(o,id)=>credits.get(o.id).get(id)??0;
-    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    let rows=seed.rows,audit=auditRows(input,model,rows);
     let checked=0;
     const moves=[];
     for(let step=0;step<6;step++){
@@ -306,7 +370,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
         if(!best)break;
         const next=rows.map(r=>r.optionId===best.add.id?{...r,sets:r.sets+best.up}:
             r.optionId===best.drop.id?{...r,sets:r.sets-best.down}:r);
-        const review=auditConstructedWeek(input,next);
+        const review=auditRows(input,model,next);
         if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
         moves.push({dayId:best.add.dayId,added:best.add.id,removed:best.drop.id,
             addedSets:best.up,removedSets:best.down,secondsDelta:best.delta});
@@ -320,7 +384,7 @@ function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
 // Evidence only. A nearest partial allocation is not an executable week,
 // and its blockers describe this roster rather than proving infeasibility.
 function diagnoseStrandedCapacity(input,model,seed){
-    const audit=auditConstructedWeek(input,seed.rows);
+    const audit=auditRows(input,model,seed.rows);
     const counts=new Map(seed.rows.map(r=>[r.optionId,r.sets]));
     const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
     const targets=new Map(model.targets.map(t=>[t.id,t]));
@@ -374,7 +438,7 @@ function exchangeStrandedVisits(input,model,seed,{timeLimited=false}={}){
     const movable=o=>!o.requiredSets&&!o.retained&&!o.balanceProtected&&
         !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length;
     const credit=(o,id)=>o.credits.find(([k])=>k===id)?.[1]??0;
-    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    let rows=seed.rows,audit=auditRows(input,model,rows);
     const moves=[];
     let checked=0;
     for(let step=0;step<3;step++){
@@ -415,7 +479,7 @@ function exchangeStrandedVisits(input,model,seed,{timeLimited=false}={}){
         if(!best)break;
         const next=rows.filter(r=>r.optionId!==best.drop.id).concat({optionId:best.add.id,sets:best.n})
             .sort((a,b)=>order(a.optionId,b.optionId));
-        const review=auditConstructedWeek(input,next);
+        const review=auditRows(input,model,next);
         // An interim failure may contain only the previously unmet dose
         // ledgers; all other independently calculated constraints must pass.
         if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
@@ -503,7 +567,7 @@ function balanceWorkload(input,model,result){
     }
     if(!moves)return result;
     const rows=options.filter(o=>n(o)>0).map(o=>({optionId:o.id,sets:n(o)}));
-    const audit=auditConstructedWeek(input,rows);
+    const audit=auditRows(input,model,rows);
     const before=result.proposal.audit;
     if(audit.status!=='pass'||audit.workingSets!==before.workingSets||
         audit.ledgers.some((t,i)=>t.id!==before.ledgers[i].id||
@@ -514,13 +578,14 @@ function balanceWorkload(input,model,result){
 
 function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false,capacityBalanced=false,reservationIds=[]){
     const {days,targets,options,pairs}=model;
+    const floorWeek=Array.isArray(input?.targets)&&input.targets.some(t=>Number.isInteger(t.floorMin));
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
     const fixedSavings=new Map(days.map(d=>[d.id,0]));
     for(const pair of pairs)if(pair.schedule)
         fixedSavings.set(pair.dayId,fixedSavings.get(pair.dayId)+pair.schedule.savedSeconds);
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set()}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set(),rows:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     // Work a method or the athlete authored (main lifts, retained visits) is
@@ -539,6 +604,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     let filling=false;
     const pairAll=model.pairAll===true;
     const group=o=>(filling||pairAll)&&o.pairedGroup?o.pairedGroup:family(o);
+    // A front raise beside a shoulder press: the search doesn't pick the two
+    // together, but balanceWorkload may move one there, so a week that has
+    // both can be built again as it stands (every set change does that).
+    const taken=(o,d)=>o.requiredSets?d.rows.has((filling||pairAll)&&o.pairedGroup||o.exclusiveGroup):d.groups.has(group(o));
     const usedDays=new Map();
     function trial(o,n){
         // Last week's placement of a balance-only visit is the roster now.
@@ -550,13 +619,15 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
-            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(group(o)))||
+            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&taken(o,d))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
-        let minimumGain=0,preferredGain=0;
+        let minimumGain=0,preferredGain=0,focusGain=0;
         for(const [key,credit] of o.credits){
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
             if(next>ceiling(t))return null;
-            minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
+            if(old<t.min){minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
+                if(emphasis.has(key))focusGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));}
+            if(old>=t.preferred)continue;
             if(capacityBalanced&&t.preferred>0){
                 // Concave normalized utility: initial useful sets earn
                 // more than late sets on already well-covered muscles.
@@ -575,7 +646,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         }
         // Builder plans: a day without a compound opens one before more
         // isolations (a priority, not a hard bound; the audit is unchanged).
-        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
+        return {o,n,extra,minimumGain,preferredGain,focusGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
             compoundGain:before===0&&o.compound&&d.compounds<d.minCompoundVisits?1:0,
             // Under a shared exercise cap, keep a muscle on each day it needs
             // to stay trained twice a week (planBudgetedCycle's coverMuscles).
@@ -584,9 +655,27 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m))
                 .reduce((n,m)=>n+([...dayState.values()].filter(x=>x.covered.has(m)).length<2?2:1),0):0};
     }
+    // No row on more than two days a week (Haiden, Dec 30, Full Body: the
+    // chest-supported row was on four of five days). A row that would open
+    // on a third day becomes another row on that day with the same sets
+    // where one fits (his pick: back keeps its volume), else it stays.
+    const isRow=o=>o.compound&&o.exclusiveGroup==='horizontal_pull';
+    const rowDays=o=>[...(usedDays.get(o.exerciseId)??[])].filter(day=>day!==o.dayId).length;
+    function rowSwap(a){
+        if(input.distinctRows!==true||counts.get(a.o.id)||!isRow(a.o)||rowDays(a.o)<2)return null;
+        // The closest row first: the same credits (lats against upper back,
+        // biceps, rear delts) so the week's other doses hold.
+        const credit=new Map(a.o.credits),distance=x=>{const c=new Map(x.credits);
+            return [...new Set([...credit.keys(),...c.keys()])].reduce((n,k)=>n+Math.abs((credit.get(k)??0)-(c.get(k)??0)),0);};
+        const swaps=options.filter(x=>x!==a.o&&x.dayId===a.o.dayId&&isRow(x)&&!counts.get(x.id)&&rowDays(x)<2&&!x.balanceOnly&&!x.fillOnly)
+            .sort((x,y)=>distance(x)-distance(y)||y.preference-x.preference||order(x.id,y.id));
+        for(const x of swaps){const b=trial(x,a.n);if(b)return b;}
+        return null;
+    }
     function award(a){
+        a=rowSwap(a)??a;
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(group(o));if(o.pairedGroup)d.groups.add(o.pairedGroup);}
+        if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup){d.groups.add(group(o));d.rows.add((filling||pairAll)&&o.pairedGroup||o.exclusiveGroup);}if(o.pairedGroup){d.groups.add(o.pairedGroup);d.rows.add(o.pairedGroup);}}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
@@ -628,6 +717,13 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(input.rosterFirst===true&&a.o.retained!==b.o.retained)return a.o.retained;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
         if(a.compoundGain!==b.compoundGain)return a.compoundGain>b.compoundGain;
+        // A retry that emphasizes the minimums the first try left unmet places
+        // them before spreading a muscle over more days: six full-body days
+        // each covering back with a row filled the weekly back ceiling before
+        // any lat work (Dec 29). The first try is unchanged, and so is every
+        // week without the Builder's weekly floor (the planner's PPL, tight
+        // three-day and two-day reviews were built on the plain order).
+        if(emphasis.size&&floorWeek&&a.focusGain!==b.focusGain)return a.focusGain>b.focusGain;
         if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;
         if(timeDensity){
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);
@@ -669,14 +765,24 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(!winner)break;
         award(winner.a);
     }
+    // In a split with an Upper and a Pull day (distinctVerticalPulls), a
+    // week's second pulldown or pull-up is another variant where the day
+    // has one (Haiden, Dec 29: a lat pulldown on Upper and a wide-grip one on
+    // Pull): a vertical pull already on another day waits while a different
+    // one on this day is still open. Any of them is taken when none other is.
+    const verticalPull=o=>o.compound&&o.credits.some(([k,c])=>k==='pattern.vertical_pull'&&c>=1000);
+    const elsewhere=o=>[...(usedDays.get(o.exerciseId)??[])].some(day=>day!==o.dayId);
+    const repeatPull=o=>input.distinctVerticalPulls===true&&!counts.get(o.id)&&verticalPull(o)&&elsewhere(o)&&
+        options.some(x=>x!==o&&x.dayId===o.dayId&&verticalPull(x)&&!counts.get(x.id)&&!elsewhere(x)&&!x.balanceOnly&&!x.fillOnly&&trial(x,x.minimumVisitSets));
     while(awards<MAX_AWARDS){
         let winner=null;
         for(const o of options){
             const n=counts.get(o.id)?1:o.minimumVisitSets;
             candidatesChecked++;
+            if(repeatPull(o))continue;
             const a=trial(o,n);
             if(a&&a.minimumGain===0&&a.dayGain===0&&a.compoundGain===0&&pastHeadroom(o,n))continue;
-            if(a&&(a.minimumGain>0||a.preferredGain>0)&&better(a,winner))winner=a;
+            if(a&&(a.minimumGain>0||a.preferredGain>0||(model.visitFloor===true&&a.dayGain>0))&&better(a,winner))winner=a;
         }
         if(!winner)break;
         award(winner);
@@ -702,8 +808,13 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             // little past it (15%), not to its maximum: the block adds sets week
             // to week, so most time left in an early week stays time left
             // (Haiden's SekuFit plan, Dec 25 2026).
+            // A focus muscle (weight 3 and up) may take a short day past its
+            // dose, still within the headroom above: that is the useful work a
+            // day below its session range adds (Haiden, Dec 29: fill
+            // hypertrophy days to the range's low end with work for focus
+            // muscles or muscles below their target, no filler).
             if(!below&&headroom&&o.credits.some(([key,credit])=>{const t=targetById.get(key);
-                return credit>=500&&/^(fractional|direct)\./.test(key)&&t.preferred>0&&dose.get(key)+credit*n>t.preferred;}))continue;
+                return credit>=500&&/^(fractional|direct)\./.test(key)&&t.preferred>0&&t.weight<3&&dose.get(key)+credit*n>t.preferred;}))continue;
             candidatesChecked++;
             const a=trial(o,n);if(!a)continue;
             let value=0;
@@ -724,7 +835,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(awards<MAX_AWARDS)onStranded?.(rows,stats);
         return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
     }
-    const audit=auditConstructedWeek(input,rows);
+    const audit=auditRows(input,model,rows);
     if(audit.status!=='pass')return unresolved('INDEPENDENT_AUDIT_FAILED',{...stats,audit});
     return {status:'constructed_for_review',proposal:{rows,audit},evidence:stats};
 }
@@ -733,7 +844,12 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
  * This checks the declared construction constraints, NOT recovery, reps,
  * progression, equipment eligibility or other yet-unimplemented policies. */
 export function auditConstructedWeek(input,rows){
-    const model=normalize(input);
+    return auditRows(input,normalize(input),rows);
+}
+
+// Internal callers already validated this contract. Recompute every total
+// from the selected rows, without using the allocator's running counters.
+function auditRows(input,model,rows){
     if(!model||!Array.isArray(rows))return {status:'fail',issues:['INVALID_CONTRACT']};
     const {days,targets,options,pairs}=model,issues=[];
     const byId=new Map(options.map(o=>[o.id,o])),seen=new Map();
@@ -771,10 +887,14 @@ export function auditConstructedWeek(input,rows){
     // Authored work may pass a muscle's ceiling (constructCandidate).
     const requiredCredit=new Map();
     for(const o of options)if(o.requiredSets)for(const [key,credit] of o.credits)requiredCredit.set(key,(requiredCredit.get(key)??0)+o.requiredSets*credit);
+    const totals=new Map();
+    for(const [id,n] of seen){
+        const o=byId.get(id);
+        for(const [key,c] of o.credits)totals.set(key,(totals.get(key)??0)+n*c);
+        for(const [key,c] of o.extensionCredits)totals.set(key,(totals.get(key)??0)+c);
+    }
     const ledgers=targets.map(t=>{
-        const actual=sum(options.map(o=>(seen.get(o.id)??0)*
-            (o.credits.find(([key])=>key===t.id)?.[1]??0)+
-            (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
+        const actual=totals.get(t.id)??0;
         if(actual<t.min||actual>(t.raisableCeiling?Math.max(t.max,requiredCredit.get(t.id)??0):t.max))issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });

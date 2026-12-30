@@ -37,8 +37,8 @@ data class BuilderOptions(
   val minimumSets: Map<String, Int> = emptyMap(),
 )
 
-/** One of the big four as a main lift: importance is the engine's id, variant the lift used after the week's first day. */
-data class BuilderLift(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0)
+/** One of the big four as a main lift: importance is the engine's id, first the version its first day of the week trains, variant the later days'. */
+data class BuilderLift(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0, val first: Int = 0)
 
 data class BuilderRequest(
   val name: String,
@@ -102,7 +102,7 @@ data class BuilderRequest(
     }
     lifts?.let { own ->
       putJsonObject("lifts") {
-        own.forEach { (key, x) -> putJsonObject(key) { put("on", x.on); put("imp", x.importance); put("n", x.perWeek); put("variant", x.variant) } }
+        own.forEach { (key, x) -> putJsonObject(key) { put("on", x.on); put("imp", x.importance); put("n", x.perWeek); put("variant", x.variant); put("first", x.first) } }
       }
     }
     putJsonObject("equip") { putJsonArray("list") { equipment.forEach { add(it) } } }

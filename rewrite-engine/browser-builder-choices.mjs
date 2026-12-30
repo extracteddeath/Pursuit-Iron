@@ -14,7 +14,9 @@ export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press']);
 // Parallel dip bars are separate from assisted and seated machines. Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
 export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar','abwheel','wristroller','gripper','neckharness','dip']);
-export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
+export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back',
+    // Core's parts, each a choice of its own (core-parts.mjs); core stays for programs and drafts from before.
+    'abs','obliques','serratus']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
 // The rest of the builder's choice space, one table each so the validator and
 // any host listing the options (shared-host builderOptions) read the same ones.
@@ -212,6 +214,10 @@ export function normalizeBuilderChoices(q){
         (q.automaticPairing!==undefined&&!['none','ordered_sequence','superset'].includes(q.automaticPairing)||q.automaticPairing==='superset'&&!q.allowSupersets)||
         !['liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
+        q.strengthBarbellCap!==undefined&&!integer(q.strengthBarbellCap,q.barbellCap,BUILDER_BARBELL_CAP.max)||
+        q.gripPause!==undefined&&typeof q.gripPause!=='boolean'||
+        q.amplifiers!==undefined&&typeof q.amplifiers!=='boolean'||
+        q.lightWeeks!==undefined&&typeof q.lightWeeks!=='boolean'||
         !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
@@ -341,7 +347,7 @@ export function normalizeBuilderChoices(q){
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(musclePriorities),
         focus:Object.keys(musclePriorities).filter(m=>['high','specialization','primary'].includes(musclePriorities[m])),
-        equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
+        equipment:[...q.equipment],barbellCap:q.barbellCap,...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',lightWeeks:q.lightWeeks===false?'off':'on',allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,
         strengthStyle:q.strengthStyle,anchors:structuredClone(q.anchors),excludedExerciseIds:[...q.excludedExerciseIds],
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
@@ -349,7 +355,14 @@ export function normalizeBuilderChoices(q){
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,curlMix:'review',exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+    const input={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,
+        // Builder plans made from Dec 29 on hold each major muscle at 4 weekly
+        // sets (automatic-intent); a saved recipe without it replays as built.
+        weeklyFloor:'on',curlMix:'review',
+        // Strength and peak blocks pause direct forearm work so grip stays
+        // fresh for heavy pulls (Haiden, Dec 29: "Use all four"); a strength
+        // block may allow more barbell lifts a day than the rest of the plan.
+        gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',lightWeeks:q.lightWeeks===false?'off':'on',...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

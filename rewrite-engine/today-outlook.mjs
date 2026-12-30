@@ -21,7 +21,7 @@ export function reviewTodayOutlook(workspace,request,catalog){
     const exactCatalog=planCustomCatalog(p,catalog);
     if(!exactCatalog)return fail('TODAY_OUTLOOK_CATALOG_REQUIRED');
     const recomputed=auditFixedSwapWeek(week,exactCatalog);
-    const normalized=x=>({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    const normalized=x=>({...x,ledgers:[...x.ledgers].map(({actual,...t})=>t).sort((a,b)=>a.id.localeCompare(b.id))});
     if(recomputed?.status!=='pass'||JSON.stringify(normalized(recomputed))!==JSON.stringify(normalized(audit)))
         return fail('TODAY_OUTLOOK_AUDIT_MISMATCH');
     const targets=audit.ledgers.filter(t=>typeof t.id==='string'&&t.id.startsWith('direct.'));

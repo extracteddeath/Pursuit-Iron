@@ -484,6 +484,7 @@ fun WeeklySetsVolumeCard(
                         }
 
                         // MEV tick
+                        if (vol.mevTarget <= 0) return@Canvas
                         val tickX = (vol.mevTarget / totalScale).coerceIn(0f, 1f) * size.width
                         drawLine(
                             color = tickColor,
@@ -1175,7 +1176,8 @@ fun InteractivePlateLoader(
         platePairsOwned = platePairsOwned,
     )
     val platesUsed = result.platesPerSide.groupingBy { it }.eachCount()
-    val denoms = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5)
+    // Only the plates this gym has.
+    val denoms = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5).filter { platePairsOwned == null || (platePairsOwned[it] ?: 0) > 0 }
     val quickLoads = listOf(135, 185, 225, 275, 315)
 
     Column(

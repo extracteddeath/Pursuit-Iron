@@ -145,7 +145,7 @@ fun ProgramBuilderScreen(
     guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
     onGuide: () -> Unit,
     /** Shows the cycle review for another week (index), or by Groups / Heads. */
-    onReviewWeek: (Int, Boolean) -> Unit = { _, _ -> },
+    onReviewWeek: (Int) -> Unit = {},
     /** The other ways to make a program; null during setup, which has its own. */
     onBuildByHand: (() -> Unit)? = null,
     onOpenTemplates: (() -> Unit)? = null,
@@ -507,6 +507,11 @@ fun ProgramBuilderScreen(
                                                 }
                                             }
                                         }
+                                        BuilderLiftsCard(
+                                            lifts = guide?.lifts,
+                                            onChange = { next -> onUpdateDraft { it.copy(constraints = it.constraints.copy(mainLifts = next)) } },
+                                            edited = draft.constraints.mainLifts != null,
+                                        )
                                         if (draft.offersCoachBlocks) {
                                             ConstraintToggleRow(
                                                 title = "Use three blocks",
@@ -602,7 +607,7 @@ fun ProgramBuilderScreen(
                                     muscleFocus = draft.constraints.muscleFocus,
                                     onSetFocus = { muscle, state ->
                                         onUpdateDraft {
-                                            val next = it.constraints.muscleFocus.toMutableMap()
+                                            val next = MuscleGroupOption.split(it.constraints.muscleFocus).toMutableMap()
                                             if (state == MuscleFocusState.Normal) next.remove(muscle) else next[muscle] = state
                                             it.copy(constraints = it.constraints.copy(muscleFocus = next))
                                         }
@@ -717,14 +722,6 @@ fun ProgramBuilderScreen(
                                             onClick = { jumpFromReview(2) },
                                             testTag = "review_edit_split",
                                         )
-                                        guide?.lifts?.let { lifts ->
-                                            ReviewJumpRow(
-                                                label = "Strength lifts",
-                                                value = lifts.summary,
-                                                onClick = { jumpFromReview(2) },
-                                                testTag = "review_edit_lifts",
-                                            )
-                                        }
                                         ReviewJumpRow(
                                             label = "Focus & reductions",
                                             value = focusSummary,
@@ -746,6 +743,12 @@ fun ProgramBuilderScreen(
                                         )
                                     }
                                 }
+
+                                BuilderLiftsCard(
+                                    lifts = guide?.lifts,
+                                    onChange = { next -> onUpdateDraft { it.copy(constraints = it.constraints.copy(mainLifts = next)) } },
+                                    edited = draft.constraints.mainLifts != null,
+                                )
 
                                 if (roadmap.isNotEmpty()) {
                                     Surface(

@@ -51,9 +51,10 @@ test('each machine keeps its own weights and records',{timeout:240000},async()=>
     const setsOf=w=>w.exercises.find(x=>x.exerciseId==='leg_extension').sets;
     let w=await start();
     w=await call('logSet',{rowId:setsOf(w)[0].rowId,load:100,reps:10,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w));
-    assert.equal((await call('saveLiftMachine',{exerciseId:'leg_extension',label:'B'})).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK');
-    await call('finishWorkout');
+    // A machine can be added while the lift is being done; the open workout stays on its own.
     const b=(await call('saveLiftMachine',{exerciseId:'leg_extension',label:'B',weights:{minimum:5,maximum:200,increment:5}})).machines[0].id;
+    w=await call('logSet',{rowId:setsOf(w)[1].rowId,load:90,reps:10,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w));
+    assert.equal((await call('finishWorkout')).status,'workout_finished');
     w=await start();w=await call('logSet',{rowId:setsOf(w)[0].rowId,load:65,reps:10,rir:2});assert.equal(w.status,'workout_ready',JSON.stringify(w));
     assert.equal((await call('finishWorkout')).status,'workout_finished');
     const s=await call('read'),all=await call('readPerformanceDashboard',{workspaceRevision:s.workspaceRevision});

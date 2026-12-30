@@ -254,18 +254,28 @@ enum class MuscleGroupOption(val id: String, val label: String) {
     Calves("calves", "Calves"),
     Adductors("adductors", "Adductors"),
     Abductors("abductors", "Abductors"),
+    /** Older programs' one choice for all of it, shown as Abs ([split]). */
     Core("core", "Abs"),
+    Abs("abs", "Abs"),
+    Obliques("obliques", "Obliques"),
+    Serratus("serratus", "Serratus"),
     LowerBack("lower_back", "Lower back"),
     Neck("neck", "Neck");
 
     companion object {
-        /** What the builder offers: the engine's own muscles, as on the web. */
-        val choices: List<MuscleGroupOption> = entries - Shoulders
+        /** What the builder offers, in the order every breakdown lists them, as on the web (muscle-parts.mjs). */
+        val choices: List<MuscleGroupOption> = listOf(
+            Chest, Back, LowerBack, Traps, FrontDelts, SideDelts, RearDelts, Biceps, Triceps, Forearms, Abs, Obliques, Serratus,
+            Quads, Hamstrings, Glutes, Adductors, Abductors, Calves, Neck,
+        )
 
-        /** An older Shoulders choice as side and rear delts. */
+        /** An older Shoulders choice as side and rear delts, and an older Core choice as Abs. */
         fun split(focus: Map<MuscleGroupOption, MuscleFocusState>): Map<MuscleGroupOption, MuscleFocusState> {
-            val shoulders = focus[Shoulders] ?: return focus
-            return mapOf(SideDelts to shoulders, RearDelts to shoulders) + (focus - Shoulders)
+            val older = buildMap {
+                focus[Shoulders]?.let { put(SideDelts, it); put(RearDelts, it) }
+                focus[Core]?.let { put(Abs, it) }
+            }
+            return if (older.isEmpty()) focus else older + (focus - Shoulders - Core)
         }
     }
 }
@@ -293,7 +303,7 @@ data class CyclePreset(
 
 /** One of the big four as a main lift, as the engine takes it (builder-request.mjs lifts). */
 @Serializable
-data class MainLiftChoice(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0)
+data class MainLiftChoice(val on: Boolean = false, val importance: String = "normal", val perWeek: Int = 1, val variant: Int = 0, val first: Int = 0)
 
 /** The builder's advanced options, as on the web. Muscle keys are the engine's ids. */
 @Serializable

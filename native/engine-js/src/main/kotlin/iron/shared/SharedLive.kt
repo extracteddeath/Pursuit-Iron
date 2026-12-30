@@ -1,7 +1,7 @@
 // Pursuit Iron — the workout under way in the engine, set by set, through the
 // same engine calls the web logger makes (shared-host startWorkout or
 // startQuickWorkout, logSet,
-// editSet, undoSet, addSet, swapInWorkout, addToWorkout, finishWorkout,
+// editSet, undoSet, addSet, swapInWorkout, undoSwapInWorkout, addToWorkout, finishWorkout,
 // discardWorkout). Loads are in pounds here; a gym that loads in kilograms is
 // converted the way recordWorkout does it.
 package iron.shared
@@ -35,8 +35,8 @@ data class LiveSet(val rowId: String, val status: String, val unit: String, val 
   fun holds(set: LoggedSet): Boolean = done != null && done.reps == set.reps && done.rir == set.rir && inUnit(done.loadLbs) == inUnit(set.loadLbs)
 }
 
-/** sets are the lift's working sets, in the engine's order. */
-data class LiveLift(val slotId: String, val exerciseId: String, val sets: List<LiveSet>)
+/** sets are the lift's working sets, in the engine's order; swappedFrom is the slot a swapped-in lift stands in for. */
+data class LiveLift(val slotId: String, val exerciseId: String, val sets: List<LiveSet>, val swappedFrom: String? = null)
 
 data class LiveWorkout(val workoutId: String, val lifts: List<LiveLift>)
 
@@ -62,7 +62,7 @@ private fun parse(r: JsonObject): LiveWorkout? = if (r.str("status") != "workout
       fun lbs(v: Double?) = v?.let { if (unit == "kg") it * LB_PER_KG else it }
       val done = (s["done"] as? JsonObject)?.let { d -> LoggedSet(lbs(d.value("load")?.doubleOrNull) ?: 0.0, d.value("reps")?.intOrNull ?: 0, d.value("rir")?.intOrNull) }
       LiveSet(s.str("rowId").orEmpty(), s.str("status").orEmpty(), unit, done, lbs(s["start"].obj().value("load")?.doubleOrNull))
-    })
+    }, e.str("swappedFrom"))
   },
 )
 
@@ -71,10 +71,15 @@ private fun change(r: JsonObject) = parse(r).let { LiveChange(it, if (it != null
 /** The workout under way, or null when the engine has none. */
 suspend fun SharedEngine.liveWorkout(): LiveWorkout? = parse(live("workout"))
 
-/** Starts the next session; [loads] gives a slot's first weight (pounds) where the engine must know it before it starts. */
-suspend fun SharedEngine.startLive(minutes: Int?, loads: Map<String, Double>): LiveChange = change(live("startWorkout", buildJsonObject {
+/**
+ * Starts the next session; [firstSets] gives each slot's first set where the
+ * engine must know its weight before it starts. A program built on a training
+ * max takes that lift's max from it.
+ */
+suspend fun SharedEngine.startLive(minutes: Int?, firstSets: Map<String, LoggedSet>): LiveChange = change(live("startWorkout", buildJsonObject {
   put("maximumMinutes", minutes)
-  putJsonObject("loads") { loads.forEach { (slot, lbs) -> put(slot, lbs) } }
+  putJsonObject("loads") { firstSets.forEach { (slot, set) -> put(slot, set.loadLbs) } }
+  putJsonObject("firstSets") { firstSets.forEach { (slot, set) -> putJsonObject(slot) { put("load", set.loadLbs); put("reps", set.reps); set.rir?.let { put("rir", it) } } } }
 }))
 
 /** One lift of a quick workout: its working sets, each [reps] at [rir]; the weight is the first set logged. */
@@ -104,6 +109,9 @@ suspend fun SharedEngine.addLiveSet(slotId: String): LiveChange = change(live("a
 /** The sets still to do of [slotId], done as another lift that starts at [first]. */
 suspend fun SharedEngine.swapLive(slotId: String, exerciseId: String, first: LoggedSet): LiveChange =
   change(live("swapInWorkout", buildJsonObject { put("slotId", slotId); put("exerciseId", exerciseId); put("load", first.loadLbs) }))
+
+/** Takes back the swap that [slotId], the lift swapped in, came from. Refused once a set of it is done. */
+suspend fun SharedEngine.undoSwapLive(slotId: String): LiveChange = change(live("undoSwapInWorkout", buildJsonObject { put("slotId", slotId) }))
 
 /** A lift added for today. */
 suspend fun SharedEngine.addLive(exerciseId: String, sets: Int, first: LoggedSet): LiveChange = change(live("addToWorkout", buildJsonObject {

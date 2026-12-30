@@ -6,6 +6,7 @@
 package io.github.extracteddeath.pursuitiron.ui.screens
 
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.CatalogLift
 import iron.shared.CustomLift
@@ -39,7 +40,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -87,7 +87,8 @@ fun ContextualSwapperSheet(
     bannedIds: Set<String> = emptySet(),
     /** What the engine takes for a lift it planned; null for any other lift. */
     engineChoices: PursuitViewModel.EngineSwapChoices? = null,
-    onSelectEngineOption: (SwapOption) -> Unit = {},
+    /** The second value: change the program too, not only this workout. */
+    onSelectEngineOption: (SwapOption, Boolean) -> Unit = { _, _ -> },
     /** The lifter's own lifts, when adding to a workout the engine planned. */
     customLifts: PursuitViewModel.CustomLifts? = null,
     onAddCustom: (CustomLift, CatalogLift) -> Unit = { _, _ -> },
@@ -127,7 +128,7 @@ fun ContextualSwapperSheet(
     val title = when (state.mode) {
         SwapperMode.SwapInLogger -> "Swap lift"
         SwapperMode.AddToLogger -> "Add to workout"
-        SwapperMode.SwapInPreview -> "Swap for this workout"
+        SwapperMode.SwapInPreview -> "Swap lift"
     }
     val subtitle = when {
         state.mode == SwapperMode.SwapInPreview -> "Replacing ${state.sourceExerciseName}"
@@ -135,11 +136,9 @@ fun ContextualSwapperSheet(
         else -> "${ExerciseCatalog.all.size} exercises · ${ExerciseCatalog.availableCountInGym(activeGym)} in ${activeGym.name}"
     }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
     ) {
         Column(
             modifier = Modifier
@@ -165,16 +164,26 @@ fun ContextualSwapperSheet(
             if (state.mode == SwapperMode.AddToLogger && customLifts != null) CustomLiftSection(customLifts, onAddCustom, onCreateCustom)
             if (engineChoices != null) {
                 // The engine planned this lift, so only what it takes can stand in, as on the web.
-                EngineOptions(engineChoices.options, Modifier.weight(1f)) { haptics.confirm(); onSelectEngineOption(it) }
+                val inPreview = state.mode == SwapperMode.SwapInPreview
+                if (inPreview) {
+                    SwapScope(permanentSwap) { permanentSwap = it }
+                    val lastWeek = permanentSwap && engineChoices.options != null && !engineChoices.program
+                    Text(
+                        when {
+                            !permanentSwap -> "For this workout only, with the same sets. Your program stays as it is."
+                            engineChoices.mainLift -> "For this workout and the same day in the rest of your program. Your other lifts stay the same."
+                            lastWeek -> "This is the last week of the block with this lift, so there are no later weeks to change."
+                            else -> "For this workout and the same day in the rest of this block, with the same sets."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (lastWeek) return@Column
+                }
+                EngineOptions(engineChoices.options, Modifier.weight(1f)) { haptics.confirm(); onSelectEngineOption(it, inPreview && permanentSwap) }
                 return@Column
             }
-            if (state.mode == SwapperMode.SwapInLogger) {
-                SegmentedPillBar(
-                    options = listOf("Today only", "Also update program"),
-                    selectedIndex = if (permanentSwap) 1 else 0,
-                    onSelect = { permanentSwap = it == 1 },
-                    testTagPrefix = "swapper_scope",
-                )
+            if (state.mode == SwapperMode.SwapInLogger && !state.todayOnly) {
+                SwapScope(permanentSwap) { permanentSwap = it }
             }
 
             OutlinedTextField(
@@ -383,6 +392,15 @@ fun ContextualSwapperSheet(
 }
 
 /** Lifts the program counts in place of this one. */
+// Haiden, Dec 29: "There's also the option to update today only or update the program".
+@Composable
+private fun SwapScope(program: Boolean, onChange: (Boolean) -> Unit) = SegmentedPillBar(
+    options = listOf("Today only", "Also update program"),
+    selectedIndex = if (program) 1 else 0,
+    onSelect = { onChange(it == 1) },
+    testTagPrefix = "swapper_scope",
+)
+
 @Composable
 private fun EngineOptions(options: List<SwapOption>?, modifier: Modifier, onPick: (SwapOption) -> Unit) {
     if (options.isNullOrEmpty()) {
@@ -393,15 +411,17 @@ private fun EngineOptions(options: List<SwapOption>?, modifier: Modifier, onPick
         return
     }
     LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-        item { SwapSectionLabel(title = "COUNTS TOWARD YOUR PROGRAM · ${options.size}", subtitle = "Same muscles, sets and reps. Best match first", emphasized = true) }
-        items(options, key = { "en_${it.exerciseId}" }) { option ->
+        item { SwapSectionLabel(title = "COUNTS TOWARD YOUR PROGRAM · ${options.count { !it.back }}", subtitle = "Same muscles, sets and reps. Best match first", emphasized = true) }
+        items(options, key = { "en_${it.back}_${it.exerciseId}" }) { option ->
             Surface(
                 onClick = { onPick(option) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth().testTag("swapper_engine_${option.exerciseId}"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth().testTag(if (option.back) "swapper_back" else "swapper_engine_${option.exerciseId}"),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(option.name, style = MaterialTheme.typography.titleSmall)
-                    Text(option.equipment.joinToString(" · ") { it.replace('_', ' ') }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (option.back) "Puts its sets back" else if (option.planned) "Your program's lift" else listOfNotNull(option.muscle ?: option.equipment.joinToString(" · ") { it.replace('_', ' ') }.ifEmpty { null }, option.last?.text?.let { "last $it" } ?: "new to you").joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

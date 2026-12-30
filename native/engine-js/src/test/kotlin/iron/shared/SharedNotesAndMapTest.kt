@@ -39,6 +39,8 @@ class SharedNotesAndMapTest {
       assertEquals(listOf("Front", "Back"), map.figures.map { it.label })
       assertTrue(map.figures.all { f -> f.outline.isNotEmpty() && f.muscles.all { m -> map.muscles.any { it.key == m.key } } })
       assertTrue(map.muscles.any { it.label == "Lats" } && map.muscles.none { it.label == "Back" })
+      assertEquals(23, map.muscles.size)
+      assertTrue(listOf("Abs", "Obliques", "Serratus", "Brachialis", "Tibialis").all { n -> map.muscles.any { it.label == n } })
       assertTrue(map.muscles.all { it.planned == null && it.done.level == "none" })
     }
   }

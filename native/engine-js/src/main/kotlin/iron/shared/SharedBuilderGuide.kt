@@ -24,7 +24,8 @@ data class SplitChoice(
   val recommended: Boolean,
 )
 
-data class LiftChoice(val key: String, val name: String, val variants: List<String>, val detail: String)
+/** versions are the days with a version of their own to pick: "first" or "variant" of [BuilderLift], and the day's name. */
+data class LiftChoice(val key: String, val name: String, val variants: List<String>, val detail: String, val versions: List<Pair<String, String>> = emptyList(), val note: String? = null)
 data class LiftNote(val title: String, val text: String)
 
 data class LiftChoices(
@@ -66,9 +67,9 @@ suspend fun SharedEngine.liftChoices(request: BuilderRequest): LiftChoices {
   return LiftChoices(
     split = m.str("split"),
     method = m.flag("method"),
-    chosen = m["chosen"].obj().mapValues { (_, x) -> x.obj().let { BuilderLift(it.flag("on"), it.str("imp"), it.value("n")?.intOrNull ?: 1, it.value("variant")?.intOrNull ?: 0) } },
+    chosen = m["chosen"].obj().mapValues { (_, x) -> x.obj().let { BuilderLift(it.flag("on"), it.str("imp"), it.value("n")?.intOrNull ?: 1, it.value("variant")?.intOrNull ?: 0, it.value("first")?.intOrNull ?: 0) } },
     importance = m.items("importance").map { it.obj() }.map { it.str("id") to it.str("label") },
-    lifts = m.items("lifts").map { it.obj() }.map { LiftChoice(it.str("key"), it.str("name"), it.texts("variants"), it.str("detail")) },
+    lifts = m.items("lifts").map { it.obj() }.map { LiftChoice(it.str("key"), it.str("name"), it.texts("variants"), it.str("detail"), it.items("versions").map { v -> v.obj().let { x -> x.str("key") to x.str("label") } }, it.str("note").ifEmpty { null }) },
     days = m.items("days").map { it.obj() }.map { it.str("name") to it.str("lifts") },
     warnings = m.texts("warnings"),
     refused = m.note("refused"),

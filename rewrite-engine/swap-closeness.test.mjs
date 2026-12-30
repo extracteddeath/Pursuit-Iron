@@ -17,11 +17,8 @@ test('a plain lift does not gain a region it lacks',()=>{
     const src=byId.get('lat-pulldown');
     assert.ok(closeness(src,byId.get('cross-hammer'))<4);
 });
-import {curlShare,brachialisCurl} from './curl-bias.mjs';
-test('the brachialis share counts hammer, reverse and pinwheel curls among the curl sets',()=>{
+import {brachialisCurl} from './curl-bias.mjs';
+test('hammer, reverse and pinwheel curls are brachialis curls',()=>{
     assert.ok(brachialisCurl(byId.get('hammer'))&&brachialisCurl(byId.get('cross-hammer')));
     assert.ok(!brachialisCurl(byId.get('concentration-curl')));
-    assert.deepEqual(curlShare([{exerciseId:'hammer',sets:3},{exerciseId:'concentration-curl',sets:2},{exerciseId:'lat-pulldown',sets:4}],EXERCISES),
-        {label:'Brachialis curls',sets:3,of:5});
-    assert.equal(curlShare([{exerciseId:'lat-pulldown',sets:4}],EXERCISES),null);
 });

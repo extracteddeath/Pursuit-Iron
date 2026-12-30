@@ -6,6 +6,7 @@
 // And back: the logged sets as the engine records them.
 package io.github.extracteddeath.pursuitiron.engine
 
+import io.github.extracteddeath.pursuitiron.model.EquipmentType
 import io.github.extracteddeath.pursuitiron.model.ExerciseSet
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
@@ -18,6 +19,16 @@ import iron.shared.SessionLength
 import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.model.ShortSession
 import io.github.extracteddeath.pursuitiron.model.WarmupTarget
+
+/** What a lift of the lifter's own is loaded with, from the engine's names for its gear; null when that doesn't say. */
+internal fun gearType(gear: Collection<String>): EquipmentType? = when {
+  "barbell" in gear -> EquipmentType.Barbell
+  "dumbbell" in gear -> EquipmentType.Dumbbell
+  "cable" in gear -> EquipmentType.Cable
+  "smith" in gear -> EquipmentType.Smith
+  "kettlebell" in gear -> EquipmentType.Kettlebell
+  else -> null
+}
 
 object EngineTargets {
   private const val LB_PER_KG = 2.20462262185
@@ -55,7 +66,7 @@ object EngineTargets {
   fun apply(exercise: WorkoutExercise, planned: List<PlannedSet>?, loadStep: Double = 5.0, lift: CatalogLift? = null, barLbs: Int = 45): WorkoutExercise =
     withSets(if (lift == null) exercise else exercise.copy(
       equipment = lift.setups.first().joinToString(", ") { plain(it) },
-      usesBarbell = lift.barbell, barWeightLbs = barLbs,
+      usesBarbell = lift.barbell, barWeightLbs = barLbs, equipmentType = exercise.equipmentType ?: gearType(lift.setups.first()),
       primaryMuscles = lift.primaryMuscles.map(::plain), secondaryMuscles = lift.secondaryMuscles.map(::plain),
     ), planned, loadStep)
 

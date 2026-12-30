@@ -93,10 +93,11 @@ test('actual Madcow and GVT renewal preserves prescription and history and refus
         assert.deepEqual(loads,scheme==='madcow'?[125,155,190,220,255]:Array(10).fill(155));
         assert.deepEqual(advanced.plans[0].weeks,strong.plans[0].weeks);
         assert.deepEqual(advanced.coachingReceipts,strong.coachingReceipts);
-        const rejected=await reviewPlanOperation(failed,op(failed,2,scheme));
-        assert.equal(rejected.detail.detail.reason,'RAMP_VOLUME_MINIMUM_REPS_REASSESSMENT_REQUIRED');
+        const eased=(await reviewPlanOperation(failed,op(failed,2,scheme))).proposal.transition.trainingMax;
+        assert.deepEqual([eased.basis.load,eased.evidence.refused],[225,'RAMP_VOLUME_MINIMUM_REPS_REASSESSMENT_REQUIRED']);
         const changed=op(strong,2,scheme);changed.trainingMax.inventory={...inventory,increment:10};
-        assert.equal((await reviewPlanOperation(strong,changed)).detail.reason,'RAMP_VOLUME_INVENTORY_CHANGED');
+        const carried=(await reviewPlanOperation(strong,changed)).proposal.transition.trainingMax;
+        assert.deepEqual([carried.basis.load,carried.evidence.refused],[250,'RAMP_VOLUME_INVENTORY_CHANGED']);
         trace.push({scheme,basis:250+increment(scheme),next:loads});
     }
     console.log('RAMP_VOLUME_RENEWAL_JOURNEYS',JSON.stringify(trace));

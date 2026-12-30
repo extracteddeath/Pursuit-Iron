@@ -137,6 +137,18 @@ fun formatPrescription(
     return "$sets × $repsText @ $rirText"
 }
 
+/** The lift's working sets in a line, "2 × 8–12 @ 2 RIR"; null while it has none. */
+fun WorkoutExercise.prescription(): String? {
+    val sets = sets.filter { it.type != SetType.WarmUp }.ifEmpty { return null }
+    // A label can open with the weight ("185 lb · 5 reps"), so the reps are read by name.
+    val reps = sets.map { s ->
+        REPS.find(s.targetLabel)?.destructured?.let { (lo, hi) -> lo.toInt() to (hi.toIntOrNull() ?: lo.toInt()) } ?: (s.reps to s.reps)
+    }
+    return formatPrescription(sets.size, reps.minOf { it.first }, reps.maxOf { it.second }, sets.minOf { it.targetRirLow }, sets.maxOf { it.targetRirHigh })
+}
+
+private val REPS = Regex("(\\d+)(?:[–-](\\d+))? ?(?:reps|@)")
+
 fun formatRirRange(rirLow: Int, rirHigh: Int): String =
     if (rirLow == rirHigh) "$rirLow RIR" else "$rirLow–$rirHigh RIR"
 
@@ -201,6 +213,9 @@ object ExerciseCatalog {
      * records must not mix with it.
      */
     fun sameLift(name: String): CatalogExercise? = byName[spelledOut(name)]
+
+    /** What the engine's lift [id] is done with; null for one the library doesn't have. */
+    fun equipmentOf(id: String?): EquipmentType? = id?.let { byId[it.lowercase()]?.equipment }
 
     /** The lift with this id, else this name, else the closest longer or shorter name ("Seated Calf" for "Seated Calf Raise"). */
     fun findByIdOrName(id: String?, name: String? = null): CatalogExercise? {

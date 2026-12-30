@@ -123,6 +123,8 @@ fun OnboardingScreen(
     onOpenCycleBuilder: () -> Unit,
     onComplete: (ProgramMode?, String?) -> Unit,
     onSkip: () -> Unit,
+    /** Draws a card when the training engine can't start, else nothing: no program can be made then. */
+    engineProblem: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val step = uiState.onboardingStep.coerceIn(0, 3)
@@ -273,6 +275,7 @@ fun OnboardingScreen(
                     if (currentStep == 0) item { PursuitHeroArt() }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            engineProblem()
                             Text(
                                 text = onboardingTitles[currentStep],
                                 style = MaterialTheme.typography.displayMedium,

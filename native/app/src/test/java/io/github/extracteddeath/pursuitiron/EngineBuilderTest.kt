@@ -97,9 +97,12 @@ class EngineBuilderTest {
       assertTrue(first.review.muscles.any { it.key == "lats" } && first.review.muscles.none { it.key == "back" })
       assertTrue(first.review.muscles.filter { it.sets > 0 }.all { m -> m.lifts.isNotEmpty() })
       assertEquals(weeks.first().days.size, first.review.days.size)
-      val heads = engine.cycleReview(request, week = 1, byHead = true) as CycleReviewResult.Ready
-      assertEquals(1, heads.review.selected)
-      assertTrue(heads.review.byHead && heads.review.muscles.none { it.key == "shoulders" })
+      val second = engine.cycleReview(request, week = 1) as CycleReviewResult.Ready
+      assertEquals(1, second.review.selected)
+      // Every muscle on its own row, trained or not (Haiden, Dec 30).
+      val every = listOf("lats", "upper_back", "lower_back", "front_delts", "side_delts", "rear_delts", "brachialis", "abs", "obliques", "serratus", "tibialis")
+      assertEquals(emptyList<String>(), every - second.review.muscles.map { it.key }.toSet())
+      assertTrue(second.review.muscles.none { it.key == "shoulders" || it.key == "core" })
     }
   }
 
@@ -137,7 +140,7 @@ class EngineBuilderTest {
       engine.start(bundle)
       val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(deloadAtEndOfBlock = false))
       fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
-      fun with(lifts: Map<String, BuilderLift>) = draft.copy(constraints = draft.constraints.copy(mainLifts = lifts.mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant) }))
+      fun with(lifts: Map<String, BuilderLift>) = draft.copy(constraints = draft.constraints.copy(mainLifts = lifts.mapValues { (_, x) -> MainLiftChoice(x.on, x.importance, x.perWeek, x.variant, x.first) }))
       val before = engine.liftChoices(request(draft))
       assertEquals("Bench press 2× · Squat 1× · Deadlift 1×", before.summary)
       assertEquals(null, before.refused)
@@ -151,6 +154,13 @@ class EngineBuilderTest {
       }
       val often = engine.liftChoices(request(with(before.chosen + ("squat" to BuilderLift(on = true, perWeek = 3)))))
       assertTrue(often.refused!!.text, often.refused!!.text.contains("only 2 fitting days"))
+      // The first bench of the week incline, the other one flat.
+      val inclineFirst = with(before.chosen + ("bench" to before.chosen.getValue("bench").copy(first = 1)))
+      val said = engine.liftChoices(request(inclineFirst))
+      assertEquals("Bench press 2× (incline, flat) · Squat 1× · Deadlift 1×", said.summary)
+      assertEquals(listOf("first", "variant"), said.lifts.first().versions.map { it.first })
+      val benches = (engine.previewProgram(request(inclineFirst)) as PlanPreview.Ready).weeks.weeks.first().days.flatMap { d -> d.preview.map { it.first } }.filter { it.endsWith("Barbell Press") || it == "Barbell Bench Press" }
+      assertEquals(listOf("Incline Barbell Press", "Barbell Bench Press"), benches)
       // A saved program keeps them.
       assertEquals(own.constraints.mainLifts, ProgramCatalog.draftOf(ProgramCatalog.record(own, "p")).constraints.mainLifts)
     }
@@ -203,10 +213,13 @@ class EngineBuilderTest {
       MuscleGroupOption.Forearms to MuscleFocusState.Focus,
       MuscleGroupOption.Quads to MuscleFocusState.Reduce,
       MuscleGroupOption.Back to MuscleFocusState.Normal,
+      // An older program's Core choice is Abs now; Obliques is a choice of its own.
+      MuscleGroupOption.Core to MuscleFocusState.Focus,
+      MuscleGroupOption.Obliques to MuscleFocusState.Focus,
     )
     val draft = BuilderDraft(mode = ProgramMode.CustomProgram, constraints = ProgramConstraints(muscleFocus = focus, deloadAtEndOfBlock = false))
     val choices = EngineBuilder.request(draft, ExperienceLevel.Intermediate)!!
-    assertEquals(mapOf("side_delts" to true, "rear_delts" to true, "traps" to true, "forearms" to true, "quads" to false), choices.muscles)
+    assertEquals(mapOf("side_delts" to true, "rear_delts" to true, "traps" to true, "forearms" to true, "quads" to false, "abs" to true, "obliques" to true), choices.muscles)
     // The engine accepts them and keeps them as sent.
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)

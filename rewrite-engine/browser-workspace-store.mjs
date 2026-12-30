@@ -1,4 +1,5 @@
-import {fingerprint} from './plan-operations.mjs';
+import {fingerprint,canonical} from './plan-operations.mjs';
+import {copyWorkspace,keepWorkspace,normalizeWorkspace,shareWorkspace} from './history-sharing.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {verifyLibraryMaterialization,reviewInitialTransferAssembly,verifyInitialTransferAssemblyReceipt,reviewSavedInitialTransfer} from './legacy-library-stage.mjs';
@@ -85,26 +86,25 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 fail('WORKSPACE_ACTIVE_REPLAY_CONFLICT');
         }
         current();
-        cached={raw,workspace:w,fingerprint:envelope.fingerprint};
+        cached={raw,workspace:shareWorkspace(w,envelope.fingerprint),fingerprint:envelope.fingerprint};
         return cached;
     }
     async function encode(w){
         if(!valid(w))fail('INVALID_WORKSPACE_REPLACEMENT');
         // Normalize JSON storage once; digest the same representation that
-        // is later read. Canonical hashing rejects unsupported values first.
-        const digest=await hash(w),workspace=JSON.parse(JSON.stringify(w));
-        if(await hash(workspace)!==digest)fail('WORKSPACE_SERIALIZATION_CONFLICT');
+        // is later read. Canonical text rejects unsupported values first.
+        const {workspace,text}=normalizeWorkspace(w,canonical,()=>fail('WORKSPACE_SERIALIZATION_CONFLICT')),digest=await hash(workspace);
         if(workspace.activeWorkout){
             const replay=restoreWorkout(workspace.activeWorkout);
             if(replay.status!=='session_ready'||replay.state.status!=='active'||
                 JSON.stringify(replay.state)!==JSON.stringify(workspace.activeWorkout))
                 fail('WORKSPACE_ACTIVE_REPLAY_CONFLICT');
         }
-        const raw=JSON.stringify({schemaVersion:1,workspace,fingerprint:digest});
-        return {raw,workspace,fingerprint:digest};
+        const raw='{"schemaVersion":1,"workspace":'+text+',"fingerprint":"'+digest+'"}';
+        return {raw,workspace:shareWorkspace(workspace,digest),fingerprint:digest};
     }
     async function replace(expected,next,restoring=false){
-        expected=structuredClone(expected);next=structuredClone(next);
+        expected=structuredClone(expected);next=keepWorkspace(next);
         if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
             !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
             fail('INVALID_WORKSPACE_CAS');
@@ -330,7 +330,14 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             const decoded=await decode(await readRaw());
             current();
             if(!decoded)fail('WORKSPACE_NOT_INITIALIZED');
-            return structuredClone(decoded.workspace);
+            return copyWorkspace(decoded.workspace);
+        },
+        // The saved workspace itself, frozen: for reading and for steps that copy it.
+        async readSaved(){
+            const decoded=await decode(await readRaw());
+            current();
+            if(!decoded)fail('WORKSPACE_NOT_INITIALIZED');
+            return decoded.workspace;
         },
         compareAndSwap:(expected,next)=>replace(expected,next),
         // Restore is separately reviewed and can import a higher revision

@@ -1066,7 +1066,8 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
         act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
-    const firstThree=weeks.slice(0,3).map(w=>w.audit.workingSets);assert.equal(firstThree[0],49);assert.ok(firstThree.every((n,i)=>!i||n>=firstThree[i-1]),String(firstThree));
+    const firstThree=weeks.slice(0,3).map(w=>w.audit.workingSets);// 46 since Dec 29: the deload's quarter now comes off the accessories, so the first construction (pec deck and an RDL in place of a second pullover) keeps its deload and is no longer replaced by the 49-set fallback.
+    assert.equal(firstThree[0],46);assert.ok(firstThree.every((n,i)=>!i||n>=firstThree[i-1]),String(firstThree));
     assert.ok(weeks[3].audit.workingSets<=Math.floor(weeks[2].audit.workingSets*.75));
     assert.ok(weeks[3].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2&&e.prescription.rir>=4&&!e.prescription.advancedTechnique)));
     console.log('M3E_NAMED_531_WHOLE_SESSION_DELOAD',JSON.stringify({productiveWeeks:weeks.slice(0,3).map(w=>w.audit.workingSets),deloadSets:weeks[3].audit.workingSets,mainLiftSets:12,accessoryRirFloor:4,audited:true}));
@@ -1782,7 +1783,8 @@ test('logical GZCLP renews both tiers from actual completed work without gym reg
             assert.ok(scope,JSON.stringify({block,id,opts}).slice(0,3000));assert.equal(scope.bindings[0].logicalPercentageStock,true);
             if(block){
                 const bad=await reviewPlanOperation(w,{...request,trainingMax:{...request.trainingMax,inventory:{...inventory,loads:inventory.loads.slice(1)}}});
-                assert.equal(bad.status,'operation_unresolved');assert.ok(JSON.stringify(bad).includes('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED'));
+                // Weights that can't be compared earn nothing: the block keeps its max, or a tenth less after a missed set (held-max.mjs).
+                assert.equal(bad.status,'operation_review');assert.ok(bad.proposal.plan.trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===id.slotId).load<=w.plans[0].trainingMaxBases.find(b=>b.blockId==='block'+(block-1)&&b.identity.slotId===id.slotId).load);
             }
             const review=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:scope.id,gymId:id.gymId,
                 equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:block?1:100,asOf,basisRevision:'basis-'+block+'-'+id.slotId,
@@ -1873,7 +1875,8 @@ test('logical Rippler and J&T renew both tiers through two complete real blocks'
                 assert.ok(scope,JSON.stringify({block,id,opts}).slice(0,3000));assert.equal(scope.bindings[0].logicalPercentageStock,true);
                 if(block){
                     const bad=await reviewPlanOperation(w,{...request,trainingMax:{...request.trainingMax,inventory:{...inventory,loads:inventory.loads.slice(1)}}});
-                    assert.equal(bad.status,'operation_unresolved');
+                    // Weights that can't be compared earn nothing: the block keeps its max, or a tenth less after a missed set (held-max.mjs).
+                    assert.equal(bad.status,'operation_review');assert.ok(bad.proposal.plan.trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===id.slotId).load<=w.plans[0].trainingMaxBases.find(b=>b.blockId==='block'+(block-1)&&b.identity.slotId===id.slotId).load);
                 }
                 const review=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:scope.id,gymId:id.gymId,
                     equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:block?1:100,asOf,basisRevision:'basis-'+block+'-'+id.slotId,
@@ -2272,7 +2275,8 @@ for(const {nonFinal,reset} of [{nonFinal:false,reset:false},{nonFinal:true,reset
             assert.ok(scope,JSON.stringify({block,id,opts}).slice(0,3000));assert.equal(scope.bindings[0].logicalPercentageStock,true);
             if(block&&!reset){
                 const bad=await reviewPlanOperation(w,{...request,trainingMax:{...request.trainingMax,inventory:{...inventory,loads:inventory.loads.slice(1)}}});
-                assert.equal(bad.status,'operation_unresolved');assert.ok(JSON.stringify(bad).includes('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED'));
+                // Weights that can't be compared earn nothing: the block keeps its max, or a tenth less after a missed set (held-max.mjs).
+                assert.equal(bad.status,'operation_review');assert.ok(bad.proposal.plan.trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===id.slotId).load<=w.plans[0].trainingMaxBases.find(b=>b.blockId==='block'+(block-1)&&b.identity.slotId===id.slotId).load);
             }
             let review=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:scope.id,gymId:id.gymId,
                 equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:resetting?85:block?1:100,asOf,basisRevision:'basis-'+block+'-'+id.slotId,
@@ -2400,7 +2404,8 @@ test('actual named tiered builder partial completion preserves accessories and i
     const allExercises=[...new Set(initial.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
     const strengthExercises=new Set(initial.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol).map(e=>e.exerciseId))));
     const gym={id:'g',label:'Registered fixture',active:true,equipment:q.equipment,stocks:[
-        {id:'bar',label:'Bar stock',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:500,increment:5}},
+        // Heavier than an empty bar, which would stand in for a planned weight below it.
+        {id:'bar',label:'Bar stock',inventory:{kind:'grid',unit:'lb',minimum:50,maximum:500,increment:5}},
         {id:'accessory',label:'Accessory stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}}],
         movements:allExercises.map(exerciseId=>({exerciseId,defaultId:'A',variants:[{id:'A',label:'A',active:true,
             stockId:strengthExercises.has(exerciseId)?'bar':'accessory',attachments:['none'],defaultAttachmentId:'none'}]}))};
@@ -2430,7 +2435,7 @@ test('actual named tiered builder partial completion preserves accessories and i
     const approve=r=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted:true});
     const performCalibration=async(slotId,load)=>{
         const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='warmup');
-        for(const row of rows.slice(0,-1))await log(row,45,null);
+        for(const row of rows.slice(0,-1))await log(row,50,null);
         await log(rows.at(-1),load,2);return review(slotId);
     };
     await start({percentageDiscoverySlotIds:[primary.slotId,secondary.slotId],percentageDiscoverySequence:'per-slot-v1'});
@@ -2441,7 +2446,7 @@ test('actual named tiered builder partial completion preserves accessories and i
     const first=await performCalibration(primary.slotId,225);assert.equal(first.status,'same_workout_percentage_review',JSON.stringify(first));
     assert.equal((await approve(first)).status,'training_ready');
     for(const row of w.activeWorkout.rows.filter(r=>r.identity.slotId===primary.slotId&&r.kind==='working'))await log(row);
-    const omitted=await performCalibration(secondary.slotId,45);
+    const omitted=await performCalibration(secondary.slotId,50);
     assert.ok(['SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED','SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED'].includes(omitted.reason),JSON.stringify(omitted));
     const stop=()=>screen.finishPartialSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:secondary.slotId,accepted:true});
     assert.equal((await stop()).reason,'EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');

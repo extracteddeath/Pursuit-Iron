@@ -30,11 +30,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.OwnLiftOption
 import iron.shared.OwnLiftReview
 import iron.shared.OwnLifts
@@ -76,14 +75,16 @@ private val ownWhy = mapOf(
 private fun why(reason: String) = ownWhy[reason] ?: "Not saved: ${reason.lowercase().replace('_', ' ')}."
 private fun clock(s: Int) = "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 
+/** [muscle] (its key and name): only lifts that mainly train it, when a muscle's sheet asked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String, String>? = null, onSaved: (String) -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var own by remember { mutableStateOf<OwnLifts?>(null) }
     var dayIndex by remember { mutableIntStateOf(firstDay) }
     var options by remember { mutableStateOf<List<OwnLiftOption>?>(null) }
     var query by remember { mutableStateOf("") }
+    var only by remember { mutableStateOf(muscle) }
     var pick by remember { mutableStateOf<OwnLiftOption?>(null) }
     var sets by remember { mutableIntStateOf(3) }
     var review by remember { mutableStateOf<OwnLiftReview?>(null) }
@@ -106,11 +107,8 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -
         }
     }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,16 +147,17 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, onSaved: (String) -
                 } else {
                     item { Text("ADD A LIFT", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
                     item {
+                        only?.let { (_, name) -> FilterChip(selected = true, onClick = { only = null }, label = { Text(name) }, trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Show every lift") }, modifier = Modifier.testTag("own_muscle")) }
                         OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, label = { Text("Exercise name, like neck") },
                             modifier = Modifier.fillMaxWidth().testTag("own_search"))
                     }
-                    val shown = options.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }.take(40)
+                    val shown = options.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) && (only == null || only?.first in it.muscles) }.take(40)
                     if (options == null) item { Text("Reading your gym…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(shown, key = { "opt_" + it.exerciseId }) { x ->
                         Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { pick = x }.testTag("own_cand_${x.exerciseId}"), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(x.name, style = MaterialTheme.typography.bodyLarge)
-                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ') }.ifEmpty { null }, x.barbellNote).joinToString(" · ")
+                                val sub = listOfNotNull(if (x.mine) "Your lift" else null, x.muscles.joinToString(", ") { it.replace('_', ' ').replaceFirstChar(Char::uppercase) }.ifEmpty { null }, x.barbellNote).joinToString(" · ")
                                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (pick?.exerciseId == x.exerciseId) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

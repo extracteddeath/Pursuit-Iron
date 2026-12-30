@@ -41,3 +41,14 @@ test('a speed double after heavy triples starts at about 70%; a back-off starts 
     const logged=[...top,row('b0','d1:paused_bench',{status:'performed',actual:{load:170,unit:'lb',reps:5,rir:3},completedAt:9})];
     assert.equal(loggerPrefill(back,logged,links).source,'today','its own set today comes first');
 });
+test('an un-logged set keeps the weight and reps it had',()=>{
+    const row={id:'r1',kind:'working',status:'pending',identity:{slotId:'s'},target:{load:100,reps:8,rir:2,unit:'lb'}};
+    const ev=(type,more={})=>({type,rowId:'r1',...more}),done=ev('complete',{actual:{load:95,reps:11,rir:1,unit:'lb'}});
+    const of=(...events)=>loggerPrefill(row,[row],null,[],events);
+    assert.deepEqual(of(done,ev('undo')),{load:95,reps:11,rir:1,source:'unlogged'});
+    assert.deepEqual([of(done,ev('edit_actual',{actual:{load:90,reps:12,rir:null,unit:'lb'}}),ev('undo'))].map(x=>[x.load,x.reps,x.rir])[0],[90,12,null],'as last corrected');
+    assert.equal(of(ev('skip'),ev('undo')).load,100,'a skipped set had none');
+    assert.equal(of(done,ev('undo'),ev('edit_pending')).load,100,'a new target wins');
+    assert.equal(of(done,ev('undo'),{type:'level_remaining',review:{slotId:'s'}}).load,100);
+    assert.equal(of(done,ev('undo'),{type:'complete',rowId:'r2',actual:{load:1,reps:1,rir:1,unit:'lb'}}).load,95,'other sets change nothing');
+});

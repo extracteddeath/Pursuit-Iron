@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Restore
 
 import androidx.compose.material.icons.filled.Upload
 
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -120,15 +122,29 @@ fun SettingsScreen(
     onToggleWeekday: (Int) -> Unit,
     onSetFlexibleSchedule: (Boolean) -> Unit,
     onReplayOnboarding: () -> Unit,
+    engineProblem: @Composable () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
     onImportHistory: () -> Unit = {},
+    /** The automatic copies on this phone (shared auto-backup-plan.mjs); null until the engine has read them. */
+    autoCopies: iron.shared.BackupPlan? = null,
+    onRestoreCopy: (String) -> Unit = {},
     onSetReminder: (Boolean, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val extended = LocalPursuitColors.current
     val prefs = uiState.trainingPrefs
     var confirmRestore by remember { mutableStateOf(false) }
+    var copy by remember { mutableStateOf<iron.shared.BackupRow?>(null) }
+    copy?.let { c ->
+        AlertDialog(
+            onDismissRequest = { copy = null },
+            title = { Text("Restore ${c.title}?") },
+            text = { Text("This copy: ${c.detail}. On this phone now: ${some(uiState.workoutHistory.size, "workout")} · ${some(uiState.savedPrograms.size, "program")}. Everything here is replaced by the copy. What is here now is kept in the list first, so you can go back.") },
+            confirmButton = { TextButton(onClick = { copy = null; onRestoreCopy(c.id) }, modifier = Modifier.testTag("settings_copy_confirm")) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { copy = null }) { Text("Cancel") } },
+        )
+    }
     if (confirmRestore) {
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
@@ -571,7 +587,7 @@ fun SettingsScreen(
                             badgeText = null,
                             icon = Icons.Filled.Upload,
                             title = "Back up to a file",
-                            subtitle = "Programs, gyms, settings and ${uiState.workoutHistory.size} workouts",
+                            subtitle = "Programs, gyms, settings and ${uiState.workoutHistory.size} workout${if (uiState.workoutHistory.size == 1) "" else "s"}",
                             trailingText = "Save",
                             onClick = onBackup,
                             testTag = "settings_backup_row",
@@ -601,21 +617,27 @@ fun SettingsScreen(
                 }
 
                 item {
-                    Text("SETUP & PROFILE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("AUTOMATIC COPIES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = extended.amberContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("ENGINE · PREVIEW", style = MaterialTheme.typography.labelSmall, color = extended.onAmberContainer)
-                            Text("Targets use preview rules until the rewrite engine is connected.", style = MaterialTheme.typography.titleSmall, color = extended.onAmberContainer)
-                            Text("Your programs, settings and finished workouts are saved on this device.", style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val rows = autoCopies?.rows.orEmpty()
+                        rows.forEachIndexed { i, c ->
+                            ActionListRow(
+                                badgeText = null, icon = Icons.Filled.Restore, title = c.title, subtitle = c.detail, trailingText = "Restore", onClick = { copy = c },
+                                testTag = "settings_copy_${c.id}", shape = groupedCardShape(i, rows.size, outer = 22.dp, inner = 6.dp),
+                            )
+                        }
+                        autoCopies?.let { plan ->
+                            if (rows.isEmpty()) Text(plan.latest, style = MaterialTheme.typography.bodyMedium)
+                            Text("${plan.file} ${plan.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("settings_copies_note"))
                         }
                     }
+                }
+
+                item {
+                    Text("SETUP & PROFILE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 item {
@@ -648,6 +670,21 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        engineProblem()
+                        ActionListRow(
+                            badgeText = null,
+                            icon = Icons.Filled.Info,
+                            title = AboutText.title,
+                            subtitle = "Report a problem · privacy · health note",
+                            trailingText = "Open",
+                            onClick = onOpenAbout,
+                            testTag = "settings_about_row",
+                        )
                     }
                 }
             }
@@ -975,7 +1012,8 @@ fun SearchScreen(
         "How does Auto Coach decide changes?" to "When a block ends it compares what you logged with the plan (sets done, effort, hard misses) and drafts the next block. You approve every draft.",
         "What happens when I skip a workout?" to "It is dropped and counts as passed for the week. Progression, volume and streaks ignore it, and nothing is doubled up later.",
         "Why is a weight marked \"can't be loaded\"?" to "The prescribed weight cannot be built using the plates configured in your active gym.",
-        "Is my data stored anywhere else?" to "Everything is saved only on this device. Settings › Your data backs it up to a file you choose.",
+        "Is my data stored anywhere else?" to "Your training is kept on this phone. If Android's own backup is on, a copy also goes to your Google account with your other apps' backups; progress photos don't. Settings › Your data saves a copy to a file you choose.",
+        AboutText.healthTitle to AboutText.health,
     )
     var expandedFaq by remember { mutableStateOf(1) }
 
@@ -1262,3 +1300,5 @@ fun InjuryJournalScreen(
         }
     }
 }
+
+private fun some(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"

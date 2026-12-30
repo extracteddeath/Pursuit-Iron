@@ -160,7 +160,7 @@ test('a lift the lifter made from a catalog lift can be one of their own lifts, 
 // catalog's core muscle (only an "abs" key nothing credits).
 test('an own lift counts in the plan week and program detail: its day, its sets and its muscle (Abs)',{timeout:900000},async()=>{
     const {call}=await engine();
-    const abs=w=>w.muscles.find(m=>m.id==='core');
+    const abs=w=>w.muscles.find(m=>m.id==='abs');
     const before=(await call('planWeeks')).weeks.find(w=>w.current);
     const day=(await call('ownLifts')).days[0];
     assert.equal((await call('saveOwnLift',{action:'add',dayId:day.dayId,exerciseId:'machine-crunch',sets:4})).status,'own_lift_saved');
@@ -171,8 +171,8 @@ test('an own lift counts in the plan week and program detail: its day, its sets 
     const d=after.days.find(x=>x.dayId===day.dayId),was=before.days.find(x=>x.dayId===day.dayId);
     assert.equal(d.lifts,was.lifts+1);assert.equal(d.sets,was.sets+4);assert.ok(d.minutes>was.minutes,'the day is longer');
     assert.ok(d.preview.some(x=>x.name==='Machine Crunch'&&/^4 ×/.test(x.dose)),JSON.stringify(d.preview));
-    // Other muscles are unchanged: a crunch credits only the core.
-    for(const m of after.muscles)if(m.id!=='core')assert.deepEqual(m,before.muscles.find(x=>x.id===m.id),m.id);
-    const row=(await call('programDetail')).muscles.rows.find(r=>r.key==='core');
+    // Other muscles are unchanged: a crunch credits only the abs.
+    for(const m of after.muscles)if(m.id!=='abs')assert.deepEqual(m,before.muscles.find(x=>x.id===m.id),m.id);
+    const row=(await call('programDetail')).muscles.rows.find(r=>r.key==='abs');
     assert.equal(row?.muscle,'Abs');assert.equal(row.direct,abs(after).direct,'program detail counts it the same');
 });

@@ -74,9 +74,10 @@ test('live edits and their Undo match after reopening on the other app',{timeout
         if(r.status!=='training_ready')continue;
         a=await same('omitted');
         assert.ok(a.rows.filter(x=>x.identity.slotId===slot&&x.kind==='working').every(x=>x.status==='skipped'));
-        // While a lift is left out, swaps stay closed (the week's dose is short).
-        const closed=await call('readLiveSubstitutionOptions',{workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:slots.find(x=>x!==slot)});
-        assert.equal(closed.reason,'LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
+        // A lift left out closes its own swap, not the others'.
+        const at={workspaceRevision:s.workspaceRevision,workoutRevision:a.revision};
+        assert.equal((await call('readLiveSubstitutionOptions',{...at,sourceSlotId:slot})).reason,'LIVE_SUBSTITUTION_PROTECTED_SLOT');
+        assert.equal((await call('readLiveSubstitutionOptions',{...at,sourceSlotId:slots.find(x=>x!==slot)})).status,'live_substitution_options_ready');
         ok(await ev('edit_live_roster',{rosterChange:{action:'restore',slotId:slot}}),'restored');
         a=await same('restored');done.push('omission');break;
     }

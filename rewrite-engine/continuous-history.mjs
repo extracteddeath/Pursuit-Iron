@@ -7,6 +7,11 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 export const ACTIVE_WEEK_LIMIT=104;
 
+// A lift's day that hasn't been trained: in a week still to come, a later day
+// of the week under way, or a day that was skipped. Its max can still be set
+// (training-max.mjs).
+export const dayStillToTrain=(plan,week,dayId)=>week.status==='planned'||
+    !!plan.calendar?.entries?.some(e=>e.weekId===week.id&&e.dayId===dayId&&['planned','skipped'].includes(e.status)&&!e.workoutId);
 export function planWeekHistory(plan){
     return [...(plan.archivedBlocks??[]).flatMap(b=>b.weeks),...plan.weeks];
 }

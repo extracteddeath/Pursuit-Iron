@@ -2858,18 +2858,19 @@ test('automatic four-day Upper Lower actual renewal and saved future draft resta
 
 // The shared cp5 export, remade by the engine from the choices the UI's
 // export recorded (export-fixture.mjs cp5 block2_draft) under the Dec 25
-// 2026 programming rules (Haiden's SekuFit plan).
+// 2026 programming rules (Haiden's SekuFit plan); remade Dec 30 for build
+// 1189 (lat credit on rows, abs on two days, light weeks).
 test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate draft-preserving original round restart',async()=>{
     const {readFile}=await import('node:fs/promises');
     const {gunzipSync}=await import('node:zlib');
     const fixture=JSON.parse(gunzipSync(await readFile(new URL('../ui-next/shared-fixtures/cp5-block2_draft.json.gz',import.meta.url))).toString('utf8'));
     assert.equal(fixture.synthetic,true);
-    assert.equal(fixture.workspaceFingerprint,'d7c566dc7535899a45639e78839464274cf8ec95f87bf41a1ec4569b0e42f127');
+    assert.equal(fixture.workspaceFingerprint,'f0746360d13567401463ae48a1d98fe324107498b39b2316c9cde6a2dbca258a');
     let w=structuredClone(fixture.workspace),serial=0;
     assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
     const before=structuredClone(w),source=w.plans.find(p=>p.id===fixture.selectedPlanId);
-    assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,104);
-    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[72,75,80,82,71,73,78,81]);
+    assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,112);
+    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[77,80,85,87,77,80,85,87]);
     assert.equal(source.weeks[4].coachPhaseDecision.fromPhase,'hypertrophy_accumulation');
     assert.equal(source.weeks[4].coachPhaseDecision.nextPhase,'hypertrophy_accumulation');
     assert.deepEqual(source.futureBlockIntent.before,{minutes:75,excludedExerciseIds:[]});

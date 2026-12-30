@@ -82,6 +82,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
+import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.DraftReview
@@ -91,6 +92,7 @@ import iron.shared.EditorDay
 import iron.shared.EditorEquipment
 import iron.shared.EditorHit
 import iron.shared.EditorLift
+import iron.shared.EditorMuscle
 import iron.shared.EditorPlace
 import iron.shared.LiftMoves
 import iron.shared.LiftToAdd
@@ -106,6 +108,7 @@ import iron.shared.programLiftMoves
 import iron.shared.programPairOptions
 import iron.shared.programSwapOptions
 import iron.shared.resetProgramTargets
+import iron.shared.setMuscleSets
 import iron.shared.setProgramTargets
 import iron.shared.swapProgramLift
 import iron.shared.unpairProgramLifts
@@ -122,6 +125,8 @@ class ProgramEditorHost(
     val start: suspend () -> Boolean = { false },
     val review: suspend () -> DraftReview? = { null },
     val save: suspend () -> EditorChange = { EditorChange("program_not_changed") },
+    /** A muscle's week with other sets for some of its lifts, changing nothing. */
+    val previewMuscle: suspend (EditorMuscle, Map<String, Int>) -> EditorMuscle? = { _, _ -> null },
 )
 
 private sealed interface EditorSheet {
@@ -130,7 +135,10 @@ private sealed interface EditorSheet {
     data class Progression(val lift: EditorLift) : EditorSheet
     data class More(val lift: EditorLift) : EditorSheet
     data class Pair(val first: String?) : EditorSheet
-    data object Own : EditorSheet
+    /** [day] and [muscle] when a muscle's sheet asked for a lift. */
+    data class Own(val day: String? = null, val muscle: EditorMuscle? = null) : EditorSheet
+    /** The week's sets for one muscle. */
+    data class Muscle(val key: String) : EditorSheet
     data object Moves : EditorSheet
     /** The draft's changes and what they do, before Save; [leaving] when Back was pressed with changes. */
     data class Review(val leaving: Boolean) : EditorSheet
@@ -241,6 +249,7 @@ fun ProgramEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (v.weeks.size > 1) item { Weeks(v) { weekId = it; problem = null } }
+                if (v.muscles.isNotEmpty()) item { WeekMuscles(v) { problem = null; sheet = EditorSheet.Muscle(it) } }
                 item {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         v.days.forEach { d -> SelectablePill(d.label, d.dayId == day.dayId, { dayId = d.dayId }, "editor_day_${d.n}") }
@@ -284,7 +293,7 @@ fun ProgramEditorScreen(
                     }
                 }
                 item {
-                    FilledTonalButton(onClick = { sheet = EditorSheet.Own }, enabled = !v.workoutOpen && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("editor_add_lift")) { Text("Add a lift to ${day.label}") }
+                    FilledTonalButton(onClick = { sheet = EditorSheet.Own() }, enabled = !v.workoutOpen && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("editor_add_lift")) { Text("Add a lift to ${day.label}") }
                 }
                 day.equipment?.let { item { Equipment(it) } }
                 item { Text("More changes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp)) }
@@ -332,7 +341,23 @@ fun ProgramEditorScreen(
         is EditorSheet.Pair -> PairSheet(v, day, open.first, busy, load = { slot, block -> host.pairs(v.weekId, day.dayId, slot, block) },
             onPair = { a, b, kind, block -> run { pairProgramLifts(EditorPlace(v.weekId, day.dayId, a), b, kind, block) } },
             onUnpair = { group, block -> run { unpairProgramLifts(v.weekId, day.dayId, group, block) } }, onClose = close)
-        EditorSheet.Own -> OwnLiftsSheet(host = ownLifts, firstDay = v.days.indexOf(day).coerceAtLeast(0), onSaved = { sheet = null; onNotice(it) }, onDismiss = close)
+        is EditorSheet.Own -> OwnLiftsSheet(
+            host = ownLifts, firstDay = v.days.indexOfFirst { it.dayId == (open.day ?: day.dayId) }.coerceAtLeast(0), muscle = open.muscle?.let { it.key to it.label },
+            onSaved = { sheet = null; onNotice(it) }, onDismiss = close,
+        )
+        is EditorSheet.Muscle -> v.muscles.find { it.key == open.key }?.let { m ->
+            EditorMuscleSheet(
+                v, m, busy, preview = host.previewMuscle,
+                onSave = { changes ->
+                    busy = true; problem = null
+                    val r = host.change { setMuscleSets(v.weekId, m.label, changes) }
+                    if (r.changed) { host.read(weekId)?.let { view = it }; problem = r.keptText } else if (r.refused.isEmpty()) { sheet = null; problem = r.why ?: "It wasn't changed. Try again." }
+                    busy = false
+                    r.refused
+                },
+                onAdd = { d -> sheet = EditorSheet.Own(d.dayId, m) }, onPick = { sheet = EditorSheet.Muscle(it) }, onClose = close,
+            )
+        }
         EditorSheet.Moves -> MovesSheet(busy, load = { host.moves(v.weekId) }, onAnything = onChangeAnything,
             onChange = { label, edit, sets -> run { changeProgramLifts(v.weekId, label, edit, sets) } }, onClose = close)
         is EditorSheet.Review -> ReviewSheet(
@@ -519,6 +544,7 @@ private fun LiftRow(
                             append(listOfNotNull(r.muscle, r.kind.ifEmpty { null }).joinToString(" · "))
                             r.last?.text?.let { append(" · last "); withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) { append(it) } }
                         }, style = MaterialTheme.typography.bodySmall, color = muted)
+                        r.once?.let { Text("Your next workout has $it instead", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("editor_once_${r.exerciseId}")) }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${r.sets} × ${r.repsText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -628,6 +654,7 @@ private fun TargetsSheet(
                 SelectablePill("Week ${v.week} only", !block, { block = false }, "editor_scope_week")
             }
             if (more && block && (sets != r.sets || rir != r.rir)) Quiet("Sets and RIR move by the same amount in each week, so the program still builds up.")
+            TermChips("rir" to null, "rest" to null, "working_set" to null)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.can.swap) OutlinedButton(onClick = onSwap) { Text("Swap") }
@@ -653,7 +680,7 @@ private fun SwapSheet(r: EditorLift, busy: Boolean, load: suspend () -> SwapPick
         if (o == null) { Quiet("Finding lifts that fit…"); LinearProgressIndicator(modifier = Modifier.fillMaxWidth()); return@HandSheetFrame }
         if (o.options.isEmpty()) Notice { Text(o.why ?: "No lift does the same job with your gym's equipment.") }
         else {
-            Quiet("Best match first. The new lift keeps your ${some(r.sets, "set")} for the rest of this block.")
+            Quiet(if (r.mainLift) "A main lift changes to another version of it, on this day for the rest of the program." else "Best match first. The new lift keeps your ${some(r.sets, "set")} for the rest of this block.")
             if (o.options.size > 8) OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search") }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Links(o.options.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { x ->

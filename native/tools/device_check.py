@@ -78,7 +78,7 @@ for i in range(12):
             shot('builder-lifts')
             expect('the added main lift and its day', r'Bench press · Overhead press')
             tap('#builder_lifts_reset', scroll=4)
-        for _ in range(4):
+        for _ in range(8):
             adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '700')
         tap('#builder_lifts_toggle')
         shot('builder-splits')
@@ -154,7 +154,7 @@ if find('#rest_preview_button', wait=3):
     back()
     tap(TABS['today'])
 shot('today-program')
-expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around|REST DAY', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 # Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
 if find('#today_plan', wait=5, scroll=6):
     # Read once the whole card is in view, down to its legend and This week.
@@ -257,7 +257,7 @@ if picked and find(picked.replace(' progression', ''), wait=240) is None:
 print(f'-- the change took {time.time() - began:.0f} s', flush=True)
 shot('progression-changed')
 expect('the changed lift still has its targets', r'reps · \d RIR')
-tap('Previous exercise')
+chip(0)
 
 # A workout under way stays on Today, and can be dropped.
 def log_set():
@@ -316,7 +316,7 @@ shot('next-set')
 time.sleep(2)
 adb('logcat', '-c')
 adb('shell', 'am', 'force-stop', APP); launch()
-if find('#workout_finish_early_button', wait=30) is None:
+if find('#workout_next_exercise', wait=30) is None:
     tap(TABS['today']); tap('Resume', settle=6)
 expect('the workout after a restart', r'\b2/\d+ sets')
 time.sleep(25)
@@ -325,7 +325,7 @@ if 'live workout: 2 logged, in step' not in (adb('logcat', '-d', '-s', 'PursuitE
 shot('restarted')
 # With sets logged the change waits for the workout to end.
 adb('logcat', '-b', 'main', '-c')
-tap('Previous exercise')
+chip(0)
 if change_progression('Apply after this workout'):
     tap('#workout_progression_badge', settle=10)
     expect('a change that waits', r'Waiting for this workout to end: .* progression')
@@ -344,7 +344,9 @@ if tap('New custom lift', wait=40):
     expect('the new lift', 'My curl')
     log_set()
     expect('its set counts', r'\b3/\d+ sets')
-tap('#workout_finish_early_button')
+    # It is last in the list, so the button goes back to the first lift with sets left.
+    expect('the button after the last lift', r'Next exercise: ')
+open_finish()
 shot('finish-sheet')
 tap('Save workout', settle=8)  # sheets are their own window, without tags
 time.sleep(15)  # the engine records it
@@ -373,8 +375,8 @@ shot('library-search')
 tap('Barbell Bench Press', settle=6)
 tap('Charts', settle=3)
 began = time.time()
-# 45 × 6: the engine's estimate is 54 (Epley), the phone's own rule said 52.
-if find('54 lb', wait=90) is None:
+# 85 × 6, from the empty bar up: the engine's estimate is 102 (Epley), the phone's own rule said 99.
+if find('102 lb', wait=90) is None:
     problems.append('the lift sheet never showed the engine\'s records')
 print(f'-- the engine\'s records took {time.time() - began:.0f} s', flush=True)
 shot('lift-charts')

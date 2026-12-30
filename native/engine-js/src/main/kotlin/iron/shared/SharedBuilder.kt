@@ -72,6 +72,7 @@ data class BuilderRequest(
   val excludedExerciseIds: List<String> = emptyList(),
   /** Swaps the lifter picked on the preview, made when the program is built. */
   val liftSwaps: List<LiftSwap> = emptyList(),
+  val selectionSeed: Int? = null,
 ) {
   /** In the web builder's order: the number it saves is the place here. */
   enum class Kind { Fixed, Cycle, AutoCoach }
@@ -80,6 +81,7 @@ data class BuilderRequest(
   fun toJson(): JsonObject = buildJsonObject {
     put("name", name)
     putJsonObject("state") {
+      selectionSeed?.let { put("selectionSeed", it) }
       put("kind", kind.ordinal); put("goal", goal.ordinal); put("exp", listOf("novice", "intermediate", "advanced").indexOf(experience).coerceAtLeast(0))
       put("split", split); put("days", days); put("len", minutes)
       putJsonObject("mus") { muscles.forEach { (id, more) -> put(id, if (more) 1 else 2) } }

@@ -1,3 +1,5 @@
+import {catalogWithParts} from './muscle-parts.mjs';
+import {catalogLedgerContribution} from './catalog-contract.mjs';
 // Haiden, Dec 29: "improve the "today's plan" section of the today screen".
 // Today's plan (today-view.mjs todayPlanView) shows each muscle the next
 // workout trains with today's direct sets and the week's planned direct sets,
@@ -30,10 +32,17 @@ test('today\'s plan: today\'s sets per muscle, and the week split into done, tod
     assert.equal((await call('today')).model.todayPlan,undefined,'no plan card during a workout');
     for(const x of w.exercises)for(const s of x.sets.filter(s=>s.kind==='working'))w=await call('logSet',{rowId:s.rowId,load:50,reps:s.target.reps??8,rir:2});
     assert.equal((await call('finishWorkout',{})).status,'workout_finished');
-    // A swap on the next day (calves to another calf lift) counts for the lift that will be done.
-    const ed=await call('programEditor'),at={weekId:ed.weekId,dayId:'d2',slotId:'d2:hack-calf'};
-    const o=await call('programSwapOptions',at);
-    assert.equal((await call('swapProgramLift',{...at,exerciseId:o.options[0].exerciseId})).status,'program_changed');
+    // Use an eligible lift from this plan, regardless of the equipment variant selected.
+    const ed=await call('programEditor'),day=ed.days.find(d=>d.dayId==='d2');
+    let swapped=false;
+    for(const row of day.rows.filter(r=>r.can.swap)){
+        const at={weekId:ed.weekId,dayId:day.dayId,slotId:row.slotId};
+        const o=await call('programSwapOptions',at);
+        if(!o.options?.length)continue;
+        assert.equal((await call('swapProgramLift',{...at,exerciseId:o.options[0].exerciseId})).status,'program_changed');
+        swapped=true;break;
+    }
+    assert.ok(swapped);
     t=(await call('today')).model.todayPlan;
     assert.equal(t.week,'1 of 5 workouts done this week');
     const s=await call('read'),plan=s.view.plan,week=plan.weeks.find(x=>x.id===s.view.nextSession.weekId),cat=screenOwnLiftCatalog(s);
@@ -43,6 +52,11 @@ test('today\'s plan: today\'s sets per muscle, and the week split into done, tod
         assert.ok(Math.abs(m.week-(ledger.get('direct.'+m.key)??0))<.11,m.key+': '+m.week+' against the week\'s ledger '+ledger.get('direct.'+m.key));
         assert.ok(m.weekText.startsWith(m.week+' this week'));
     }
-    assert.ok(t.muscles.some(m=>m.done>0),'the finished day counts as done');
+    // Upper and lower days can have no overlap. Check each completed contribution exactly.
+    const full=catalogWithParts(cat);
+    for(const m of t.muscles){
+        const expected=week.sessions[0].exercises.reduce((n,e)=>n+e.sets*catalogLedgerContribution(full.find(x=>x.id===e.exerciseId),'direct.'+m.key)/1000,0);
+        assert.equal(m.done,Math.round(expected*10)/10,m.key);
+    }
     assert.ok(t.scale>=Math.max(...t.muscles.map(m=>Math.max(m.week,m.minimum))));
 });

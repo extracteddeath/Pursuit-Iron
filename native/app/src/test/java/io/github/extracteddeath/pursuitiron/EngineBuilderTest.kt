@@ -49,6 +49,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineBuilderTest {
+  @Test
+  fun selectionIsStableAcrossDraftEditsAndAbsentFromLegacyRequests() {
+    val draft = BuilderDraft(selectionSeed = 9381)
+    fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
+    assertEquals(9381, request(draft.copy(name = "Edited")).selectionSeed)
+    assertTrue(request(draft).toJson().toString().contains("\"selectionSeed\":9381"))
+    assertTrue(!request(BuilderDraft()).toJson().toString().contains("selectionSeed"))
+  }
+
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
 
   private fun templateDraft(id: String): BuilderDraft = ProgramCatalog.templates.first { it.id == id }.draft()

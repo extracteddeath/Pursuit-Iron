@@ -461,6 +461,8 @@ data class BuilderDraft(
     val splitPicked: Boolean = false,
     /** Lifts swapped on the preview, by day and slot; the engine makes them when the program is built. */
     val liftSwaps: List<DraftLiftSwap> = emptyList(),
+    /** Drawn once for new drafts. Old drafts keep their original ordering. */
+    val selectionSeed: Int? = null,
 ) {
     /** The same draft on other days: a split that doesn't run on them gives way to one that does. */
     fun onDays(weekdays: Set<Int>): BuilderDraft {

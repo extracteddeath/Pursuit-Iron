@@ -215,6 +215,7 @@ export function normalizeBuilderChoices(q){
         !['liveAdjustmentEnabled','lighterLoadsEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !BUILDER_STRENGTH_STYLES.includes(q.strengthStyle)||
         q.strengthBarbellCap!==undefined&&!integer(q.strengthBarbellCap,q.barbellCap,BUILDER_BARBELL_CAP.max)||
+        q.selectionSeed!==undefined&&!integer(q.selectionSeed,0,0xffffffff)||
         q.gripPause!==undefined&&typeof q.gripPause!=='boolean'||
         q.amplifiers!==undefined&&typeof q.amplifiers!=='boolean'||
         q.lightWeeks!==undefined&&typeof q.lightWeeks!=='boolean'||
@@ -358,7 +359,7 @@ export function normalizeBuilderChoices(q){
     const input={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,
         // Builder plans made from Dec 29 on hold each major muscle at 4 weekly
         // sets (automatic-intent); a saved recipe without it replays as built.
-        weeklyFloor:'on',curlMix:'review',
+        weeklyFloor:'on',curlMix:'review',...(q.selectionSeed!==undefined?{selectionSeed:q.selectionSeed}:{}),
         // Strength and peak blocks pause direct forearm work so grip stays
         // fresh for heavy pulls (Haiden, Dec 29: "Use all four"); a strength
         // block may allow more barbell lifts a day than the rest of the plan.

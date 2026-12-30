@@ -532,6 +532,7 @@ async function carryOwnLifts(workspace,request,review){
     const proposal={...review.proposal,plan:{...next,ownLifts:kept}};
     return {...review,proposal,approvalFingerprint:await fingerprint(proposal)};
 }
+const exactResetReplay=Symbol('reset roster replay');
 export async function reviewPlanOperation(workspace,request){
     return carryOwnLifts(workspace,request,await reviewPlanOperationAll(workspace,request));
 }
@@ -2381,7 +2382,7 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     const preflight=replayProof?{status:'operation_unchanged',evidence:replayProof}:await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
         {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
             targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
-            retentionMode:'constructive',recordConstructionRecipe:true});
+            [exactResetReplay]:true,retentionMode:'constructive',recordConstructionRecipe:true});
     if(preflight.status!=='operation_unchanged')return fail('PROGRAM_RESET_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription_reset',weekId:week.id,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},
@@ -5514,7 +5515,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 if(source.weeks.slice(first).some(w=>!scope.includes(w.id)))return fail('CONSTRUCTIVE_SCOPE_MUST_BE_SUFFIX');
                 constructionInput.lockedWeeks=source.weeks.map((w,i)=>i<first?w:null);
                 const changes=mainLiftChanges(source.constructionRecipe,constructionInput);
-                constructionInput.retentionWeeks=source.weeks.map((w,i)=>i>=first?withMainLifts(w,changes):null);
+                constructionInput.retentionWeeks=source.weeks.map((w,i)=>i<first?null:
+                    request[exactResetReplay]?{...w,exactResetRoster:true}:withMainLifts(w,changes));
             }else constructionInput.retentionWeeks=source.weeks;
         }
         if(op==='advance_continuous'){

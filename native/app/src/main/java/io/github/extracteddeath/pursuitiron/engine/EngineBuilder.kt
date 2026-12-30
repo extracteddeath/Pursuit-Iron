@@ -166,6 +166,7 @@ object EngineBuilder {
     val c = draft.constraints
     val blocks = blocks(draft)
     return BuilderRequest(
+      selectionSeed = draft.selectionSeed,
       name = draft.name.trim().take(80).ifBlank { "My program" },
       kind = if (draft.mode == ProgramMode.AutoCoach) BuilderRequest.Kind.AutoCoach else if (blocks != null) BuilderRequest.Kind.Cycle else BuilderRequest.Kind.Fixed,
       goal = when (draft.goal) {

@@ -217,6 +217,9 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             t.min=Math.max(t.min,dose.get(t.id));t.preferred=Math.max(t.preferred,t.min);
         }
     }
+    // With every slot locked, replay the exact roster. Optional additions would change the saved week.
+    if(source.exactResetRoster===true&&!seed&&source.sessions.every(s=>s.exercises.every(e=>ids.has(e.slotId))))
+        for(const [id,v] of visits)if(!ids.has(id)&&!v.requiredSets)visits.delete(id);
     const next={...policy,visits:[...visits.values()],targets,pairs,
         automaticTechniques:seed?false:policy.automaticTechniques,retainedRows:[...rows.values()]};
     const audited=catalogWeekContract({...next,catalog,equipment:policy.equipment,

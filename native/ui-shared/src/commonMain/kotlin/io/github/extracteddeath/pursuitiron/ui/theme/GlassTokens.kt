@@ -14,4 +14,6 @@ object GlassTokens {
     const val SHEET_TINT_LIGHT = 90
     const val SHEET_DIM_DARK = 55
     const val SHEET_DIM_LIGHT = 32
+    /** The tone above surfaceContainerHighest on a sheet: this much of the text's ink in it. */
+    const val ROW_TOP_INK = 8
 }

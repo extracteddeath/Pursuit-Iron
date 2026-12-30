@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -215,7 +217,7 @@ fun GlassSheet(
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val backdrop = LocalGlassBackdrop.current
-    val solid = if (dark || backdrop == null) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
+    val solid = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
     val dim = Color.Black.copy(alpha = (if (dark) GlassTokens.SHEET_DIM_DARK else GlassTokens.SHEET_DIM_LIGHT) / 100f)
     val corner = GlassTokens.SHEET_CORNER_DP.dp
     ModalBottomSheet(
@@ -228,8 +230,21 @@ fun GlassSheet(
         scrimColor = dim,
     ) {
         if (backdrop != null) SheetGlass(backdrop, solid, dim, if (dark) GlassTokens.SHEET_TINT_DARK else GlassTokens.SHEET_TINT_LIGHT)
-        content()
+        MaterialTheme(colorScheme = scheme.onSheet()) { content() }
     }
+}
+
+/**
+ * The colors of what stands on a sheet, a clear step from the sheet in every
+ * theme (tokens.json "glass.rows", as the web's kit.css): cards take the tone
+ * above the sheet's own and what sits on a card the tones above that, so no
+ * screen has to know that it is on a sheet.
+ */
+internal fun ColorScheme.onSheet(): ColorScheme {
+    val row = surfaceContainerHigh
+    val on = surfaceContainerHighest
+    val top = lerp(on, onSurfaceVariant, GlassTokens.ROW_TOP_INK / 100f)
+    return copy(surface = row, surfaceContainerLow = row, surfaceContainer = row, surfaceContainerHigh = on, surfaceVariant = on, surfaceContainerHighest = top)
 }
 
 /**

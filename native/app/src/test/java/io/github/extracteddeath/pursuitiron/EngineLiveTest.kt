@@ -9,6 +9,7 @@ import io.github.extracteddeath.pursuitiron.engine.EngineLive
 import io.github.extracteddeath.pursuitiron.engine.EngineSwap
 import io.github.extracteddeath.pursuitiron.engine.EngineTargets
 import io.github.extracteddeath.pursuitiron.engine.engineLiftId
+import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState

@@ -20,7 +20,12 @@ test('ULPPL, obliques: a chop and a crunch every week, no new audit findings, ot
     const f=await plan({split:'ulppl',days:5,len:60,mus:{obliques:1}}),abs=await plan({split:'ulppl',days:5,len:60,mus:{abs:1}});
     assert.ok(every(f,'obliques')&&every(f,'abs'));
     assert.ok(f.weeks.every(w=>lifts(w,'obliques').some(x=>['cable-woodchop','woodchopper'].includes(x.exerciseId))),'a chop where the gym has a cable');
-    assert.ok(abs.weeks.every(w=>!lifts(w,'obliques').length),'an abs focus stays crunches');
+    // Abs on two days (Haiden, Dec 30: one serratus-focused lift like a
+    // high-to-low woodchopper and one total-abs lift like a machine crunch)
+    // gives every ULPPL a chop beside its crunch; an abs focus keeps its
+    // crunch each week and has no more oblique work than an obliques focus.
+    assert.ok(every(abs,'abs'),'an abs focus keeps a crunch');
+    assert.ok(abs.weeks.every((w,i)=>lifts(w,'obliques').length<=lifts(f.weeks[i],'obliques').length),'an abs focus adds no oblique lift');
     assert.deepEqual(auditProgram(f,EXERCISES).violations,auditProgram(abs,EXERCISES).violations);
     f.weeks.forEach((w,i)=>{const a=weekDose(w,EXERCISES),b=weekDose(abs.weeks[i],EXERCISES);
         for(const m of ['chest','back','quads','hamstrings','side_delts','rear_delts','biceps','triceps'])assert.ok(a[m].sets>=b[m].sets-1.01,w.id+' '+m+' '+a[m].sets+' vs '+b[m].sets);});

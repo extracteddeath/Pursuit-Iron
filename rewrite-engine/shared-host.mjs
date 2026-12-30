@@ -1,3 +1,5 @@
+import {adaptiveWeek} from './observed-volume.mjs';
+import {blockProgressionHost} from './block-progression.mjs';
 import {prioritize,priorityOptions} from './regional-allocation.mjs';
 // The engine as one portable object, for any host that can run JavaScript:
 // the native Android app runs this same code (bundled by
@@ -58,7 +60,7 @@ import {methodTip} from './logger-tip.mjs';
 import {progressionSheetModel,methodRequest,previewRows} from './progression-view.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {scheduleView,scheduleRequest} from './schedule-view.mjs';
-import {feelCard,feelCheckIn} from './feel-view.mjs';
+import {feelCard,feelCheckIn,feelOf} from './feel-view.mjs';
 import {loggerPrefill} from './logger-prefill.mjs';
 import {workoutAdviceView} from './workout-advice-view.mjs';
 import {loggerClockValues} from './logger-clock-view.mjs';
@@ -637,6 +639,14 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
     const session=sessionOn(store);
+    const readAdaptive=async({feedback=[]}={})=>{
+            const screen=await session.read(),check=(await profileNow())?.dailyCheckIns?.find(x=>x.date===(today??civil()));
+            const workspace=await store.read();
+            if(workspace.revision!==screen.workspaceRevision)return {status:'adaptive_review_stale'};
+            return adaptiveWeek({workspace,planId:screen.view?.plan?.id,catalog:EXERCISES,asOf:now(),
+                lowReadiness:feelOf(check)==='beat_up',feedback});
+        };
+
     // One schedule choice, reviewed and accepted in one call. operationId undoes
     // it (undoPlanChange) while nothing else has changed the plan.
     const changeSchedule=async choice=>{
@@ -1780,6 +1790,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The same review for a builder draft (the Android builder's request).
         cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week,byHead),
         // Read-only projections. Existing plan and historical ledgers are immutable.
+        reviewAdaptiveWeek:readAdaptive,
+        ...blockProgressionHost(session,readAdaptive,EXERCISES,now),
         planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
         creditReviewFromChoices:async choices=>{
             const r=await reviewChoices(choices);

@@ -29,12 +29,12 @@ def build():
         if re.search(r'Review your plan', words()): break
         if not tap('#program_builder_(next|save)_button', wait=60, settle=3): break
     need(press(r'^Edit Focus', settle=4) or press(r'^Focus', settle=4), 'no Focus step')
-    size(4200); shot('builder-focus'); print('CHOICES', words()[:1500], flush=True)
-    need(press(r'Obliques', settle=3), 'no Obliques'); shot('builder-focus-picked'); size(0)
-    for _ in range(8):
-        if re.search(r'Review your plan', words()): break
-        tap('#program_builder_next_button', wait=30, settle=4)
-    time.sleep(40); size(7600); time.sleep(4); shot('builder-review'); every('Builder review'); size(0)
+    size(4200); shot('builder-focus')
+    tags = [n['resource-id'].split('/')[-1] for n, _ in seen() if re.search(r'muscle_obliques_', n.get('resource-id', ''))]
+    print('TAGS', tags, flush=True); need(tags, 'no Obliques'); tap('#' + tags[-1], settle=3); shot('builder-focus-picked'); size(0)
+    need(press(r'^Back to Review$', settle=4), 'no way back'); time.sleep(45)
+    size(7600); time.sleep(5); press(r'2 · Lower', settle=4); shot('builder-review'); every('Builder review')
+    print('LOWER DAY', [t for _, t in seen() if re.search(r'hop|runch|wist|lank', t)], flush=True); size(0)
     tap('#program_builder_save_button', wait=60, settle=3); time.sleep(60)
     tap(TABS['plan'])
 
@@ -71,5 +71,5 @@ def swap():
 
 
 wake(); launch(); size(0)
-for p in (build, plan): part(p); size(0)
+for p in (build, plan, progress): part(p); size(0)
 finish()

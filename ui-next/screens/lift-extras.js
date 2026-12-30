@@ -34,7 +34,7 @@ function Goal({adapter,exerciseId}){
     const save=async target=>{const r=await change(s=>saveLiftGoal(s,{exerciseId,target}));if(r?.status==='lift_goal_ready')setText(null);};
     return h('section',{className:'nx-extra','data-lift-goal':''},
         h('div',{className:'hd'},h('span',{className:'emph'},g.title),g.reached?h('span',{className:'tag'},'Reached'):g.percent!==null&&h('span',{className:'mono'},g.percent+'%')),
-        g.percent!==null&&h(Bar,{value:g.percent}),
+        g.percent!==null&&h(Bar,{value:g.percent,label:'Goal progress'}),
         h('div',{className:'s'},g.text),
         g.can&&(text!==null?h('form',{onSubmit:e=>{e.preventDefault();const t=number(text);if(t)void save(t);}},
             field('One-rep max goal ('+g.unit+')',text,setText,{...decimal,autoFocus:true}),wrong&&h('div',{className:'err',role:'alert'},wrong),

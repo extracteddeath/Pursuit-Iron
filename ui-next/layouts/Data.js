@@ -6,9 +6,9 @@ import {DetailBar,Scroll} from '../kit.js';
 import {Group} from './parts.js';
 
 const chev=h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true',className:'chev'},h('path',{d:'M9 6l6 6-6 6'}));
-const Row=({t,s,cta,onClick,...rest})=>h(onClick?'button':'div',{...(onClick?{type:'button',onClick}:{}),className:'nx-arow nx-drow',role:'listitem',...rest},
+const Row=({t,s,cta,onClick,...rest})=>h(onClick?'button':'div',{...(onClick?{type:'button',onClick}:{}),className:'nx-arow nx-drow',...rest},
     h('span',{className:'b'},h('span',{className:'t'},t),s&&h('span',{className:'s'},s)),cta?h('span',{className:'cta'},cta):onClick&&chev);
-const Part=({title,children})=>h('section',{style:{display:'flex',flexDirection:'column',gap:8}},h('div',{className:'ov'},title),children);
+const Part=({title,children})=>h('section',{style:{display:'flex',flexDirection:'column',gap:8}},h('div',{className:'ov',role:'heading','aria-level':2},title),children);
 
 export function render(v){
     const C=v.copies;
@@ -32,7 +32,7 @@ export function render(v){
             h(Part,{title:'Training engine'},h(Group,{label:'Training engine'},h(Row,{t:v.engTitle,s:v.engSub}))),
             h(Part,{title:'Diagnostics'},h(Group,{label:'Diagnostics'},
                 h(Row,{t:'Check my programs',s:v.testSub,cta:v.testCta,onClick:v.runTest}),
-                (v.testRows??[]).map((r,i)=>h('div',{key:i,className:'nx-dtest',role:'listitem'},h('i',{style:{background:r.c}}),h('span',null,r.t))))),
+                (v.testRows??[]).map((r,i)=>h('div',{key:i,className:'nx-dtest'},h('i',{style:{background:r.c}}),h('span',null,r.t))))),
         ),
-        v.deadOn&&h('button',{type:'button',className:'nx-dmsg',role:'status',onClick:v.deadHide},v.deadMsg));
+        v.deadOn&&h('div',{role:'status'},h('button',{type:'button',className:'nx-dmsg',onClick:v.deadHide},v.deadMsg)));
 }

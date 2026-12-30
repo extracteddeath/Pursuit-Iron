@@ -20,7 +20,7 @@ function Switcher(v){
 }
 function Profile(v){
     return h('section',{className:'nx-gyms-card','aria-label':'Gym profile'},
-        h('div',{className:'ov'},'GYM PROFILE'),
+        h('div',{className:'ov',role:'heading','aria-level':2},'GYM PROFILE'),
         h('label',{className:'nx-gyms-field'},h('span',null,'Gym name'),
             h('input',{value:v.name,maxLength:80,onChange:v.setName,disabled:v.busy,'aria-label':'Gym name'})),
         v.nameChanged&&h('button',{type:'button',className:'nx-btn',disabled:v.busy,onClick:v.saveName},'Save name'),
@@ -31,7 +31,7 @@ function Profile(v){
 }
 function Equipment(v){
     return h('section',{className:'nx-gyms-card','aria-label':'Equipment'},
-        h('div',{className:'ov'},'EQUIPMENT · '+v.equipCount),
+        h('div',{className:'ov',role:'heading','aria-level':2},'EQUIPMENT · '+v.equipCount),
         h('div',{className:'s'},'Programs only use exercises this equipment allows.'),
         h('label',{className:'nx-search'},search,h('input',{type:'search',value:v.q,onChange:v.setQ,placeholder:'Filter equipment by name','aria-label':'Filter equipment by name'})),
         v.groups.length?v.groups.map(g=>h('div',{key:g.label,className:'nx-gyms-group'},
@@ -47,7 +47,7 @@ function Equipment(v){
 function Stock(v){
     const plates=v.plates.filter(p=>p.n>0).length;
     return h(Fragment,null,
-        h('div',{className:'ov',style:{padding:'0 4px'}},'INVENTORY'),
+        h('div',{className:'ov',role:'heading','aria-level':2,style:{padding:'0 4px'}},'INVENTORY'),
         h(Group,{label:'Inventory'},
             h(ActionRow,{badge:h(Badge,{shape:'pill',size:40,bg:'var(--pc)',fg:'var(--opc)'},'kg'),title:'Plates, bars, dumbbells and stacks',
                 sub:v.stockCount?(v.bars.map(b=>b.n+' '+b.w).join(' · ')||'No barbell')+(plates?' · '+plates+' plate sizes':'')+(v.maxLoad!=='—'?' · max '+v.maxLoad:''):'Nothing set up yet',

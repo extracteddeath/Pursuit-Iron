@@ -125,7 +125,7 @@ export function TodayScreen({session,screen,starting,onStart,onResume,onPlan,onS
                     h('h2',{className:'disp'},m.title),
                     h('div',{className:'dose num'},m.dose),
                     m.insight&&h('div',{className:'insight'},h(Icon,{name:'trend',size:18}),h('span',null,h('b',null,m.insight.t),' ',m.insight.d)),
-                    progress&&h(Bar,{value:progress.sets?100*progress.done/progress.sets:0}),
+                    progress&&h(Bar,{label:'Sets done',value:progress.sets?100*progress.done/progress.sets:0}),
                     current?.next&&h('div',{className:'insight'},h(Icon,{name:'trend',size:18}),h('span',null,h('b',null,current.name),' '+current.next+(current.last?' (last '+current.last+')':''))),
                     (m.state==='start'||m.state==='blocked')&&actions(starting?'Starting…':'Start',()=>onStart(null),m.state==='start'),
                     m.state==='resume'&&actions('Resume',onResume,true),

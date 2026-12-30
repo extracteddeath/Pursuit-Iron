@@ -9,7 +9,7 @@ import {Sheet} from '../kit.js';
 import {Ring,Wavy} from './parts.js';
 
 const seg=(items,label)=>h('div',{className:'nx-seg',role:'tablist','aria-label':label},
-    items.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on?'true':'false','aria-checked':t.on?'true':'false',onClick:t.go},t.t)));
+    items.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on?'true':'false',onClick:t.go},t.t)));
 const chips=(items,label)=>h('div',{className:'nx-chips',role:'radiogroup','aria-label':label},
     items.map(c=>h('button',{key:c.t,type:'button',className:'nx-chip',role:'radio','aria-checked':c.on?'true':'false',onClick:c.go},h('span',null,c.t))));
 const tile=(v,l,s)=>h('div',{key:l,className:'tile'},h('div',{className:'v mono'},v),h('div',{className:'l'},l),s&&h('div',{className:'s'},s));

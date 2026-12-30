@@ -38,7 +38,7 @@ function Standards(v){
     const steps=(n,hue)=>h('div',{className:'nx-std-bar','aria-hidden':'true'},[0,1,2,3,4,5].map(i=>h('i',{key:i,style:{background:i<n?`color-mix(in srgb,${hue} 50%,var(--sch))`:i===n?hue:'var(--schh)'}})));
     const W=320,H=120,pts=S.points,xs=i=>pts.length<2?W:8+i*(W-16)/(pts.length-1),ys=v=>H-4-Math.max(0,Math.min(100,v))/100*(H-8);
     return h('section',{className:'nx-sec nx-std','data-progress-strength':''},
-        h('div',{className:'hd'},h('span',{className:'emph'},'Strength standards'),
+        h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Strength standards'),
             h('span',{style:{display:'flex',gap:4}},
                 S.lifts.length>0&&h('button',{type:'button',className:'nx-icon','aria-label':'Share strength standards',onClick:S.share,'data-std-share':''},
                     h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round','aria-hidden':'true'},h('circle',{cx:18,cy:5,r:3}),h('circle',{cx:6,cy:12,r:3}),h('circle',{cx:18,cy:19,r:3}),h('path',{d:'M8.6 13.5l6.8 4M15.4 6.5l-6.8 4'}))),
@@ -51,7 +51,7 @@ function Standards(v){
             steps(x.step,LEVEL_HUE[x.step]),
             (x.next||x.related)&&h('div',{className:'nx-std-next'},x.next,x.related?(x.next?' · ':'')+'from your '+x.related:''))),
         !S.empty&&S.score!=null&&h('div',{className:'nx-std-trend'},
-            h('div',{className:'nx-std-th'},h('span',{className:'emph'},'Score over time'),
+            h('div',{className:'nx-std-th'},h('span',{className:'emph',role:'heading','aria-level':2},'Score over time'),
                 S.change!=null&&h('span',{className:'s'},(S.change>=0?'+':'')+S.change+' since you started')),
             h('div',{className:'s'},(S.level??'')+' · '+S.score+'/100 now'),
             pts.length>1?h('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':'Strength score over time, '+pts[0].score+' to '+pts[pts.length-1].score},
@@ -66,7 +66,7 @@ function Standards(v){
 function Vault(v){
     const L=v.layout;
     return h('section',{className:'nx-sec'},
-        h('div',{className:'hd'},h('span',{className:'emph'},'PR Vault'),h('span',{className:'s'},L.vault.length+' shown · '+L.vaultCount+' all-time')),
+        h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'PR Vault'),h('span',{className:'s'},L.vault.length+' shown · '+L.vaultCount+' all-time')),
         h('div',{className:'nx-chips',role:'radiogroup','aria-label':'Record type'},L.prChips.map(c=>h('button',{key:c.k,type:'button',className:'nx-chip',role:'radio',
             'aria-checked':c.on?'true':'false',onClick:c.pick},h('span',null,c.t)))),
         L.vault.length?h('div',{className:'nx-gr'},L.vault.map((p,i)=>{const [shape,bg,fg,label]=KIND[p.k];
@@ -77,7 +77,7 @@ function Vault(v){
                     h('span',{className:'h'},p.head),p.detail&&h('span',{className:'s'},p.detail),
                     h('span',{className:'chip',style:{background:bg,color:fg}},label)));})):
             h('div',{className:'nx-empty'},L.starts?.length?'No records yet. Beat a starting point below to set one.':'No records yet. Records come once a lift beats its first session.'),
-        L.starts?.length>0&&h('div',{className:'hd','data-starts':String(L.starts.length)},h('span',{className:'emph'},'Starting points'),h('span',{className:'s'},'Beat one to set a record')),
+        L.starts?.length>0&&h('div',{className:'hd','data-starts':String(L.starts.length)},h('span',{className:'emph',role:'heading','aria-level':2},'Starting points'),h('span',{className:'s'},'Beat one to set a record')),
         L.starts?.length>0&&h('div',{className:'nx-gr'},(L.showStarts?L.starts:L.starts.slice(0,3)).map((p,i)=>h('button',{key:i,type:'button',className:'nx-pr','data-start':p.n,onClick:p.go},
             h(Badge,{shape:'cookie9',size:44,bg:'var(--sch)',fg:'var(--osv)'},flag),
             h('span',{className:'b'},
@@ -89,7 +89,7 @@ function Vault(v){
 }
 function Trends(v){
     return h('section',{className:'nx-sec'},
-        h('div',{className:'hd'},h('span',{className:'emph'},'Lift trends')),
+        h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Lift trends')),
         v.trends.length?h('div',{className:'nx-gr'},v.trends.map((t,i)=>h('button',{key:i,type:'button',className:'nx-trend',onClick:v.layout.lift(t.id)},
             h('span',{className:'b'},h('span',{className:'n'},t.n),h('span',{className:'s'},t.s)),
             h('svg',{width:72,height:28,viewBox:'0 0 72 28','aria-hidden':'true'},h('polyline',{points:t.pts,fill:'none',stroke:t.c,strokeWidth:2.4,strokeLinecap:'round',strokeLinejoin:'round'})),
@@ -103,10 +103,10 @@ function Trends(v){
 function ProgramWeeks(v){
     const P=v.layout.progWeeks,w=P.weeks[P.pick];
     return h('section',{className:'nx-wk','data-program-weeks':String(P.weeks.length)},
-        h('div',{className:'hd'},h('span',{className:'emph'},'Working sets per week'),h('span',{className:'s'},'Tap a bar')),
+        h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Working sets per week'),h('span',{className:'s'},'Tap a bar')),
         h('div',{className:'nx-wk-pick'},h('div',null,h('div',{className:'s'},w.l+' · '+w.phase),h('div',{className:'v mono'},w.done+'/'+w.planned+' sets')),
             h('span',{className:'badge',style:{background:P.badge[1],color:P.badge[2]}},P.badge[0])),
-        h('div',{className:'bars',role:'img','aria-label':'Working sets per week, done and planned'},P.weeks.map((x,i)=>h('button',{key:i,type:'button',className:'col'+(x.on?' on':''),onClick:x.pick,'aria-label':x.l+', '+x.done+' of '+x.planned+' sets'},
+        h('div',{className:'bars',role:'group','aria-label':'Working sets per week, done and planned'},P.weeks.map((x,i)=>h('button',{key:i,type:'button',className:'col'+(x.on?' on':''),onClick:x.pick,'aria-label':x.l+', '+x.done+' of '+x.planned+' sets'},
             h('span',{className:'n mono'},x.future?'':x.done),
             h('div',{className:'track'},h('i',{className:'plan','aria-hidden':'true','data-planned':String(x.planned),style:{bottom:x.ph}}),
                 h('b',{style:{height:x.dh,background:x.c}})),
@@ -117,7 +117,7 @@ function Weekly(v){
     if(v.layout.progWeeks)return ProgramWeeks(v);
     const max=Math.max(1,...v.weeksV.map(w=>Math.max(w.v,w.planned??0)));
     return h('section',{className:'nx-wk'},
-        h('div',{className:'hd'},h('span',{className:'emph'},'Working sets per week'),h('span',{className:'s'},v.volumeScope)),
+        h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Working sets per week'),h('span',{className:'s'},v.volumeScope)),
         v.weeksV.length?h('div',{className:'bars',role:'img','aria-label':'Working sets per week'},v.weeksV.map((w,i)=>h('div',{key:i,className:'col'},
             h('span',{className:'n mono'},w.v),
             h('div',{className:'track'},w.plannedKnown&&h('i',{className:'plan','aria-hidden':'true','data-planned':String(w.planned),style:{bottom:(w.planned/max*100).toFixed(2)+'%'}}),
@@ -129,14 +129,14 @@ function Body(v){
     const L=v.layout;
     return h(Fragment,null,
         h('section',{className:'nx-bw'},
-            h('div',{className:'hd'},h('div',null,h('div',{className:'emph t'},'Bodyweight trend'),h('div',{className:'v mono'},v.bwV)),
+            h('div',{className:'hd'},h('div',null,h('div',{className:'emph t',role:'heading','aria-level':2},'Bodyweight trend'),h('div',{className:'v mono'},v.bwV)),
                 L.bwAvg&&h('span',{className:'s'},'7d avg '+L.bwAvg)),
             v.bwPts&&h('svg',{viewBox:'0 0 323 70',className:'line','aria-hidden':'true'},h('polyline',{points:v.bwPts,fill:'none',stroke:'var(--p)',strokeWidth:2.5,strokeLinejoin:'round',strokeLinecap:'round'})),
             v.bwD&&h('div',{className:'s'},v.bwD),
             h('button',{type:'button',className:'nx-btn','data-kind':'tonal',onClick:L.logWeight},'Log weight')),
-        L.weighIns.length>0&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Recent weigh-ins')),
+        L.weighIns.length>0&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Recent weigh-ins')),
             h('div',{className:'nx-gr'},L.weighIns.map((w,i)=>h('div',{key:i,className:'nx-kv'},h('span',null,w.d),h('span',{className:'mono'},w.v))))),
-        v.meas.length>0&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph'},'Measurements')),
+        v.meas.length>0&&h('section',{className:'nx-sec'},h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Measurements')),
             h('div',{className:'nx-gr'},v.meas.map((m,i)=>h('div',{key:i,className:'nx-kv'},h('span',null,m.n),h('span',{className:'mono'},m.v))))));
 }
 // Consistency (AI Studio's History card): ten weeks of days, Monday to Sunday.
@@ -144,7 +144,7 @@ const SHADE={two:'var(--p)',one:'color-mix(in srgb,var(--p) 65%,transparent)',no
 function Consistency(v){
     const c=v.consistency;if(!c)return null;
     return h('section',{className:'nx-sec','data-consistency':String(c.activeDays)},
-        h('div',{className:'hd'},h('div',null,h('div',{className:'emph'},'Consistency'),h('div',{className:'s'},c.sub)),
+        h('div',{className:'hd'},h('div',null,h('div',{className:'emph',role:'heading','aria-level':2},'Consistency'),h('div',{className:'s'},c.sub)),
             h('span',{style:{padding:'4px 10px',borderRadius:999,fontSize:12,fontWeight:700,background:c.activeDays?'var(--sucC)':'var(--sch)',color:c.activeDays?'var(--oSucC)':'var(--osv)'}},c.badge)),
         h('div',{role:'img','aria-label':c.sub,style:{display:'flex',justifyContent:'space-between',gap:4}},c.weeks.map((col,i)=>h('div',{key:i,style:{display:'flex',flexDirection:'column',gap:4}},
             col.map(d=>h('span',{key:d.date,title:d.date+(d.count?' · '+d.count+' workout'+(d.count===1?'':'s'):''),
@@ -171,9 +171,9 @@ export function render(v){
     return h(Fragment,null,
         h(Header,{title:'Progress'}),
         h(Scroll,null,
-            h('div',{className:'nx-seg',role:'tablist','aria-label':'Progress view','data-wide':v.$wide?'true':'false'},v.tabs.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':t.on,'aria-checked':t.on,onClick:t.pick},t.t))),
+            h('div',{className:'nx-seg',role:'tablist','aria-label':'Progress view','data-wide':v.$wide?'true':'false'},v.tabs.map(t=>h('button',{key:t.t,type:'button',role:'tab','aria-selected':String(t.on),onClick:t.pick},t.t))),
             v.loading?h(Waiting,{label:'Loading your progress',heights:[170,64,64,64,180]}):tab==='ov'?ov:tab==='vol'?h(Fragment,null,h(MuscleMap,v.layout.muscle),Weekly(v),v.timeOn&&h('section',{className:'nx-sec'},
-                h('div',{className:'hd'},h('span',{className:'emph'},'Planned vs actual time')),
+                h('div',{className:'hd'},h('span',{className:'emph',role:'heading','aria-level':2},'Planned vs actual time')),
                 h('div',{className:'nx-gr'},v.timeRows.map(r=>h('div',{key:r.d,className:'nx-kv'},h('span',null,r.d),h('span',{className:'mono',style:{color:r.fg}},r.v+' ('+r.diff+')')))),
                 h('div',{className:'nx-foot-note'},v.timeNote))):
             tab==='body'?Body(v):History(v)),

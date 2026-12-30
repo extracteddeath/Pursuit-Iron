@@ -7,7 +7,7 @@ import {Sheet} from '../kit.js';
 
 export function LiftNotes({name,notes,choices,injuryNote,edit,busy,onOpen,onNew,onText,onLasts,onSave,onDelete,onBack,onClose}){
     if(!edit)return h(Sheet,{title:'Notes for '+name,onClose},
-        h('div',{className:'nx-gr',role:'list','aria-label':'Notes'},notes.map(n=>h('button',{key:n.id,type:'button',role:'listitem',className:'nx-note','data-showing':n.showing?'true':'false',onClick:()=>onOpen(n)},
+        h('div',{className:'nx-gr',role:'group','aria-label':'Notes'},notes.map(n=>h('button',{key:n.id,type:'button',className:'nx-note','data-showing':n.showing?'true':'false',onClick:()=>onOpen(n)},
             h('span',{className:'t'},n.text),h('span',{className:'s'},n.label)))),
         h('button',{type:'button',className:'nx-btn','data-kind':'tonal',onClick:onNew},'Add a note'));
     const injury=edit.lasts.startsWith('injury:');

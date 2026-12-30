@@ -215,7 +215,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                             'aria-label':s.name+' starting load in pounds',onFocus:e=>e.target.select(),onChange:e=>setLoads(x=>({...x,[s.slotId]:e.target.value}))})))))),
             needLoads&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Enter every starting load to see the full review.'),
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
-                h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
+                h(Bar,{value:60,label:'Getting the workout ready'}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
             // Lists only scopes still awaiting a reviewed basis; renders nothing otherwise.
             h(BasisPanel,{session,screen,onApproved:onRefresh,disc,setDisc,onCount:setBasisN}),
             disc.length===2&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:13,lineHeight:'18px',color:'var(--os)'}},

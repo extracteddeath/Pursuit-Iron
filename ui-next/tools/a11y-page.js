@@ -62,7 +62,7 @@ function targets(root=top()){
         if(cx<0||cy<0||cx>innerWidth||cy>innerHeight)continue;
         const mine=(x,y)=>{const n=document.elementFromPoint(x,y);return !!n&&(n===host||host.contains(n)||e.contains(n)||(n.tagName==='LABEL'&&n.control===e));};
         if(!mine(cx,cy))continue;let l=0,ri=0,u=0,d=0;while(l<400&&mine(cx-l-1,cy))l++;while(ri<400&&mine(cx+ri+1,cy))ri++;while(u<400&&mine(cx,cy-u-1))u++;while(d<400&&mine(cx,cy+d+1))d++;
-        const W=l+ri+1,H=u+d+1,edge=cy-u<2||cy+d>innerHeight-2;
+        const vr=e.getBoundingClientRect(),lost=e===host&&(l+ri+1<Math.min(vr.width,790)-3&&vr.left>=0&&vr.right<=innerWidth||u+d+1<Math.min(vr.height,790)-3)&&!e.querySelector('button,a');if(lost)out.push({lost:1,w:where(e),n:nameOf(e).slice(0,40),W:Math.round(l+ri+1),H:Math.round(u+d+1),bw:Math.round(vr.width),bh:Math.round(vr.height)});const W=l+ri+1,H=u+d+1,edge=cy-u<2||cy+d>innerHeight-2;
         if((W<47||H<47)&&!edge){
             // spacing: is another control's centre within 24px?
             out.push({w:where(e),n:nameOf(e).slice(0,40),W:Math.round(W),H:Math.round(H),bw:Math.round(r.width),bh:Math.round(r.height)});}}
@@ -91,5 +91,6 @@ const spill=()=>({x:document.scrollingElement.scrollWidth-innerWidth,cut:[...(do
 const focus=()=>{const e=document.activeElement;if(!e||e===document.body)return null;const s=getComputedStyle(e),r=e.getBoundingClientRect(),d=[...document.querySelectorAll('[role=dialog]')].filter(vis).at(-1);
     const hit=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));
     return {w:where(e),n:nameOf(e).slice(0,40),ring:s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2||s.boxShadow!=='none'&&e.matches('input,textarea'),outline:s.outline.slice(0,50),seen:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth,covered:!(hit&&(hit===e||e.contains(hit)||hit.contains(e))),inDialog:d?d.contains(e):null};};
-return {contrast,targets,names,headings,marks,spill,focus,where,nameOf,vis,INTER};
+const wobble=()=>[...document.querySelectorAll('.nx *')].filter(e=>{const s=getComputedStyle(e);return /auto|scroll/.test(s.overflowY)&&e.scrollHeight>e.clientHeight&&e.scrollHeight-e.clientHeight<24;}).map(e=>where(e)+' +'+(e.scrollHeight-e.clientHeight));
+return {wobble,contrast,targets,names,headings,marks,spill,focus,where,nameOf,vis,INTER};
 })();

@@ -1,7 +1,7 @@
 // Accessibility check of the web screens (throwaway shots branch). PART picks the screens.
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';import {extname,join} from 'node:path';
 import puppeteer from 'puppeteer-core';
-const root=new URL('../../',import.meta.url).pathname,OUT=process.env.OUT??'/tmp',PART=process.env.PART??'main';mkdirSync(OUT,{recursive:true});
+const root=process.env.ROOT??new URL('../../',import.meta.url).pathname,OUT=process.env.OUT??'/tmp',PART=process.env.PART??'main';mkdirSync(OUT,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{try{const p=join(root,decodeURIComponent(new URL(req.url,'http://x').pathname)),b=await readFile(p);res.writeHead(200,{'Content-Type':types[extname(p)]??'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(8783,'127.0.0.1',r));
@@ -19,7 +19,7 @@ const go=async(r,q)=>{await p.evaluate((r,q)=>globalThis.__nx.go(r,q),r,q);await
 const press=re=>p.evaluate(s=>{const x=[...document.querySelectorAll('button,a,[role=button]')].find(b=>new RegExp(s).test((b.innerText||b.getAttribute('aria-label')||'').trim()));x?.click();return x?(x.innerText||x.getAttribute('aria-label')).slice(0,40):null;},re.source);
 const shot=async n=>{await p.evaluate(()=>document.fonts.ready);await wait(150);await p.screenshot({path:join(OUT,PART+'-'+n+'.png')});};
 const paint=(pal,mode)=>p.evaluate((pal,mode)=>{const e=document.querySelector('.nx');e.dataset.pal=pal;e.dataset.mode=mode;},pal,mode);
-const C=new Map(),T=new Map(),N=new Map(),H={},S={},F={},D={};
+const KIND={},W={},C=new Map(),T=new Map(),N=new Map(),H={},S={},F={},D={};
 const keep=(m,k,scr,v)=>{const x=m.get(k);if(x){if(!x.on.includes(scr))x.on.push(scr);x.n++;return x;}m.set(k,{...v,nm:v.n,on:[scr],n:1});return m.get(k);};
 async function contrast(scr){
     for(const mode of ['dark','light'])for(const pal of PALS){await paint(pal,mode);
@@ -28,9 +28,9 @@ async function contrast(scr){
     await paint('ember','dark');}
 async function audit(scr,{height=4200}={}){
     try{await size(height);await wait(300);await contrast(scr);
-    for(const r of await p.evaluate(()=>__a11y.targets()))keep(T,r.w+' | '+r.W+'x'+r.H,scr,r);
+    for(const r of await p.evaluate(()=>__a11y.targets()))keep(T,(r.lost?'lost ':'')+r.w+' | '+r.W+'x'+r.H,scr,r);
     for(const r of await p.evaluate(()=>__a11y.names()))keep(N,r.k+' | '+r.w,scr,r);
-    H[scr]=await p.evaluate(()=>({...__a11y.marks(),h:__a11y.headings()}));
+    W[scr]=await p.evaluate(()=>__a11y.wobble());H[scr]=await p.evaluate(()=>({...__a11y.marks(),h:__a11y.headings()}));
     await size(height,320);await wait(300);const s=await p.evaluate(()=>__a11y.spill());if(s.x>0||s.cut.length)S[scr]=s;
     await size(852);await wait(200);await shot(scr+'-dark');await paint('ember','light');await shot(scr+'-light');await paint('ember','dark');}catch(e){console.log('AUDIT FAIL',scr,String(e).slice(0,200));}}
 async function tabs(scr,n=40){
@@ -40,7 +40,7 @@ async function tabs(scr,n=40){
 const dialog=()=>p.evaluate(()=>{const d=[...document.querySelectorAll('[role=dialog]')].filter(__a11y.vis).at(-1);return d?(d.getAttribute('aria-label')||'(unnamed)'):null;});
 // The guide's sheet checks: focus goes in, stays in, Escape closes, focus comes back.
 async function sheet(scr,open){
-    const lab=await dialog();if(!lab)return null;const key=scr+' › '+lab;if(D[key])return key;const r=D[key]={};
+    const lab=await dialog();if(!lab)return null;const key=scr+' › '+lab;if(D[key])return key;const kind=scr+(/details$/.test(lab)?' details':/this week$/.test(lab)?' week':'')+(scr==='TrainingTerms'?' term':'');if(kind!==scr){KIND[kind]=(KIND[kind]??0)+1;if(KIND[kind]>2)return key;}const r=D[key]={};
     r.modal=await p.evaluate(()=>[...document.querySelectorAll('[role=dialog]')].filter(__a11y.vis).at(-1).getAttribute('aria-modal'));
     r.focusIn=(await p.evaluate(()=>__a11y.focus()))?.inDialog??false;
     let out=0,k=0;for(;k<30;k++){await p.keyboard.press('Tab');const f=await p.evaluate(()=>__a11y.focus());if(!f||f.inDialog===false)out++;}r.tabsOutside=out+'/'+k;
@@ -69,11 +69,22 @@ try{
             if(r==='ProgramDetail'&&await press(/^Muscles/)){await wait(500);await audit('ProgramDetail-Muscles');}
             await go(r,q);await explore(r,()=>at(r),PART==='main'?40:12);console.log('done',r,Math.round((Date.now()-t0)/1000)+'s',errs.splice(0).slice(0,3).join(' | '));}
     }
+    if(PART==='look'){
+        const pics=async(n,h=2600)=>{for(const m of ['dark','light']){await paint('ember',m);await size(h);await p.evaluate(()=>document.fonts.ready);await wait(250);await p.screenshot({path:join(OUT,n+'-'+m+'.png'),captureBeyondViewport:false});}await paint('ember','dark');};
+        await load('&history=5');
+        for(const [r,q] of ['Main','Plan','Progress','Exercises','You','Settings','ProgramEditor','ProgramDetail','Coach','Gyms','VolumeAnalytics','StrengthStandards','StrengthDetail','Recap','HistoryList','Schedule','Body','Injuries','Tools','Search','Themes','About','TrainingTerms','Data','BackupRestore','GymEditor','Inventory','ProgramLibrary','QuickStart','CoachManage','CoachModes','ExerciseEditor','ExerciseFilters','ImportProgram','HandProgram','BlockCompare','TrainingMaxes','OptimizeRefresh','PeakEvent','CycleExplorer','WorkoutPrep','Builder','CycleEditor','StrengthPriorities','BuilderEquipment','BuilderAdvanced'].map(r=>[r]).concat([['LiftDetail',{exerciseId:'barbell_bench'}]])){await go(r,q);await pics(r);}
+        await go('Progress');if(await press(/^Volume/)){await wait(500);await settle();await pics('Progress-Volume');}
+        await go('Main');await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Preview')?.click());await wait(700);await pics('Main-preview',852);await p.keyboard.press('Escape');
+        await go('Exercises',{exerciseId:'barbell_bench'});await wait(700);await pics('Exercise-sheet',852);
+        await go('Main');await p.evaluate(()=>document.querySelector('[data-nav-fab]')?.click());await p.waitForFunction(()=>document.querySelector('.nx').dataset.route==='Workout',{timeout:60000}).catch(()=>{});await wait(2500);
+        await p.evaluate(()=>[...document.querySelectorAll('header button')].find(b=>/ause workout timer/.test(b.getAttribute('aria-label')))?.click());await wait(800);await pics('Workout');
+        await p.evaluate(()=>document.querySelector('[aria-label^="Workout options"]')?.click());await wait(700);await pics('Workout-options',852);
+    }
     if(PART==='build'){
         await load('&empty=1');await go('Main');
         for(let i=0;i<9;i++){const h1=await p.evaluate(()=>(document.querySelector('h1,h2')?.innerText??'').slice(0,30));console.log('onboarding',i,h1);await audit('Onboarding-'+i);await tabs('Onboarding-'+i);await size(852);
             if(i===2||/gym/i.test(h1))console.log('preset',await press(/^(Home gym|Commercial gym|Full gym)/));await wait(500);
-            const n=await press(/^(Start fresh|Continue|Save gym and continue|Skip for now|Next)/);console.log('press',n);if(!n)break;await wait(600);await settle();}
+            if(i===0)await press(/^Start fresh/);await wait(300);const n=await press(/^(Continue|Save gym and continue|Skip for now|Next)/);console.log('press',n);if(!n)break;await wait(600);await settle();}
         await load('&history=2');
         for(let s=0;s<6;s++){await p.evaluate(async s=>{const m=await import('/ui-next/models/builder-draft.mjs');m.builderDraft.state={step:s,kind:0,goal:0,exp:1,days:4,len:60,split:'upper_lower',splitPicked:true,mus:{chest:1},review:null,msg:''};},s);
             await go('Main');await go('Builder');if(s===5)for(let i=0;i<120&&!/Sets by muscle/.test(await p.evaluate(()=>document.body.innerText));i++)await wait(1000);await audit('Builder-'+s);await tabs('Builder-'+s);await explore('Builder-'+s,async()=>{if(await p.evaluate(()=>document.querySelector('.nx').dataset.route!=='Builder'))await go('Builder',{resume:1});},s===5?20:10);console.log('builder',s,errs.splice(0).slice(0,3).join(' | '));}
@@ -101,10 +112,11 @@ try{
 }catch(e){crashed=1;console.log('CRASH',e.stack);}
 const sort=(m,f)=>[...m.values()].sort(f);
 console.log('=== CONTRAST');for(const x of sort(C,(a,b)=>a.low-b.low))console.log(JSON.stringify({c:x.low,need:x.need,mode:x.mode,pal:x.lowPal,pals:x.pals.length,w:x.w,px:x.px,wt:x.wt,o:x.o,t:x.t,fg:x.fg,bg:x.bg,img:x.image||undefined,blur:x.blur||undefined,hid:x.hid||undefined,on:x.on.slice(0,5)}));
-console.log('=== TARGETS');for(const x of sort(T,(a,b)=>Math.min(a.W,a.H)-Math.min(b.W,b.H)))console.log(JSON.stringify({hit:x.W+'x'+x.H,box:x.bw+'x'+x.bh,w:x.w,n:x.nm??x.n,on:x.on.slice(0,5)}));
+console.log('=== TARGETS');for(const x of sort(T,(a,b)=>Math.min(a.W,a.H)-Math.min(b.W,b.H)))console.log(JSON.stringify({lost:x.lost,hit:x.W+'x'+x.H,box:x.bw+'x'+x.bh,w:x.w,n:x.nm??x.n,on:x.on.slice(0,5)}));
 console.log('=== NAMES');for(const x of sort(N,(a,b)=>a.k<b.k?-1:1))console.log(JSON.stringify({k:x.k,w:x.w,d:x.d,on:x.on.slice(0,5)}));
 console.log('=== HEADINGS');for(const [k,v] of Object.entries(H))console.log(k,JSON.stringify(v));
 console.log('=== SPILL 320');for(const [k,v] of Object.entries(S))console.log(k,JSON.stringify(v));
+console.log('=== WOBBLE');for(const [k,v] of Object.entries(W))if(v.length)console.log(k,JSON.stringify(v));
 console.log('=== FOCUS');for(const [k,v] of Object.entries(F))console.log(k,JSON.stringify(v));
 console.log('=== SHEETS');for(const [k,v] of Object.entries(D))console.log(k,JSON.stringify(v));
 await b.close();server.close();process.exit(crashed);

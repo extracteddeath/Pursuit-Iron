@@ -159,7 +159,7 @@ const RAW = [
     ["bicycle", "Bicycle Crunch", "abs", "isolation", [], 15, 25],
     ["russian-twist", "Russian Twist", "abs", "isolation", [], 15, 25, "obliques"],
     ["plank", "Plank", "abs", "isolation", [], 12, 20],
-    ["cable-woodchop", "High-to-Low Cable Chop", "abs", "isolation", ["cable"], 12, 20, "obliques"],
+    ["cable-woodchop", "Cable Woodchopper", "abs", "isolation", ["cable"], 12, 20, "obliques"],
     ["oblique-crunch", "Oblique Crunch", "abs", "isolation", [], 15, 25, "obliques"],
     ["hanging-oblique", "Hanging Oblique Raise", "abs", "isolation", ["pullup"], 10, 15, "obliques"],
     ["serratus-pushup", "Serratus Push-Up", "abs", "isolation", [], 12, 20, "serratus"],

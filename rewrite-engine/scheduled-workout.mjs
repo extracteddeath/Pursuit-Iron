@@ -818,7 +818,11 @@ export function reviewSessionOnlySubstitution(workspace,request){
     if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
         return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
     const before=auditFixedSwapWeek(week,EXERCISES);
-    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    // The saved week's audit, apart from what each ledger counts: a credit rule
+    // that changed since the week was saved (the seated cable row's lat credit,
+    // Dec 30) moves those counts and nothing the lifter did. Days, sets, issues
+    // and every ledger's range must still match exactly.
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].map(({actual,...t})=>t).sort((a,b)=>a.id.localeCompare(b.id))});
     if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))
         return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
     const replacement={...structuredClone(row),exerciseId:request.choice.exerciseId};
@@ -2331,7 +2335,7 @@ function liveSubstitutionContext(workspace,request){
     const loose=isUnconfiguredWorkoutIdentity(issued.identity),
         gym=saved.registry.gyms.find(g=>g.active&&g.id===(loose?unconfiguredDefaultGymId(issued.identity):issued.identity.gymId))??null;
     if(!gym&&issued.identity.gymId!==UNCONFIGURED_GYM_ID)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
-    const c={state,plan,week,day,issued,omit,gym},auditShape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    const c={state,plan,week,day,issued,omit,gym},auditShape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].map(({actual,...t})=>t).sort((a,b)=>a.id.localeCompare(b.id))});
     const dayEquipment=policy?.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment,excludedExerciseIds=policy?.excludedExerciseIds??[];
     const alternatives=(row,equipment,project)=>{
         // The alternatives policy expects a planned week. Use a read-only

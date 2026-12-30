@@ -251,7 +251,10 @@ test('session preview for a native host: time per lift, what fits in less, and a
     assert.equal(p.lengths[0].status,'fits');
     const short=p.lengths.find(l=>l.status==='shorter');
     assert.ok(short.seconds<=short.minutes*60&&short.sets<p.sets&&Object.values(short.keep).some(n=>n===0||n<p.lifts[0].sets));
-    assert.equal(p.lengths.at(-1).status,'too_short',p.lengths.at(-1).reason);
+    // Dec 30: wrist curls rest a minute, so ten minutes can now hold a short
+    // workout of them; it holds less than thirty minutes does.
+    const ten=p.lengths.at(-1);
+    assert.ok(ten.status==='too_short'||ten.status==='shorter'&&ten.sets<p.lengths.at(-2).sets,JSON.stringify(ten));
     // The shorter preview is what the shorter workout has, and it is recorded.
     const w=await ask('previewWorkout',{maximumMinutes:short.minutes});
     assert.equal(w.exercises.reduce((n,x)=>n+x.sets.length,0),short.sets);

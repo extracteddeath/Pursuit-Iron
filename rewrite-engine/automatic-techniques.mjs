@@ -105,3 +105,72 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
     return {status:'ready',policy:currentPolicy,contract:current,audit,
         evidence:{reason:'REVIEWED_OPTIONAL_EXTENSIONS',added,rejected,ineligible,candidateCount:candidates.length}};
 }
+
+
+// Frozen roster only. Additional stress is capped relative to the day's
+// scheduled systemic work, and still subject to every explicit budget.
+export function builderExtensions({policy,contract,rows,catalog,base,phase,week,weeks}){
+    const {extensions,singles,protectedMethod,experience,priorities={}}=policy.builderExtras;
+    const growth=extensions&&['hypertrophy_accumulation','mixed_accumulation'].includes(phase)&&weeks>=4&&week>Math.ceil(weeks/2);
+    const strength=singles&&!protectedMethod&&experience==='advanced'&&phase==='strength_accumulation'&&week>=3;
+    const unchanged={status:'ready',policy,audit:base,evidence:{reason:'DISABLED',added:[],rejected:[]}};
+    if((!growth&&!strength)||!['advanced','intermediate'].includes(experience))return unchanged;
+    const defs=new Map(catalog.map(x=>[x.id,x])),visits=new Map(policy.visits.map(v=>[v.id,v]));
+    const recovery=compileRecoveryBudgets(policy.recoveryBudgets,policy.days);
+    if(recovery.status!=='ready')return unchanged;
+    const used=new Set(),added=[],rejected=[];
+    let audit=base;
+    for(const day of policy.days){
+        if(day.id===policy.texasRecoveryDay)continue;
+        const selected=rows.map(r=>({n:r.sets,v:visits.get(r.optionId)})).filter(x=>x.v?.dayId===day.id);
+        const work=selected.map(x=>({...x,ex:defs.get(x.v.exerciseId)}));
+        if(work.some(x=>!Number.isFinite(x.ex?.fatigue?.systemic)||x.v.techniqueType))continue;
+        const stress=work.reduce((s,x)=>s+x.n*x.ex.fatigue.systemic,0);
+        const candidates=[];
+        for(const {n,v,ex} of work){
+            if(v.userOwned||v.protected||v.amplifierSuspended||v.percentage||v.reviewedRestSeconds!==undefined||
+                v.progressionSelection?.source==='manual'||policy.pairs?.some(p=>p.optionIds.includes(v.id)))continue;
+            const muscle=Object.keys(ex.muscles).find(m=>ex.muscles[m].credit===1);
+            if(!muscle||used.has(muscle)||priorities[muscle]==='maintenance')continue;
+            const focus=['primary','specialization','high'].includes(priorities[muscle]);
+            if(strength){
+                if(v.role!=='primary_strength'||!['barbell_bench','back_squat','conventional_deadlift'].includes(ex.id)||
+                   v.exposure&&v.exposure!=='heavy'||v.setupSeconds!==405||v.activeSeconds!==35)continue;
+                candidates.push({v,ex,muscle,focus,type:'optional_single',seconds:230,units:1});
+            }else{
+                if(v.role!=='hypertrophy_isolation'||ex.flags.compound||n<2||ex.flags.bodyweight||ex.flags.barbell)continue;
+                const involved=Object.keys(ex.muscles).filter(m=>ex.muscles[m].credit>=.5);
+                if(involved.some(m=>priorities[m]==='maintenance'||used.has(m)||
+                    work.reduce((s,x)=>s+x.n*(x.ex.muscles[m]?.credit??0),0)>8))continue;
+                const effort=visitPrescription(ex,v.role,phase,week,weeks,v.effortContext);
+                if(!effort||effort.rir>2)continue;
+                const types=['lengthened_partials','drop_set','myo_reps'];
+                for(const type of types){
+                    const t=compileTechnique(ex,v.role,phase,experience,type).proposal;
+                    if(t)candidates.push({v,ex,muscle,focus,type,seconds:t.extraSeconds,units:t.extraFatigueSetUnits});
+                }
+            }
+        }
+        candidates.sort((a,b)=>Number(b.focus)-Number(a.focus)||Number(added.some(x=>x.type===a.type))-Number(added.some(x=>x.type===b.type))||
+            a.units-b.units||a.seconds-b.seconds);
+        for(const {v,ex,muscle,type,seconds,units} of candidates){
+            const extra=ex.fatigue.systemic*units;
+            if(extra>stress*(experience==='advanced' ? .12 : .08))continue;
+            const costs=recoveryCredits(ex,day.id,recovery.budgets);
+            if(costs.status!=='ready'||strength&&recovery.budgets.length)continue;
+            const change=strength?{setupSeconds:v.setupSeconds+seconds}:{extensionSeconds:seconds,
+                extensionCredits:Object.fromEntries(Object.entries(costs.credits).map(([k,n])=>[k,n*units]))};
+            const trial={...contract,options:contract.options.map(o=>o.id===v.id?{...o,...change}:o)};
+            const checked=auditConstructedWeek(trial,rows);
+            if(checked.status!=='pass'){rejected.push({slotId:v.id,type,issues:checked.issues});continue;}
+            const fields=strength?{setupSeconds:change.setupSeconds,optionalSingle:true}:
+                {builderExtension:true,techniqueType:type,techniquePhase:phase,techniqueExperience:experience,techniqueSource:'automatic'};
+            policy={...policy,visits:policy.visits.map(x=>x.id===v.id?{...x,...fields}:x)};
+            audit=checked;contract=trial;used.add(muscle);
+            if(growth)for(const m of Object.keys(ex.muscles))if(ex.muscles[m].credit>=.5)used.add(m);
+            added.push({slotId:v.id,type,extraSeconds:seconds});break;
+        }
+        if(added.length>=(experience==='advanced'&&!protectedMethod?3:1))break;
+    }
+    return {status:'ready',policy,audit,evidence:{reason:'BUILDER_OPTIONAL_WORK',added,rejected}};
+}

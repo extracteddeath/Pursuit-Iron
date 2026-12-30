@@ -164,6 +164,7 @@ export function compileCyclePolicy(input){
                     .map(b=>b.minimumMilliSets!==undefined?{...b,minimumMilliSets:0}:b):
                     structuredClone(phase.muscleWindowBudgets),
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
+                ...(phase.builderExtras&&!deload&&!primer?{builderExtras:phase.builderExtras}:{}),
                 automaticTechniques:deload||phase.texasRecoveryDay?false:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,

@@ -154,7 +154,11 @@ if find('#rest_preview_button', wait=3):
     back()
     tap(TABS['today'])
 shot('today-program')
-expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+# A rest day can show the next session without a finish time.
+# The preview must still calculate a finish time for that session.
+if not find('REST DAY', wait=1):
+    expect('training day finish time', r'Done around')
+expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 # Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
 if find('#today_plan', wait=5, scroll=6):
     # Read once the whole card is in view, down to its legend and This week.
@@ -172,17 +176,31 @@ tap('Normal', scroll=1, settle=8)
 tap(TABS['plan']); tap(TABS['today'])
 tap('#today_preview_button', settle=4)
 shot('preview')
-expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
-tap('Swap Concentration Curl', scroll=3, settle=15)
-shot('preview-swap')
-expect('swaps', 'COUNTS TOWARD YOUR PROGRAM')
-said = [n.get('text') for n in nodes() if n.get('text')]
-offered = said[said.index('Same muscles, sets and reps. Best match first') + 1:] if 'Same muscles, sets and reps. Best match first' in said else []
-if offered:
-    print('-- swapping to', offered[0], flush=True)
+expect('preview', 'TIME AVAILABLE', 'Done around', r'\d+ working sets', r'too short|\d+ sets')
+# A particular isolation can legitimately have no equivalent on this
+# equipment. Require an actual replacement from the displayed workout.
+buttons = [n.get('content-desc') or n.get('text') or '' for n in nodes()]
+swaps = list(dict.fromkeys(b for b in buttons if b.startswith('Swap ')))
+swaps.sort(key=lambda b: (not any(k in b.lower() for k in ('row','raise','curl')), b))
+for button in swaps:
+    if not tap(button, scroll=3, settle=15):
+        break
+    shot('preview-swap')
+    said = [n.get('text') for n in nodes() if n.get('text')]
+    if any('no other lift for this slot' in t for t in said):
+        back()
+        continue
+    expect('swaps', 'COUNTS TOWARD YOUR PROGRAM')
+    heading = 'Same muscles, sets and reps. Best match first'
+    offered = said[said.index(heading) + 1:] if heading in said else []
+    if not offered:
+        problems.append('no usable swap options')
+        back()
+        break
     tap(offered[0], settle=3)
     shot('preview-swapped')
     expect('the preview after the swap', re.escape(offered[0]))
+    break
 else:
     problems.append('no lift to swap to')
 if not find('30 min', wait=3):

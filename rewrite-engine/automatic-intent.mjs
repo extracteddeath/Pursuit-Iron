@@ -648,7 +648,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             if([...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length>=(day.maxBarbellVisits??Infinity))continue;
             const kept=selectionFailure,row=visit(ex,day,3,3,'secondary_strength');selectionFailure=kept;
             if(!row||droppedSecond.has(row.id))continue;
-            row.speedPrimer=true;row.exclusiveGroup='speed:'+row.exclusiveGroup;
+            row.speedPrimer=true;row.restSeconds=120;row.exclusiveGroup='speed:'+row.exclusiveGroup;
             delete row.strengthStyle;delete row.strengthExperience;
             exact.set(row.id,row);
         }
@@ -1099,6 +1099,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // so does the block after it.
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true||
                 (phases.length>0&&JSON.stringify(phases.at(-1).days.map(d=>d.intent))!==JSON.stringify(phaseInput.days.map(d=>d.intent))),
+            ...(p.builderExtras?.version===1&&!p.automaticTechniques&&input.visitBalance==='session_budget_v1'?
+                {builderExtras:{...p.builderExtras,experience:input.athlete.experience,priorities:input.athlete.musclePriorities}}:{}),
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,
                 musclePriorities:input.athlete.musclePriorities
@@ -1702,7 +1704,7 @@ const SESSION_CAP_MILLISETS=10000;
 const DAY_PATTERN_NEEDS={push:['horizontal_press'],chest:['horizontal_press'],shoulders:['vertical_press'],pull:['row','compound_vertical_pull'],back_day:['row','compound_vertical_pull'],
     upper:['horizontal_press','pull'],torso:['horizontal_press','pull'],chest_back:['horizontal_press','pull'],
     legs:['squat_or_press','hamstring'],lower:['squat_or_press','hamstring'],limbs:['squat_or_press','hamstring'],full:['press','pull','lower']};
-const FULL_PEAK_SPLITS=Object.freeze(['upper_lower','ppl','ulppl','pplul','hybrid','phul','phat','bro','arnold','ppla','ula','torso_limbs','custom','full_body']);
+const FULL_PEAK_SPLITS=Object.freeze(['glute_focus','upper_lower','ppl','ulppl','pplul','hybrid','phul','phat','bro','arnold','ppla','ula','torso_limbs','custom','full_body']);
 // Splits whose peak turns full body (a full-body split already is).
 const SPLIT_PEAK_SPLITS=Object.freeze(FULL_PEAK_SPLITS.filter(s=>s!=='full_body'));
 function builderFullBodyPeak(input,p){
@@ -1711,9 +1713,14 @@ function builderFullBodyPeak(input,p){
         !p.anchors.some(a=>(a?.role??'primary_strength')==='primary_strength'&&a.percentage===undefined)||
         p.anchors.some(a=>a?.percentage!==undefined))return null;
     const lifted=new Set(p.anchors.map(a=>a.dayId));
-    return input.days.map(d=>{const cap=Math.min(d.maxVisits,lifted.has(d.id)?3:2);
+    // When primary lifts share a day, move the displaced accessory slot
+    // to a day without a lift. Keep the total weekly visit allowance.
+    const primary=p.anchors.filter(a=>(a.role??'primary_strength')==='primary_strength');
+    const shared=primary.length-new Set(primary.map(a=>a.dayId)).size;
+    const open=new Set(input.days.filter(d=>!lifted.has(d.id)&&d.maxVisits>=3).slice(0,shared).map(d=>d.id));
+    return input.days.map(d=>{const cap=Math.min(d.maxVisits,lifted.has(d.id)||open.has(d.id)?3:2);
         const {coverMuscles,...rest}=d;
-        return {...rest,intent:'full',maxVisits:cap,...(d.minVisits!==undefined?{minVisits:Math.min(d.minVisits,cap)}:{})};});
+        return {...rest,intent:'full',maxVisits:cap,maxBarbellVisits:Math.min(d.maxBarbellVisits??cap,cap),...(d.minVisits!==undefined?{minVisits:Math.min(d.minVisits,cap)}:{})};});
 }
 function builderSessionWindows(input,{peak=false}={}){
     if(input.visitBalance!=='session_budget_v1')return undefined;

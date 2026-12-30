@@ -113,7 +113,20 @@ export function reviewPlanCredits(plan){
                 shortfall:min===undefined||unknown.length?null:Math.max(0,Math.ceil(min/1000)-m.direct)}];
         }));
         const directByAction=Object.fromEntries([...actions].map(([k,a])=>[k,Object.fromEntries(a)]));
-        weeks.push({weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,
+        // Count exercises for transparency. Only audited time determines time fit.
+        const minutes=plan.preferences?.minutes;
+        const sessionFit=w.sessions.map(day=>{
+            const measures=w.audit?.days?.filter(d=>d.dayId===day.dayId)??[];
+            const seconds=measures.length===1&&Number.isSafeInteger(measures[0].seconds)&&measures[0].seconds>0?
+                measures[0].seconds:null;
+            const cap=w.constructionLimits?.days?.find(d=>d.dayId===day.dayId)?.maximumSeconds;
+            const limits=[cap,Number.isSafeInteger(minutes)?minutes*60:null].filter(n=>Number.isSafeInteger(n)&&n>0);
+            const limit=limits.length?Math.min(...limits):null;
+            return {dayId:day.dayId,exerciseCount:day.exercises.length,
+                workingSets:day.exercises.reduce((n,e)=>n+e.sets,0),seconds,limit,
+                withinTime:seconds===null||limit===null?null:seconds<=limit};
+        });
+        weeks.push({sessionFit,weekId:w.id??null,weekNumber:w.absoluteWeek??weeks.length+1,phase:w.phase,
             weekInBlock:w.weekInBlock??null,muscles,directByAction,lifts,unknown,hasDirectFloors:floors.size>0});
     }
     return {status:'credit_review_ready',policy:'prospective-direct-v1',planId:plan.id,weeks,

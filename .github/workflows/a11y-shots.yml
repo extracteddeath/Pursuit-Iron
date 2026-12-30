@@ -1,0 +1,35 @@
+# Throwaway: the accessibility check of web build 1189. Lives on the shots branch only.
+name: a11y-shots
+on:
+  push:
+    branches: ['shots/a11y']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, more, build, workout, speed]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci
+      - run: node ui-next/tools/a11y-check.mjs
+        env: {OUT: out, PART: '${{ matrix.part }}'}
+      - if: always()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/pil/bin/python" - <<'PY'
+          import base64, io, pathlib, textwrap
+          from PIL import Image
+          for path in sorted(pathlib.Path('out').glob('*.png')):
+              shot = Image.open(path).convert('RGB'); shot.thumbnail((590, 1280), Image.Resampling.LANCZOS)
+              out = io.BytesIO(); shot.save(out, 'WEBP', quality=80)
+              print(f'SHOT_BEGIN {path.stem}')
+              print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))
+              print('SHOT_END')
+          PY

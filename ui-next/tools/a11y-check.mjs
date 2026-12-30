@@ -1,17 +1,17 @@
 // Accessibility check of the web screens (throwaway shots branch). PART picks the screens.
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';import {extname,join} from 'node:path';
 import puppeteer from 'puppeteer-core';
-const root=process.env.ROOT??new URL('../../',import.meta.url).pathname,OUT=process.env.OUT??'/tmp',PART=process.env.PART??'main';mkdirSync(OUT,{recursive:true});
+const PORT=Number(process.env.PORT??8783),root=process.env.ROOT??new URL('../../',import.meta.url).pathname,OUT=process.env.OUT??'/tmp',PART=process.env.PART??'main';mkdirSync(OUT,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{try{const p=join(root,decodeURIComponent(new URL(req.url,'http://x').pathname)),b=await readFile(p);res.writeHead(200,{'Content-Type':types[extname(p)]??'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}});
-await new Promise(r=>server.listen(8783,'127.0.0.1',r));
+await new Promise(r=>server.listen(PORT,'127.0.0.1',r));
 const PAGE=readFileSync(new URL('./a11y-page.js',import.meta.url),'utf8');
 const PALS=[...new Set([...readFileSync(join(root,'ui-next/palettes.css'),'utf8').matchAll(/data-pal="(\w+)"/g)].map(m=>m[1]))];
 const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,protocolTimeout:0,args:['--no-sandbox','--disable-dev-shm-usage','--enable-precise-memory-info']});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let crashed=0;
 const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(String(e.stack).slice(0,300)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,200));});
 const size=(h,w=393)=>p.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:w<840,hasTouch:true});
-const load=async q=>{await size(852);await p.goto('http://127.0.0.1:8783/ui-next/dev.html?today=2026-12-14&theme=ember&mode=dark'+q);
+const load=async q=>{await size(852);await p.goto('http://127.0.0.1:'+PORT+'/ui-next/dev.html?today=2026-12-14&theme=ember&mode=dark'+q);
     await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:600000,polling:500});
     await p.waitForFunction(()=>globalThis.__nx,{timeout:60000,polling:200});await p.evaluate(PAGE);await p.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});await wait(1500);};
 const settle=async(ms=8000)=>{await p.evaluate(ms=>new Promise(res=>{let t=setTimeout(done,600);const end=setTimeout(done,ms),o=new MutationObserver(()=>{clearTimeout(t);t=setTimeout(done,600);});function done(){o.disconnect();clearTimeout(t);clearTimeout(end);res();}o.observe(document.body,{subtree:true,childList:true,characterData:true});}),ms);};

@@ -12,13 +12,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [main, more, build, workout, speed]
+        part: [main, more, build, workout, speed, look]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci
-      - run: node ui-next/tools/a11y-check.mjs
+      - if: matrix.part == 'look'
+        run: git fetch -q --depth 1 origin c270037c92b07fe2525dfb93608aa6dc52cf0ace && git worktree add -q base FETCH_HEAD
+      - if: matrix.part == 'look'
+        run: |
+          ROOT="$PWD/base/" PORT=8791 OUT=before node ui-next/tools/a11y-check.mjs &
+          node ui-next/tools/a11y-check.mjs; wait
+        env: {OUT: after, PART: look}
+      - if: matrix.part != 'look'
+        run: node ui-next/tools/a11y-check.mjs
         env: {OUT: out, PART: '${{ matrix.part }}'}
       - if: always()
         run: |
@@ -26,8 +34,19 @@ jobs:
           "$RUNNER_TEMP/pil/bin/python" - <<'PY'
           import base64, io, pathlib, textwrap
           from PIL import Image
+          from PIL import ImageChops
+          pathlib.Path('out').mkdir(exist_ok=True)
+          for a in sorted(pathlib.Path('before').glob('*.png')) if pathlib.Path('before').exists() else []:
+              b = pathlib.Path('after') / a.name
+              if not b.exists(): print('DIFF missing', a.name); continue
+              x, y = Image.open(a).convert('RGB'), Image.open(b).convert('RGB')
+              if x.size != y.size: print('DIFF size', a.name, x.size, y.size); continue
+              d = ImageChops.difference(x, y).convert('L').point(lambda v: 255 if v > 12 else 0); box = d.getbbox(); n = d.histogram()[255]
+              print('DIFF', a.stem, n, box)
+              if n > 60:
+                  w = Image.new('RGB', (x.width * 2 + 20, x.height), 'red'); w.paste(x, (0, 0)); w.paste(y, (x.width + 20, 0)); top = max(0, box[1] - 200); w.crop((0, top, w.width, min(w.height, max(box[3] + 200, top + 900)))).save(f'out/diff-{a.stem}.png')
           for path in sorted(pathlib.Path('out').glob('*.png')):
-              shot = Image.open(path).convert('RGB'); shot.thumbnail((590, 1280), Image.Resampling.LANCZOS)
+              shot = Image.open(path).convert('RGB'); shot.thumbnail((1000 if path.stem.startswith('diff') else 590, 1280), Image.Resampling.LANCZOS)
               out = io.BytesIO(); shot.save(out, 'WEBP', quality=80)
               print(f'SHOT_BEGIN {path.stem}')
               print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))

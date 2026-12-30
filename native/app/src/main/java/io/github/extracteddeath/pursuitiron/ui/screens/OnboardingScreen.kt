@@ -87,6 +87,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
@@ -1008,7 +1009,7 @@ private fun OnboardingSwitchRow(
             Switch(
                 checked = checked,
                 onCheckedChange = { onToggle() },
-                modifier = Modifier.testTag(tag),
+                modifier = Modifier.testTag(tag).called(title),
             )
         }
     }

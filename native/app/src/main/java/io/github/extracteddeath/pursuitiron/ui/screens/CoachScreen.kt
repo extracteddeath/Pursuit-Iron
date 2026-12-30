@@ -75,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
@@ -413,7 +414,7 @@ private fun PermissionsSection(coach: CoachView, onSet: (String, Boolean) -> Uni
                             Text(title, style = MaterialTheme.typography.titleSmall)
                             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = p.on, onCheckedChange = { onSet(p.id, it) }, modifier = Modifier.testTag("coach_rule_${p.id}"))
+                        Switch(checked = p.on, onCheckedChange = { onSet(p.id, it) }, modifier = Modifier.testTag("coach_rule_${p.id}").called(title))
                     }
                 }
             }

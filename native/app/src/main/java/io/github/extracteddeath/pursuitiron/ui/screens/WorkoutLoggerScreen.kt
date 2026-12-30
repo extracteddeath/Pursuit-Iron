@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import io.github.extracteddeath.pursuitiron.platform.RestTimer
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
@@ -1096,36 +1098,40 @@ private fun WorkoutLoggerBody(
         // Pixel-aligned Column Labels + optional Warm-ups Toggle
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SetTableMetrics.rowHorizontalPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "#",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(SetTableMetrics.setCodeWidth),
-                    )
-                    Text(
-                        text = if (uiState.showLastInsteadOfTarget) "LAST" else "TARGET",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(modifier = Modifier.width(SetTableMetrics.weightWidth), contentAlignment = Alignment.Center) {
-                        Text("LB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The columns keep their width, so the biggest text sizes stop growing here before a word breaks in two.
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = SetTableMetrics.rowHorizontalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "#",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(SetTableMetrics.setCodeWidth),
+                        )
+                        Text(
+                            text = if (uiState.showLastInsteadOfTarget) "LAST" else "TARGET",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(modifier = Modifier.width(SetTableMetrics.weightWidth), contentAlignment = Alignment.Center) {
+                            Text("LB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
+                        Box(modifier = Modifier.width(SetTableMetrics.repsWidth), contentAlignment = Alignment.Center) {
+                            Text("REPS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
+                        Box(modifier = Modifier.width(SetTableMetrics.rirWidth), contentAlignment = Alignment.Center) {
+                            Text("${LocalEffortScale.current.label}/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.width(SetTableMetrics.checkGap + SetTableMetrics.checkSlotWidth))
                     }
-                    Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
-                    Box(modifier = Modifier.width(SetTableMetrics.repsWidth), contentAlignment = Alignment.Center) {
-                        Text("REPS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(modifier = Modifier.width(SetTableMetrics.colGap))
-                    Box(modifier = Modifier.width(SetTableMetrics.rirWidth), contentAlignment = Alignment.Center) {
-                        Text("${LocalEffortScale.current.label}/G", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(modifier = Modifier.width(SetTableMetrics.checkGap + SetTableMetrics.checkSlotWidth))
                 }
                 // In the engine's workout the suggestions are the engine's.
                 if (advice != null && advice.exerciseId == activeExercise.id) {

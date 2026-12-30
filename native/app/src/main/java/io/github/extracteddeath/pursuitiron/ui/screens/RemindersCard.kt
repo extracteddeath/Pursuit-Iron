@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.extracteddeath.pursuitiron.model.clockText
 import io.github.extracteddeath.pursuitiron.platform.TodayWidget
 import io.github.extracteddeath.pursuitiron.platform.WorkoutReminder
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 
 /** The times offered: before work, midday, after work and evening. */
@@ -68,7 +69,7 @@ internal fun RemindersCard(on: Boolean, minuteOfDay: Int, days: String, onChange
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = on, onCheckedChange = { if (it) askIfNeeded(); onChange(it, minuteOfDay) }, modifier = Modifier.testTag("settings_reminder_switch"))
+                    Switch(checked = on, onCheckedChange = { if (it) askIfNeeded(); onChange(it, minuteOfDay) }, modifier = Modifier.testTag("settings_reminder_switch").called("Workout reminder"))
                 }
                 if (on) {
                     val use24 = DateFormat.is24HourFormat(context)

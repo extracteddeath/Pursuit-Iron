@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.engine.ScheduleText
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import iron.shared.ScheduleChoice
 import iron.shared.ScheduleView
 import iron.shared.ScheduledSession
@@ -191,7 +192,7 @@ private fun MoveDialog(session: ScheduledSession, today: String, onDismiss: () -
         DatePicker(state = state, title = { Text("Move ${session.title}", modifier = Modifier.padding(start = 24.dp, top = 16.dp)) }, modifier = Modifier.weight(1f, fill = false))
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Move later workouts too", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Switch(checked = rest, onCheckedChange = { rest = it }, modifier = Modifier.testTag("schedule_move_rest"))
+            Switch(checked = rest, onCheckedChange = { rest = it }, modifier = Modifier.testTag("schedule_move_rest").called("Move later workouts too"))
         }
     }
 }

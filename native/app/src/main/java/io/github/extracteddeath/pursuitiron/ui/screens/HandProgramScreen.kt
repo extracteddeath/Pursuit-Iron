@@ -75,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.called
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.HandDraft
@@ -403,7 +404,7 @@ private fun SwitchRow(label: String, sub: String?, on: Boolean, tag: String, onC
             Text(label, style = MaterialTheme.typography.bodyLarge)
             if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = on, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
+        Switch(checked = on, onCheckedChange = onChange, modifier = Modifier.testTag(tag).called(label))
     }
 }
 

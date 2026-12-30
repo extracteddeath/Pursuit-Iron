@@ -11,9 +11,9 @@ const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless
 const wait=ms=>new Promise(r=>setTimeout(r,ms));let crashed=0;
 const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(String(e.stack).slice(0,300)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,200));});
 const size=(h,w=393)=>p.setViewport({width:w,height:h,deviceScaleFactor:2,isMobile:w<840,hasTouch:true});
-const load=async q=>{await p.goto('http://127.0.0.1:8783/ui-next/dev.html?today=2026-12-14&theme=ember&mode=dark'+q);
+const load=async q=>{await size(852);await p.goto('http://127.0.0.1:8783/ui-next/dev.html?today=2026-12-14&theme=ember&mode=dark'+q);
     await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:600000,polling:500});
-    await p.evaluate(PAGE);await p.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});await wait(1500);};
+    await p.waitForFunction(()=>globalThis.__nx,{timeout:60000,polling:200});await p.evaluate(PAGE);await p.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});await wait(1500);};
 const settle=async(ms=8000)=>{await p.evaluate(ms=>new Promise(res=>{let t=setTimeout(done,600);const end=setTimeout(done,ms),o=new MutationObserver(()=>{clearTimeout(t);t=setTimeout(done,600);});function done(){o.disconnect();clearTimeout(t);clearTimeout(end);res();}o.observe(document.body,{subtree:true,childList:true,characterData:true});}),ms);};
 const go=async(r,q)=>{await p.evaluate((r,q)=>globalThis.__nx.go(r,q),r,q);await wait(400);await settle();};
 const press=re=>p.evaluate(s=>{const x=[...document.querySelectorAll('button,a,[role=button]')].find(b=>new RegExp(s).test((b.innerText||b.getAttribute('aria-label')||'').trim()));x?.click();return x?(x.innerText||x.getAttribute('aria-label')).slice(0,40):null;},re.source);

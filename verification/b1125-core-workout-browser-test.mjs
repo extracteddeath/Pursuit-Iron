@@ -28,7 +28,7 @@ let browser;const errors=[];
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
     const page=await browser.newPage();await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
-    page.on('pageerror',e=>errors.push(String(e)));
+    page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>console.log('PAGE',m.text().slice(0,300)));
     const origin='http://127.0.0.1:'+server.address().port;
     const open=async()=>{await page.goto(origin+'/index.html',{waitUntil:'load',timeout:120000});
         await page.waitForFunction(()=>globalThis.__pursuitMounted===true,{timeout:120000});};

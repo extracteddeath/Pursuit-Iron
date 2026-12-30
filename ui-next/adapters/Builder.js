@@ -307,7 +307,7 @@ export class BuilderAdapter extends Adapter{
         this.setState({review:'pending',msg:''});
         const request={operation:n.operation??q.operation,preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar};
         // Built beside the page first, so the screen keeps moving meanwhile.
-        await this.builds.create(this.session,request);
+        console.log('DBG review: worker start',Date.now());await this.builds.create(this.session,request);console.log('DBG review: worker done',Date.now());
         if(!this.alive||generation!==this.reviewGeneration)return;
         const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,...request}),{refresh:false});
         if(!this.alive||generation!==this.reviewGeneration)return;
@@ -360,8 +360,8 @@ export class BuilderAdapter extends Adapter{
         void this.review();
     }
     async create(){
-        const rv=this.state.review;if(!rv||rv==='pending')return;
-        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        const rv=this.state.review;console.log('DBG create tapped',typeof rv,rv==='pending',this.busy);if(!rv||rv==='pending')return;
+        console.log('DBG create start busy',this.busy,Date.now());const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));console.log('DBG create done',r?.status,r?.reason,Date.now());
         if(!['transaction_committed','transaction_already_applied'].includes(r?.status)){this.setState({review:null,msg:'Not created · '+words(r?.reason??r?.status)});return;}
         // The swaps picked on the review step, made in the new program.
         const swaps=liftSwapsOf(builderDraft);

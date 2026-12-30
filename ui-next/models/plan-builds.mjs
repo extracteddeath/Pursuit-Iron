@@ -11,8 +11,8 @@ export function planBuilds({makeWorker=newWorker,seed=seedBuilds,limitMs=300000}
         if(worker||broken||typeof Worker==='undefined'&&makeWorker===newWorker)return;
         try{
             const w=worker=makeWorker();
-            w.onmessage=({data})=>{if(worker!==w||data?.id!==job?.id)return;seed(data.built??[]);settle();};
-            w.onerror=w.onmessageerror=e=>{e?.preventDefault?.();if(worker!==w)return;broken=true;stop();settle();};
+            w.onmessage=({data})=>{console.log('DBG worker message',data?.id,job?.id,(data?.built??[]).length);if(worker!==w||data?.id!==job?.id)return;seed(data.built??[]);settle();};
+            w.onerror=w.onmessageerror=e=>{console.log('DBG worker error',String(e?.message??e?.type));e?.preventDefault?.();if(worker!==w)return;broken=true;stop();settle();};
         }catch{broken=true;worker=null;}
     };
     return {

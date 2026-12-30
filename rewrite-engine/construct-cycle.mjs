@@ -2,7 +2,7 @@ import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
-import {selectWeekTechniques} from './automatic-techniques.mjs';
+import {builderExtensions,selectWeekTechniques} from './automatic-techniques.mjs';
 import {reserveRenewalPairs} from './pair-policy.mjs';
 import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
@@ -674,7 +674,10 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,
                     minimumRatio:policy.minimumPreviousSetRatioPermille,
                     maximumRatio:policy.maximumPreviousSetRatioPermille},completed);
-            const enhancements=policy.automaticTechniques===undefined||policy.automaticTechniques===false?
+            const enhancements=policy.builderExtras&&!policy.retainedRows&&!policy.automaticTechniques?
+                builderExtensions({policy,contract,rows:result.proposal.rows,catalog:input.catalog,base:result.proposal.audit,
+                    phase:block.phase,week:index+1,weeks:block.weeks.length}):
+                policy.automaticTechniques===undefined||policy.automaticTechniques===false?
                 {status:'ready',policy,audit:result.proposal.audit,evidence:{reason:'DISABLED',added:[],rejected:[]}}:
                 selectWeekTechniques({policy,contract,rows:result.proposal.rows,catalog:input.catalog,
                     phase:block.phase,week:index+1,weeks:block.weeks.length});

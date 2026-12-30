@@ -23,7 +23,7 @@ import {reviewBoundaryLoads,reviewProductiveReentryCalibration,reviewOmittedProd
 import {validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
-import {reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
+import {optionalStrengthSingle,reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
@@ -971,8 +971,55 @@ function startWorkout(workspace,request,shadow){
         clockStrengthHistory??=reviewClockTrainingHistory(workspace.coachingReceipts??[],workspace.finishedWorkouts??[]);
         return clockStrengthHistory;
     };
-    for(const e of session.exercises){
-        const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
+    // Ordinary progression accepts imported history. Optional stress
+    // requires an actual local workout and its matching replayed receipt.
+    const replayedOptionalSource=(r,identity,unit)=>!!r?.workoutId&&!!r.receiptId&&
+        workspace.finishedWorkouts?.some(w=>w.workoutId===r.workoutId&&w.finishedAt===r.completedAt)&&
+        !checkKnownEvidence(identity,unit,r.receiptId);
+    let optionalJournal,optionalReadiness;
+    // Replay recent sessions even with advisory prompts disabled. Charge
+    // each proposed stage for this check only, never in the dose ledger.
+    const extraSession=()=>({...session,exercises:session.exercises.map(x=>({...x,sets:x.sets+
+        (x.prescription?.optionalSingle?1:x.prescription?.builderExtension?
+            (x.prescription.advancedTechnique?.extraFatigueSetUnits??0):0)}))});
+    const optionalWorkAllowed=(e,b)=>{
+        optionalJournal??=readInjuryJournal(workspace);
+        optionalReadiness??=reviewSessionReadiness({session:extraSession(),catalog:EXERCISES,
+            budgets:plan.preferences.readinessBudgets,muscleBudgets:plan.preferences.readinessMuscleBudgets,
+            finishedWorkouts:workspace.finishedWorkouts??[],coachingReceipts:workspace.coachingReceipts??[],
+            asOf:request.issuedAt,checkIn,workspaceRevision:workspace.revision,planId:plan.id,
+            planRevision:plan.revision,sessionId:today.next.id});
+        return optionalReadiness.status==='readiness_ready'&&!optionalReadiness.reviewRequired&&
+            (!plan.preferences.readinessBudgets||optionalReadiness.stress.every(s=>s.combinedPoints<=s.maximumPoints))&&
+            (optionalReadiness.muscleWorkload??[]).every(s=>s.combinedMilliSets<=s.maximumMilliSets)&&
+            optionalJournal.status==='injury_journal_ready'&&!optionalJournal.active.length&&
+            !returning&&!temporaryRequest&&!request.shortSession&&!request.sessionSubstitution&&
+            !readiness?.reviewRequired&&!readiness?.signals?.length&&!b?.restoration&&!b?.manualPrescription&&
+            !b?.manualInventory&&b?.calibrationLoad===undefined&&!b?.strengthBasis&&!b?.positionBaselines&&
+            !e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
+            !week.accessoryRecoverySlotIds?.includes(e.slotId)&&!owned(e.prescription)&&
+            !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));
+    };
+    for(const savedExercise of session.exercises){
+        let e=savedExercise,p=e.prescription;
+        const b=request.equipment.find(b=>b.slotId===e.slotId);
+        if(request.shortSession&&p?.optionalSingle&&e.setupSeconds===635)
+            e={...e,setupSeconds:420};
+        // Suppress optional work locally. Preserve the stored plan.
+        if(p?.builderExtension&&p.techniqueContext?.source==='automatic'){
+            const prior=(workspace.coachingReceipts??[]).filter(r=>r.planId===plan.id&&r.identity?.slotId===e.slotId&&
+                r.identity.exerciseId===e.exerciseId&&r.unit===b?.inventory?.unit&&r.identity.gymId===b?.gymId&&
+                r.identity.equipmentInstanceId===b?.equipmentInstanceId&&r.identity.attachmentId===b?.attachmentId)
+                .sort((a,b)=>b.completedAt-a.completedAt)[0];
+            if(!optionalWorkAllowed(e,b)||b?.inventory?.kind==='manual_actual'||!prior?.verified||
+                !prior.completed||!prior.receiptId||!prior.sets?.length||prior.shortened||prior.timeLimitedSession||
+                prior.injuryReturn||prior.temporaryLoad||prior.interruptionReturn||request.issuedAt-prior.completedAt<48*3600000||request.issuedAt-prior.completedAt>10*86400000||
+                !prior.sets?.every(x=>x.status==='performed'&&!x.pain&&!x.interrupted&&!x.nonComparable&&
+                    !x.techniqueBreakdown&&x.rir>=1)||!replayedOptionalSource(prior,prior.identity,prior.unit)){
+                p={...p};delete p.advancedTechnique;delete p.techniqueContext;delete p.builderExtension;
+                e={...e,prescription:p};
+            }
+        }
         const customCatalog=isOwnLiftSlot(e.slotId)?ownCustom.get(e.exerciseId):source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
         if(customCatalog?.schemaVersion===3&&(bindings.status!=='gym_bindings_ready'||!independentExerciseFitsGym(customCatalog.entry,
             workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===b?.gymId))))
@@ -1834,6 +1881,16 @@ function startWorkout(workspace,request,shadow){
             enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',
             paired:(session.executionGroups??[]).some(g=>g.kind==='superset'&&g.optionIds.includes(e.slotId))});
         if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+        if(p.optionalSingle===true&&week.phase==='strength_accumulation'&&week.weekInBlock>=3&&
+            p.role==='primary_strength'&&e.setupSeconds>=635&&e.activeSeconds===35&&
+            ['barbell_bench','back_squat','conventional_deadlift'].includes(e.exerciseId)&&
+            optionalWorkAllowed(e,b)&&!injuryReturn&&!temporaryLoad&&!accessoryBoundary&&
+            returnHistory.status==='ordinary_history'&&plan.preferences.includeWarmups===true){
+            const single=optionalStrengthSingle({history:exactFirstHistory,planId:plan.id,asOf:request.issuedAt,
+                stock:inventory,ramp:warmups.targets,first:targets[0],
+                verify:id=>replayedOptionalSource(exactFirstHistory.find(r=>r.receiptId===id),identity,inventory.unit)});
+            if(single)warmups.targets.push(single);
+        }
         const setupSeconds=warmupSetupSeconds(e,warmups.targets);
         if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
         timingExercises.push({...e,setupSeconds});

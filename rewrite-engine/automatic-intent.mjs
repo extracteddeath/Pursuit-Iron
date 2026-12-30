@@ -1099,6 +1099,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // so does the block after it.
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true||
                 (phases.length>0&&JSON.stringify(phases.at(-1).days.map(d=>d.intent))!==JSON.stringify(phaseInput.days.map(d=>d.intent))),
+            ...(p.builderExtras?.version===1&&!p.automaticTechniques&&input.visitBalance==='session_budget_v1'?
+                {builderExtras:{...p.builderExtras,experience:input.athlete.experience,priorities:input.athlete.musclePriorities}}:{}),
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,
                 musclePriorities:input.athlete.musclePriorities

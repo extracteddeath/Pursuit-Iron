@@ -552,7 +552,10 @@ try{
         const b=new WorkoutAdapter({session:cold,screen:coldScreen,params:{},refresh:()=>cold.read()});
         let delivered=0;b.deliverRestAlert=()=>{delivered++;};
         await b.restAlert();const beforeRecoveryDelivery=delivered;
-        const recovered=await b.recover();
+        // Since the next-lift bar hand-over, the logger recovers a reopened
+        // workout's clock itself on its first check (restAlert), so the
+        // explicit recover then finds the clock already continuous.
+        const recovered=await b.recover()||b.lastResult?.reason==='CLOCK_CONTINUITY_ALREADY_AVAILABLE';
         if(!recovered)throw Error(JSON.stringify(b.lastResult));
         const projected=await cold.reviewClock(),recoveredStore=await store.read();
         // Exercise the existing board's numeric binding with a real engine

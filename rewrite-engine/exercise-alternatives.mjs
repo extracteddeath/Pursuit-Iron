@@ -1,4 +1,4 @@
-import {catalogExerciseEligible,executablePredecessor,NOT_OFFERED} from './catalog-contract.mjs';
+import {catalogExerciseEligible,executablePredecessor,NOT_OFFERED,movementOf} from './catalog-contract.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
@@ -133,7 +133,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const adapt=prescriptionMode==='review_catalog_prescription';
     const blockWeeks=planWeekHistory(plan).filter(w=>w.blockId===week.blockId).length;
     for(const ex of catalog){
-        if(ex.id===source.id||ex.movementFamily!==source.movementFamily||NOT_OFFERED.has(ex.id))continue;
+        if(ex.id===source.id||movementOf(ex)!==movementOf(source)||NOT_OFFERED.has(ex.id))continue;
         let reason=null,adaptation=null,loading=null;
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
@@ -252,7 +252,7 @@ export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,exclude
     if(baseline.status!=='predecessor_ready'||!targets.length||!baseline.predecessor.ledger.some(x=>x.id.startsWith('direct.')&&x.actual>0))return unavailable('SOURCE_DOSE_UNRESOLVED');
     const candidates=[];
     for(const ex of catalog){
-        if(ex.id===source.id||excluded.has(ex.id)||NOT_OFFERED.has(ex.id)||ex.movementFamily!==source.movementFamily||!ex.flags||
+        if(ex.id===source.id||excluded.has(ex.id)||NOT_OFFERED.has(ex.id)||movementOf(ex)!==movementOf(source)||!ex.flags||
             ['compound','barbell','bodyweight','unilateral'].some(k=>Boolean(ex.flags[k])!==Boolean(source.flags[k]))||
             (!allowBodyweight&&(ex.flags.bodyweight||ex.equipment?.includes('bodyweight')))||
             !validReps(ex.practicalReps))continue;

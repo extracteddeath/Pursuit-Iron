@@ -130,6 +130,12 @@ export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
 // new plan picks one and no swap offers one.
 // Haiden, Dec 30: "Bent-over DB Pullover isn't a real exercise".
 // Dec 30, the same for Cable Face Shrug ("not sure what that is and can't find online").
+// Lifts the catalog files under another movement than the one they train:
+// a Y-raise is a side-delt raise, not an overhead press. Their data stays;
+// picks and swaps read the movement here (Haiden, Dec 30: a Push day had a
+// cable Y-raise in its press slot, then lateral raises, and no shoulder press).
+export const MOVEMENT_AS=Object.freeze({'cable-y-raise':'lateral_raise','prone-y-raise':'lateral_raise'});
+export const movementOf=ex=>MOVEMENT_AS[ex?.id]??ex?.movementFamily;
 export const NOT_OFFERED=Object.freeze(new Set(['bent-db-pullover','cable-face-shrug']));
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;

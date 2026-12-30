@@ -10,7 +10,7 @@ import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlo
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
-import {catalogExerciseEligible,DAY_PATTERN_CREDITS,NOT_OFFERED} from './catalog-contract.mjs';
+import {catalogExerciseEligible,DAY_PATTERN_CREDITS,NOT_OFFERED,movementOf} from './catalog-contract.mjs';
 import {SAME_LIFT} from './exercise-directory.mjs';
 import {reconstructPriorityBlock,reconstructPriorityCycle} from './construct-cycle.mjs';
 import {planCycle,compileCyclePolicy} from './phase-policy.mjs';
@@ -500,7 +500,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 return 'lat_biased_horizontal_pull';
             if(ex.movementFamily==='shrug'&&ex.id==='kelso-shrug')return 'scapular_retraction_shrug';
         }
-        return ex.movementFamily;
+        // A Y-raise is a side-delt raise (catalog-contract MOVEMENT_AS): it takes
+        // a lateral raise's place on the day, never an overhead press's.
+        return movementOf(ex);
     };
     // Three competition-lift days leave only one dedicated upper pressing
     // day. Spread small shoulder accessories across the lower-focused days

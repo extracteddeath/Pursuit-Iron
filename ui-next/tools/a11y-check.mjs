@@ -81,13 +81,14 @@ try{
         await p.evaluate(()=>document.querySelector('[aria-label^="Workout options"]')?.click());await wait(700);await pics('Workout-options',852);
     }
     if(PART==='bar'){
-        // No style tag of ours here: is the bar's blur really drawn?
-        for(const mode of ['light','dark']){await size(852);await p.goto('http://127.0.0.1:'+PORT+'/ui-next/dev.html?today=2026-12-14&theme=ember&history=2&mode='+mode);await p.waitForFunction(()=>globalThis.__nx&&document.querySelector('.nx-nav .bar'),{timeout:120000});await wait(2500);
-            await p.evaluate(()=>globalThis.__nx.go('You'));await wait(1800);
-            console.log('BAR',mode,JSON.stringify(await p.evaluate(()=>{const e=document.querySelector('.nx-nav .bar'),s=getComputedStyle(e);const up=[];for(let n=e.parentElement;n;n=n.parentElement){const c=getComputedStyle(n);if(c.willChange!=='auto'||c.filter!=='none'||c.opacity!=='1'||c.transform!=='none'||c.isolation!=='auto'||c.zIndex!=='auto')up.push([n.className,c.willChange,c.filter,c.opacity,c.transform,c.isolation,c.zIndex]);}return {f:s.backdropFilter,bg:s.backgroundColor,data:document.documentElement.dataset.blur,reduced:matchMedia('(prefers-reduced-transparency:reduce)').matches,up};})));
-            await shot('bar-'+mode);await p.screenshot({path:join(OUT,'bar-zoom-'+mode+'.png'),clip:{x:0,y:750,width:393,height:102}});
-            await p.evaluate(()=>{document.querySelector('.nx-nav .bar').style.boxShadow='none';});await shot('bar-noshadow-'+mode);
-            await p.evaluate(()=>{const b=document.querySelector('.nx-nav .bar');b.style.boxShadow='';b.style.backdropFilter='blur(32px)';b.style.background='transparent';});await shot('bar-clear-'+mode);}
+        console.log('CHROME',await b.version());
+        await size(852);await p.goto('http://127.0.0.1:'+PORT+'/ui-next/dev.html?today=2026-12-14&theme=ember&history=2&mode=light');await p.waitForFunction(()=>globalThis.__nx&&document.querySelector('.nx-nav .bar'),{timeout:120000});await wait(2500);
+        const snap=async(n,o={})=>{await p.screenshot({path:join(OUT,n+'.png'),...o});const c=await p.evaluate(()=>1);};
+        await snap('1-today');await p.evaluate(()=>globalThis.__nx.go('You'));await wait(300);await snap('2-you-300ms');await wait(3000);await snap('3-you-3s');await snap('4-you-surface',{captureBeyondViewport:false});
+        await p.evaluate(()=>document.querySelector('.nx-main').scrollBy(0,40));await wait(1500);await snap('5-you-scrolled',{captureBeyondViewport:false});
+        const css=async(n,t)=>{const h=await p.addStyleTag({content:t});await wait(700);await snap(n,{captureBeyondViewport:false});await h.evaluate(e=>e.remove());await wait(300);};
+        await css('6-noradius','.nx-nav .bar{border-radius:0!important}');await css('7-blur16','.nx-nav .bar{backdrop-filter:blur(16px)!important}');await css('8-bar-layer','.nx-nav .bar{will-change:transform}');await css('9-fab-gone','.nx-fab{display:none!important}');
+        await css('a-noshadow-fab','.nx-fab,.nx-nav .bar{box-shadow:none!important}');await css('b-saturate','.nx-nav .bar{background:none!important;backdrop-filter:blur(32px) saturate(1)!important}');await css('c-invert','.nx-nav .bar{background:none!important;backdrop-filter:invert(1)!important}');
     }
     if(PART==='build'){
         await load('&empty=1');await go('Main');

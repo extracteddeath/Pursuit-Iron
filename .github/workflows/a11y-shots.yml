@@ -25,6 +25,11 @@ jobs:
           ROOT="$PWD/base/" PORT=8791 OUT=before node ui-next/tools/a11y-check.mjs &
           node ui-next/tools/a11y-check.mjs; wait
         env: {OUT: after, PART: look}
+      - if: matrix.part == 'bar'
+        run: |
+          git fetch -q --depth 1 origin ui/next-lift-bar && git worktree add -q older FETCH_HEAD
+          ROOT="$PWD/older/" PORT=8792 OUT=out PART=bar node ui-next/tools/a11y-check.mjs || true
+          for f in out/*.png; do mv "$f" "out/older-$(basename "$f")"; done
       - if: matrix.part != 'look'
         run: node ui-next/tools/a11y-check.mjs
         env: {OUT: out, PART: '${{ matrix.part }}'}
@@ -46,7 +51,9 @@ jobs:
               if n > 60:
                   w = Image.new('RGB', (x.width * 2 + 20, x.height), 'red'); w.paste(x, (0, 0)); w.paste(y, (x.width + 20, 0)); top = max(0, box[1] - 200); w.crop((0, top, w.width, min(w.height, max(box[3] + 200, top + 900)))).save(f'out/diff-{a.stem}.png')
           for path in sorted(pathlib.Path('out').glob('*.png')):
-              shot = Image.open(path).convert('RGB'); shot.thumbnail((1000 if path.stem.startswith('diff') else 590, 1280), Image.Resampling.LANCZOS)
+              shot = Image.open(path)
+              if 'PART' and path.stem[0] in 'o123456789abc' and shot.height == 1704: shot = shot.crop((0, 1500, shot.width, 1704))
+              shot = shot.convert('RGB'); shot.thumbnail((1000 if path.stem.startswith('diff') else 590, 1280), Image.Resampling.LANCZOS)
               out = io.BytesIO(); shot.save(out, 'WEBP', quality=80)
               print(f'SHOT_BEGIN {path.stem}')
               print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))

@@ -427,6 +427,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
         }
         // A back-off variation stays a little short of the top sets' effort
         // (RIR 2-3 as they reach RIR 1; Haiden's SekuFit plan).
+        if(visit.optionalSingle===true)prescription.optionalSingle=true;
         if(visit.backoffOf!==undefined){
             prescription.rir=Math.max(2,prescription.rir);
             // Its first weight starts about a tenth under the day's top sets
@@ -461,6 +462,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 visit.techniqueExperience,visit.techniqueType);
             if(reviewed.status!=='technique_compiled'||visit.techniquePhase!==phase||prescription.rir>2)
                 return {status:'unresolved',reason:'TECHNIQUE_PRESCRIPTION_MISMATCH',optionId:row.optionId};
+            if(visit.builderExtension)prescription.builderExtension=true;
             prescription.advancedTechnique=reviewed.proposal;
             prescription.techniqueContext={source:visit.techniqueSource==='automatic'?'automatic':
                 visit.techniqueSource==='manual'?'manual':'authored',

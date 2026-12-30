@@ -88,3 +88,20 @@ export function reviewWarmupPreset({preset,target,inventory,emptyBar=null}={}){
     return {status:'warmup_preset_ready',preset,unit:stock.unit,working:first/100,targets,
         seconds:targets.reduce((n,t)=>n+t.restSeconds,0),reason:targets.length?'EQUIPMENT_ROUNDED_RAMP':'NO_LIGHTER_STOCK'};
 }
+
+// A conservative single using proven stock. Never estimate a max or load
+// past today's top working target. The caller verifies the receipt by replay.
+export function optionalStrengthSingle({history,planId,asOf,stock,ramp,first,verify}){
+    const [r,next]=[...history].sort((a,b)=>b.completedAt-a.completedAt);
+    if(!r?.verified||!r.completed||!r.receiptId||r.planId!==planId||next?.completedAt===r.completedAt||
+       !Number.isSafeInteger(r.completedAt)||!Number.isSafeInteger(asOf)||
+       asOf-r.completedAt<48*3600000||asOf-r.completedAt>10*86400000||
+       r.temporaryLoad||r.timeLimitedSession||r.shortened||r.injuryReturn||r.interruptionReturn||r.partialLiveSubstitution||
+       r.sessionSubstitution||r.temporarySession||!r.sets?.length||r.sets.length!==r.plannedWorkingSets||
+       !r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.techniqueBreakdown&&!s.nonComparable&&
+           !s.recordIneligible&&Number.isInteger(s.rir)&&s.rir>=2&&s.reps>=(s.issuedReps??1)))return null;
+    const top=r.sets[0],load=loadHundredths(top.load);
+    if(top.reps<3||top.reps>6||!load||!ramp.length||r.unit!==stock.unit||!stock.loads.includes(load)||
+       load<=loadHundredths(ramp.at(-1).load)||load>loadHundredths(first.load)||!verify(r.receiptId))return null;
+    return {kind:'warmup',load:top.load,reps:1,rir:3,unit:stock.unit,owner:'prescription',restSeconds:180,optionalSingle:true};
+}

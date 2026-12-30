@@ -70,6 +70,7 @@ export function builderRequest(draft){
     const own=typeof draft.name==='string'?draft.name.trim().slice(0,80):'';
     const base={name:own||publicSplitName(S.split)+' · '+S.days+' days',operation:OPERATIONS[S.kind],
         ...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
+        automaticAmplifiers:A.automaticAmplifiers!==false,heavySingles:A.heavySingles!==false,
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
         equipment:builderDraftEquipment(draft),
         musclePriorities:builderMusclePriorities(S.mus,effectiveBuilderLifts(draft)),

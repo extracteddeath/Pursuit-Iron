@@ -349,12 +349,20 @@ export function normalizeBuilderChoices(q){
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.lighterLoadsEnabled!==undefined?{lighterLoadsEnabled:q.lighterLoadsEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
+    // Percentage and competition methods own their main lifts. Their
+    // ordinary accessories can still receive one optional extension.
+    const protectedMethod=q.anchors.some(a=>a.percentage)||
+        ['texas','gzclp','academy_prep','five_three_one','five31_beginner','jt','rippler','sbd_power','strength_fb'].includes(q.split);
     const input={...workload,...(q.allocation?{allocation:structuredClone(q.allocation)}:{}),...(q.trapEmphasis?{trapEmphasis:q.trapEmphasis}:{}),visitBalance:SESSION_VISIT_BALANCE,curlMix:'review',exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
-        phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
+        phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
+            ...(q.experience!=='novice'&&!personalExerciseIds.length&&q.directSessionCaps===undefined?
+                {builderExtras:{version:1,protectedMethod,extensions:q.automaticAmplifiers!==false,
+                    singles:!protectedMethod&&q.heavySingles!==false&&q.includeWarmups===true&&q.experience==='advanced'}}:{}),
+            ...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
             // Up to five sets of one accessory for higher volume or an
             // advanced lifter, four otherwise (program audit DAY_LIFT_SETS).
             maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'||q.experience==='advanced'?5:4),

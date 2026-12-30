@@ -47,6 +47,7 @@ function normalize(input){
     for(const o of input.options){
         if(!o||!id(o.id)||!id(o.exerciseId)||!dayIds.has(o.dayId)||
             typeof o.barbell!=='boolean'||(o.exclusiveGroup!==undefined&&!id(o.exclusiveGroup))||(o.pairedGroup!==undefined&&!id(o.pairedGroup))||
+            (o.selectionRank!==undefined&&!integer(o.selectionRank,0,0xffffffff))||
             (o.preference!==undefined&&!integer(o.preference,0,10000))||
             (o.retained!==undefined&&typeof o.retained!=='boolean')||
             (o.balanceProtected!==undefined&&typeof o.balanceProtected!=='boolean')||
@@ -63,7 +64,7 @@ function normalize(input){
         if(extensionCredits.some(([key,v])=>!targetIds.has(key)||!key.startsWith('fatigue.')||!integer(v,0,10000)))return null;
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
-            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,...(o.pairedGroup!==undefined?{pairedGroup:o.pairedGroup}:{}),...(o.fillOnly===true?{fillOnly:true}:{}),preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
+            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,...(o.pairedGroup!==undefined?{pairedGroup:o.pairedGroup}:{}),...(o.fillOnly===true?{fillOnly:true}:{}),preference:o.preference??0,selectionRank:o.selectionRank??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
             balanceOnly:o.balanceOnly===true,awayFromHome:o.awayFromHome===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
@@ -745,6 +746,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
         if(a.o.retained!==b.o.retained)return a.o.retained;
         if(a.o.preference!==b.o.preference)return a.o.preference>b.o.preference;
+        if(a.o.selectionRank!==b.o.selectionRank)return a.o.selectionRank<b.o.selectionRank;
         return order(a.o.id,b.o.id)<0;
     }
     // Preallocate scarce, previously stranded coverage while all remaining

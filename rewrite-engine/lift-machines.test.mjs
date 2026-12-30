@@ -79,17 +79,19 @@ test('a plan\'s next workout is on the machine picked for the lift',{timeout:240
     await call('registerHostGym',{...GYM,stations:[...GYM.stations,{id:'row',kind:'machine',label:'Row A',minimum:10,maximum:250,increment:10,exerciseIds:['chest_supported_row','machine_row','lat_pulldown','leg_press','leg_curl','seated_leg_curl','lying_leg_curl']}]});
     assert.equal((await call('createPlanFromChoices',CHOICES)).status,'transaction_committed');
     const next=(await call('read')).view.nextSession.session.exercises,machines={};
-    for(const x of next)machines[x.exerciseId]=(await call('liftMachines',{exerciseId:x.exerciseId})).machines;
-    const lift=next.find(x=>machines[x.exerciseId].length),bare=next.find(x=>x.exerciseId==='machine_press');
-    assert.ok(lift&&bare&&!machines.machine_press.length,JSON.stringify(machines));
-    // A lift the gym had no weights for gets its first machine, also when its plan is already made.
-    const press=(await call('saveLiftMachine',{exerciseId:'machine_press',label:'Press'})).machines[0].id;
-    const q={exerciseId:lift.exerciseId},before=machines[lift.exerciseId][0].id;
+    for(const x of next)machines[x.exerciseId]=await call('liftMachines',{exerciseId:x.exerciseId});
+    const bare=next.find(x=>machines[x.exerciseId].can&&!machines[x.exerciseId].machines.length);
+    const lift=next.find(x=>x!==bare&&machines[x.exerciseId].can);
+    assert.ok(lift&&bare,JSON.stringify(machines));
+    if(!machines[lift.exerciseId].machines.length)
+        machines[lift.exerciseId]=await call('saveLiftMachine',{exerciseId:lift.exerciseId,label:'Station A',weights:{minimum:5,maximum:250,increment:5}});
+    const press=(await call('saveLiftMachine',{exerciseId:bare.exerciseId,label:'New station'})).machines[0].id;
+    const q={exerciseId:lift.exerciseId},before=machines[lift.exerciseId].machines[0].id;
     const v=await call('saveLiftMachine',{...q,label:'Mine',weights:{minimum:5,maximum:300,increment:5}});assert.ok(v.machines,JSON.stringify(v));
     const w=await call('startWorkout');assert.equal(w.status,'workout_ready',JSON.stringify(w));
     const rows=async()=>(await call('read')).view.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.exerciseId===lift.exerciseId);
     const mine=v.machines[0].id;
-    assert.equal((await call('read')).view.activeWorkout.rows.find(r=>r.identity.exerciseId==='machine_press').identity.equipmentInstanceId,press);
+    assert.equal((await call('read')).view.activeWorkout.rows.find(r=>r.identity.exerciseId===bare.exerciseId).identity.equipmentInstanceId,press);
     assert.ok((await rows()).every(r=>r.identity.equipmentInstanceId===mine));
     // Its first session finds the weights, so that one stays on its machine.
     assert.match((await call('useLiftMachine',{...q,machineId:before,load:50})).reason,/FIRST_EXPOSURE/);

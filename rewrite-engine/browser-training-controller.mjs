@@ -1,3 +1,4 @@
+import {catalogWithParts} from './muscle-parts.mjs';
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
 import {sessionWithWeekSwap,weekSwapDayOpen} from './week-swaps.mjs';
 import {doneLifts} from './done-lifts.mjs';
@@ -217,6 +218,7 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
     }
     catalog=mergeHistoricalCustomCatalog(catalog,replayed);
     if(!catalog)return {status:'unavailable',reason:'CUSTOM_EXERCISE_HISTORY_CREDIT_REVIEW_REQUIRED'};
+    catalog=catalogWithParts(catalog);
     const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
     const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m),['region.lats','region.upper_back']);
     const result=executablePredecessor({sessions},catalog,ids);
@@ -1901,6 +1903,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 scopeWeekIds:scope,construction:mapped.construction,recordConstructionRecipe:true,
                 retentionMode:'constructive'};
+            if(request.operation==='optimize'&&!mapped.construction.input.seedRetainedRoster){
+                // Optimize the archived slots before considering a replacement roster.
+                const kept=await reviewPlanOperation(w,{...q,construction:{...q.construction,input:{...q.construction.input,
+                    seedRetainedRoster:true,seedAccessoryCap:request.volumeApproach==='high_volume'?5:4}}});
+                if(kept.status==='operation_review')return kept;
+            }
             const first=await reviewPlanOperation(w,q);
             if(mapped.construction.input.seedRetainedRoster===true||first.status!=='operation_unresolved'||
                 !['CONSTRUCTION_UNRESOLVED','DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(first.reason))return first;

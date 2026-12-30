@@ -274,6 +274,12 @@ const CURL_TURN=15;
 // The oblique lift a focus adds is a chop where the gym has a cable: it works
 // the serratus too, and it is what Haiden trains.
 const CHOPS=['cable-woodchop','woodchopper'],CHOP_FIRST=60;
+// One draw per new draft. Resolve ties consistently across weeks and cold replay.
+function selectionRank(seed,slot){
+    let rank=seed;
+    for(const c of slot)rank=Math.imul(rank^c.charCodeAt(0),16777619);
+    return rank>>>0;
+}
 function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
@@ -292,7 +298,7 @@ const visitSetup=(anchor,compound)=>anchor?405:compound?165:45;
 // What the visits of a phase depend on. The builder tries one day size after
 // another, and those tries share their visits: the days' set and lift limits
 // aren't used here. automaticVisits gets these fields and no others.
-const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
+const VISIT_FIELDS=Object.freeze(['selectionSeed','allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
     'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
     'trapEmphasis','visitBalance','workloadPolicy','thirdCurlDay','pairedCurlTrial']);
 const keptVisits=memo(240);
@@ -672,6 +678,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
+            ...(input.selectionSeed!==undefined&&!anchor?{selectionRank:selectionRank(input.selectionSeed,slotId)}:{}),
             exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
             setupSeconds:Math.max(visitSetup(anchor,ex.flags.compound),restChoice?.setupSeconds??0),
             activeSeconds:stepUp?Math.max(70,activeSeconds):activeSeconds,
@@ -807,7 +814,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const optional=[];
     const twinOf=new Map();
     for(const [alias,main] of Object.entries(SAME_LIFT))if(byId.has(alias)&&byId.has(main)){twinOf.set(alias,main);twinOf.set(main,alias);}
-    const sameLiftHidden=ex=>{const twin=byId.get(twinOf.get(ex.id));if(!twin)return false;
+    // A blocked alias must never suppress the only eligible version.
+    const candidate=(ex,day)=>ex.custom!==true&&id(ex.movementFamily)&&ex.source!=='pursuit_requested_variant_20261117'&&
+        usable(ex,day)&&coachedPick(ex,day)&&(!offOwnDay(ex,day)||phasePersonal.has(JSON.stringify([day.id,ex.id])));
+    const sameLiftHidden=(ex,day)=>{const twin=byId.get(twinOf.get(ex.id));if(!twin||!candidate(twin,day))return false;
         const a=quality(ex),b=quality(twin);return Object.hasOwn(SAME_LIFT,ex.id)?b>=a:b>a;};
     const tricepsHomes=days.filter(d=>INTENT[dayIntent(input,d)]?.includes('triceps')).length;
     for(const day of days){
@@ -818,10 +828,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // back to back on one day).
             // The better-ranked name stays (the tie goes to the directory's
             // preferred one), so the merge changes no other choice.
-            if(sameLiftHidden(ex))continue;
-            if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
-                !usable(ex,day)||!coachedPick(ex,day)||
-                offOwnDay(ex,day)&&!phasePersonal.has(JSON.stringify([day.id,ex.id])))continue;
+            if(!candidate(ex,day)||sameLiftHidden(ex,day))continue;
             // A main lift holds its movement family for the day; the
             // session-range fill may still add a compound of another line
             // beside it (an incline press beside barbell bench).
@@ -866,7 +873,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         const shortlisted=new Set();
         for(const rows of groups.values()){
-            rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
+            rows.sort((a,b)=>b.preference-a.preference||(a.selectionRank??0)-(b.selectionRank??0)||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
             const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
             const retained=rows.filter(keep),kept=[...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length))];

@@ -11,6 +11,8 @@ test('the web and Android use the token values',()=>{
     const at=css.slice(css.indexOf('Android 17 system look'));
     assert.ok(at.includes(`--g-blur:${G.blur}px;--g-corner:${G.sheetCorner}px;--g-bar:color-mix(in srgb,var(--${G.bar.role}) ${G.bar.tint}%,transparent);--g-sheet:color-mix(in srgb,var(--${G.sheetLight.role}) ${G.sheetLight.tint}%,transparent);--g-dim:rgba(0,0,0,.${G.sheetLight.dim})`));
     assert.ok(at.includes(`--g-sheet:color-mix(in srgb,var(--${G.sheetDark.role}) ${G.sheetDark.tint}%,transparent);--g-dim:rgba(0,0,0,.${G.sheetDark.dim})`));
+    assert.ok(at.includes(`--sheet:var(--${G.sheetLight.role});--row:var(--${G.rows.row});--row-on:var(--${G.rows.on});--row-top:color-mix(in srgb,var(--osv) ${G.rows.top}%,var(--${G.rows.on}))`));
+    assert.ok(at.includes(`--sheet:var(--${G.sheetDark.role})}`));
     const kt='../../native/ui-shared/src/commonMain/kotlin/io/github/extracteddeath/pursuitiron/ui/theme/GlassTokens.kt';
     if(!existsSync(new URL(kt,import.meta.url)))return; // the web's own branch has no Android app
     const k=read(kt),num=n=>Number(k.match(new RegExp('const val '+n+' = ([0-9.]+)'))?.[1]);
@@ -33,4 +35,14 @@ test('text on the bar and sheets reads over anything behind them, in every theme
         for(const k of ['s','scl','pc'])assert.ok(hexContrast(v.p,hex(mix(rgb(v[s.role]),mix(black,rgb(v[k]),s.dim/100),s.tint/100)))>=4.5,name+' sheet accent over '+k+' '+hexContrast(v.p,hex(mix(rgb(v[s.role]),mix(black,rgb(v[k]),s.dim/100),s.tint/100))).toFixed(2));
     }
     assert.ok(themes>=30,String(themes));
+});
+
+test('rows stand clear of the sheet, glass or solid, in every theme',()=>{
+    for(const [,pal,mode,vars] of palettes.matchAll(/\[data-pal="(\w+)"\]\[data-mode="(\w+)"\]\{([^}]*)\}/g)){
+        const v=Object.fromEntries([...vars.matchAll(/--(\w+):(#[0-9A-F]{6})/g)].map(m=>[m[1],m[2]])),s=mode==='dark'?G.sheetDark:G.sheetLight,name=pal+' '+mode;
+        const glass=hex(mix(rgb(v[s.role]),mix(black,rgb(v.s),s.dim/100),s.tint/100)),row=v[G.rows.row],on=v[G.rows.on],top=hex(mix(rgb(v.osv),rgb(on),G.rows.top/100));
+        for(const sheet of [v[s.role],glass])assert.ok(hexContrast(row,sheet)>=1.1,name+' row '+hexContrast(row,sheet).toFixed(3));
+        assert.ok(hexContrast(on,row)>=1.06&&hexContrast(top,on)>=1.1,name+' control on a row');
+        for(const bg of [row,on,top])assert.ok(hexContrast(v.osv,bg)>=7,name+' text');
+    }
 });

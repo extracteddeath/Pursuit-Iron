@@ -106,6 +106,13 @@ try{
             if(i===2||/gym/i.test(h1))console.log('preset',await press(/^(Home gym|Commercial gym|Full gym)/));await wait(500);
             if(i===0)await press(/^Start fresh/);await wait(300);const n=await press(/^(Continue|Save gym and continue|Skip for now|Next)/);console.log('press',n);if(!n)break;await wait(600);await settle();}
     }
+    if(PART==='off'){
+        await load('&history=2');
+        await p.evaluate(async()=>{const m=await import('/ui-next/models/builder-draft.mjs');m.builderDraft.state={step:5,kind:0,goal:0,exp:1,days:4,len:60,split:'upper_lower',splitPicked:true,mus:{chest:1},review:null,msg:''};});
+        await go('Main');await go('Builder');
+        for(const [pal,mode] of [['amethyst','dark'],['ember','light'],['ember','dark']]){await paint(pal,mode);await wait(300);
+            console.log('OFF',pal,mode,JSON.stringify(await p.evaluate(()=>{const b=[...document.querySelectorAll('footer button')].find(b=>/Create program/.test(b.innerText)),e=document.createElement('small');b.disabled=true;e.style.color='var(--err)';e.textContent='x';b.closest('.nx').append(e);const c=getComputedStyle(b);const r=[c.backgroundColor,c.color,c.opacity,getComputedStyle(e).color];e.remove();return r;})));await shot('off-'+pal+'-'+mode);}
+    }
     if(PART==='builder'){
         await load('&history=2');
         for(let s=0;s<6;s++){await p.evaluate(async s=>{const m=await import('/ui-next/models/builder-draft.mjs');m.builderDraft.state={step:s,kind:0,goal:0,exp:1,days:4,len:60,split:'upper_lower',splitPicked:true,mus:{chest:1},review:null,msg:''};},s);

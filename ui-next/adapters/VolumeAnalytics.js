@@ -1,14 +1,15 @@
 // Volume — board VolumeAnalytics. Per-muscle weekly sets from the engine:
 // actual direct and fractional (credited) volume per completed week
-// (readCoachComparability → weeks[].directAndFractional, thousandths of a set)
-// and the plan's own ledger for that week (plan.weeks[].audit.ledgers:
-// actual = planned direct sets, min–max = this program's range for the muscle).
+// (readCoachComparability → weeks[].muscles, sets with the lifts behind them)
+// and the plan's own ledger for that week (week-muscles.mjs: actual = planned
+// direct sets, min–max = this program's range for the muscle). Every muscle is
+// listed, the trained ones first.
 // Read-only; no universal MEV/MRV claims and no recommendations.
 import {Adapter} from '../board.js';
+import {MUSCLES} from '../../rewrite-engine/muscle-parts.mjs';
+import {shownLedgers} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
 
-const LABEL={chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',
-    triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',
-    abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
 const WHY={PRESCRIPTION_OR_EQUIPMENT_CONTEXT_CHANGED:'the plan or equipment changed',INELIGIBLE_EXPOSURES:'some sets can’t be compared',
     COMPARABLE_WINDOW_INTERRUPTED:'a week in between didn’t count',UNVERIFIED_COMPARABLE_LOAD:'loads weren’t from registered equipment',EFFORT_UNKNOWN:'reps left weren’t logged',
     INCOMPLETE_WORK:'sets were skipped',CLOCK_INTERRUPTED:'a workout was interrupted',TIME_LIMITED:'a session was shortened',SUPPLEMENTAL_WORK:'extra sets were added',
@@ -27,21 +28,20 @@ export class VolumeAnalyticsAdapter extends Adapter{
         const base={sub:'Weekly working sets',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),weeks:[],modes:[],rows:[],trend:[],noteOn:false,noteT:'',noteD:'',legend:'',trendT:'',trendNote:'',dataDisp:false};
         if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:'Volume shows here once you finish a week of your program.'};
         const wi=S.wk??weeks.length-1,w=weeks[wi],mode=S.mode;
-        const led=Object.fromEntries((plan?.weeks?.find(x=>x.id===w.weekId)?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
-        const df=w.directAndFractional??{};
-        // Back is shown as lats, upper back and lower back (as on the plan);
-        // regional credited work comes from the region ledgers.
-        const fr=m=>df[(m==='lats'||m==='upper_back')&&df['region.'+m]!==undefined?'region.'+m:'fractional.'+m];
-        const muscles=Object.keys(LABEL).filter(m=>m!=='back'&&((df['direct.'+m]??0)>0||(led[m]?.actual??0)>0||(fr(m)??0)>0));
-        const top=Math.max(12,...muscles.map(m=>Math.max(k(fr(m)),k(led[m]?.max),k(led[m]?.actual))));
+        const cat=screenOwnLiftCatalog(this.screen);
+        const ledgers=x=>Object.fromEntries(shownLedgers(plan,plan?.weeks?.find(y=>y.id===x.weekId),cat,this.screen.view?.doneLifts).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
+        const led=ledgers(w),direct=(x,m)=>x.muscles?.[m]?.direct??0,all=(x,m)=>x.muscles?.[m]?.sets??0;
+        const top=Math.max(12,...MUSCLES.map(([m])=>Math.max(all(w,m),k(led[m]?.max),k(led[m]?.actual))));
         const pc=v=>(Math.min(v,top)/top*100).toFixed(1)+'%';
-        const rows=muscles.map(m=>{const d=k(df['direct.'+m]),f=k(fr(m)),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
+        const rows=MUSCLES.map(([m,label])=>{const d=direct(w,m),f=all(w,m),c=Math.max(0,Math.round((f-d)*10)/10),l=led[m],p=k(l?.actual);
             const lo=k(l?.min),hi=k(l?.max);
-            return {m:LABEL[m],d:mode===1?(l?'plan '+n(p):'not planned'):mode===0?n(d)+' direct + '+n(c)+' credited':n(d)+' direct + '+n(c)+' credited'+(l?' · plan '+n(p):''),
+            return {m:label,d:mode===1?(l?'plan '+n(p):'not planned'):mode===0?n(d)+' direct + '+n(c)+' credited':n(d)+' direct + '+n(c)+' credited'+(l?' · plan '+n(p):''),
                 bandL:pc(lo),bandW:(Math.max(0,parseFloat(pc(hi))-parseFloat(pc(lo)))).toFixed(1)+'%',dirW:mode===1?'0%':pc(d),credW:mode===1?'0%':pc(c),
                 planL:l?pc(p):'0%',planC:mode===0||!l?'transparent':'var(--os)',sort:-(d+c)};}).sort((a,b)=>a.sort-b.sort);
-        const inRange=x=>{const l2=Object.fromEntries((plan?.weeks?.find(y=>y.id===x.weekId)?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')&&l.actual>0).map(l=>[l.id.slice(7),l]));
-            const ms=Object.keys(l2);return {n:ms.filter(m=>{const d=k(x.directAndFractional?.['direct.'+m]);return d>=k(l2[m].min)&&d<=k(l2[m].max);}).length,of:ms.length};};
+        // Judged where the program has a range: back by its parts, and not the
+        // muscles that only have a count (brachialis, tibialis).
+        const inRange=x=>{const l2=ledgers(x),ms=MUSCLES.map(([m])=>m).filter(m=>l2[m]?.actual>0&&l2[m].max>0);
+            return {n:ms.filter(m=>{const d=direct(x,m);return d>=k(l2[m].min)&&d<=k(l2[m].max);}).length,of:ms.length};};
         const tr=weeks.map(inRange),maxOf=Math.max(1,...tr.map(t=>t.of));
         const cmp=this.c.comparability?.weeks?.find(x=>x.weekId===w.weekId);
         const why=[...new Set([...(cmp?.reasons??[]),...(cmp?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??x.toLowerCase().replace(/_/g,' '));

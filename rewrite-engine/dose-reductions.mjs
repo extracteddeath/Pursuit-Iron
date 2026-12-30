@@ -1,7 +1,7 @@
 // What a reviewed Refresh or Restart would lower, one line per muscle (or the
 // week's total sets), for the review the athlete approves. Web and Android
 // show the same lines.
-import {LABEL,ORDER} from './cycle-review.mjs';
+import {LABEL,ORDER} from './muscle-parts.mjs';
 const span=weeks=>{const w=[...new Set(weeks)].sort((a,b)=>a-b),parts=[];
     for(let i=0;i<w.length;){let j=i;while(j+1<w.length&&w[j+1]===w[j]+1)j++;parts.push(j>i?w[i]+'–'+w[j]:String(w[i]));i=j+1;}
     return (w.length>1?'weeks ':'week ')+parts.join(', ');};

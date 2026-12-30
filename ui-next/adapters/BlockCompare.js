@@ -2,15 +2,15 @@
 // blocks of the active plan from the plan itself (no estimates): planned
 // working sets per week, days, session titles, average planned session time
 // (audit.days seconds), phase and length; per-muscle planned direct and
-// credited sets (audit.ledgers, first non-deload week); and per-exercise
+// credited sets for every muscle (first non-deload week); and per-exercise
 // working-set changes between the last two selected blocks.
 import {Adapter} from '../board.js';
 import {exerciseName,phaseTitle,sessionTitle} from '../models/today.mjs';
+import {MUSCLES,muscleDose} from '../../rewrite-engine/muscle-parts.mjs';
+import {shownSessions} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
 
-const LABEL={chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',
-    triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',
-    abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
-const k=v=>Math.round((v??0)/100)/10,n=v=>Number.isInteger(v)?String(v):v.toFixed(1);
+const n=v=>Number.isInteger(v)?String(v):v.toFixed(1);
 const line=(x,i)=>({...x,line:i?'1px solid var(--schh)':'0'});
 
 export class BlockCompareAdapter extends Adapter{
@@ -20,7 +20,7 @@ export class BlockCompareAdapter extends Adapter{
         const base={toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),blocks:[],table:[],mus:[],exs:[],exOn:false,exT:'',cols:'1fr',foot:''};
         if(!plan)return {...base,foot:'No program yet.'};
         // A Coach draft (CoachProposal › Compare) adds its new blocks as "draft" columns; nothing is applied.
-        const draft=this.ctx.params?.draft;
+        const draft=this.ctx.params?.draft,cat=screenOwnLiftCatalog(scr);
         const extra=draft?draft.weeks.filter(w=>!plan.weeks.some(x=>x.id===w.id)):[];
         const weeksAll=[...plan.weeks,...extra];
         const ids=[...new Set(weeksAll.map(w=>w.blockId))];
@@ -35,7 +35,7 @@ export class BlockCompareAdapter extends Adapter{
                 sets:ref.audit?.workingSets??ref.sessions.reduce((a,s)=>a+s.exercises.reduce((b,e)=>b+e.sets,0),0),days,
                 split:[...new Set(ref.sessions.map(sessionTitle))].join(' · '),avg:secs.length?Math.round(secs.reduce((a,b)=>a+b,0)/secs.length/60):null,
                 phase:phaseTitle(ref.phase),weeks:ws.length,
-                led:Object.fromEntries((ref.audit?.ledgers??[]).map(l=>[l.id,l.actual]))};});
+                dose:muscleDose({sessions:shownSessions(plan,ref,cat,scr.view.doneLifts)},cat)};});
         const sel=(S.sel??info.slice(-3).map(x=>x.i)).filter(i=>info[i]).sort((a,b)=>a-b);
         const pick=info.filter(x=>sel.includes(x.i));
         const toggle=i=>{const has=sel.includes(i);if(has&&sel.length<=2){set({toast:'Compare at least two blocks'});return;}
@@ -46,13 +46,12 @@ export class BlockCompareAdapter extends Adapter{
             ['Days are',...pick.map(x=>x.split.length>14?x.split.split(' · ').map(t=>t[0]).join(''):x.split)],
             ['Avg session',...pick.map(x=>x.avg?x.avg+' min':'—')],['Phase',...pick.map(x=>x.phase)],['Weeks',...pick.map(x=>x.weeks)]]
             .map(([kk,...v],i)=>line({k:kk,w:i?400:800,v:cell(v,i>0)},i));
-        // Back is shown as its parts, as on the plan.
-        const muscles=Object.keys(LABEL).filter(m=>m!=='back'&&pick.some(x=>(x.led['direct.'+m]??0)>0));
-        const mus=muscles.map((m,i)=>line({k:LABEL[m],v:cell(pick.map(x=>{const d=k(x.led['direct.'+m]),c=Math.max(0,Math.round((k(x.led['region.'+m]??x.led['fractional.'+m])-d)*10)/10);
+        // Every muscle, as on the plan.
+        const mus=MUSCLES.map(([m,label],i)=>line({k:label,v:cell(pick.map(x=>{const d=x.dose[m]?.direct??0,c=Math.max(0,Math.round(((x.dose[m]?.sets??0)-d)*10)/10);
             return n(d)+(c?' ('+n(c)+')':'');}),true)},i));
         // Per-exercise working sets, last two selected blocks (by exercise, summed over the reference week).
         const [A,B]=pick.slice(-2);
-        const sum=x=>{const m=new Map();for(const s of x.ref.sessions)for(const e of s.exercises)m.set(e.exerciseId,(m.get(e.exerciseId)??0)+e.sets);return m;};
+        const sum=x=>{const m=new Map();for(const s of shownSessions(plan,x.ref,cat,scr.view.doneLifts))for(const e of s.exercises)m.set(e.exerciseId,(m.get(e.exerciseId)??0)+e.sets);return m;};
         const a=sum(A),b=sum(B),all=[...new Set([...a.keys(),...b.keys()])];
         const exs=all.map(id=>{const x=a.get(id),y=b.get(id);
             return {n:exerciseName(scr,id),d:x&&y?x+' → '+y:x?x+' → removed':'new · '+y,tag:x&&y?(y>x?'+'+(y-x):y<x?'−'+(x-y):''):x?'−'+x:'new',

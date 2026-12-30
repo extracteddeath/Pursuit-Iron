@@ -11,6 +11,8 @@ import {HAND_GOALS,HAND_LIMITS,handDraftFromPlan,handLiftDefaults,handMethods,ha
 import {addDay,addLift,clearHandDraft,copyDay,emptyHandDraft,handDraftStarted,keepHandDraft,moveDay,moveLift,readHandDraft,removeDay,removeLift,setLift} from '../models/hand-draft.mjs';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
+import {primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
+import {LABEL as MUSCLE_LABEL} from '../../rewrite-engine/muscle-parts.mjs';
 
 const byId=new Map(EXERCISES.map(e=>[e.id,e])),L=HAND_LIMITS;
 const nameOf=id=>displayName(byId.get(id))??id;
@@ -18,9 +20,9 @@ const range=([a,b])=>a===b?String(a):a+'–'+b;
 const fmtRest=s=>s<60?s+' s':Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const HOW={double:'Add a rep each time. At the top of the range, add weight.',dynamic:'Like double progression, but each set moves up on its own.',
     linear:'Add weight whenever every set is done.',ladder:'Add reps from workout to workout.'};
-const PARTS=[['All',null],['Chest',['chest']],['Back',['back','lats','upper_back','traps','lower_back']],['Shoulders',['front_delts','side_delts','rear_delts']],
-    ['Arms',['biceps','triceps','forearms','brachialis']],['Legs',['quads','hamstrings','glutes','calves','adductors','abductors']],['Core',['core','abs','obliques']]];
-const trains=(e,keys)=>!keys||Object.entries(e.muscles??{}).some(([m,c])=>c.role==='primary'&&keys.includes(m));
+const PARTS=[['All',null],['Chest',['chest']],['Back',['lats','upper_back','traps','lower_back']],['Shoulders',['front_delts','side_delts','rear_delts']],
+    ['Arms',['biceps','triceps','forearms','brachialis']],['Legs',['quads','hamstrings','glutes','calves','adductors','abductors','tibialis']],['Core',['abs','obliques','serratus']]];
+const trains=(e,keys)=>!keys||primaryRegions(e).some(m=>keys.includes(m));
 const small={fontSize:13,color:'var(--osv)',padding:'0 4px'};
 const grip=h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':'true'},
     [[9,6],[15,6],[9,12],[15,12],[9,18],[15,18]].map(([x,y])=>h('circle',{key:x+'-'+y,cx:x,cy:y,r:1.8})));
@@ -51,7 +53,7 @@ function Picker({title,gear,one,used,onPick,onClose}){
         gear&&h(Toggle,{name:'mine',label:'Only what my gym has',on:mine,onChange:setMine}),
         h('div',{className:'nx-grp',role:'list','aria-label':'Exercises',style:{flex:'none'}},fit.slice(0,more).map(e=>{const has=used.has(e.id);
             return h(Li,{key:e.id,role:'button',tabIndex:0,'data-hand-pick':e.id,'aria-disabled':has?'true':undefined,onClick:()=>{if(!has)onPick(e.id);},style:{cursor:'pointer',opacity:has?.55:1},
-                title:e.name,sub:Object.entries(e.muscles??{}).filter(([,c])=>c.role==='primary').map(([m])=>m.replace(/_/g,' ')).join(', '),
+                title:e.name,sub:primaryRegions(e).map(m=>MUSCLE_LABEL[m].toLowerCase()).join(', '),
                 trail:has?'✓ added':one?'':'+'});})),
         // A search never hides a match without saying so.
         (!fit.length||q.trim()&&hidden>0)&&h(Note,null,[!fit.length&&'No exercise matches.',hidden>0&&(hidden===1?'1 match needs':hidden+' matches need')+' equipment your gym doesn\'t have. Turn off “Only what my gym has” to see '+(hidden===1?'it.':'them.')].filter(Boolean).join(' ')),

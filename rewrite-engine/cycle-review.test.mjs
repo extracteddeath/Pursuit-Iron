@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {normalizeBuilderChoices} from './browser-builder-choices.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
-import {cycleReview,REVIEW_GROUPS} from './cycle-review.mjs';
+import {cycleReview} from './cycle-review.mjs';
+import {ORDER} from './muscle-parts.mjs';
 
 const CHOICES={name:'Review',operation:'create_cycle',experience:'advanced',volumeApproach:'balanced',minutes:90,barbellCap:2,
     equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','pullup_bar'],musclePriorities:{biceps:'high',triceps:'high'},
@@ -24,17 +25,12 @@ test('cycle review shows each week, sets by muscle against its range and the lif
     assert.deepEqual(v.weeks.map(w=>w.taper),[false,false,false,false,false,false,false,true]);
     assert.deepEqual(v.weeks.filter(w=>w.blockStart).map(w=>w.week),[1,5,8]);
     assert.ok(v.weeks.every(w=>w.total<=v.maxTotal));
-    // Back always shows as lats, upper back and lower back; shoulders is one row by default.
-    const keys=v.muscles.map(m=>m.key);
-    assert.ok(!keys.includes('back')&&keys.includes('lats')&&keys.includes('upper_back')&&keys.includes('shoulders')&&!keys.includes('side_delts'),keys.join());
-    const shoulders=v.muscles.find(m=>m.key==='shoulders');
-    assert.deepEqual(shoulders.heads.map(h=>h.key).sort(),REVIEW_GROUPS.shoulders.filter(k=>shoulders.heads.some(h=>h.key===k)).sort());
-    assert.equal(shoulders.sets,Math.round(shoulders.heads.reduce((a,h)=>a+h.sets,0)*10)/10);
-    // Heads: the three delts take Shoulders' place.
-    const heads=cycleReview(plan,EXERCISES,{byHead:true}).muscles.map(m=>m.key);
-    assert.ok(heads.includes('lats')&&heads.includes('upper_back')&&heads.includes('side_delts')&&!heads.includes('back')&&!heads.includes('shoulders'));
+    // Every muscle has a row, in the one order all screens use: back and
+    // shoulders by their parts, and abs, obliques and serratus apart.
+    assert.deepEqual(v.muscles.map(m=>m.key),[...ORDER]);
+    assert.ok(v.muscles.some(m=>m.sets===0&&m.lifts.length===0),'one the week leaves out is listed too');
     // Each muscle's number is the sum of its lifts' counted sets; direct lifts count fully.
-    for(const m of v.muscles.filter(m=>!m.heads)){
+    for(const m of v.muscles){
         assert.equal(m.sets,Math.round(m.lifts.reduce((a,l)=>a+l.sets*l.credit,0)*10)/10,m.key);
         assert.ok(m.lifts.every(l=>l.credit>0&&l.credit<=1&&l.day>=1&&l.day<=5));
     }

@@ -8,6 +8,7 @@ import {programPairOptions,programLiftMoves} from '../../rewrite-engine/program-
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
 import {liftKey,muscleWithSets} from '../../rewrite-engine/editor-muscles.mjs';
+import {LABEL} from '../../rewrite-engine/muscle-parts.mjs';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -89,7 +90,7 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClo
     useEffect(()=>{if(!pick){setRv(null);return;}let live=true;setRv(null);
         (async()=>{const r=await reviewOwnLiftOf(session,{action:'add',dayId,exerciseId:pick,sets});if(live)setRv(r);})();return ()=>{live=false;};},[pick,sets]);
     const lifts=own?.days?.find(d=>d.dayId===dayId)?.lifts??[];
-    const rows=(opts?.options??[]).filter(o=>(!only||o.muscle===only)&&o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
+    const rows=(opts?.options??[]).filter(o=>(!only||o.muscles.includes(only))&&o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
     const save=async(edit,label)=>{setBusy(true);setErr('');const r=await act('saveOwnLift',edit);setBusy(false);
         if(r.status==='own_lift_saved')onSaved(label);else setErr(ownWhy[r.reason]??'Not saved: '+String(r.reason??'').toLowerCase().replace(/_/g,' ')+'.');};
     const weeks=rv?.status==='own_lift_review'?rv.weeks:[];
@@ -110,7 +111,7 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClo
                     h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
                         style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
                 h(Grp,{label:'Lifts your gym has'},rows.map(o=>h(Li,{key:o.exerciseId,role:'button',tabIndex:0,'data-own-cand':o.exerciseId,title:o.name,
-                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>m.replace(/_/g,' ')).join(', '),o.barbellLimitText??null].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
+                    sub:[o.mine?'Your lift':null,o.muscles.map(m=>LABEL[m].toLowerCase()).join(', '),o.barbellLimitText??null].filter(Boolean).join(' · ')||null,onClick:()=>setPick(o.exerciseId),
                     trail:pick===o.exerciseId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
                 pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
                 pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),

@@ -7,16 +7,16 @@
 import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {shownSessions} from '../../rewrite-engine/week-muscles.mjs';
 import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {gearWord} from '../../rewrite-engine/gym-gear.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
-import {exerciseGroup,EXERCISE_GROUPS,regionOf} from '../../rewrite-engine/exercise-groups.mjs';
+import {exerciseGroup,EXERCISE_GROUPS,exerciseMuscles} from '../../rewrite-engine/exercise-groups.mjs';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
 
-const words=s=>String(s??'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'EX';
 
 export class ExercisesAdapter extends Adapter{
@@ -45,7 +45,7 @@ export class ExercisesAdapter extends Adapter{
         const favs=new Set((s.exerciseFavorites??[]).filter(f=>f.favorite!==false).map(f=>f.exerciseId));
         const today=new Set(v?.nextSession?.session?.exercises?.map(e=>e.exerciseId)??[]);
         const weekId=v?.nextSession?.weekId,week=v?.plan?.weeks?.find(w=>w.id===weekId)??v?.plan?.weeks?.[0];
-        const freq=new Map();for(const ses of week?.sessions??[])for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
+        const freq=new Map();for(const ses of shownSessions(v?.plan,week,all,v?.doneLifts))for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
         const history=this.hist?.workspaceRevision===s.workspaceRevision?this.hist:null;
         // Recent retains the same bounded 50-workout definition as Filters.
         const recent=discoveryRecent(history?{...history,workouts:history.workouts.slice(0,50)}:null,s.workspaceRevision);
@@ -63,7 +63,7 @@ export class ExercisesAdapter extends Adapter{
         }
         // Upper back, Lats and Lower back, never "Back" (shared with Android).
         const groupOf=e=>exerciseGroup(e)??'Other';
-        const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(regionOf(e,m)).toLowerCase());
+        const meta=e=>{const ms=exerciseMuscles(e).slice(0,2).map(m=>m.label.toLowerCase());
             // The gear as a kind, as Android's library shows it (gym-gear.mjs), never its raw id.
             return [ms.join(' · '),gearWord(e)].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
@@ -108,7 +108,7 @@ export class ExercisesAdapter extends Adapter{
         const alternativeReview=selEx?discoverCatalogAlternatives({catalog:all,exerciseId:selEx.id,gym,
             excludedExerciseIds:v?.plan?.preferences?.excludedExerciseIds??[],allowBodyweight:v?.plan?.preferences?.allowBodyweight!==false}):null;
         const alts=(alternativeReview?.candidates??[]).slice(0,4).map(c=>({c,e:all.find(e=>e.id===c.exerciseId)}));
-        const muscleChips=Object.entries(selEx?.muscles??{}).map(([m,c])=>({t:words(regionOf(selEx,m)),bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
+        const muscleChips=(selEx?exerciseMuscles(selEx):[]).map(c=>({t:c.label,bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
         const sel=selEx?{n:displayName(selEx),m:meta(selEx),ab:abbr(selEx.name),e1:selectedBest?String(Math.round(selectedBest)):'—',top:selectedTop?String(selectedTop):'—',
             plan:freq.get(selEx.id)?freq.get(selEx.id)+'×/wk':'—',cues:'',mus:muscleChips.map(x=>[x.t,x.bg==='var(--p)'?1:0]),pin:setup.map(f=>[f.key,f.value])}:{};
         return {

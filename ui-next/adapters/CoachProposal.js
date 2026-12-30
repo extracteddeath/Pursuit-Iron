@@ -12,11 +12,9 @@
 import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,phaseTitle} from '../models/today.mjs';
+import {draftMuscles,focusNames} from '../../rewrite-engine/coach-view.mjs';
 
 const words=plainReason;
-const LABEL={chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',
-    triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',
-    abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
 const PERM={volume:'sets',deload:'a deload',exercises:'exercise choice',phase:'phase',split:'split',frequency:'days per week'};
 const REASON={NO_BROAD_RECOVERY_SIGNAL:'The reviewed comparable weeks did not show a broad repeated recovery signal.',
     REPEATED_BROAD_HARD_MISSES:'Repeated below-range sets at the planned effort support reviewing recovery or volume.',
@@ -115,10 +113,9 @@ export class CoachProposalAdapter extends Adapter{
         const newWeeks=(p?.plan?.weeks??[]).filter(w=>w.status==='planned');
         const days=p?.plan?.preferences?.days??plan?.preferences?.days;
         const name=id=>exerciseName(scr,String(id).split(':').slice(1).join(':')||id);
-        const led=(diff?.doseComparison?.ledger??[]).filter(x=>x.id.startsWith('direct.')&&(x.before||x.after));
-        const muscles=led.map(x=>({m:LABEL[x.id.slice(7)]??x.id.slice(7),a:Math.round(x.before/1000),b:Math.round(x.after/1000)})).sort((x,y)=>y.b-x.b).slice(0,10);
+        const muscles=p?.plan&&plan?draftMuscles(scr,p.plan).map(x=>({m:x.label,a:x.before,b:x.after})):[];
         const perms=[...new Set((t?.changes??[]).map(c=>c.permission))];
-        const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>['high','specialization','primary'].includes(v)).map(([k])=>(LABEL[k]??k)+' priority');
+        const prio=focusNames(p?.plan?.preferences??plan?.preferences).map(m=>m+' priority');
         const out=p?.plan?.preferences?.excludedExerciseIds??[],excl=out.length>4?[out.length+' exercises left out']:out.map(id=>'No '+exerciseName(scr,id));
         const ev=a&&p&&a.planId===p.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
         const total=k=>ev.length&&ev.every(e=>Number.isSafeInteger(e[k])&&e[k]>=0)?ev.reduce((n,e)=>n+e[k],0):null;

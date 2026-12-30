@@ -11,11 +11,9 @@ import {Badge} from '../layouts/parts.js';
 import {exerciseName} from '../models/today.mjs';
 import {readRecapHistory} from '../models/recap-history.mjs';
 import {recapModel} from '../../rewrite-engine/recap-view.mjs';
-import {muscleRows,setsWithCredit} from '../models/muscle-rows.mjs';
-import {weekLedgersWithOwnLifts,screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
-import {weekLedgersWithWeekSwaps} from '../../rewrite-engine/week-swaps.mjs';
-// The muscles the Plan screen lists, in its order (Front delts included).
-const MUS=[['chest','Chest'],['front_delts','Front delts'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
+import {setsWithCredit} from '../models/muscle-rows.mjs';
+import {weekMuscleRows} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
 
 const TROPHY=h('svg',{width:26,height:26,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
     h('path',{d:'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8'}));
@@ -83,7 +81,7 @@ export class RecapAdapter extends Adapter{
             next:(next?.exercises??[]).map(e=>({n:e.name,t:e.dose})),
             // Weekly sets as Plan and Android's recap show them: the week planned, direct then +credited (audit, Dec 29).
             mus:(()=>{const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId)??null,cat=screenOwnLiftCatalog(this.screen);
-                const rows=week?muscleRows(weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat),MUS):[];
+                const rows=weekMuscleRows(plan,week,cat,v.doneLifts);
                 const top=Math.max(8,...rows.map(r=>r.dv+r.fv),...rows.map(r=>r.mev))*1.1;
                 return rows.map(r=>({n:r.m,v:setsWithCredit(r.dv,r.fv),wk:((r.dv+r.fv)/top*100).toFixed(1)+'%',tx:(r.dv/top*100).toFixed(1)+'%',td:(r.fv/top*100).toFixed(1)+'%',tg:r.mev>0?(r.mev/top*100).toFixed(1)+'%':'-10%'}));})(),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),

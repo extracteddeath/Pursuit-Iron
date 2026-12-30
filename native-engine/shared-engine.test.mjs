@@ -1107,7 +1107,7 @@ test('a weighted plank done with added weight still lets the next workouts start
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     await ask('registerHostGym',HOME_GYM);
     // Exercise the weighted-plank load path even if another core lift ranks first.
-    const coreAlternatives=(await ask('catalog')).filter(e=>e.muscles.core?.credit===1&&e.id!=='weighted-plank').map(e=>e.id);
+    const coreAlternatives=(await ask('catalog')).filter(e=>['abs','obliques','serratus'].some(m=>e.muscles[m]?.credit===1)&&e.id!=='weighted-plank').map(e=>e.id);
     assert.ok(coreAlternatives.includes('bicycle'));
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,excludedExerciseIds:coreAlternatives,split:'full_body',count:3,minutes:60,
         equipment:['barbell','rack','bench','dumbbell'],phases:[{phase:'hypertrophy_accumulation',weeks:4}]})).status,'transaction_committed');
@@ -1330,8 +1330,8 @@ test('the cycle review for a builder draft is the web builder\'s review of the s
     const ask=async(m,a)=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
     const draft={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:75,mus:{biceps:1}},adv:{equipment:'standard'}};
     const choices=(await ask('builderRequest',draft)).choices;
-    for(const [week,byHead] of [[0,false],[2,true]]){
-        const a=await ask('cycleReviewFromDraft',{draft,week,byHead}),b=await ask('cycleReviewFromChoices',{choices,week,byHead});
+    for(const week of [0,2]){
+        const a=await ask('cycleReviewFromDraft',{draft,week}),b=await ask('cycleReviewFromChoices',{choices,week});
         assert.equal(a.status,'cycle_review_ready',JSON.stringify(a).slice(0,300));
         assert.deepEqual(a,b,'the same review on both apps');
         assert.equal(a.selected,week);

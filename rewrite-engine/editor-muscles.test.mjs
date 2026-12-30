@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
 import {setsWithCredit} from './muscle-rows.mjs';
-import {muscleWithSets,mainMuscleKey,liftKey} from './editor-muscles.mjs';
+import {muscleWithSets,liftMuscles,liftKey} from './editor-muscles.mjs';
+import {ORDER} from './muscle-parts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const UL={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:60,mus:{}},adv:{equipment:'full'}};
@@ -22,7 +23,7 @@ test('new sets show what they come to before anything changes',()=>{
     const more=muscleWithSets(m,{[liftKey(m.lifts[1])]:9});
     assert.deepEqual([more.text,more.level,more.levelText,m.lifts[1].sets],['12 +2','high','Over its range',4]);
     assert.equal(muscleWithSets(m,{'d1 a':1}).level,'low');
-    const main=f=>mainMuscleKey(EXERCISES.find(e=>e.movementFamily===f&&e.flags?.compound));
+    const main=f=>liftMuscles(EXERCISES.find(e=>e.movementFamily===f&&e.flags?.compound))[0];
     assert.deepEqual(['horizontal_press','vertical_pull','horizontal_pull'].map(main),['chest','lats','upper_back']);
 });
 
@@ -33,7 +34,7 @@ test('the week by muscle counts as Plan does, changes in one step, and names wha
     const day0=(await call('programEditor')).days[0],free=(await call('ownLiftOptions',{dayId:day0.dayId})).options.find(o=>o.muscle==='neck'||o.muscle==='upper_back');
     assert.equal((await call('saveOwnLift',{action:'add',dayId:day0.dayId,exerciseId:free.exerciseId,sets:2})).status,'own_lift_saved');
     const v=await call('programEditor'),plan=(await call('planWeeks')).weeks.find(w=>w.id===v.weekId);
-    assert.ok(!v.muscles.some(m=>m.label==='Back'),'back shows as its parts');
+    assert.deepEqual(v.muscles.map(m=>m.key),[...ORDER],'every muscle, back by its parts');
     for(const p of plan.muscles){const m=v.muscles.find(x=>x.key===p.id);
         assert.equal(m?.text,setsWithCredit(p.direct,p.credited),p.name+' reads as on Plan');}
     for(const m of v.muscles){

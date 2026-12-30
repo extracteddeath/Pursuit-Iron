@@ -3,6 +3,8 @@
 // next block's draft. Read-only views over the session's own evidence and
 // renewal review; every rule stays with those owners.
 import {phaseTitle,exerciseName} from './today-view.mjs';
+import {MUSCLES,LABEL,CORE_PARTS,coreFocus,muscleDose} from './muscle-parts.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 
 const count=x=>Number.isSafeInteger(x)?x:null;
 const names=(screen,ids)=>[...new Set((ids??[]).map(id=>exerciseName(screen,String(id).split(':').slice(1).join(':')||id)))];
@@ -38,6 +40,17 @@ export function coachView(screen,evidence=null,history=null,limits=null){
             outcome:x.outcome,reason:x.reason??null,at:x.recordedAt??null,canUndo:x.mayUndo===true}))};
 }
 
+// Every muscle's direct sets a week, in the block's last week and the new
+// block's first, most first.
+export function draftMuscles(screen,proposed){
+    const plan=screen?.view?.plan,known=new Set((plan?.weeks??[]).map(w=>w.id)),catalog=screenOwnLiftCatalog(screen);
+    const from=muscleDose(plan?.weeks.at(-1)??{},catalog),to=muscleDose((proposed?.weeks??[]).find(w=>!known.has(w.id))??{},catalog);
+    return MUSCLES.map(([id,label])=>({id,label,before:from[id]?.direct??0,after:to[id]?.direct??0})).sort((a,b)=>b.after-a.after||b.before-a.before);
+}
+// The muscles a program focuses, by name.
+export const focusNames=prefs=>Object.entries(prefs?.musclePriorities??{}).filter(([k,v])=>['high','specialization','primary'].includes(v)&&k!=='core'&&!CORE_PARTS.includes(k))
+    .map(([k])=>k).concat(coreFocus(prefs)).map(k=>LABEL[k]??k);
+
 // reconsiders: the declined draft this one reopens; the answer must name it.
 export function draftView(screen,result,reconsiders=null){
     const review=result?.review??result,p=review?.proposal,plan=screen?.view?.plan;
@@ -52,6 +65,5 @@ export function draftView(screen,result,reconsiders=null){
         phaseReason:result.decisionContext?.phaseSelection?.reason??null,
         setsBefore:diff?.previousSets??null,setsAfter:diff?.proposedSets??null,
         added:names(screen,diff?.added),removed:names(screen,diff?.removed),changed:names(screen,diff?.changed),
-        muscles:(diff?.doseComparison?.ledger??[]).filter(x=>x.id.startsWith('direct.')&&(x.before||x.after))
-            .map(x=>({id:x.id.slice(7),before:x.before/1000,after:x.after/1000}))};
+        muscles:draftMuscles(screen,p.plan)};
 }

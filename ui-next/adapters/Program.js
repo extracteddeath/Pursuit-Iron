@@ -16,6 +16,7 @@ import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from '../
 // Canonical rest gate shared with the classic view (#1336 C1).
 import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
 import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
+import {MUSCLES,muscleDose} from '../../rewrite-engine/muscle-parts.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
@@ -25,8 +26,6 @@ const words=plainReason;
 const WHY={PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY:'outside what this lift allows this week',PROGRAM_REST_SLOT_PROTECTED:'rest is fixed for this lift now',
     ACTIVE_WORKOUT_LOCK:'finish your workout first'};
 const why=r=>WHY[r]??words(r);
-const LABEL={chest:'Chest',back:'Back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',triceps:'Triceps',quads:'Quads',
-    hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
 export class ProgramAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={week:null,day:0,open:-1,cmp:false,staged:[],step:null,msg:''};}
     get plan(){return this.screen.view?.plan;}
@@ -99,10 +98,10 @@ export class ProgramAdapter extends Adapter{
         const est=list.reduce((a,e)=>{const c=this.cur(e);return a+c.sets*(c.rest+45);},0)/60;
         // Compare: this week's direct-set ledger against the previous week's.
         const prev=plan.weeks[plan.weeks.indexOf(w)-1];
-        const led=x=>new Map((x?.audit?.ledgers??[]).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),Math.round((Number(l.actual)||0)/1000)]));
+        const led=x=>{const d=muscleDose({sessions:x?.sessions??[]},cat);return new Map(MUSCLES.map(([k])=>[k,d[k]?.direct??0]));};
         const a=led(prev),b=led(w);
-        const cmpRows=[...b.keys()].filter(k=>(b.get(k)||a.get(k))).sort((x,y)=>b.get(y)-b.get(x)).slice(0,8)
-            .map(k=>({m:LABEL[k]??k,a:prev?a.get(k)??0:'—',b:b.get(k),fg:prev&&b.get(k)>(a.get(k)??0)?'var(--p)':prev&&b.get(k)<(a.get(k)??0)?'var(--gold)':'var(--os)'}));
+        const cmpRows=MUSCLES.slice().sort(([x],[y])=>b.get(y)-b.get(x)||a.get(y)-a.get(x))
+            .map(([k,label])=>({m:label,a:prev?a.get(k)??0:'—',b:b.get(k),fg:prev&&b.get(k)>(a.get(k)??0)?'var(--p)':prev&&b.get(k)<(a.get(k)??0)?'var(--gold)':'var(--os)'}));
         const reqs=this.requests(),step=S.step;
         return {
             title:plan.preferences?.name??'Program',

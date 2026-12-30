@@ -12,10 +12,11 @@ import {ownTargets} from './exercise-alternatives.mjs';
 import {mainLift} from './today-swap.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
+import {sessionAsDone} from './done-lifts.mjs';
 import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
-import {weekDose} from './program-audit.mjs';
 import {weekMuscles} from './editor-muscles.mjs';
-import {LABEL,ORDER} from './cycle-review.mjs';
+import {LABEL,ORDER,muscleDose} from './muscle-parts.mjs';
+import {primaryRegions} from './exercise-groups.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
@@ -64,15 +65,13 @@ const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
 // The muscle a lift is for, by the names the volume views use.
 export function mainMuscle(ex){
-    const m=Object.entries(ex?.muscles??{}).filter(([,c])=>c.role==='primary').map(([k])=>k)[0];
-    if(m!=='back')return LABEL[m]??null;
-    return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
+    return LABEL[primaryRegions(ex)[0]]??null;
 }
 // What a day trains: direct sets per muscle (sets of lifts that train it as a
 // main muscle), biggest first, as Today and Plan count them (Haiden's audit,
 // Dec 29), with the lifts behind each number. Back shows as its parts.
 function dayHits(sessions,catalog){
-    const dose=weekDose({sessions},catalog);
+    const dose=muscleDose({sessions},catalog);
     const hits=ORDER.filter(k=>dose[k]?.direct>=.5).map(k=>({muscle:k,label:LABEL[k],sets:dose[k].direct,
         from:dose[k].lifts.filter(l=>l.direct).map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct}))}))
         .sort((a,b)=>b.sets-a.sets);
@@ -152,12 +151,17 @@ export async function programEditorOf(session,{weekId=null}={}){
     const own=d=>(plan.ownLifts??[]).filter(l=>l.dayId===d.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>({lift:l,row:ownLiftRow(plan,week,l,catalog)})).filter(x=>x.row);
     // The week under way as its days will be done: a day still to come takes the
     // week's swaps and edits (week-swaps.mjs), as Today, Plan and the workout show it.
-    const shown=week.status==='issued'?week.sessions.map(d=>sessionWithWeekSwap(plan,week,d,EXERCISES)):week.sessions;
+    // A day done has the lifts it was done with (done-lifts.mjs).
+    const shown=week.status==='issued'?week.sessions.map(d=>sessionAsDone(plan,week,sessionWithWeekSwap(plan,week,d,EXERCISES),s.view.doneLifts,catalog)):week.sessions;
+    // A week not yet started is the program itself, where a lift swapped for the
+    // next workout alone stays: its row says what that workout has instead.
+    const onceOf=(d,e)=>{if(week.status!=='planned')return null;
+        const x=sessionWithWeekSwap(plan,week,d,EXERCISES).exercises.find(q=>q.slotId===e.slotId);return x&&x.exerciseId!==e.exerciseId?exerciseName(s,x.exerciseId):null;};
     const last=await lastSets(session,s,new Set(shown.flatMap(d=>[...d.exercises.map(e=>e.exerciseId),...own(d).map(x=>x.lift.exerciseId)])));
     const gear=await defaultGear(session,s),titles=shown.map(sessionTitle);
     const days=shown.map((d,i)=>{
         const mine=own(d),seconds=week.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds,limit=week.constructionLimits?.days?.find(x=>x.dayId===d.dayId)?.maximumSeconds;
-        const rows=[...d.exercises.map((e,k)=>rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last})),
+        const rows=[...d.exercises.map((e,k)=>({...rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last}),once:onceOf(d,e)})),
             ...mine.map(({lift,row},k)=>({slotId:lift.slotId,exerciseId:lift.exerciseId,name:displayName(catalog.find(e=>e.id===lift.exerciseId))??exerciseName(s,lift.exerciseId),
                 n:d.exercises.length+k+1,pair:null,mainLift:false,muscle:mainMuscle(catalog.find(e=>e.id===lift.exerciseId)),
                 kind:catalog.find(e=>e.id===lift.exerciseId)?.flags?.compound?'compound':'isolation',last:last.get(lift.exerciseId)??null,bodyweight:false,

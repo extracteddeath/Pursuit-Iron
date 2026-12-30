@@ -9,8 +9,15 @@ jobs:
   device:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [android/b1190, android/sheet-rows]
     steps:
       - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.ref }}'}
+      - uses: actions/checkout@v4
+        with: {path: walk-tools, ref: shots/a11y-android}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -60,7 +67,7 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb shell dumpsys webviewupdate | grep -i current || true
           adb install -r walk-apk/*.apk
-          mkdir -p shots; python3 native/tools/a11y_check.py shots
+          mkdir -p shots; python3 walk-tools/native/tools/sheet_rows.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
       # Small copies in the log, for a reviewer who can't reach the artifact store.
@@ -83,5 +90,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pursuit-iron-device-check
+          name: check-${{ strategy.job-index }}
           path: shots/

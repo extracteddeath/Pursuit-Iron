@@ -363,7 +363,7 @@ export function normalizeBuilderChoices(q){
             // without those switches must preserve their original prescriptions.
             ...((q.automaticAmplifiers===true||q.heavySingles===true)&&q.experience!=='novice'&&
                 !personalExerciseIds.length&&q.directSessionCaps===undefined?
-                {builderExtras:{version:1,protectedMethod,extensions:q.automaticAmplifiers===true,
+                {builderExtras:{version:1,balanceAccessories:true,protectedMethod,extensions:q.automaticAmplifiers===true,
                     singles:!protectedMethod&&q.heavySingles===true&&q.includeWarmups===true&&q.experience==='advanced'}}:{}),
             ...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
             // Up to five sets of one accessory for higher volume or an

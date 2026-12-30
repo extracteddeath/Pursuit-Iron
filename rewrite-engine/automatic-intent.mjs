@@ -723,7 +723,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // One such lift a day for each muscle: triceps belong on Push and
             // Upper, and a leg day takes one triceps lift at most (owner
             // feedback, Dec 22: triceps work had moved to leg days).
-            if(armsHere)row.exclusiveGroup='lower_day_'+(ex.muscles.triceps?.credit===1?'triceps':'forearms');
+            if(armsHere){const what=ex.muscles.triceps?.credit===1?'triceps':'forearms';row.exclusiveGroup='lower_day_'+what;
+                // Up to 3 sets: forearms reached 13 direct sets a week with 5
+                // and 4 sets of wrist curls on the two leg days.
+                if(what==='forearms')row.maximumSets=Math.max(row.minimumVisitSets??1,Math.min(row.maximumSets,3));}
             if(finisher(ex,day)&&!armsHere)row.balanceOnly=true;
             // Triceps on a lower day ranks below the same work on Push or
             // Upper when the week has two such days; still available when
@@ -2008,18 +2011,19 @@ function samePrescription(a,b){
 // little, and it eases the crowded upper days. Only a focus muscle, only where
 // the lifter allows that muscle on lower days (Forearms on lower days, Triceps
 // on lower days), and triceps never where it makes three triceps days in a
-// row. A priority in the allocator, not a bound: the day's time, its exercise
+// row; a wrist curl there stays small, up to 3 sets, as in that plan. A priority in the allocator, not a bound: the day's time, its exercise
 // cap and each muscle's weekly ceiling still hold.
 function lowerDayArms(input,p,days,d){
     if(!['ulppl','pplul'].includes(input.split)||!['lower','legs'].includes(dayIntent(input,d))||!PRODUCTIVE.includes(p.phase))return [];
     const focus=m=>['high','primary','specialization'].includes(input.athlete?.musclePriorities?.[m]);
-    const tricepsDay=x=>(INTENT[dayIntent(input,x)]??[]).includes('triceps');
-    const i=days.indexOf(d),n=days.length;
-    let run=1;
-    for(let k=1;k<n&&tricepsDay(days[(i+n-k)%n]);k++)run++;
-    for(let k=1;k<n&&tricepsDay(days[(i+k)%n]);k++)run++;
+    // Days in a row that would train the muscle with this lower day added;
+    // three in a row leaves it no day off, so that lower day goes without.
+    const run=m=>{const trains=x=>(INTENT[dayIntent(input,x)]??[]).includes(m),i=days.indexOf(d),n=days.length;let r=1;
+        for(let k=1;k<n&&trains(days[(i+n-k)%n]);k++)r++;
+        for(let k=1;k<n&&trains(days[(i+k)%n]);k++)r++;
+        return r;};
     return [...(input.workloadPolicy==='spread_v2'&&focus('forearms')?['forearms']:[]),
-        ...(input.allowTricepsOnLower&&focus('triceps')&&run<3?['triceps']:[])];
+        ...(input.allowTricepsOnLower&&focus('triceps')&&run('triceps')<3?['triceps']:[])];
 }
 export function planAutomaticCycle(input,options={}){
     const result=planWithDayFloor(input,options);
@@ -3552,7 +3556,7 @@ function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
             }
         }
     }
-    if(!trials.length)return base;
+    if(!trials.length)return firstMuscle?base:addPriorityLift(input,base,options,defs);
     const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
     if(compiled.status!=='automatic_intent_compiled')return base;
     const policy=compileCyclePolicy(compiled.contract);
@@ -3587,6 +3591,50 @@ function fillPriorityRoom(input,base,options,remaining=6,firstMuscle=null){
         // passes share six reconstruction attempts across the entire cycle.
         return !firstMuscle&&remaining&&focus.length>1
             ?fillPriorityRoom(input,improved,options,remaining,m):improved;
+    }
+    return firstMuscle?base:addPriorityLift(input,base,options,defs);
+}
+// A focus muscle whose lifts all sit at their set cap can't follow its rising
+// target through a building block: in Haiden's ULPPL, chest on three lifts
+// stalled at 13 sets against 14.6 in week 9. Give it one more isolation on a
+// day that already trains it, from the block's first week so the roster holds,
+// and keep the plan only if its program audit then passes.
+function addPriorityLift(input,base,options,defs){
+    if(base.status!=='cycle_constructed_for_review')return base;
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,
+        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight,
+        ...(input.gripPause?{gripPause:input.gripPause}:{})};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
+    const original=base.proposal.weeks,before=audit(base.proposal),gaps=before.violations;
+    if(!gaps.length||gaps.some(v=>v.rule!=='WEEK_FOCUS_BELOW_TARGET'||v.muscle!==gaps[0].muscle))return base;
+    const m=gaps[0].muscle,block=original[gaps[0].week-1]?.blockId;
+    if(!block||gaps.some(v=>original[v.week-1]?.blockId!==block))return base;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const visitMaps=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>new Map(w.visits.map(v=>[v.id,v]))));
+    if(visitMaps.length!==original.length||original.some((w,i)=>w.rows.some(r=>!visitMaps[i].has(r.optionId))))return base;
+    const inBlock=original.map((w,i)=>w.blockId===block?i:-1).filter(i=>i>=0),first=inBlock[0];
+    const ex=v=>defs.get(v.exerciseId);
+    const trains=(i,dayId)=>original[i].rows.some(r=>{const v=visitMaps[i].get(r.optionId);return v.dayId===dayId&&ex(v)?.muscles[m]?.role==='primary';});
+    const free=(i,v)=>{const item=visitMaps[i].get(v.id);
+        return item&&item.exerciseId===v.exerciseId&&item.dayId===v.dayId&&!item.requiredSets&&!item.amplifier&&!item.pairedGroup&&
+            !item.exposure&&!item.percentage&&item.progressionSelection?.source==='auto'&&trains(i,v.dayId)&&
+            !original[i].rows.some(r=>{const o=visitMaps[i].get(r.optionId);
+                return o.id===v.id||o.dayId===v.dayId&&(o.exerciseId===v.exerciseId||v.exclusiveGroup&&o.exclusiveGroup===v.exclusiveGroup);});};
+    const choices=[...visitMaps[first].values()].filter(v=>v.role==='hypertrophy_isolation'&&ex(v)&&!ex(v).custom&&
+        ex(v).muscles[m]?.role==='primary'&&ex(v).muscles[m].credit===1&&inBlock.every(i=>free(i,v)))
+        .sort((a,b)=>ex(a).fatigue.systemic-ex(b).fatigue.systemic||order(a.id,b.id));
+    for(const add of choices.slice(0,6)){
+        const rows=original.map((w,i)=>[...w.rows.map(({optionId,sets})=>({optionId,sets})),
+            ...(w.blockId===block?[{optionId:add.id,sets:add.minimumVisitSets}]:[])]);
+        const built=reconstructPriorityCycle(policy.contract,rows);
+        if(built.status!=='cycle_constructed_for_review'||audit(built.proposal).violations.length)continue;
+        built.proposal.weeks.forEach((w,i)=>{w.evidence={...original[i].evidence,...w.evidence,
+            ...(w.blockId===block?{priorityLift:{muscle:m,added:add.id}}:{})};});
+        return {...base,proposal:built.proposal};
     }
     return base;
 }

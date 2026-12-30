@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
+  "sourceCommit": "1720bdfe553c7affbd79396479f32089783691b9",
   "description": "Exact expected constrained review or actionable refusal, not acceptance of a generated plan. Any changed output or disclosure requires re-review.",
   "exceptions": {
     "full_body:3:40": {
@@ -9,17 +9,17 @@
     },
     "full_body:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "c7e2ffe83ecce8e361cdedd381c53c688ab52e881582d03a0d7531a23b9bbe78",
+      "prescriptionHash": "42839b0fa7f6846d469a7c1991e7353a85f3c82a59089a8024d854c2e229ba4c",
       "disclosedWeeksHash": "7ccb7ec2a21245496e851f4e0411ef971d2777a83d5c676becb4e7c5d349dafe"
     },
     "full_body:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "96d0cb0023970b94cb1c9f13bb8f01729f9a704004930c16cdaa9e2d5c540ca7",
+      "prescriptionHash": "39e76114dac5b0d014c6fc191c1aac087b4e18818da1f098e086d943f0509942",
       "disclosedWeeksHash": "d516a785b6a3f03b785e134db3fa056843cec95e297810bb56449784326a7fc0"
     },
     "full_body:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "cceee31aa1333eb374b3e65ae7cad34f72ca04bedf2d34c55c47a03cc9fe99a0",
+      "prescriptionHash": "7c9e9cd8e64026c229f58457f54c3f6a97fbdaf4d97d6dd5608932602b52696e",
       "disclosedWeeksHash": "347a207e19499327c29e841768df67daba2fab93b20cc2f95e792cf07e74dfa3"
     },
     "upper_lower:3:40": {
@@ -29,7 +29,7 @@
     },
     "upper_lower:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "ca8f2e3f6017c3eef97d1b4fdb9ecaa0823735048685a7c0f16d8ced21feb219",
+      "prescriptionHash": "a14f7fe2d8e1f87c4c086ce7894d0e8f1e16dc858b32e03d9630037e39ec6e80",
       "disclosedWeeksHash": "787a54200a2eca00cc026b49cacc0c88c3dc64cc1b22a3bdcb8c7a760188fd95"
     }
   },

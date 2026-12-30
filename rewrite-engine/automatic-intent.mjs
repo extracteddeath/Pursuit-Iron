@@ -14,7 +14,7 @@ import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
 import {memo,nameOf,copyOf} from './pure-memo.mjs';
-import {planningPriorities} from './core-parts.mjs';
+import {planningPriorities,ownLiftParts,partLift} from './core-parts.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -237,6 +237,9 @@ function matching(ex,intent,lowerTriceps){
         (lowerTriceps&&['lower','legs'].includes(intent)&&!ex.flags?.compound&&direct.includes('triceps'));
 }
 const CURL_TURN=15;
+// The oblique lift a focus adds is a chop where the gym has a cable: it works
+// the serratus too, and it is what Haiden trains.
+const CHOPS=['cable-woodchop','woodchopper'],CHOP_FIRST=60;
 function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
@@ -245,7 +248,7 @@ function quality(ex){
 // What the visits of a phase depend on. The builder tries one day size after
 // another, and those tries share their visits: the days' set and lift limits
 // aren't used here. automaticVisits gets these fields and no others.
-const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts',
+const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
     'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
     'trapEmphasis','visitBalance','workloadPolicy']);
 const keptVisits=memo(240);
@@ -342,8 +345,15 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const FOREARM_ISOLATION=['wrist_flexion','wrist_extension'];
     // The source catalog still groups spinal rolling with leg curls and
     // scapular protraction with trunk work. Keep explicit choices accessible.
+    // Obliques or serratus picked as a focus: a lift of its own beside the
+    // crunch, so the two can share a day (withOwnLift below).
+    const ownParts=coached&&input.ownLift?ownLiftParts(input.athlete.musclePriorities):[],ownDays=input.ownLift?.days;
+    const ownPart=ex=>ownParts.find(k=>partLift(ex,k))??null;
     const coachedPick=(ex,day)=>!coached||phasePersonal.has(JSON.stringify([day.id,ex.id]))||!(
-        (['jefferson-curl','cable-serratus','serratus-pushup'].includes(ex.id)&&
+        // A day given to one part takes that part's lift for its core work,
+        // and the other days a crunch.
+        ownDays&&ex.movementFamily==='core'&&ex.muscles.core?.credit===1&&!partLift(ex,ownDays[day.id]??'abs')||
+        (['jefferson-curl','cable-serratus','serratus-pushup'].includes(ex.id)&&ownPart(ex)===null&&
             !personalByBase.has(ex.id)&&!pairedMembers.has(JSON.stringify([day.id,ex.id]))&&
             !(Array.isArray(phase.exerciseIntents)&&phase.exerciseIntents.some(q=>q?.action==='include'&&q.exerciseId===ex.id&&
                 q.dayIntent===day.intent&&days.filter(d=>d.intent===day.intent)[q.occurrence-1]===day)))||
@@ -398,6 +408,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         ['high','specialization','primary'].includes(input.athlete.musclePriorities?.[m]);
     const family=(ex,day)=>{
         const v=variant(ex,day);if(v)return v;
+        if(!ownDays&&ownPart(ex))return 'core_'+ownPart(ex);
         if(coached&&FOREARM_ISOLATION.includes(ex.movementFamily)&&!ex.flags.compound)return 'forearm_isolation';
         // A Builder day may hold two lifts for one muscle when they train it
         // differently: an overhead triceps extension (long head, Maeo et al.
@@ -575,7 +586,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -811,6 +822,15 @@ export function verticalPullBound(input,catalog=input.catalog){
     return Object.entries(PATTERN_DAYS).filter(([family,intents])=>!(lean&&['vertical_pull','knee_flexion'].includes(family))&&input.days.some(d=>intents.includes(d.intent))&&
         catalog.some(e=>e.id!=='jefferson-curl'&&(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
         .map(([family])=>({id:'pattern.'+family,min:2000,preferred:2000,max:600000,weight:1}));
+}
+// Two working sets a week at least of a lift for each picked part, and of a
+// crunch: the parts share the week's core sets instead of adding their own.
+export function ownLiftBounds(input,catalog=input.catalog){
+    const parts=ownLiftParts(input.athlete?.musclePriorities);
+    if(input.visitBalance!=='session_budget_v1'||!parts.length)return [];
+    const equipment=new Set(input.equipment),excluded=new Set(input.excludedExerciseIds);
+    return ['abs',...parts].filter(k=>catalog.some(e=>partLift(e,k)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
+        .map(k=>({id:'pattern.'+k,min:2000,preferred:k==='abs'?2000:3000,max:600000,weight:1}));
 }
 // Lower bound of the Builder session range whose top is maximumSeconds.
 export function sessionRangeFloor(maximumSeconds){
@@ -1141,7 +1161,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
         ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
-            athleteDoseBounds:[...athlete.bounds,...verticalPullBound(input)],phases,provisionalDirectFloorQuantization:undefined,provisionalNearMissReview:undefined}};
+            athleteDoseBounds:[...athlete.bounds,...verticalPullBound(input),...(input.ownLift===true?ownLiftBounds(input):[])],phases,provisionalDirectFloorQuantization:undefined,provisionalNearMissReview:undefined}};
 }
 // Compare actual constructed cycles, not preferred target counts. The
 // reference is the previously verified rewrite policy, not the incumbent
@@ -1901,6 +1921,46 @@ export function reviewCurlMix(reference,candidate,input){
     if(old.length!==next.length)return reject('WEEKS_CHANGED');
     const before=oneKindCurlWeeks(reference,input.catalog),after=oneKindCurlWeeks(candidate,input.catalog);
     if(after>=before)return reject('NO_GAIN');
+    const lost=losesWork(reference,candidate,input);
+    return lost?reject(lost):{accepted:true,weeks:before-after};
+}
+// Obliques or serratus as a focus (Haiden, Dec 30): a lift of its own, in the
+// core work the focus already gives, with a crunch still in the week. First on
+// one of the days that hold core work already, which moves nothing else; then
+// as a second core lift on a day, with room for one more lift where the plan's
+// days are full. A week with room for one core lift gives it to the focus: the
+// chop's own abs share is what is left for them. Kept only where no other
+// muscle loses work for it, otherwise the plan stands as it was.
+function withOwnLift(input,reference,focusedChestPhaseExperiment){
+    const parts=ownLiftParts(input.athlete?.musclePriorities);
+    if(!parts.length||input.ownLift!==undefined||reference?.status!=='cycle_constructed_for_review')return reference;
+    const byId=new Map(input.catalog.map(e=>[e.id,e])),all=['abs',...parts];
+    const sets=(week,test)=>week.sessions.map(s=>({id:s.dayId,sets:s.exercises.filter(e=>test(byId.get(e.exerciseId))).reduce((n,e)=>n+e.sets,0)})).filter(d=>d.sets>0);
+    const isCore=ex=>ex?.movementFamily==='core'&&ex.muscles.core?.credit===1;
+    const held=(r,want=all)=>r.proposal.weeks.every(w=>want.every(k=>sets(w,ex=>partLift(ex,k)).length>0));
+    if(held(reference))return reference;
+    const coreDays=sets(reference.proposal.weeks[0],isCore).sort((a,b)=>b.sets-a.sets).map(d=>d.id);
+    // The part takes the day with the most core sets: the extra ones are its.
+    const given=coreDays.length>=all.length?[Object.fromEntries(parts.map((k,i)=>[coreDays[i],k])),
+        Object.fromEntries(parts.map((k,i)=>[coreDays[coreDays.length-1-i],k]))].map(days=>({days})):[];
+    const more=ids=>input.days.map(d=>ids(d)?{...d,maxVisits:Math.max(d.maxVisits,Math.min(d.maxVisits+1,sessionVisitBudget(d.maximumSeconds)))}:d);
+    const tries=[...given.map(ownLift=>({...input,ownLift})),...[input.days,more(d=>coreDays.includes(d.id)),more(()=>true)]
+        .map(days=>({...input,days,ownLift:true})),
+        ...(coreDays.length===1?[{...input,ownLift:{days:{[coreDays[0]]:parts[0]},only:true}}]:[])],seen=new Set(),tried=[];
+    for(const next of tries){
+        const key=JSON.stringify([next.ownLift,next.days]);if(seen.has(key))continue;seen.add(key);
+        const candidate=planStrictAutomaticCycle(next,{focusedChestPhaseExperiment});
+        const lost=candidate?.status!=='cycle_constructed_for_review'?'UNRESOLVED':!held(candidate,next.ownLift.only?[parts[0]]:all)?'NOT_HELD':losesWork(reference,candidate,input);
+        if(!lost){delete candidate.budgetedInput;
+            return {...candidate,ownLiftInput:next,assumptions:{...reference.assumptions,...candidate.assumptions,ownLift:{accepted:true,parts,...(next.ownLift.only?{only:parts[0]}:{})}}};}
+        tried.push(lost);
+    }
+    return {...reference,assumptions:{...reference.assumptions,ownLift:{accepted:false,parts,reasons:tried}}};
+}
+// Why the candidate week is a worse one than the reference, or null.
+function losesWork(reference,candidate,input){
+    const reject=reason=>reason,old=reference.proposal.weeks,next=candidate.proposal.weeks;
+    if(old.length!==next.length)return reject('WEEKS_CHANGED');
     const prefs={experience:input.athlete?.experience,volumeApproach:input.athlete?.volumeApproach,musclePriorities:input.athlete?.musclePriorities??{}};
     const r1=x=>Math.round(x*10)/10;
     // Every other rule of the program audit too (a muscle trained once a
@@ -1929,7 +1989,7 @@ export function reviewCurlMix(reference,candidate,input){
             if(was<=range.max+.01&&now>range.max+.01)return reject('ABOVE_RANGE:'+m+':'+w.week);
         }
     }
-    return {accepted:true,weeks:before-after};
+    return null;
 }
 // Last resort, after every other construction and fallback here has
 // refused: a day short of its minimum visits only because every floor and
@@ -2172,7 +2232,11 @@ function buildAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstr
     let strict=input?.visitBalance==='session_budget_v1'?planBudgetedCycle(input,{focusedChestPhaseExperiment}):
         planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});
     if(strict.budgetedInput){input=strict.budgetedInput;delete strict.budgetedInput;}
-    if(input?.visitBalance==='session_budget_v1')strict=withCurlMix(input,strict,focusedChestPhaseExperiment);
+    if(input?.visitBalance==='session_budget_v1'){
+        strict=withOwnLift(input,strict,focusedChestPhaseExperiment);
+        if(strict.assumptions?.ownLift?.accepted){input=strict.ownLiftInput;delete strict.ownLiftInput;}
+        strict=withCurlMix(input,strict,focusedChestPhaseExperiment);
+    }
     if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
         strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400)){STRICT_BUILD.add(strict);return strict;}
     // Short sessions: the reviewed shortfall plan keeps the Builder rules

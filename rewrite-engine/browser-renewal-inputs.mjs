@@ -1,11 +1,11 @@
 import {fingerprint} from './plan-operations.mjs';
-import {referenceAthleteBounds,verticalPullBound} from './automatic-intent.mjs';
+import {referenceAthleteBounds,verticalPullBound,ownLiftBounds} from './automatic-intent.mjs';
 // Builder plans (visitBalance) also carry the weekly vertical-pull ledger;
 // the productive baseline and its renewals must share the same ledgers.
 // Only ledgers the productive week was actually built with (a refused
 // budgeted plan is rebuilt without them).
 const withBuilderBounds=(r,input,catalog,week)=>r.status!=='bounds_ready'?r:{...r,bounds:[...r.bounds,
-    ...verticalPullBound(input,catalog).filter(b=>week?.audit?.ledgers?.some(t=>t.id===b.id))]};
+    ...[...verticalPullBound(input,catalog),...ownLiftBounds(input,catalog)].filter(b=>week?.audit?.ledgers?.some(t=>t.id===b.id))]};
 import {planWeekHistory} from './continuous-history.mjs';
 import {planCustomCatalog,resolveSavedCustomCatalogRevision,validPlannedCustomRows,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';

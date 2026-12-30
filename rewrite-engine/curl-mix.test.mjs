@@ -16,9 +16,10 @@ test(split+' '+days+' days: every week with five or more curl sets has both kind
     const first=await call('cycleReviewFromDraft',{draft:D});
     for(const w of first.weeks){
         const r=w.index===0?first:await call('cycleReviewFromDraft',{draft:D,week:w.index});
-        const share=r.muscles.find(m=>m.key==='biceps')?.share;
-        if(!share||share.of<5)continue;
-        assert.ok(share.sets>0&&share.sets<share.of,'week '+w.week+': '+share.sets+' of '+share.of+' curl sets are brachialis curls');
+        // Every direct curl set counts once for biceps, a brachialis curl's for brachialis too.
+        const of=r.muscles.find(m=>m.key==='biceps').direct,sets=r.muscles.find(m=>m.key==='brachialis').direct;
+        if(of<5)continue;
+        assert.ok(sets>0&&sets<of,'week '+w.week+': '+sets+' of '+of+' curl sets are brachialis curls');
     }
 });
 // The mix never costs another muscle its range (Dec 28 sweep: before the
@@ -29,7 +30,7 @@ test('full body 2 days, dumbbells, 60 minutes: shoulders keep 12 sets where they
     const first=await call('cycleReviewFromDraft',{draft:D});
     for(const w of first.weeks){
         const r=w.index===0?first:await call('cycleReviewFromDraft',{draft:D,week:w.index});
-        const s=r.muscles.find(m=>m.key==='shoulders');
-        if(![1,6].includes(w.week))assert.ok(s.sets>=12,'week '+w.week+': shoulders '+s.sets);
+        const sets=r.muscles.filter(m=>/_delts$/.test(m.key)).reduce((n,m)=>n+m.sets,0);
+        if(![1,6].includes(w.week))assert.ok(sets>=12,'week '+w.week+': shoulders '+sets);
     }
 });

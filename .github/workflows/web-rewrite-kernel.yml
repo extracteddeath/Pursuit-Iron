@@ -37,6 +37,8 @@ jobs:
           trap 'git worktree remove --force "$scratch"' EXIT
           (
             cd "$scratch"
+            # The detached checkout builds its own startup bundle with esbuild.
+            npm ci --include=dev --no-audit --no-fund
             # Finalize the actual guarded candidate entry in a disposable
             # worktree. No injected imports and no release identity writes
             # in the source checkout.

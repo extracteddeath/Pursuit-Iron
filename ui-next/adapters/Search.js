@@ -7,7 +7,7 @@ import {APP_INFO} from '../../rewrite-engine/app-info.mjs';
 import {rankExercises} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {sessionTitle} from '../models/today.mjs';
-import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
+import {exerciseMuscles} from '../../rewrite-engine/exercise-groups.mjs';
 
 const SET=[['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],['Training schedule','Training days and calendar · phone reminders are separate','Schedule'],
     ['Backup and restore','Encrypted backup, CSV','Data'],['Auto Coach permissions','Volume, deload, exercises, phase','CoachManage'],['Theme','Palette · light, dark or follow system','Themes'],['Help and about','Report a problem, privacy policy, build number','About']];
@@ -33,7 +33,7 @@ export class SearchAdapter extends Adapter{
         const tints={Exercises:['var(--pc)','var(--opc)'],History:['var(--tc)','var(--otc)'],Settings:['var(--sch)','var(--os)'],Screens:['var(--sch)','var(--os)']};
         const custom=(this.screen.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean);
         const ex=rankExercises([...custom,...EXERCISES],q).slice(0,5)
-            .map(e=>({t:e.name,d:[...new Set(Object.keys(e.muscles??{}).map(m=>regionOf(e,m)))].slice(0,2).join(' · ').replace(/_/g,' '),ic:ab(e.name),href:'Exercises.dc.html?exerciseId='+encodeURIComponent(e.id)}));
+            .map(e=>({t:e.name,d:exerciseMuscles(e).slice(0,2).map(m=>m.label.toLowerCase()).join(' · '),ic:ab(e.name),href:'Exercises.dc.html?exerciseId='+encodeURIComponent(e.id)}));
         const hi=(this.hist?.workouts??[]).map(w=>{const ses=(plan?.id===w.planId?plan:null)?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
             const date=new Date(w.finishedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'});const t=(ses?sessionTitle(ses):w.planName??this.hist?.historyPlans?.find(p=>p.id===w.planId)?.name??(w.freestyle?'Quick workout':'Workout'))+' · '+date;
             const prs=w.recapEvidence?.records?.groups?.length??0,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;

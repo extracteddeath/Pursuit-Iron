@@ -10,7 +10,8 @@ import {createElement as h,Fragment,useState} from 'react';
 import {describeBuilderConstructionFailure,describeBuilderReviewRefusal} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {Adapter} from '../board.js';
-import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
+import {ORDER,LABEL} from '../../rewrite-engine/muscle-parts.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS,BUILDER_MUSCLES} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear} from '../screens/builder-equipment.js';
@@ -25,9 +26,10 @@ import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,cre
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 import {planBuilds} from '../models/plan-builds.mjs';
 
-const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
-    ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
-const LABEL=Object.fromEntries([...MUSCLES.map(([l,k])=>[k,l]),['back','Back'],['traps','Traps'],['lats','Lats'],['upper_back','Upper back'],['front_delts','Front delts'],['adductors','Adductors'],['abductors','Abductors'],['lower_back','Lower back']]);
+// What can be a focus: the engine's own muscles in the order every breakdown
+// lists them, with abs, obliques and serratus apart. Back is one choice, for
+// lats and upper back together.
+const MUSCLES=[['Chest','chest'],['Back','back'],...ORDER.filter(k=>BUILDER_MUSCLES.includes(k)&&k!=='chest').map(k=>[LABEL[k],k])];
 // The split ranking and Strength lifts summary are the shared engine's
 // (rewrite-engine/builder-guide.mjs), the same ones the Android builder shows;
 // named methods are seeded by editBuilderTopology. Custom needs the authored
@@ -98,13 +100,11 @@ function rulesSummary(a){
 // and sets by muscle against its range with the lifts behind each number.
 const TONE={low:'var(--err)',high:'var(--err)',ok:'var(--p)',none:'var(--osv)'};
 export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapped=null}){
- const [index,select]=useState(0),[byHead,setByHead]=useState(false),[open,setOpen]=useState(null);
- const v=cycleReview(plan,EXERCISES,{week:index,byHead,constrained}),w=plan.weeks[v.selected]??plan.weeks[0],sel=v.weeks[v.selected];
+ const [index,select]=useState(0),[open,setOpen]=useState(null);
+ const v=cycleReview(plan,EXERCISES,{week:index,constrained}),w=plan.weeks[v.selected]??plan.weeks[0],sel=v.weeks[v.selected];
  const A={...ADV_DEFAULTS,...builderDraft.adv};
  const card={background:'var(--scl)',padding:'0 14px',borderRadius:18};
  const line={display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:46};
- const chip=(on,label,onClick)=>h('button',{onClick,'aria-pressed':on,style:{minHeight:36,padding:'0 14px',borderRadius:18,fontWeight:600,
-   background:on?'var(--pc)':'var(--sch)',color:on?'var(--opc)':'var(--os)'}},label);
  return h('section',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:8,fontSize:14,lineHeight:1.45}},
  h('h3',{style:{margin:'4px 0 0'}},'Sets each week'),
  h('div',{role:'listbox','aria-label':'Weeks',style:{...card,display:'flex',alignItems:'flex-end',gap:4,height:132,padding:'12px 10px 8px',overflowX:'auto'}},
@@ -132,9 +132,7 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
    h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},...body);
  }));}),
  ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'),
- h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:12}},
- h('h3',{style:{margin:0}},'Sets by muscle'),
- h('div',{style:{display:'flex',gap:6}},chip(!byHead,'Groups',()=>{setByHead(false);setOpen(null);}),chip(byHead,'Heads',()=>{setByHead(true);setOpen(null);}))),
+ h('h3',{style:{margin:'12px 0 0'}},'Sets by muscle'),
  h('small',null,'Week '+sel.week+' · the shaded band is the range for your experience and goal; the mark is the target. Direct sets, then +n for sets other lifts add.'),
  h('div',{style:card},v.muscles.map(m=>h(Fragment,{key:m.key},
  h('button',{onClick:()=>setOpen(open===m.key?null:m.key),'aria-expanded':open===m.key,
@@ -145,11 +143,8 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
      h('div',{style:{position:'absolute',left:0,top:2,bottom:2,width:Math.min(100,m.sets/v.scale*100)+'%',background:TONE[m.status],borderRadius:9}}),
      m.range&&h('div',{style:{position:'absolute',left:'calc('+m.range.target/v.scale*100+'% - 1px)',top:-3,bottom:-3,width:2,background:'var(--os)'}})),
    h('strong',{style:{textAlign:'right',color:m.status==='low'||m.status==='high'?'var(--err)':'var(--os)'}},(()=>{const x=splitCredit(m.lifts);return m.lifts?.length?setsWithCredit(x.direct,x.credited):String(m.sets);})())),
- // Under Biceps: how many of its curl sets are brachialis curls (Dec 28).
- m.share&&h('small',{'data-curl-share':'',style:{display:'block',margin:'-4px 0 6px',color:'var(--osv)'}},m.share.label+': '+m.share.sets+' of '+m.share.of+' curl sets'),
  open===m.key&&h('div',{style:{display:'grid',gap:2,padding:'0 0 10px 8px',color:'var(--osv)'}},
    m.range&&h('small',null,'Range '+m.range.min+'–'+m.range.max+' sets · target '+m.range.target+(m.status==='low'?' · below range':m.status==='high'?' · above range':'')),
-   m.heads&&h('small',null,m.heads.map(x=>x.label+' '+x.sets).join(' · ')),
    ...m.lifts.map((l,j)=>h('small',{key:j},l.name+' · day '+l.day+' · '+l.sets+' sets'+(l.direct||l.credit>=1?' · direct':' · helps ×'+l.credit+' = '+l.counts))))))),
  v.notes.length>0&&h('details',{style:{...card,padding:'0 14px 10px'}},h('summary',{style:{cursor:'pointer',padding:'14px 0',fontWeight:700}},'Notes · '+v.notes.length),
    ...v.notes.slice(0,30).map((x,i)=>h('small',{key:i,style:{display:'block'}},x.text))));

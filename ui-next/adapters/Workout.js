@@ -40,7 +40,7 @@ import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
-import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
+import {exerciseMuscles} from '../../rewrite-engine/exercise-groups.mjs';
 
 // In-workout pain: report (or update) an injury, then optionally protect today's
 // remaining sets with the engine's reviewed injury adjustment (fewer sets or stop).
@@ -61,7 +61,6 @@ const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%6
 const e1=loggerDraftEstimate;
 const num=n=>n==null?'—':Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
-const MUSCLE=m=>words(m).replace(/^Delts /,'');
 const PROGD={double:'Build reps, then raise the load',dynamic:'Progress each set from its previous result',ladder:'Build reps in steps before adding load',
     linear:'Add load as successful sessions accumulate',wave:'Vary load and reps across the block',percentage:'Set loads from a percentage of your max',top_set:'One heavy top set, then lighter back-offs',
     straight_curve:'Straight sets that follow the block’s intensity curve',e1rm:'Pick the load from your estimated max at the target effort'};
@@ -1141,7 +1140,7 @@ export class WorkoutAdapter extends Adapter{
             stats:(()=>{const w=ex.rows.filter(r=>r.kind==='working');const rirs=w.map(r=>r.target.rir).filter(Number.isInteger);const lo=Math.min(...rirs),hi=Math.max(...rirs);
                 return [{v:ex.range?span(ex.range):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
             records,...trend,hist,histEmpty:!sess.length,
-            infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(regionOf(ex.cat,m)),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
+            infoMus:(ex.cat?exerciseMuscles(ex.cat):[]).map(v=>({t:v.label,fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
             infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
             ...(()=>{const h=st.hurt??{},rv=st.hurtRv;
                 const regs=this.hurtRegions(ex);

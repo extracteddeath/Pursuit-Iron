@@ -14,7 +14,9 @@ export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press']);
 // Parallel dip bars are separate from assisted and seated machines. Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
 export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar','abwheel','wristroller','gripper','neckharness','dip']);
-export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
+export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back',
+    // Core's parts, each a choice of its own (core-parts.mjs); core stays for programs and drafts from before.
+    'abs','obliques','serratus']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
 // The rest of the builder's choice space, one table each so the validator and
 // any host listing the options (shared-host builderOptions) read the same ones.

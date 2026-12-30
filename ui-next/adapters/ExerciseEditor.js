@@ -8,7 +8,7 @@
 import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {regionOf} from '../../rewrite-engine/exercise-groups.mjs';
+import {exerciseMuscles} from '../../rewrite-engine/exercise-groups.mjs';
 
 const words=plainReason;
 const ROLE={primary_strength:'Main lift',secondary_strength:'Secondary lift'};
@@ -44,8 +44,7 @@ export class ExerciseEditorAdapter extends Adapter{
         const name=S.name??cur?.name??'',notes=S.notes??cur?.notes??'',baseId=S.base??cur?.baseExerciseId??null,base=EXERCISES.find(e=>e.id===baseId);
         const q=S.q.trim().toLowerCase();
         const results=(S.pick||!base)?EXERCISES.filter(e=>!q||e.name.toLowerCase().includes(q)).slice(0,12):[];
-        const mus=base?Object.entries(base.muscles??{}):[];
-        const list=r=>mus.filter(([,c])=>c.role===r).map(([m])=>regionOf(base,m).replace(/_/g,' ')).join(', ');
+        const list=r=>exerciseMuscles(base).filter(m=>m.role===r).map(m=>m.label.toLowerCase()).join(', ');
         const existing=S.dup?[...EXERCISES.map(e=>({id:e.id,n:e.name})),...all.map(c=>({id:c.exerciseId,n:c.name}))].find(x=>x.n.toLowerCase()===S.dup.toLowerCase()):null;
         const indep=cur?!!cur.independentDefinition:S.mode==='indep',def=cur?.independentDefinition;
         const valid=name.trim().length>0&&name.length<=80&&(indep||!!base);

@@ -9,15 +9,13 @@
 //   Muscles: direct + credited weekly sets from the week's audit ledgers.
 import {exerciseName,phaseTitle,METHODS,methodKey} from './today-view.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
-import {muscleRows} from './muscle-rows.mjs';
-import {sessionWithOwnLifts,weekLedgersWithOwnLifts} from './own-lifts.mjs';
+import {focusNames} from './coach-view.mjs';
+import {weekMuscleRows} from './week-muscles.mjs';
+import {sessionWithOwnLifts} from './own-lifts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'ULPPL',pplul:'PPLUL'};
-export const PROGRAM_MUSCLES=Object.freeze([['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
-    ['side_delts','Side delts'],['rear_delts','Rear delts'],['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],
-    ['calves','Calves'],['core','Abs'],['traps','Traps'],['forearms','Forearms']]);
 const ROLE={primary_strength:'Main lifts',secondary_strength:'Secondary lifts'};
 export const READINESS_MODES=Object.freeze([['off','Off'],['advisory','Advice'],['review','Ask me']]);
 export const setsOf=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
@@ -71,9 +69,9 @@ export function programDetailView(screen,{done=new Map(),lift=0,catalog=EXERCISE
         return {id:w.id,v:top??(e?.sets??0),label:top!=null?top+'%':String(e?.sets??0),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id};}):[];
     const pct=main?.prescription?.percentageProtocol;
     // Muscles
-    const rows=muscleRows(weekLedgersWithOwnLifts(plan,cur,catalog),PROGRAM_MUSCLES).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
+    const rows=weekMuscleRows(plan,cur,catalog).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
     const mx=Math.max(8,...rows.map(r=>r.dv+r.fv))*1.1;
-    const prio=Object.entries(p.musclePriorities??{}).filter(([,x])=>x==='high').map(([k])=>PROGRAM_MUSCLES.find(m=>m[0]===k)?.[1]??k);
+    const prio=focusNames(p);
     // A planned recovery week the lifter may remove.
     const rb=plan.weeks.find(w=>w.phase==='recovery'&&w.status==='planned');
     const recovery=rb?(()=>{const n=plan.weeks.filter(w=>w.blockId===rb.blockId).length,sets=plan.weeks.filter(w=>w.blockId===rb.blockId).reduce((t,w)=>t+setsOf(w),0);

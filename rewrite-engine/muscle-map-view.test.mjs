@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
 import {muscleMapView,MAP_LEVELS} from './muscle-map-view.mjs';
 import {BODY_ART,BODY_SIZE} from './body-map-art.mjs';
-import {weekDose} from './program-audit.mjs';
+import {muscleDose} from './muscle-parts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const CHOICES={name:'Map',operation:'create_cycle',experience:'intermediate',volumeApproach:'balanced',minutes:60,barbellCap:2,
@@ -13,13 +13,13 @@ const CHOICES={name:'Map',operation:'create_cycle',experience:'intermediate',vol
     phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
 const caller=e=>async(m,a)=>{const r=JSON.parse(await e.call(m,a===undefined?null:JSON.stringify(a)));if(r.error)throw Error(r.error+' '+r.message);return r.result;};
 
-test('every muscle the audit counts is on the body, and every path stays inside it',()=>{
+test('every muscle is on the body, and every path stays inside it',()=>{
     const drawn=new Set([...Object.keys(BODY_ART.front.muscles),...Object.keys(BODY_ART.back.muscles)]);
     const v=muscleMapView();
     assert.deepEqual([...drawn].sort(),v.muscles.map(m=>m.key).sort());
     assert.ok(!drawn.has('back')&&drawn.has('lats')&&drawn.has('upper_back')&&drawn.has('lower_back'));
     // Whatever a catalog lift trains can be tapped.
-    const trained=Object.keys(weekDose({sessions:[{dayId:'x',exercises:EXERCISES.map(e=>({exerciseId:e.id,sets:1}))}]},EXERCISES)).filter(m=>m!=='back');
+    const trained=Object.keys(muscleDose({sessions:[{dayId:'x',exercises:EXERCISES.map(e=>({exerciseId:e.id,sets:1}))}]},EXERCISES)).filter(m=>m!=='back');
     assert.deepEqual(trained.filter(m=>!drawn.has(m)),[]);
     for(const side of ['front','back'])for(const d of [...BODY_ART[side].outline,...Object.values(BODY_ART[side].muscles).flat()]){
         assert.match(d,/^M[\d. ]+([LC][\d. ]+)+Z$/);
@@ -35,7 +35,7 @@ test('the map shows this week\'s sets, planned and done, with the lifts behind e
     assert.equal(empty.status,'muscle_map_ready',JSON.stringify(empty).slice(0,300));
     assert.ok(!empty.hasPlan&&empty.muscles.every(m=>m.planned===null&&m.done.sets===0&&m.done.level==='none'));
     assert.equal((await call('createPlanFromChoices',CHOICES)).status,'transaction_committed');
-    const s=await call('read'),week=s.view.plan.weeks[0],dose=weekDose(week,EXERCISES),v=await call('muscleMap');
+    const s=await call('read'),week=s.view.plan.weeks[0],dose=muscleDose(week,EXERCISES),v=await call('muscleMap');
     assert.equal(v.plannedLabel,'Planned · week 1');
     for(const m of v.muscles){
         assert.equal(m.planned.sets,dose[m.key]?.sets??0,m.key);
@@ -52,13 +52,13 @@ test('the map shows this week\'s sets, planned and done, with the lifts behind e
     const first=s.view.nextSession.session.exercises.find(x=>x.sets>=2);
     const r=await call('recordWorkout',{exercises:[{slotId:first.slotId,sets:[{load:50,reps:8,rir:2},{load:50,reps:8,rir:2}]}]});
     assert.equal(r.status,'workout_recorded',JSON.stringify(r));
-    const after=await call('muscleMap'),mine=weekDose({sessions:[{dayId:'d',exercises:[{exerciseId:first.exerciseId,sets:2}]}]},EXERCISES);
+    const after=await call('muscleMap'),mine=muscleDose({sessions:[{dayId:'d',exercises:[{exerciseId:first.exerciseId,sets:2}]}]},EXERCISES);
     for(const m of after.muscles)assert.equal(m.done.sets,mine[m.key]?.sets??0,m.key);
     const top=after.muscles.find(m=>m.done.sets===2);
     assert.deepEqual(top.done.lifts.map(l=>[l.exerciseId,l.text]),[[first.exerciseId,'2 sets']]);
     assert.equal(after.week,1,'the plan still shows the week in progress');
     // The week so far: each muscle against the sets the program had for the day done.
-    const day=weekDose({sessions:[s.view.nextSession.session]},EXERCISES);
+    const day=muscleDose({sessions:[s.view.nextSession.session]},EXERCISES);
     assert.equal(after.daysDone,1);assert.equal(after.doneLabel,'Week so far');
     for(const m of after.muscles){
         assert.equal(m.done.soFar,day[m.key]?.sets??0,m.key);

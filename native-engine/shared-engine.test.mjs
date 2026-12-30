@@ -1327,8 +1327,8 @@ test('the cycle review for a builder draft is the web builder\'s review of the s
     const ask=async(m,a)=>{const r=await host.call(m,a);assert.equal(r.error,undefined,m+' '+JSON.stringify(r).slice(0,200));return r.result;};
     const draft={state:{kind:0,goal:0,exp:1,split:'upper_lower',days:4,len:75,mus:{biceps:1}},adv:{equipment:'standard'}};
     const choices=(await ask('builderRequest',draft)).choices;
-    for(const [week,byHead] of [[0,false],[2,true]]){
-        const a=await ask('cycleReviewFromDraft',{draft,week,byHead}),b=await ask('cycleReviewFromChoices',{choices,week,byHead});
+    for(const week of [0,2]){
+        const a=await ask('cycleReviewFromDraft',{draft,week}),b=await ask('cycleReviewFromChoices',{choices,week});
         assert.equal(a.status,'cycle_review_ready',JSON.stringify(a).slice(0,300));
         assert.deepEqual(a,b,'the same review on both apps');
         assert.equal(a.selected,week);

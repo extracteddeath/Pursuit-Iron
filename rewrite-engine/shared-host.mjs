@@ -728,9 +728,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // A builder draft as a reviewed plan, exactly as the web builder reviews it:
     // the same request, the same checks of the reviewed program (equipment,
     // time cap) and the same words when it can't. Not yet saved.
-    const reviewOf=(r,week,byHead)=>{if(r?.status!=='operation_review')return r;
+    const reviewOf=(r,week)=>{if(r?.status!=='operation_review')return r;
         const share=r.proposal.transition?.coverageSharePermille;
-        return cycleReview(r.proposal.plan,EXERCISES,{week,byHead,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
+        return cycleReview(r.proposal.plan,EXERCISES,{week,constrained:r.proposal.transition?.constrainedSessionReview??(share?{coverageSharePermille:share}:null),
             dropped:r.proposal.transition?.droppedSecondLifts??null});};
     const reviewDraft=async(draft,sess=session)=>{
         draft=withoutSwaps(draft);
@@ -1833,9 +1833,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // The cycle review screen for these choices (cycle-review.mjs): sets
         // each week, sets by muscle for one week against its range, the lifts
         // behind each number and the audit's notes. Both apps render it as is.
-        cycleReviewFromChoices:async ({choices,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(choices,await lookChoices(choices),reviewChoices),week,byHead),
+        cycleReviewFromChoices:async ({choices,week=0}={})=>reviewOf(await withSwapsIn(choices,await lookChoices(choices),reviewChoices),week),
         // The same review for a builder draft (the Android builder's request).
-        cycleReviewFromDraft:async ({draft,week=0,byHead=false}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week,byHead),
+        cycleReviewFromDraft:async ({draft,week=0}={})=>reviewOf(await withSwapsIn(draft,await lookDraft(draft),reviewDraft),week),
         // Read-only projections. Existing plan and historical ledgers are immutable.
         planCreditReview:async()=>reviewPlanCredits((await session.read())?.view?.plan),
         creditReviewFromChoices:async choices=>{

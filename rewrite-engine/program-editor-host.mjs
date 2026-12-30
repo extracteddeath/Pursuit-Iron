@@ -13,9 +13,9 @@ import {mainLift} from './today-swap.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
 import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
-import {weekDose} from './program-audit.mjs';
 import {weekMuscles} from './editor-muscles.mjs';
-import {LABEL,ORDER} from './cycle-review.mjs';
+import {LABEL,ORDER,muscleDose} from './muscle-parts.mjs';
+import {primaryRegions} from './exercise-groups.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
@@ -64,15 +64,13 @@ const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
 // The muscle a lift is for, by the names the volume views use.
 export function mainMuscle(ex){
-    const m=Object.entries(ex?.muscles??{}).filter(([,c])=>c.role==='primary').map(([k])=>k)[0];
-    if(m!=='back')return LABEL[m]??null;
-    return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
+    return LABEL[primaryRegions(ex)[0]]??null;
 }
 // What a day trains: direct sets per muscle (sets of lifts that train it as a
 // main muscle), biggest first, as Today and Plan count them (Haiden's audit,
 // Dec 29), with the lifts behind each number. Back shows as its parts.
 function dayHits(sessions,catalog){
-    const dose=weekDose({sessions},catalog);
+    const dose=muscleDose({sessions},catalog);
     const hits=ORDER.filter(k=>dose[k]?.direct>=.5).map(k=>({muscle:k,label:LABEL[k],sets:dose[k].direct,
         from:dose[k].lifts.filter(l=>l.direct).map(l=>({exerciseId:l.exerciseId,name:l.name,sets:l.sets,credit:l.credit,counts:r1(l.sets*l.credit),direct:l.direct}))}))
         .sort((a,b)=>b.sets-a.sets);

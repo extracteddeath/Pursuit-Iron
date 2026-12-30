@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createSharedEngine} from './shared-host.mjs';
-import {weekLedgersWithWeekSwaps} from './week-swaps.mjs';
-import {weekLedgersWithOwnLifts,screenOwnLiftCatalog} from './own-lifts.mjs';
+import {shownLedgers} from './week-muscles.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 
 const GYM={id:'home',label:'Home',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','leg_press','hacksquat'],
     barbell:{barWeight:45,platePairs:[{weight:45,pairs:6},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
@@ -37,7 +37,7 @@ test('today\'s plan: today\'s sets per muscle, and the week split into done, tod
     t=(await call('today')).model.todayPlan;
     assert.equal(t.week,'1 of 5 workouts done this week');
     const s=await call('read'),plan=s.view.plan,week=plan.weeks.find(x=>x.id===s.view.nextSession.weekId),cat=screenOwnLiftCatalog(s);
-    const ledger=new Map(weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat).map(l=>[l.id,l.actual/1000]));
+    const ledger=new Map(shownLedgers(plan,week,cat).map(l=>[l.id,l.actual/1000]));
     for(const m of t.muscles){
         assert.equal(m.week,Math.round((m.done+m.today+m.later)*10)/10,m.key);
         assert.ok(Math.abs(m.week-(ledger.get('direct.'+m.key)??0))<.11,m.key+': '+m.week+' against the week\'s ledger '+ledger.get('direct.'+m.key));

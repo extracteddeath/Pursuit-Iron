@@ -5,13 +5,12 @@
 import {validGymRegistry} from '../../rewrite-engine/gym-registry.mjs';
 import {rankExercises,recordedRowScope} from './discovery-trends.mjs';
 import {primaryRegions} from '../../rewrite-engine/exercise-groups.mjs';
+import {MUSCLES} from '../../rewrite-engine/muscle-parts.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {gearAllows,gymGear} from '../../rewrite-engine/gym-gear.mjs';
 
 export const filters={muscles:[],equip:[],here:false,moves:[],favs:false,recent:false};
-export const MUSCLES=[['chest','Chest'],['lats','Lats'],['upper_back','Upper back'],['lower_back','Lower back'],['traps','Traps'],['front_delts','Front delts'],['side_delts','Side delts'],
-    ['rear_delts','Rear delts'],['biceps','Biceps'],['triceps','Triceps'],['forearms','Forearms'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
-    ['calves','Calves'],['adductors','Adductors'],['core','Core']];
+export {MUSCLES};
 export const EQUIP=[['barbell','Barbell'],['dumbbell','Dumbbell'],['cable','Cable'],['machine','Machine'],['bodyweight','Bodyweight']];
 const eqOf=e=>{const q=(e.equipment??[]).filter(x=>!['bench','rack'].includes(x));
     return q.length?q.map(x=>/^machine|leg_press|smith|pec_deck/.test(x)?'machine':/^cable/.test(x)?'cable':/dumbbell/.test(x)?'dumbbell':/barbell|ez_bar|trap_bar/.test(x)?'barbell':x):['bodyweight'];};

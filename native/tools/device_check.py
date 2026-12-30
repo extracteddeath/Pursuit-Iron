@@ -173,7 +173,9 @@ tap(TABS['plan']); tap(TABS['today'])
 tap('#today_preview_button', settle=4)
 shot('preview')
 expect('preview', 'TIME AVAILABLE', r'\d+ working sets', r'too short|\d+ sets')
-tap('Swap Concentration Curl', scroll=3, settle=15)
+# The day's last lift, whatever the engine picked for it.
+swaps = [t for t in (n.get('text') or n.get('content-desc') or '' for n in nodes()) if t.startswith('Swap ') and t != 'Swap Barbell Bench Press']
+tap(swaps[-1] if swaps else 'Swap Rear Delt Fly', scroll=3, settle=15)
 shot('preview-swap')
 expect('swaps', 'COUNTS TOWARD YOUR PROGRAM')
 said = [n.get('text') for n in nodes() if n.get('text')]

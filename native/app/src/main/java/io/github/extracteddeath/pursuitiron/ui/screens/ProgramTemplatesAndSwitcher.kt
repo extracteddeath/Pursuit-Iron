@@ -6,6 +6,7 @@
 package io.github.extracteddeath.pursuitiron.ui.screens
 
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.PlanReview
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel.ReviewedChange
@@ -466,7 +467,7 @@ fun ProgramSwitcherSheet(
                         border = if (isActive) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("switcher_program_${prog.id}"),
+                            .testTag("switcher_program_${prog.id}").chosen(isActive),
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),

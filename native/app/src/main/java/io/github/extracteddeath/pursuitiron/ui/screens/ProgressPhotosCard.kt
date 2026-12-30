@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.extracteddeath.pursuitiron.data.ProgressPhoto
@@ -178,7 +179,7 @@ private fun Picture(photo: ProgressPhoto, side: Int, actions: PhotoActions, modi
     val bitmap by produceState<Bitmap?>(null, photo.id, side) { value = actions.picture(photo.id, side) }
     Box(
         modifier = modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Check-in photo ${date(photo.takenAt)}", contentScale = scale, modifier = Modifier.fillMaxSize()) }

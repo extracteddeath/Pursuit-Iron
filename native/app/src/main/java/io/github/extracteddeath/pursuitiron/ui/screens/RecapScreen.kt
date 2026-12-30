@@ -57,6 +57,7 @@ import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.PlanWeek
 import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -342,7 +343,7 @@ fun WorkoutRecapScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
-                                        .testTag("recap_effort_${eff.name.lowercase()}"),
+                                        .testTag("recap_effort_${eff.name.lowercase()}").chosen(selected),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),

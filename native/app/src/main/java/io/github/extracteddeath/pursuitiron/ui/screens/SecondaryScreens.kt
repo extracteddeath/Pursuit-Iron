@@ -97,6 +97,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -439,7 +440,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
-                                                .testTag("settings_weekday_$day"),
+                                                .testTag("settings_weekday_$day").chosen(selected),
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Text(

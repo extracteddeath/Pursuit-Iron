@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.ui.semantics.Role
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,7 +82,7 @@ internal fun CycleReviewCard(
                 val on = w.index == review.selected
                 Column(
                     modifier = Modifier.width(22.dp).fillMaxHeight()
-                        .clickable { onSelect(w.index) }
+                        .clickable(role = Role.Button) { onSelect(w.index) }
                         .semantics { selected = on; contentDescription = "Week ${w.week} · ${w.phaseLabel} · ${w.total} sets" }
                         .testTag("builder_review_week_${w.index}"),
                     verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
@@ -106,7 +107,7 @@ internal fun CycleReviewCard(
         review.days.forEachIndexed { di, d ->
             var shown by remember(review.selected, d.day) { mutableStateOf(onLift != null && di == 0) }
             Column(modifier = card.padding(vertical = 4.dp).testTag("builder_review_day_${d.day}")) {
-                Column(Modifier.fillMaxWidth().clickable { shown = !shown }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { shown = !shown }.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text("${d.day} · ${d.label}", style = MaterialTheme.typography.titleSmall)
                     Text("${d.lifts.size} lifts · ${d.sets} sets · ${kotlin.math.ceil(d.minutes).toInt()} min", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
@@ -115,7 +116,7 @@ internal fun CycleReviewCard(
                     val slot = if (onLift != null && l.exerciseId.isNotEmpty()) slotOf(d.dayId, l.exerciseId)?.takeUnless { it.startsWith("own:") } else null
                     Row(
                         Modifier.fillMaxWidth()
-                            .then(if (slot != null) Modifier.clickable { onLift?.invoke(d.dayId, slot, l.exerciseId, l.name) } else Modifier)
+                            .then(if (slot != null) Modifier.clickable(role = Role.Button) { onLift?.invoke(d.dayId, slot, l.exerciseId, l.name) } else Modifier)
                             .padding(horizontal = 14.dp, vertical = 10.dp).testTag("builder_lift_${d.dayId}_$li"),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -141,7 +142,7 @@ internal fun CycleReviewCard(
         }
         if (review.notes.isNotEmpty()) {
             var notes by remember(review) { mutableStateOf(false) }
-            Column(card.clickable { notes = !notes }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("builder_review_notes")) {
+            Column(card.clickable(role = Role.Button) { notes = !notes }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("builder_review_notes")) {
                 Text("Notes · ${review.notes.size}", style = MaterialTheme.typography.titleSmall)
                 if (notes) review.notes.take(30).forEach { Text(it.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
             }
@@ -154,7 +155,7 @@ private fun MuscleRow(m: ReviewMuscle, scale: Double, raised: Boolean, open: Boo
     val cs = MaterialTheme.colorScheme
     val tone: Color = when (m.status) { "low", "high" -> cs.error; "ok" -> cs.primary; else -> cs.onSurfaceVariant }
     Row(
-        modifier = Modifier.fillMaxWidth().height(40.dp).clickable(onClick = onToggle)
+        modifier = Modifier.fillMaxWidth().height(40.dp).clickable(role = Role.Button, onClick = onToggle)
             .semantics { contentDescription = "${m.label} ${fmt(m.sets)} sets" }.testTag("builder_review_muscle_${m.key}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

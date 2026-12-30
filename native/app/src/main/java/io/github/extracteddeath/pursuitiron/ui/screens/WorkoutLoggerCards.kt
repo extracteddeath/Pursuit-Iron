@@ -85,6 +85,7 @@ import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import io.github.extracteddeath.pursuitiron.model.weightText
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
 import io.github.extracteddeath.pursuitiron.ui.components.InlineBarbellPlates
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -742,7 +743,7 @@ internal fun StickyRestTimerPill(
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .height(48.dp)
-                                    .testTag("rest_preset_$sec"),
+                                    .testTag("rest_preset_$sec").chosen(isSelected),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(

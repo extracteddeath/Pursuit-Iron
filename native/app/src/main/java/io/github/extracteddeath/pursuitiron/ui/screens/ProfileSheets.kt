@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyweightEntry
 import io.github.extracteddeath.pursuitiron.ui.components.SparklineCanvas
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
@@ -409,7 +410,7 @@ fun AddInjurySheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .testTag("injury_sev_${sev.lowercase()}"),
+                                .testTag("injury_sev_${sev.lowercase()}").chosen(selected),
                         ) {
                             Row(
                                 modifier = Modifier.padding(vertical = 10.dp),

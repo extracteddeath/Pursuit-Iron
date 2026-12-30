@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,7 +183,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
                 rows.forEach { m ->
                     val s = of(m)
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable { open = m.key }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { open = m.key }
                             .semantics { contentDescription = "${m.label}, ${s.text}" }.testTag("muscle_map_row_${m.key}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

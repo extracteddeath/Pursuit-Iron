@@ -838,6 +838,7 @@ fun MorphingShapeBadge(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
             )
     } else {
@@ -1313,7 +1314,7 @@ fun InteractivePlateLoader(
                     color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("plate_quick_$target"),
+                        .testTag("plate_quick_$target").chosen(active),
                 ) {
                     Text(
                         text = "$target",

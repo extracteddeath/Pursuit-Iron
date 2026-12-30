@@ -578,7 +578,7 @@ private fun Equipment(e: EditorEquipment) {
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
         Column {
-            Row(modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("editor_equipment"), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("editor_equipment"), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Equipment", style = MaterialTheme.typography.titleSmall)
                     Quiet(e.groups.joinToString(", ") { it.label })

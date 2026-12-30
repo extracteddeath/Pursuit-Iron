@@ -70,6 +70,7 @@ import io.github.extracteddeath.pursuitiron.engine.volumePoints
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.PlanWeek
 import iron.shared.StrengthView
 import androidx.compose.material3.IconButton
@@ -939,7 +940,7 @@ private fun WorkingSetsPerWeekCard(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .testTag("volume_week_bar_$idx"),
+                            .testTag("volume_week_bar_$idx").chosen(isSelected),
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),

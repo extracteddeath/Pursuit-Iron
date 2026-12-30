@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.TextButton
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.viewmodel.SnackbarNotice
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -191,7 +192,7 @@ private fun TimeChoice(label: String, note: String, selected: Boolean, enabled: 
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.alpha(if (enabled) 1f else 0.5f).testTag("preview_time_${label.substringBefore(' ').lowercase()}"),
+        modifier = modifier.alpha(if (enabled) 1f else 0.5f).testTag("preview_time_${label.substringBefore(' ').lowercase()}").chosen(selected),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)) {
             Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)

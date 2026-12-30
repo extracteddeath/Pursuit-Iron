@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.LiveSessionMetrics
 import io.github.extracteddeath.pursuitiron.model.SparklineSeriesInfo
 import io.github.extracteddeath.pursuitiron.ui.components.AnimatedStatText
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
@@ -149,7 +150,7 @@ internal fun SlimSegmentedToggle(
                                 },
                             )
                             .padding(horizontal = 12.dp)
-                            .testTag("${testTagPrefix}_$idx"),
+                            .testTag("${testTagPrefix}_$idx").chosen(selected),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -551,7 +552,7 @@ internal fun RestPauseClusterBar(
                         color = if (selected) extended.amplifierAccent else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .testTag("rp_duration_$sec"),
+                            .testTag("rp_duration_$sec").chosen(selected),
                     ) {
                         Text(
                             text = "${sec}s",

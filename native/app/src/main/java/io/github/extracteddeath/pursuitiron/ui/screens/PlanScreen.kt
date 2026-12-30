@@ -70,6 +70,7 @@ import io.github.extracteddeath.pursuitiron.engine.planDay
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.PlanWeek
 import iron.shared.ScheduleView
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -620,7 +621,7 @@ private fun WeekSelectorRow(
                         border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                         modifier = (if (scrolls) Modifier.width(48.dp) else Modifier.weight(1f))
                             .minimumInteractiveComponentSize()
-                            .testTag("plan_week_$week"),
+                            .testTag("plan_week_$week").chosen(selected),
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 10.dp),
@@ -699,7 +700,7 @@ private fun PlanDayCompactRow(
         border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("plan_day_${day.id}"),
+            .testTag("plan_day_${day.id}").chosen(selected),
     ) {
         Row(
             modifier = Modifier

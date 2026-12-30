@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
@@ -74,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
@@ -303,7 +305,7 @@ private fun ModeChoice(name: String, what: String, selected: Boolean, tag: Strin
     Surface(
         onClick = onClick, shape = MaterialTheme.shapes.large,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().testTag(tag).chosen(selected),
     ) {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RadioButton(selected = selected, onClick = null)
@@ -539,12 +541,12 @@ internal fun CoachVolumeTrendCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(MaterialTheme.shapes.medium)
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 haptics.tick()
                                 selectedIdx = idx
                             }
                             .padding(vertical = 4.dp)
-                            .testTag("coach_week_bar_${pt.weekLabel.lowercase()}"),
+                            .testTag("coach_week_bar_${pt.weekLabel.lowercase()}").chosen(isSelected),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

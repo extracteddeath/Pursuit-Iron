@@ -76,6 +76,7 @@ import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.hasSetsLeft
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -280,7 +281,7 @@ fun SetTypeMenuSheet(
                                 shape = MaterialTheme.shapes.large,
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth().testTag("set_type_option_${type.name.lowercase()}"),
+                                modifier = Modifier.fillMaxWidth().testTag("set_type_option_${type.name.lowercase()}").chosen(selected),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
@@ -700,7 +701,7 @@ fun SomethingHurtSheet(
                     shape = MaterialTheme.shapes.large,
                     color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().chosen(active),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(title, style = MaterialTheme.typography.titleSmall, color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)

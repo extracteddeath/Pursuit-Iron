@@ -7,6 +7,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
@@ -346,7 +347,7 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 28.dp)) {
                 items(shown, key = { it.id }) { ex ->
                     val has = ex.id in used
-                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !has) { onPick(ex.id) }.padding(vertical = 8.dp).testTag("hand_pick_${ex.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !has, role = Role.Button) { onPick(ex.id) }.padding(vertical = 8.dp).testTag("hand_pick_${ex.id}"), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ex.name, style = MaterialTheme.typography.titleSmall, color = if (has) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                             Text(ex.primaryMuscles.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

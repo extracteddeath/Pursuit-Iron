@@ -4,6 +4,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.ui.semantics.Role
 import io.github.extracteddeath.pursuitiron.ui.LocalEffortScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -58,6 +59,7 @@ import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.engine.levelOf
 import io.github.extracteddeath.pursuitiron.engine.missingText
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import androidx.compose.runtime.LaunchedEffect
@@ -400,7 +402,7 @@ fun LiftChartsSection(
                                 color = if (idx == selectedIdx) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { selectedIdx = idx }
+                                    .clickable(role = Role.Button) { selectedIdx = idx }.chosen(idx == selectedIdx)
                                     .padding(horizontal = 4.dp, vertical = 4.dp),
                             )
                         }
@@ -581,7 +583,7 @@ private fun InteractiveBarChart(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { onSelect(idx) },
+                    .clickable(role = Role.Button) { onSelect(idx) }.chosen(selected),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom,
             ) {

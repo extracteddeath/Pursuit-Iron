@@ -9,12 +9,14 @@ package io.github.extracteddeath.pursuitiron
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import io.github.extracteddeath.pursuitiron.engine.slotId
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import io.github.extracteddeath.pursuitiron.ui.components.LocalTrainingTerms
 import io.github.extracteddeath.pursuitiron.ui.components.NoticeHost
 import io.github.extracteddeath.pursuitiron.ui.components.TrainingTermsSheet
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.screens.AboutScreen
 import io.github.extracteddeath.pursuitiron.ui.screens.EngineProblemCard
 import io.github.extracteddeath.pursuitiron.ui.screens.LocalWorkoutClocks
@@ -883,11 +885,13 @@ fun PursuitIronRoot(
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,
+                                                role = Role.Tab,
                                             ) {
                                                 if (!selected) haptics.tick()
                                                 viewModel.selectTab(item.tab)
                                             }
-                                            .testTag(item.tag),
+                                            .testTag(item.tag)
+                                            .chosen(selected),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Column(
@@ -896,7 +900,7 @@ fun PursuitIronRoot(
                                         ) {
                                             Icon(
                                                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = stringResource(item.labelRes),
+                                                contentDescription = null,
                                                 tint = fgColor,
                                                 modifier = Modifier
                                                     .size(22.dp)

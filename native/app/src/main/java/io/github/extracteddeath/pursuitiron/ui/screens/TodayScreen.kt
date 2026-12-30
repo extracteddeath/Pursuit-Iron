@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import io.github.extracteddeath.pursuitiron.ui.components.asHeading
+import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
 
@@ -790,7 +791,7 @@ private fun FeelingReadinessCard(
                         modifier = Modifier
                             .weight(if (selected) 1.08f else 1f)
                             .minimumInteractiveComponentSize()
-                            .testTag("today_mood_${mood.name.lowercase()}"),
+                            .testTag("today_mood_${mood.name.lowercase()}").chosen(selected),
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.verticalScroll
@@ -103,7 +104,7 @@ internal fun BuilderLiftsCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
-                                    .clickable(enabled = slotId.isNotEmpty() && !slotId.startsWith("own:")) { onPick(PickedLift(day.dayId, slotId, exerciseId, name)) }
+                                    .clickable(enabled = slotId.isNotEmpty() && !slotId.startsWith("own:"), role = Role.Button) { onPick(PickedLift(day.dayId, slotId, exerciseId, name)) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag("builder_lift_${day.dayId}_$i"),
                             ) {
@@ -137,7 +138,7 @@ internal fun BuilderLiftsCard(
                     else found.options.forEach { o ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onSwap(lift.dayId, lift.slotId, o.exerciseId); onPick(null) }
+                            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onSwap(lift.dayId, lift.slotId, o.exerciseId); onPick(null) }
                                 .padding(vertical = 12.dp).testTag("builder_swap_option_${o.exerciseId}"),
                         ) {
                             Text(o.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

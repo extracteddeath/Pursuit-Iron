@@ -23,7 +23,9 @@ test('regional and parent totals are parallel and unrelated actions stay distinc
     const [w]=review({weeks:[week(['neutral_pulldown','seated-row','cable-serratus','banded-tib-raise'].map(id=>slot(id)),
         [floor('calves',2000),floor('core',3000)])]}).weeks;
     assert.equal(w.muscles.back.direct,6);
-    assert.equal(w.muscles.lats.direct,3);
+    // The neutral-grip seated cable row counts its lats in full (Haiden's
+    // pick, Dec 30, from Nippard's program), so both pulls are direct lat work.
+    assert.equal(w.muscles.lats.direct,6);
     assert.equal(w.muscles.upper_back.direct,3);
     assert.equal(w.muscles.tibialis_anterior.direct,3);
     assert.equal(w.muscles.serratus_anterior.direct,3);

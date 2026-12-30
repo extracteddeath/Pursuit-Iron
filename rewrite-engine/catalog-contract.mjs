@@ -18,8 +18,15 @@ const regions={chest:'chest',lats:'back',upper_back:'back',side_delts:'side_delt
 // exercise, since a press or a row alone left Upper days without curls or
 // extensions, and a squat or an abduction alone left glute days short.
 const covers=(ex,m)=>(ex.muscles?.[m]?.credit??0)>=(['biceps','triceps','glutes'].includes(m)?1:0.5);
+// Rows whose lat work counts beyond the usual 0.4 of a row (Haiden's pick,
+// Dec 30, from Nippard's program, which lists lats as a primary mover on
+// both): the neutral-grip seated cable row in full, the chest-supported machine
+// row at half, since its elbows-out path works the upper back more. A weekly
+// pulldown is still required; this only changes how the rows count.
+const ROW_LAT_CREDIT=Object.freeze({'seated-row':1,'close-cable-row':1,chest_supported_row:.5});
 export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
+    if(region==='lats'&&Object.hasOwn(ROW_LAT_CREDIT,ex.id))return ROW_LAT_CREDIT[ex.id];
     if(region==='side_delts')return family==='lateral_raise'||sub==='side_delts'?1:0;
     if(region==='rear_delts')return family==='rear_delt'||sub==='rear_delts'?1:0;
     if(region==='lats'){

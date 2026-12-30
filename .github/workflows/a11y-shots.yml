@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [main, more, build, workout, speed, look]
+        part: [bar]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

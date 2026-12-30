@@ -80,6 +80,15 @@ try{
         await p.evaluate(()=>[...document.querySelectorAll('header button')].find(b=>/ause workout timer/.test(b.getAttribute('aria-label')))?.click());await wait(800);await pics('Workout');
         await p.evaluate(()=>document.querySelector('[aria-label^="Workout options"]')?.click());await wait(700);await pics('Workout-options',852);
     }
+    if(PART==='bar'){
+        // No style tag of ours here: is the bar's blur really drawn?
+        for(const mode of ['light','dark']){await size(852);await p.goto('http://127.0.0.1:'+PORT+'/ui-next/dev.html?today=2026-12-14&theme=ember&history=2&mode='+mode);await p.waitForFunction(()=>globalThis.__nx&&document.querySelector('.nx-nav .bar'),{timeout:120000});await wait(2500);
+            await p.evaluate(()=>globalThis.__nx.go('You'));await wait(1800);
+            console.log('BAR',mode,JSON.stringify(await p.evaluate(()=>{const e=document.querySelector('.nx-nav .bar'),s=getComputedStyle(e);const up=[];for(let n=e.parentElement;n;n=n.parentElement){const c=getComputedStyle(n);if(c.willChange!=='auto'||c.filter!=='none'||c.opacity!=='1'||c.transform!=='none'||c.isolation!=='auto'||c.zIndex!=='auto')up.push([n.className,c.willChange,c.filter,c.opacity,c.transform,c.isolation,c.zIndex]);}return {f:s.backdropFilter,bg:s.backgroundColor,data:document.documentElement.dataset.blur,reduced:matchMedia('(prefers-reduced-transparency:reduce)').matches,up};})));
+            await shot('bar-'+mode);await p.screenshot({path:join(OUT,'bar-zoom-'+mode+'.png'),clip:{x:0,y:750,width:393,height:102}});
+            await p.evaluate(()=>{document.querySelector('.nx-nav .bar').style.boxShadow='none';});await shot('bar-noshadow-'+mode);
+            await p.evaluate(()=>{const b=document.querySelector('.nx-nav .bar');b.style.boxShadow='';b.style.backdropFilter='blur(32px)';b.style.background='transparent';});await shot('bar-clear-'+mode);}
+    }
     if(PART==='build'){
         await load('&empty=1');await go('Main');
         for(let i=0;i<9;i++){const h1=await p.evaluate(()=>(document.querySelector('h1,h2')?.innerText??'').slice(0,30));console.log('onboarding',i,h1);await audit('Onboarding-'+i);await tabs('Onboarding-'+i);await size(852);

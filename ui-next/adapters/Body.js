@@ -37,7 +37,7 @@ export class BodyAdapter extends Adapter{
         const chart=series=>{const vs=series.map(p=>p.v),lo=Math.min(...vs),hi=Math.max(...vs),sp=hi-lo||1;
             const pts=series.map((p,i)=>({x:series.length>1?Math.round(i*326/(series.length-1)):163,y:hi===lo?70:Math.round(127-(p.v-lo)/sp*114)}));
             return {hasChart:series.length>=2,pts:pts.map(p=>p.x+','+p.y).join(' '),dots:pts,from:series[0]?day(series[0].t):'',to:series.at(-1)?day(series.at(-1).t):''};};
-        const rmAct=(key,label,go)=>({hasAct:true,actLbl:'Remove '+label,actTxt:S.rm===key?'Confirm remove':'Remove',actBg:S.rm===key?'var(--errc,var(--err))':'transparent',actFg:S.rm===key?'var(--onerrc,#fff)':'var(--p)',
+        const rmAct=(key,label,go)=>({hasAct:true,actLbl:'Remove '+label,actTxt:S.rm===key?'Confirm remove':'Remove',actBg:S.rm===key?'var(--err)':'transparent',actFg:S.rm===key?'var(--oerr)':'var(--p)',
             act:()=>S.rm===key?void go():set({rm:key})});
         let v={big:'—',bigSub:'',hasChart:false,pts:'',dots:[],from:'',to:'',rows:[],emptyTxt:'',canAdd:false,addLbl:'',add:()=>{},sites:[],photoT:'',photoD:'',chartAria:''};
         if(S.tab===0){

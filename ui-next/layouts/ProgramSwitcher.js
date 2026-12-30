@@ -24,7 +24,7 @@ export function ProgramSwitcher({session,screen,go,refresh,onClose}){
     const row=p=>h('div',{key:p.id,className:'nx-prog','data-current':p.current?'':undefined,'data-program':p.id},
         h('div',{className:'r'},
             h('button',{type:'button',className:'go',disabled:!!busy||locked&&!p.current||p.archived,onClick:()=>pick(p),'aria-current':p.current?'true':undefined},
-                h('span',{className:'n'},p.name),h('span',{className:'s'},busy===p.id?'Working…':(p.current?'Current · ':'')+p.sub),flags[p.id]&&h('span',{className:'s','data-program-flags':p.id,style:{color:'var(--e)'}},flags[p.id])),
+                h('span',{className:'n'},p.name),h('span',{className:'s'},busy===p.id?'Working…':(p.current?'Current · ':'')+p.sub),flags[p.id]&&h('span',{className:'s','data-program-flags':p.id,style:{color:'var(--err)'}},flags[p.id])),
             h('button',{type:'button',className:'m','aria-label':'Options for '+p.name,'aria-expanded':open===p.id?'true':'false',disabled:!!busy||locked,onClick:()=>{setOpen(open===p.id?null:p.id);setAsk(null);}},dots)),
         open===p.id&&(ask?h('div',{className:'q'},
             h('span',null,(ask==='delete'?'Delete '+p.name+'? Your workouts stay in History.':'Archive '+p.name+'? You can restore it any time.')+(p.current&&next?' You\'ll switch to '+next.name+'.':'')),
@@ -33,7 +33,7 @@ export function ProgramSwitcher({session,screen,go,refresh,onClose}){
             h('div',{className:'a'},
                 p.archived?h(OutlineButton,{disabled:!!busy,onClick:()=>void act(p.id,()=>restoreProgram(session,p.id),{text:p.name+' is back in your programs.'})},'Restore'):
                 h(OutlineButton,{disabled:p.current&&!next,onClick:()=>setAsk('archive')},'Archive'),
-                h(OutlineButton,{disabled:p.current&&!next,'data-program-delete':'',onClick:()=>setAsk('delete'),style:{color:'var(--e)'}},'Delete'),
+                h(OutlineButton,{disabled:p.current&&!next,'data-program-delete':'',onClick:()=>setAsk('delete'),style:{color:'var(--err)'}},'Delete'),
                 p.current&&h(OutlineButton,{onClick:()=>go('ImportProgram',{mode:'share'})},'Share'),
                 p.current&&!next&&h('span',{className:'s'},'Your only program. Create another one before removing it.'))));
     return h(Sheet,{title:'Your programs',onClose},

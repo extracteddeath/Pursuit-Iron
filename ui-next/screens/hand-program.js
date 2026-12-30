@@ -91,7 +91,7 @@ function Lifts({lifts,bad,onOpen,onMove}){
             return h('div',{key:l.exerciseId+':'+i,role:'listitem',className:'row','data-drag':drag?.from===i?'':undefined,style:{background:'var(--scl)'}},
                 h('button',{type:'button',className:'go','data-hand-lift':l.exerciseId,onClick:()=>onOpen(i)},h('span',{className:'i mono'},at+1),
                     h('span',{className:'b'},h('span',{className:'n'},nameOf(l.exerciseId)),
-                        h('span',{className:'s',style:bad.has(i)?{color:'var(--e)'}:undefined},bad.has(i)?'Needs a change':l.sets+' × '+range(l.reps)+' · RIR '+l.rir+' · '+fmtRest(l.rest)+(paired?' · '+paired:'')))),
+                        h('span',{className:'s',style:bad.has(i)?{color:'var(--err)'}:undefined},bad.has(i)?'Needs a change':l.sets+' × '+range(l.reps)+' · RIR '+l.rir+' · '+fmtRest(l.rest)+(paired?' · '+paired:'')))),
                 h('button',{type:'button',className:'grip','aria-label':'Move '+nameOf(l.exerciseId)+'. Drag, or use the arrow keys.',onKeyDown:e=>key(i,e),style:{touchAction:'none'},
                     onPointerDown:e=>{e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);setDrag({from:i,to:i});}},grip));}));
 }

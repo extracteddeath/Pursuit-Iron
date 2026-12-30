@@ -116,10 +116,10 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClo
                 pick&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:[1,2,3,4,5,6].map(n=>({value:n,label:n+(n===1?' set':' sets')}))}),
                 pick&&!rv&&h('p',{style:{color:'var(--osv)'}},'Checking the day\'s length…'),
                 rv?.status==='own_lift_refused'&&h(Note,{tone:'ec'},ownWhy[rv.reason]??'Can\'t add it: '+String(rv.reason??'').toLowerCase().replace(/_/g,' ')+'.'),
-                first&&h('div',{'data-own-length':'',style:{fontSize:13,color:over.length?'var(--e)':'var(--osv)'}},
+                first&&h('div',{'data-own-length':'',style:{fontSize:13,color:over.length?'var(--err)':'var(--osv)'}},
                     dayName+' goes from about '+first.beforeMinutes+' to '+first.afterMinutes+' min'+(first.limitMinutes!==null?' (session length '+first.limitMinutes+' min)':'')+' in week '+first.absoluteWeek+'.'+
                     (over.length?' It runs past your session length in '+span(over)+'. You can still add it.':'')),
-                rv?.barbellLimitText&&h('div',{'data-own-barbell':'',style:{fontSize:13,color:'var(--e)'}},rv.barbellLimitText+' You can still add it.'),
+                rv?.barbellLimitText&&h('div',{'data-own-barbell':'',style:{fontSize:13,color:'var(--err)'}},rv.barbellLimitText+' You can still add it.'),
                 h(Button,{kind:'filled',full:true,disabled:busy||rv?.status!=='own_lift_review','data-own-add':'',
                     onClick:()=>void save({action:'add',dayId,exerciseId:pick,sets},rv.name+' added to '+dayName)},
                     rv?.status==='own_lift_review'?'Add '+rv.name+' · '+sets+(sets===1?' set':' sets'):'Pick a lift'))));

@@ -6,7 +6,7 @@
 //   adv    Advanced settings (ADV_DEFAULTS fills the rest)
 //   blocks cycle blocks edited by hand [{phase, weeks, deload, strengthStyle?}]
 //   equip  {list, gear?} the gym picked item by item, or the adv.equipment preset
-//   lifts  Strength lifts {bench|squat|deadlift|ohp: {on, imp, n, variant}};
+//   lifts  Main lifts {bench|squat|deadlift|ohp: {on, imp, n, variant}};
 //          null uses the goal's defaults
 // builderRequest turns it into normalizeBuilderChoices input; reviewBuilderRequest
 // also says, in the athlete's words, why a draft can't be built.
@@ -40,7 +40,7 @@ const EXPERIENCE=['novice','intermediate','advanced'];
 
 export const flattenBuilderBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks,...(b.strengthStyle?{strengthStyle:b.strengthStyle}:{}),
     ...(b.maximumAccessorySets!=null?{maximumAccessorySets:b.maximumAccessorySets}:{})},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
-// The athlete's own Strength lifts when made, otherwise the goal's defaults.
+// The athlete's own Main lifts when made, otherwise the goal's defaults.
 export const effectiveBuilderLifts=draft=>draft.lifts??(draft.state?defaultLifts(draft.state.goal,draft.state.split,draft.state.days,draft.state.len):null);
 const advanced=draft=>({...ADV_DEFAULTS,...draft.adv});
 // The gym item by item: picked, the preset's, or null when only coarse equipment was picked.
@@ -89,7 +89,7 @@ export function builderRequest(draft){
             const style=rotate&&({strength_accumulation:A.strengthBlock,intensification:A.intenseBlock,peak:A.peakBlock})[phase];
             return {phase,weeks:rotate?weeks:A.blockWeeks??weeks,...(style?{strengthStyle:style}:{})};
         }),anchors:[],excludedExerciseIds:builderDraftExclusions(draft,A.excludedExerciseIds)};
-    // Strength lifts: placed only where the split's own method seeds no anchors.
+    // Main lifts: placed only where the split's own method seeds no anchors.
     const lifts=effectiveBuilderLifts(draft);
     const seeded=editBuilderTopology(base,S.split,S.days);
     // A method's own barbell lifts are part of the method: when the athlete
@@ -109,7 +109,7 @@ export function builderRequest(draft){
     return {...seeded,anchors:draft.lifts?anchors:fittingAnchors(anchors,A.barbellCap,EXERCISES,ex=>catalogExerciseEligible(ex,gear,A.allowBodyweight,out))};
 }
 
-const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Strength lifts to use a rotating strength or powerbuilding plan.',
+const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Main lifts to use a rotating strength or powerbuilding plan.',
     REQUIRED_LIFT_EXCLUDED:'A main lift is on your exclusion list. Open Advanced settings → Exclude exercises to remove the conflict.',
     BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
     REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
@@ -119,7 +119,7 @@ const REFUSAL_TEXT={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main
     PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'Per-block accessory caps require an ordinary finite cycle, hypertrophy blocks, and no automatic pairing or global accessory cap.',
     INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS:'A direct minimum exceeds its reference ceiling. Lower the minimum or review the overall volume and muscle priority.',
     // Found by the every-setting sweep (Dec 27): these showed the engine's code.
-    ALTERNATING_UPPER_LOWER_FINITE_EVEN_BLOCK_REQUIRED:'Upper / Lower Alternate runs as a fixed hypertrophy program of an even number of weeks, with no Strength lifts or automatic pairing. Change those, or pick another split.',
+    ALTERNATING_UPPER_LOWER_FINITE_EVEN_BLOCK_REQUIRED:'Upper / Lower Alternate runs as a fixed hypertrophy program of an even number of weeks, with no Main lifts or automatic pairing. Change those, or pick another split.',
     ACADEMY_PREP_STRENGTH_DAYS_REQUIRED:'Academy Prep runs strength blocks of two weeks or more, with a main and a second strength lift on each of its first three days. Pick the Strength goal, or another split.',
     STRENGTH_FULL_BODY_ANCHORS_REQUIRED:'Strength Full Body runs strength blocks of two weeks or more on three days, with a main and a second strength lift each day. Pick the Strength goal, or another split.',
     SBD_COMPETITION_ANCHORS_REQUIRED:'SBD Power runs strength blocks of two weeks or more, with squat, bench press and deadlift as its main lifts. Pick the Strength goal and keep those lifts, or pick another split.',
@@ -135,7 +135,7 @@ export function reviewBuilderRequest(draft){
     if(!S||typeof S.split!=='string'||!Number.isSafeInteger(S.days))return refused('BUILDER_DRAFT_REQUIRED','Pick a split and training days first.');
     if(!named(S.split)){
         const bad=placeLifts(S.split,S.days,effectiveBuilderLifts(draft)).refused[0];
-        if(bad)return refused('MAIN_LIFT_UNPLACED',LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Strength lifts or change the split.');
+        if(bad)return refused('MAIN_LIFT_UNPLACED',LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Main lifts or change the split.');
     }
     const choices=builderRequest(draft),n=normalizeBuilderChoices(choices);
     if(n.status!=='builder_ready')return refused(n.reason,REFUSAL_TEXT[n.reason]??'These choices don’t build · '+words(n.reason));
@@ -166,7 +166,7 @@ export function explainBuilderFailure(r,minutes=null){
     if(r?.reason==='ACTIVE_WORKOUT_LOCK')return 'Finish or end your workout first, then create the program.';
     const short=minutes!==null&&minutes<40?' Try fewer main lifts, another training day or a longer cap. Your cap stays at '+minutes+' min.':'';
     const info=describeBuilderConstructionFailure(r),cause=r?.detail,slot=cause?.detail;
-    if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (displayName(EXERCISES.find(e=>e.id===slot.exerciseId))??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Strength lifts, available equipment and exclusions.'+short;
+    if(cause?.reason==='REQUIRED_LIFT_UNAVAILABLE')return (displayName(EXERCISES.find(e=>e.id===slot.exerciseId))??'A main lift')+' cannot be placed on day '+slot.dayId?.slice(1)+'. Check Main lifts, available equipment and exclusions.'+short;
     if(info?.deficits?.length){
         // Name muscles as the app shows them: the whole-back ledger stands
         // for its parts (Lats, Upper back), never "Back" (Haiden, Dec 24).

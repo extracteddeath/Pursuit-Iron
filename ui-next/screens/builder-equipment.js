@@ -8,10 +8,12 @@ import {DetailBar,Scroll,Overline,Grp,Li,Note,Button} from '../kit.js';
 import {builderDraft,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {builderDraftGear,builderDraftExclusions} from '../../rewrite-engine/builder-request.mjs';
 import {BUILDER_EQUIPMENT} from '../../rewrite-engine/browser-builder-choices.mjs';
-import {GEAR_GROUPS,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,gymGear,editableGear,gearFromCoarse,gearExclusions,coarseEquipment,storedEquipment,gearChoice} from '../models/gear.mjs';
+import {GEAR_GROUPS,GEAR_LABEL,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,gymGear,editableGear,gearFromCoarse,gearExclusions,coarseEquipment,storedEquipment,gearChoice} from '../models/gear.mjs';
 
 export const EQUIP_LABEL={barbell:'Barbell',bench:'Flat bench',rack:'Squat rack',dumbbell:'Dumbbells',machine:'Machines',cable:'Cable machine',
     smith:'Smith machine',inclinebench:'Adjustable / incline bench',leg_press:'Leg press',bands:'Bands',pullup_bar:'Pull-up bar'};
+// The builder's list grows with the engine's (ab wheel, dip bars …); those read as the gym list names them.
+export const equipLabel=k=>EQUIP_LABEL[k]??GEAR_LABEL[k]??String(k).replace(/_/g,' ');
 // Gym tokens are finer than the builder's; these are the aliases.
 const ALIAS={legpress:'leg_press',pullup:'pullup_bar'};
 export const gymEquipment=g=>gymGear(g)?coarseEquipment(gymGear(g)):[...new Set((g.equipment??[]).map(x=>ALIAS[x]??x))].filter(x=>BUILDER_EQUIPMENT.includes(x));
@@ -50,10 +52,10 @@ export function BuilderEquipmentScreen({session,screen,onBack}){
         h(Scroll,null,
             h(Grp,{label:'Your gyms'},gyms===null?[h(Li,{key:'l',title:'Loading…'})]:!gyms.length?[h(Li,{key:'n',title:'No gyms set up yet',sub:'Use a preset or pick by hand'})]:
                 gyms.map(g=>{const eq=gymEquipment(g);return h(Li,{key:g.id,role:'button',tabIndex:0,'data-gym':g.id,onClick:()=>useGym(g),
-                    title:g.label??'Gym',sub:(gymGear(g)??eq).length+' items'+(!gymGear(g)?' · check its machines in Gyms':eq.length<BUILDER_EQUIPMENT.length?' · no '+BUILDER_EQUIPMENT.filter(x=>!eq.includes(x)).map(x=>EQUIP_LABEL[x].toLowerCase()).join(', '):''),
+                    title:g.label??'Gym',sub:(gymGear(g)??eq).length+' items'+(!gymGear(g)?' · check its machines in Gyms':eq.length<BUILDER_EQUIPMENT.length?' · no '+BUILDER_EQUIPMENT.filter(x=>!eq.includes(x)).map(x=>equipLabel(x).toLowerCase()).join(', '):''),
                     trail:sel==='gym:'+g.id?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null});})),
             h(Grp,{label:'Presets'},Object.entries(EQUIPMENT_PRESETS).map(([k,v])=>h(Li,{key:k,role:'button',tabIndex:0,'data-preset':k,onClick:()=>usePreset(k),
-                title:v.label,sub:v.list.map(x=>EQUIP_LABEL[x]).join(', '),trail:sel==='preset:'+k?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
+                title:v.label,sub:v.list.map(equipLabel).join(', '),trail:sel==='preset:'+k?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null}))),
             h(Grp,{label:'Something else'},[h(Li,{key:'c',role:'button',tabIndex:0,'data-custom':'',onClick:()=>setMode('custom'),title:'Pick equipment by hand',
                 sub:'For a gym that isn\'t set up yet',trail:sel==='custom'?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null})]),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'The program only uses exercises this equipment allows. Your gym\'s plates and stacks are used to round loads when you train.')));

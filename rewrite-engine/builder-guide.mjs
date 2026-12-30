@@ -1,5 +1,5 @@
 // What the builder shows while the athlete chooses, for both apps: the splits
-// that fit their days in order of fit, and where their Strength lifts land.
+// that fit their days in order of fit, and where their Main lifts land.
 // Read-only: it explains a draft (builder-request.mjs) and never builds one.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {methodPolicyForSplit,publicSplitName} from '../modules/next-engine/method-policy.js';
@@ -56,11 +56,14 @@ export function builderSplitChoices(draft){
     return ranked.map((x,i)=>({...x,recommended:i===0&&x.score>-10}));
 }
 
-const liftLabel=a=>{
+// ' (flat, incline)': only where a version other than the usual one is picked.
+const versionsText=(l,x)=>{const v=x.n>1?[x.first,x.variant]:[x.first];return v.some(Boolean)?' ('+[...new Set(v)].map(i=>l.extra[i]?.[1].toLowerCase()).join(', ')+')':'';};
+const liftLabel=only=>a=>{
     const l=LIFTS.find(x=>x.main===a.exerciseId||x.extra.some(e=>e[0]===a.exerciseId));
-    return a.role==='primary_strength'?l.name:(l.extra.find(e=>e[0]===a.exerciseId)?.[1]??'')+' '+l.name.toLowerCase()+' (lighter)';
+    const version=l.extra.find(e=>e[0]===a.exerciseId)?.[1]??'';
+    return a.role==='primary_strength'?l.name:version+' '+l.name.toLowerCase()+(only.has(l.key)?'':' (lighter)');
 };
-// The Strength lifts step: each of the big four with its choices and days,
+// The Main lifts step: each of the big four with its choices and days,
 // what every day gets, and what doesn't fit. chosen is the draft's lifts
 // filled in, to edit and send back as draft.lifts.
 export function builderLiftChoices(draft){
@@ -74,7 +77,12 @@ export function builderLiftChoices(draft){
     const where=l=>plan.days.flatMap((d,i)=>anchors.some(a=>a.dayId===d.id&&main(a,l))?[labels[i]]:[]);
     const lifts=LIFTS.map(l=>{
         const x=chosen[l.key],on=where(l);
-        return {key:l.key,name:l.name,variants:l.extra.map(e=>e[1]),days:on,
+        // Which version each day trains, by the days it lands on.
+        const named=plan.byLift[l.key]?.map(id=>labels[plan.days.findIndex(d=>d.id===id)])??[],later=named.slice(1).join(' + ');
+        const versions=!x.on?[]:x.n===1?[{key:'first',label:named[0]??'Version'}]:[{key:'first',label:named[0]??'First of the week'},{key:'variant',label:later||'Later in the week'}];
+        const heavy=x.on&&x.n>1&&anchors.find(a=>a.role==='primary_strength'&&main(a,l));
+        return {key:l.key,name:l.name,variants:l.extra.map(e=>e[1]),days:on,versions,
+            note:!x.on||x.n<2?null:heavy?'The '+l.extra[0][1].toLowerCase()+' day trains heaviest: '+labels[plan.days.findIndex(d=>d.id===heavy.dayId)]+'.':null,
             detail:!x.on?'Not trained as a main lift. Its muscles are still covered.':on.length?on.join(' + '):
                 plan.byLift[l.key]?.length?'Left out: your gym or barbell limit rules it out':"Can't be placed on this split"};
     });
@@ -84,9 +92,11 @@ export function builderLiftChoices(draft){
             missing.length?missing.map(e=>e.name).join(', ')+' unavailable on day '+(i+1)+'. Check equipment and exclusions.':null].filter(Boolean);
     });
     const on=LIFTS.filter(l=>chosen[l.key].on),fits=lifts.filter(l=>l.days.length).map(l=>l.name.toLowerCase()+' '+l.days.join(' + ')).join(', ');
+    // Trained once a week, a version is that lift's work, not a lighter day beside it.
+    const only=new Set(LIFTS.filter(l=>chosen[l.key].on&&chosen[l.key].n===1).map(l=>l.key));
     return {...base,lifts,warnings,
-        days:plan.days.map((d,i)=>({name:labels[i],lifts:anchors.filter(a=>a.dayId===d.id).map(liftLabel).join(' · ')||'Accessory work only'})),
+        days:plan.days.map((d,i)=>({name:labels[i],lifts:anchors.filter(a=>a.dayId===d.id).map(liftLabel(only)).join(' · ')||'Accessory work only'})),
         refused:plan.refused.length?{title:"Doesn't fit "+title,text:plan.refused.map(r=>LIFTS.find(l=>l.key===r.key).name+': '+r.reason).join(' · ')+'. Lower its days per week or pick another split.'}:null,
         fit:!plan.refused.length&&fits?{title:'Fits '+title,text:fits.replace(/^./,x=>x.toUpperCase())+'.'}:null,
-        summary:on.length?on.map(l=>l.name+' '+chosen[l.key].n+'×').join(' · '):'Main lifts, importance and days per week'};
+        summary:on.length?on.map(l=>l.name+' '+chosen[l.key].n+'×'+versionsText(l,chosen[l.key])).join(' · '):'None yet. Pick big lifts to train heavy, and flat or incline for each day.'};
 }

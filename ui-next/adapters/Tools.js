@@ -18,7 +18,7 @@ export class ToolsAdapter extends Adapter{
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         const gym=this.reg?.gyms?.find(g=>g.id===this.reg.defaultGymId)??this.reg?.gyms?.[0];
         const bars=(gym?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory?.kind));
-        const barInv=bars.find(b=>b.inventory.kind==='barbell')?.inventory;
+        const barInv=(bars.find(b=>b.inventory.kind==='barbell')??bars[0])?.inventory;
         const unit=barInv?.unit??gym?.stocks?.find(s=>s.inventory?.unit)?.inventory.unit??'lb',kg=unit==='kg';
         const S={...this.state,target:this.state.target??(kg?'100':'225'),w:this.state.w??(kg?'100':'225')};
         const barOpts=bars.length?bars.map(b=>[b.inventory.barWeight??0,b.label]):[kg?[20,'Olympic 20']:[45,'Olympic 45']];
@@ -27,7 +27,7 @@ export class ToolsAdapter extends Adapter{
         const t=Number(S.target)||0;let side=Math.max(0,(t-bar)/2);const used=[];
         for(const p of pairs){let n=p.pairs;while(n>0&&side>=p.weight-1e-9){used.push(p.weight);side-=p.weight;n--;}}
         const ach=bar+2*used.reduce((a,b)=>a+b,0);
-        const step=Math.min(...pairs.map(p=>p.weight))*2||5;
+        const loadable=pairs.filter(p=>p.pairs>0),step=loadable.length?Math.min(...loadable.map(p=>p.weight))*2:5;
         const dn=x=>Math.max(bar,Math.floor((x-bar)/step+1e-9)*step+bar);
         const e1=(w,r)=>r===1?w:w*(1+r/30);
         const W=Number(S.w)||0,R=Math.min(12,Math.max(1,Number(S.r)||1)),E=Math.round(e1(W,R));

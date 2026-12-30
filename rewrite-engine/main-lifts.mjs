@@ -1,27 +1,20 @@
 // Main lifts for strength and powerbuilding programs: which of squat, bench,
 // deadlift and overhead press run as main lifts, how often, and on which days.
-// The Strength lifts step in both apps (builder-guide.mjs) shows them. Without main lifts the engine has no
+// The Main lifts step in both apps (builder-guide.mjs) shows them. Without main lifts the engine has no
 // exact lift to load heavily, so strength and peak blocks keep 8-rep work.
 import {builderDays} from './browser-builder-choices.mjs';
+import {LIFTS,weighted} from './main-lift-versions.mjs';
 
-export const LIFTS=Object.freeze([
-    {key:'bench',name:'Bench press',main:'barbell_bench',extra:[['barbell_bench','Flat'],['inc-bb-bench','Incline'],['cgbp','Close-grip']],
-        fits:['full','upper','push','chest','torso','chest_back']},
-    {key:'squat',name:'Squat',main:'back_squat',extra:[['back_squat','Back'],['front-squat','Front'],['box-squat','Box']],
-        fits:['full','lower','legs','limbs']},
-    {key:'deadlift',name:'Deadlift',main:'conventional_deadlift',extra:[['conventional_deadlift','Conventional'],['sumo-dl','Sumo'],['rdl','Romanian']],
-        fits:['full','lower','legs','limbs','glute']},
-    {key:'ohp',name:'Overhead press',main:'barbell_ohp',extra:[['barbell_ohp','Standing'],['seated-ohp','Seated'],['machine_ohp','Machine']],
-        fits:['full','upper','push','shoulders','torso','shoulders_arms']}
-]);
+export {LIFTS,changeMainLift,changeableMainLift,mainLiftOnDay,mainLiftVersions} from './main-lift-versions.mjs';
 // Sets of the first exposure by importance; later exposures are lighter.
 export const IMPORTANCE=Object.freeze([['priority','Priority',5],['normal','Normal',4],['maintain','Maintain',2]]);
-export const defaultLift=()=>({on:false,imp:'normal',n:1,variant:0});
+// first: which version the first one of the week is; variant: the later ones.
+export const defaultLift=()=>({on:false,imp:'normal',n:1,first:0,variant:0});
 // Strength and Powerbuilding goals start with squat, bench (twice where two
 // days fit) and deadlift switched on, as the original generator always
 // chose main lifts. Without them the engine has no exact anchor to load
 // heavily, so strength and peak blocks kept 8-rep machine work. Hypertrophy
-// starts with none. Any edit on the Strength lifts screen replaces this.
+// starts with none. Any edit on the Main lifts screen replaces this.
 // Squat and deadlift share a day only when it has an hour or more; in
 // shorter sessions two heavy barbell lifts on one day do not fit.
 export function defaultLifts(goal,split,count,minutes=60){
@@ -46,12 +39,10 @@ export function placeLifts(split,count,lifts){
         // Choose the n fitting days that are most evenly spread, then least loaded.
         const idx=d=>days.findIndex(x=>x.id===d.id),best=pickSpread(fit,c.n,days.length,idx,d=>load[d.id]);
         const sets=IMPORTANCE.find(x=>x[0]===c.imp)[2];
-        const ids=[];
-        best.forEach((d,i)=>{const exerciseId=i===0?l.main:l.extra[c.variant]?.[0]??l.main;
-            if(used.has(d.id+':'+exerciseId))return;used.add(d.id+':'+exerciseId);
-            anchors.push({dayId:d.id,exerciseId,sets:i===0?sets:Math.max(2,sets-1),role:i===0?'primary_strength':'secondary_strength'});
-            load[d.id]++;ids.push(d.id);});
-        byLift[l.key]=ids;
+        const picks=best.map((d,i)=>({dayId:d.id,exerciseId:l.extra[i===0?c.first??0:c.variant]?.[0]??l.main}))
+            .filter(p=>{const k=p.dayId+':'+p.exerciseId,free=!used.has(k);used.add(k);return free;});
+        for(const a of weighted(l,picks,sets)){anchors.push(a);load[a.dayId]++;}
+        byLift[l.key]=picks.map(p=>p.dayId);
     }
     return {anchors,days,byLift,refused};
 }

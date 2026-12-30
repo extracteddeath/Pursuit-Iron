@@ -27,6 +27,7 @@ export function TodaySwapSheet({session,lift,why,onClose,onDone}){
         why&&h('p',{'data-swap-why':''},why),
         h(Segmented,{label:'What the swap changes',value:scope,onChange:v=>{if(!busy)setScope(v);},options:[{value:'today',label:'Today only'},{value:'program',label:'Also update program'}]}),
         h('p',{className:'nx-ed-small','data-swap-scope':scope},scope==='today'?'For this workout only, with the same sets. Your program stays as it is.':
+            o?.mainLift?'For this workout and the same day in the rest of your program. Your other lifts stay the same.':
             o?.program===false?'This is the last week of the block with this lift, so there are no later weeks to change.':'For this workout and the same day in the rest of this block, with the same sets.'),
         scope==='program'&&o?.program===false?null:!o?h('p',{style:{color:'var(--osv)'}},'Finding lifts that fit…'):!o.options.length?h(Note,null,'No other lift does the same job with your equipment and time today.'):
         h(Grp,{label:'Lifts that fit, best match first'},o.options.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,'aria-disabled':busy?'true':undefined,'data-today-swap-to':x.exerciseId,

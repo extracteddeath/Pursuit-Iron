@@ -7,6 +7,7 @@ import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {ShareCardSheet} from '../screens/share-card.js';
+import {Badge} from '../layouts/parts.js';
 import {exerciseName} from '../models/today.mjs';
 import {readRecapHistory} from '../models/recap-history.mjs';
 import {recapModel} from '../../rewrite-engine/recap-view.mjs';
@@ -16,6 +17,8 @@ import {weekLedgersWithWeekSwaps} from '../../rewrite-engine/week-swaps.mjs';
 // The muscles the Plan screen lists, in its order (Front delts included).
 const MUS=[['chest','Chest'],['front_delts','Front delts'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['side_delts','Side delts'],['biceps','Biceps'],['triceps','Triceps'],['glutes','Glutes'],['forearms','Forearms'],['traps','Traps'],['rear_delts','Rear delts'],['calves','Calves'],['core','Abs']];
 
+const TROPHY=h('svg',{width:26,height:26,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':'true'},
+    h('path',{d:'M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8'}));
 const rad=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':i===n-1?'8px 8px 24px 24px':'8px';
 const FEEL=[['Easy','had more in me','low'],['Right','as planned','moderate'],['Hard','ground it out','high']];
 
@@ -69,13 +72,15 @@ export class RecapAdapter extends Adapter{
             recapOver:'Workout complete · '+when.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),
             recapTitle:M.title,
             recapSub:M.subtitle,
+            // Android's trophy, in amber when the workout set a record.
+            trophy:h('span',{style:{flex:'none'}},h(Badge,{shape:'sunny',size:56,bg:prs.length?'var(--ambC)':'var(--veil)',fg:prs.length?'var(--oAmbC)':'var(--p)'},TROPHY)),
             hero:[[M.duration?M.duration.text:'—','time'],[M.sets.done+'/'+M.sets.total,'sets'],[volume.heroValue,volume.heroLabel],[String(prs.length),prs.length===1?'PR':'PRs']].map(([v,l])=>({v,l})),
             prsOn:prs.length>0,prSub:prs.length+' today',
             prs:prs.map((p,i)=>({...p,rad:rad(i,prs.length)})),
             nextSub:next?next.title+' · week '+next.absoluteWeek:'Nothing scheduled',
             nextNote:'Weights are set from what you logged when you start it.',
             volumeDetail:volume.detail,
-            next:(next?.exercises??[]).map(e=>({ic:'·',n:e.name,why:e.method,t:e.dose,bg:'var(--sch)',fg:'var(--osv)'})),
+            next:(next?.exercises??[]).map(e=>({n:e.name,t:e.dose})),
             // Weekly sets as Plan and Android's recap show them: the week planned, direct then +credited (audit, Dec 29).
             mus:(()=>{const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId)??null,cat=screenOwnLiftCatalog(this.screen);
                 const rows=week?muscleRows(weekLedgersWithWeekSwaps(plan,week,weekLedgersWithOwnLifts(plan,week,cat),cat),MUS):[];

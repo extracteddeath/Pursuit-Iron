@@ -845,7 +845,7 @@ test('a builder draft builds the same program the web builder makes',{timeout:90
     // A lift asked more often than the split has days for it is refused, with the web builder's words.
     const tooMany=(await host.call('createPlanFromDraft',{...draft,lifts:{...draft.lifts,squat:{on:true,imp:'normal',n:3,variant:0}}})).result;
     assert.equal(tooMany.status,'builder_request_refused');assert.equal(tooMany.reason,'MAIN_LIFT_UNPLACED');
-    assert.equal(tooMany.message,'Squat has only 2 fitting days. Edit Strength lifts or change the split.');
+    assert.equal(tooMany.message,'Squat has only 2 fitting days. Edit Main lifts or change the split.');
 });
 
 test('lifts done beyond today\'s plan are logged as extra work',{timeout:900000},async()=>{
@@ -940,7 +940,6 @@ test('the live logger swaps a lift and adds one during the workout',{timeout:900
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,equipment:HOME_GYM.equipment})).status,'transaction_committed');
     let w=await ask('startWorkout',{});assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     const pick=o=>o.anyWeight?40:o.loads[Math.floor(o.loads.length/3)];
-    // The engine takes either an addition or a swap in one workout, not both (on the web too).
     const adds=await ask('workoutAddOptions');
     assert.equal(adds.status,'add_options_ready',JSON.stringify(adds).slice(0,300));
     const add=adds.options.find(o=>!w.exercises.some(e=>e.exerciseId===o.exerciseId));
@@ -948,7 +947,8 @@ test('the live logger swaps a lift and adds one during the workout',{timeout:900
     assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));
     const added=w.exercises.find(e=>e.exerciseId===add.exerciseId);
     assert.equal(added.sets.filter(x=>x.kind==='working').length,2);
-    assert.equal((await ask('workoutSwapOptions',{slotId:w.exercises[0].slotId})).reason,'LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
+    // A lift added closes no other lift's swap, and can be swapped itself.
+    for(const e of [w.exercises[0],added])assert.equal((await ask('workoutSwapOptions',{slotId:e.slotId})).status,'swap_options_ready');
     assert.equal((await ask('discardWorkout')).status,'workout_discarded');
     w=await ask('startWorkout',{});
     let lift,to;
@@ -1297,7 +1297,7 @@ test('a saved program is archived or deleted, undone, and the only one stays',{t
     assert.equal((await ask('removePlan',{planId:two,action:'erase'})).reason,'INVALID_REMOVAL');
 });
 
-test('the split and Strength lifts steps explain the draft they build',{timeout:900000},async()=>{
+test('the split and Main lifts steps explain the draft they build',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     const state={kind:1,goal:2,exp:1,split:'ulppl',days:5,len:60,mus:{}},adv={equipment:'full'};

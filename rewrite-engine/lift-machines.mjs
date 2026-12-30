@@ -54,7 +54,7 @@ async function change(session,exerciseId,mutate){
     if(refused)return refused;
     if(JSON.stringify(gyms)!==JSON.stringify(r.reg.gyms)){
         const rv=await session.reviewGymChange({workspaceRevision:r.rev,registryRevision:r.reg.revision,gyms,defaultGymId:r.reg.defaultGymId});
-        if(rv?.status!=='gym_registry_review')return no(rv?.reason??'REFUSED',rv?.reason==='ACTIVE_WORKOUT_GYM_SETTINGS_LOCK'?'Finish this workout first. To use another machine now, switch it in the workout.':'That can\'t be saved. Check the weights.');
+        if(rv?.status!=='gym_registry_review')return no(rv?.reason??'REFUSED',rv?.reason==='ACTIVE_WORKOUT_USES_THIS_EQUIPMENT'?'Finish this workout first. To use another machine now, switch it in the workout.':'That can\'t be saved. Check the weights.');
         const a=await session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true});
         if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))return no(a?.reason??'REFUSED','Not saved. Try again.');
     }

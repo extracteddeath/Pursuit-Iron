@@ -130,7 +130,7 @@ function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
     return h(Sheet,{title:'Swap '+r.name,onClose},
         !o?h('p',{style:{color:'var(--osv)'}},'Finding lifts that fit…'):h(Fragment,null,
             o.why?h(Note,null,o.why):!o.options.length?h(Note,null,'No lift does the same job with your gym\'s equipment.'):h(Fragment,null,
-                h('p',{className:'nx-ed-small'},'Best match first. The new lift keeps your '+r.sets+' sets for the rest of this block.'),
+                h('p',{className:'nx-ed-small'},o?.mainLift?'A main lift changes to another version of it, on this day for the rest of the program.':'Best match first. The new lift keeps your '+r.sets+' sets for the rest of this block.'),
                 o.options.length>8&&h('input',{className:'nx-fld',type:'search',placeholder:'Search',value:q,onChange:e=>setQ(e.target.value),'aria-label':'Search lifts'}),
                 h(Grp,{label:'Lifts that fit'},rows.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,'aria-disabled':busy?'true':undefined,'data-cand':x.exerciseId,style:{cursor:'pointer'},onClick:()=>void pick(x),
                     title:x.name,sub:no[x.exerciseId]?'Not here: '+no[x.exerciseId]:[x.muscle,x.kind,lastText(x.last)?'last '+lastText(x.last):'new to you'].filter(Boolean).join(' · ')})))),

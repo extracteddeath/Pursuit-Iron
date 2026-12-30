@@ -80,6 +80,12 @@ function workoutRules(a){
  row('Weekly volume',options('Weekly volume',A.volumeApproach,Object.entries(volumeNames),v=>put({volumeApproach:v})),
  'Higher volume can be harder to fit within your time limit.'));
 }
+// The main lifts, on the goal, split and review steps: easy to spot, with what is picked.
+function mainLiftsCard(a,m){
+ return h('button',{type:'button','data-main-lifts':'',onClick:()=>a.ctx.go('StrengthPriorities'),style:{display:'flex',alignItems:'center',gap:12,width:'100%',textAlign:'left',padding:'16px 18px',borderRadius:24,background:'var(--pc)',color:'var(--opc)'}},
+  h('span',{style:{flex:1,minWidth:0,display:'grid',gap:2}},h('strong',{style:{fontSize:17}},m.method?'Main lifts':'Choose your main lifts'),h('span',{style:{fontSize:13,lineHeight:'18px'}},m.summary)),
+  h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2.2,strokeLinecap:'round','aria-hidden':'true',style:{flex:'none'}},h('path',{d:'M9 6l6 6-6 6'})));
+}
 function rulesSummary(a){
  const A={...ADV_DEFAULTS,...builderDraft.adv};
  return h('button',{style:rowStyle,onClick:()=>{a.returning=true;a.edit({step:2})},'aria-label':'Edit workout rules'},
@@ -375,7 +381,7 @@ export class BuilderAdapter extends Adapter{
         const ranked=[2,3,4].includes(step)?rankSplits(S):[];
         return {
             start:step===0?startOptions(this):null,fit:[2,3,4].includes(step)?suggestion(this,ranked):null,
-            step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
+            step,mainLifts:[1,3,5].includes(step)?mainLiftsCard(this,builderLiftChoices({...builderDraft,state:S})):null,
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:S.shown??rv.proposal.plan,screen:this.screen,priorities:S.mus,
                 onLift:p=>void this.openLift(p),swapped:new Set((S.swapResults??[]).filter(r=>r.kept).map(r=>r.exerciseId)),
                 constrained:rv.proposal.transition?.constrainedSessionReview??(rv.proposal.transition?.coverageSharePermille?{coverageSharePermille:rv.proposal.transition.coverageSharePermille}:null)}):null,
@@ -387,7 +393,6 @@ export class BuilderAdapter extends Adapter{
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
             eqSum:equipSummary(),isCycle:S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation',
             cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[])+' · '+(builderDraft.blocks??builderCycleDefaults()??[]).map(b=>words(b.phase).replace(' accumulation','')).join(' → '),
-            liftSum:builderLiftChoices({...builderDraft,state:S}).summary,
             stepTxt:S.quick&&![3,4].includes(step)?(step===5?4:step+1)+' of 4':(step+1)+' of 6',bars:(S.quick&&![3,4].includes(step)?[0,1,2,5]:[0,1,2,3,4,5]).map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>{if(this.returning){this.returning=false;this.edit({step:5});void this.review()}else if(step>0)this.edit({step:S.quick&&step===5?2:step-1})},backFg:step>0?'var(--p)':'var(--ol)',
             next:async()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}if(step===0&&!await this.keepGym())return;const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},

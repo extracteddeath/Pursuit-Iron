@@ -6167,7 +6167,8 @@ for(const [partial,firstExposure,multi,multiBlocked] of [[false,false],[true,fal
     const {compatibleLiveSubstitution}=await import('./session-runtime.mjs');
     const source=issued.exercises.find(e=>e.identity.slotId===sourceSlotId);
     const catalogEntry=id=>EXERCISES.find(e=>e.id===id);
-    assert.ok(options.options.every(o=>o.loads.length>0&&compatibleLiveSubstitution(source,catalogEntry(o.exerciseId))&&
+    // A lift with no saved weights at this gym is offered too, for any weight.
+    assert.ok(options.options.every(o=>o.loads.length>0===!o.requiresManualInventory&&compatibleLiveSubstitution(source,catalogEntry(o.exerciseId))&&
         !issued.exercises.some(e=>e.identity.exerciseId===o.exerciseId)));
     assert.equal(compatibleLiveSubstitution(source,catalogEntry('db_curl')),false);
     assert.equal(compatibleLiveSubstitution(source,catalogEntry('overhead_cable_triceps')),false);
@@ -6372,7 +6373,7 @@ for(const [partial,mixed] of [[false,false],[true,false],[false,true],[true,true
     assert.equal(replacement.length,partial?2:3);if(partial)assert.deepEqual(w.activeWorkout.rows.find(r=>r.id===preserved.id),preserved);assert.ok(replacement.every(r=>r.target.load===20));
     assert.deepEqual(w.activeWorkout.issuance,issued);assert.deepEqual(w.activeWorkout.rows.find(r=>r.id===other.id),retained);
     elapsedMs+=1000;const unchanged=structuredClone(w);
-    assert.notEqual((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:replacement[0].id,actual:{load:21,reps:12,rir:2,unit:'kg'}})).status,'training_ready');
+    assert.notEqual((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:replacement[0].id,actual:{load:21,reps:12,rir:2,unit:'lb'}})).status,'training_ready');
     assert.deepEqual(w,unchanged);
     for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
         elapsedMs+=1000;const logged=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??17.5,reps:12,rir:2,unit:'kg'}});

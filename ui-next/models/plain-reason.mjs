@@ -4,6 +4,7 @@
 const KNOWN=[
     [/PERSISTENCE_RESULT_UNKNOWN$|PERSISTENCE_UNKNOWN$|QUOTA/,'your browser couldn’t store it. Free up some space and try again'],
     [/^TRAINING_COMMAND_PENDING$/,'the last change is still being saved. Try again in a moment'],
+    [/^ACTIVE_WORKOUT_USES_THIS_EQUIPMENT$/,'the workout you have open uses it. Everything else in the gym can change now'],
     [/^ACTIVE_WORKOUT|ACTIVE_WORKOUT_(LOCK|REQUIRED_FINISH)|INACTIVE_.*WORKSPACE_REQUIRED$|WORKOUT_GYM_SETTINGS_LOCK/,'finish or discard the workout you have open first'],
     [/STALE_OR_ACTIVE$/,'something changed in the meantime, or a workout is open. Close this and try again'],
     [/STALE|INVALIDATED$|^CONCURRENT_WORKSPACE_CHANGE$/,'something changed in the meantime. Close this and try again'],

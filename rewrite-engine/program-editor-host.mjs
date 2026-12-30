@@ -5,6 +5,7 @@
 // engine review accepted in the same call (the button is the lifter's
 // acceptance), for the weeks still to come, with one Undo (undoPlanChange).
 // A week the engine won't change stays as planned and is reported.
+import {changeableMainLift,mainLiftOnDay,mainLiftVersions} from './main-lift-versions.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
 import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
@@ -136,7 +137,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&changeableMainLift(plan,e)||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 
@@ -280,6 +281,8 @@ export async function moveProgramLift(session,{to,scope='block',...where}={}){
 // with only lifts the default gym has the equipment for.
 export async function programSwapOptions(session,where={}){
     const x=await at(session,where);if(x.refused)return {status:'swap_options_unavailable',reason:x.refused,why:cap(editorWhy(x.refused))+'.',options:[]};
+    if(changeableMainLift(x.plan,x.row))return {status:'swap_options_ready',slotId:x.row.slotId,name:x.name,mainLift:true,
+        options:await mainLiftOptions(session,x.s,x.day,x.row)};
     const r=await session.readExerciseAlternatives({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId});
     if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',why:cap(editorWhy(r?.reason))+'.',options:[]};
     const gear=await defaultGear(session,x.s),byId=new Map(EXERCISES.map(e=>[e.id,e])),last=await lastSets(session,x.s,r.candidates.map(c=>c.exerciseId));
@@ -288,8 +291,36 @@ export async function programSwapOptions(session,where={}){
             return {exerciseId:c.exerciseId,name:exerciseName(x.s,c.exerciseId),muscle:mainMuscle(ex),kind:ex?.flags?.compound?'compound':'isolation',
                 sets:c.preservedWorkingSets,last:last.get(c.exerciseId)??null};})};
 }
+// The other versions of a main lift this gym can do, for the same day.
+export async function mainLiftOptions(session,s,day,row){
+    const gear=await defaultGear(session,s),byId=new Map(EXERCISES.map(e=>[e.id,e])),taken=new Set(day.exercises.map(e=>e.exerciseId));
+    const ids=mainLiftVersions(row.exerciseId).filter(id=>byId.has(id)&&!taken.has(id)&&(!gear||gearAllows(byId.get(id),gear))),last=await lastSets(session,s,ids);
+    return ids.map(id=>({exerciseId:id,name:exerciseName(s,id),equipment:[...(byId.get(id).equipment??[])],muscle:mainMuscle(byId.get(id)),
+        kind:'compound',sets:row.sets,last:last.get(id)??null}));
+}
+// A main lift changed to another version of it: every week still to come in
+// the program, its strength blocks too, and this week's day when it is still
+// to be done. The other lifts stay as they are.
+async function changeProgramMainLift(session,x,exerciseId){
+    const r=await session.reviewReconstruction({workspaceRevision:x.s.workspaceRevision,operation:'refresh',mainLift:{dayId:x.day.dayId,from:x.row.exerciseId,to:exerciseId}});
+    if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',r?.reason==='CONSTRUCTION_UNRESOLVED'?'the program can\'t be kept whole with that lift':limitWhy(r,x.plan));
+    const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[],kept:[]});
+    if(done.status!=='program_changed')return done;
+    const plan=(await session.read())?.view?.plan,later=plan.weeks.filter(w=>w.status==='planned'&&w.sessions.some(d=>d.dayId===x.day.dayId));
+    const has=w=>w.sessions.find(d=>d.dayId===x.day.dayId).exercises.some(e=>e.exerciseId===exerciseId);
+    done.weeks=later.filter(has).map(w=>w.absoluteWeek);
+    done.kept=later.filter(w=>!has(w)).map(w=>({week:w.absoluteWeek,why:'peak weeks keep '+x.name+', the lift they build to'}));
+    const w=plan?.weeks.find(q=>q.status==='issued'),d=w?.sessions.find(q=>q.dayId===x.day.dayId);
+    const row=d&&weekSwapDayOpen(plan,w,d.dayId)?mainLiftOnDay(sessionWithWeekSwap(plan,w,d,EXERCISES),x.row.slotId,x.row.exerciseId):null;
+    if(!row||row.exerciseId===exerciseId)return done;
+    const s=await session.read(),v=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',weekSwapEdit:{action:'set',weekId:w.id,dayId:d.dayId,slotId:row.slotId,exerciseId}});
+    const a=v?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:v.approvalFingerprint}):null;
+    return a?.status==='transaction_committed'?{...done,weeks:[w.absoluteWeek,...done.weeks],thisWeek:[sessionTitle(d)],operationId:null}:
+        {...done,kept:[...done.kept,{week:w.absoluteWeek,why:'on '+sessionTitle(d)+', '+editorWhy(v?.reason??a?.reason??'REFUSED')}]};
+}
 export async function swapProgramLift(session,{exerciseId,...where}={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);
+    if(changeableMainLift(x.plan,x.row))return mainLiftVersions(x.row.exerciseId).includes(exerciseId)?changeProgramMainLift(session,x,exerciseId):no('SWAP_REFUSED');
     const r=await session.reviewSavedExerciseSwap({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId,exerciseId});
     if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',limitWhy(r,x.plan));
     const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[...new Set((r.proposal?.diff??[]).map(d=>d.week).filter(Boolean))].sort((a,b)=>a-b),kept:[]});

@@ -9,6 +9,7 @@
 // prototype. At ≥840px a board's <Name>Tablet variant is used when it exists.
 import {createElement as h,Fragment,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
+import {ScreenGuard} from './screens/screen-guard.js';
 import {TodayScreen} from './screens/today.js';
 import {GymFitScreen,GymFitNotice} from './screens/gym-fit.js';
 import {PrepScreen} from './screens/prep.js';
@@ -203,7 +204,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         fab:{active,onClick:()=>active?go('Workout'):quickStart(null)}}):null;
     // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
     const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
-    return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
+    return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},h(ScreenGuard,{at:route+JSON.stringify(params??null),onBack:()=>go('back'),onHome:()=>go('Main')},body)),
         need?.ask==='swap'&&h(TodaySwapSheet,{key:need.lift.slotId,session,lift:need.lift,why:'Its equipment is out of use at your gym. Pick another lift and the workout starts.',
             onClose:()=>setNeed(null),onDone:()=>void quickStart(need.minutes,need.answers)}),
         need&&need.ask!=='swap'&&h(StartAsk,{key:need.ask+(need.lift?.slotId??need.slotId??''),need,busy:startBusy,onClose:()=>setNeed(null),onAnswer:a=>void quickStart(need.minutes,

@@ -1,5 +1,6 @@
 // UI command adapter. No programming, progression, timer or persistence
 // decisions live here. All numerical targets come from the controller.
+import {changeMainLift} from './main-lift-versions.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {dayNumber,prepareCalendarFile} from './training-calendar.mjs';
@@ -756,7 +757,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope,allowDoseReduction}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope,allowDoseReduction,mainLift}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -813,12 +814,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return saved;
             }
             if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
+            // Another version of a main lift on its day, for the weeks still to
+            // come; every other lift of those weeks stays (plan-operations.mjs).
+            if(mainLift!==undefined){
+                if(operation!=='refresh'||p.continuous||saved.construction.kind!=='automatic')return refuse('MAIN_LIFT_CHANGE_UNSUPPORTED');
+                const blocks=new Set(p.weeks.filter(w=>w.status==='planned').map(w=>w.blockId));let changed=0;
+                for(const phase of saved.construction.input.phases)if(blocks.has(phase.id)&&phase.anchors?.length){
+                    // A peak builds to and tests the lift itself, so its heavy day keeps it.
+                    if(phase.phase==='peak'&&phase.anchors.some(a=>a.dayId===mainLift.dayId&&a.exerciseId===mainLift.from&&a.role==='primary_strength'))continue;
+                    const next=changeMainLift(phase.anchors,mainLift);if(next){phase.anchors=next;changed++;}
+                }
+                if(!changed)return refuse('MAIN_LIFT_CHANGE_UNSUPPORTED');
+            }
             const scope=(fromIndex>=0?p.weeks.slice(fromIndex):p.weeks.filter(w=>w.status==='planned')).map(w=>w.id);
             if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 construction:saved.construction,recordConstructionRecipe:true,
-                ...(allowDoseReduction===true?{reviewedDoseReduction:true}:{}),
+                ...(allowDoseReduction===true?{reviewedDoseReduction:true}:{}),...(mainLift!==undefined?{retentionMode:'constructive'}:{}),
                 ...(saved.construction.input.seedRetainedRoster===true||saved.construction.kind==='automatic'&&p.customCatalogSnapshots?.length||p.weeks.some(w=>(w.reviewedPairEdit===true||w.sessions.some(s=>s.executionGroups?.length))&&(copy||w.status==='planned'))?{retentionMode:'constructive'}:{}),
                 ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
             const review=await controller.reviewPlan(request);

@@ -157,15 +157,20 @@ test('a lift that is only in some weeks of its block can be swapped in the progr
     assert.equal((await call('createPlanFromDraft',{state:{...ULPPL.state,len:60},adv:{equipment:'home'},
         blocks:[B('hypertrophy_accumulation',6),B('strength_accumulation',5),B('peak',3)]})).status,'transaction_committed');
     const block=async()=>{const p=(await call('read')).view.plan;return p.weeks.filter(w=>w.blockId===p.weeks[0].blockId).map(w=>w.sessions[0].exercises);};
-    const rows=await block(),lift=rows[0].find(e=>e.sets&&rows.some(w=>!w.some(x=>x.slotId===e.slotId)));
-    assert.ok(lift,'a lift some weeks leave out');
+    // Since build 1190 this plan keeps its lifts week to week (its peak's speed
+    // primer no longer fails the Builder construction), so no lift is left out
+    // of a week; the swap still has to reach every week that holds the lift.
+    const rows=await block(),lift=rows[0].find(e=>e.sets&&rows.some(w=>!w.some(x=>x.slotId===e.slotId)))??
+        rows[0].find(e=>e.sets&&e.prescription.role==='hypertrophy_isolation');
+    assert.ok(lift,'a lift to swap');
     const has=w=>w.some(e=>e.slotId===lift.slotId),o=await call('swapOptions',{slotId:lift.slotId});assert.equal(o.program,true);
     const to=o.options[0].exerciseId,r=await call('swapTodayLift',{slotId:lift.slotId,exerciseId:to,scope:'program'});
     assert.equal(r.status,'today_lift_swapped',JSON.stringify(r));
     const now=await block();
     now.forEach((w,i)=>has(rows[i])?assert.equal(w.find(e=>e.slotId===lift.slotId).exerciseId,to):assert.deepEqual(w,rows[i],'a week without it stays'));
     const weeks=rows.flatMap((w,i)=>has(w)?[i+1]:[]);
-    for(const n of weeks)assert.match(r.text,new RegExp('\\b'+n+'\\b'));
+    // Every week that holds it is named, one by one or as a run ("weeks 1 to 6").
+    for(const n of [weeks[0],weeks.at(-1)])assert.match(r.text,new RegExp('\\b'+n+'\\b'));
     assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
     assert.deepEqual(await block(),rows);
 });

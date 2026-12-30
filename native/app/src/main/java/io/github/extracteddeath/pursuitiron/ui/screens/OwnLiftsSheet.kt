@@ -80,7 +80,7 @@ private fun clock(s: Int) = "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 /** [muscle] (its key and name): only lifts that mainly train it, when a muscle's sheet asked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String, String>? = null, onSaved: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String, String>? = null, replacing: String? = null, onSaved: (String) -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var own by remember { mutableStateOf<OwnLifts?>(null) }
     var dayIndex by remember { mutableIntStateOf(firstDay) }
@@ -122,6 +122,10 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String
                 Text("Reading this program…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 return@Column
             }
+            if (replacing != null) Text(
+                "Pick any lift to do in place of $replacing. Then leave $replacing out under More changes, Move or remove lifts.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Text(
                 "Lifts you add join this day's workout from the next week not yet done, after the program's lifts. They keep through Refresh, Optimize and Restart. A deload week takes half the sets.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

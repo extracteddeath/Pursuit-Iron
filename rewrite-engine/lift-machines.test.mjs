@@ -76,7 +76,9 @@ test('setting up a gym again never loses a machine history points to',()=>{
 
 test('a plan\'s next workout is on the machine picked for the lift',{timeout:240000},async()=>{
     const call=caller(await createSharedEngine({today:'2026-12-14',newId:randomUUID,now:clock()}));
-    await call('registerHostGym',{...GYM,stations:[...GYM.stations,{id:'row',kind:'machine',label:'Row A',minimum:10,maximum:250,increment:10,exerciseIds:['chest_supported_row','machine_row','lat_pulldown','leg_press','leg_curl','seated_leg_curl','lying_leg_curl']}]});
+    await call('registerHostGym',{...GYM,stations:[...GYM.stations,{id:'row',kind:'machine',label:'Row A',minimum:10,maximum:250,increment:10,exerciseIds:['chest_supported_row','machine_row','lat_pulldown','leg_press','leg_curl','seated_leg_curl','lying_leg_curl']},
+        // Dec 30: the first Upper day has no leg extension now; its reverse pec deck is on a machine of its own.
+        {id:'rear',kind:'machine',label:'Rear delt',minimum:10,maximum:250,increment:10,exerciseIds:['rear_delt_fly']}]});
     assert.equal((await call('createPlanFromChoices',CHOICES)).status,'transaction_committed');
     const next=(await call('read')).view.nextSession.session.exercises,machines={};
     for(const x of next)machines[x.exerciseId]=(await call('liftMachines',{exerciseId:x.exerciseId})).machines;

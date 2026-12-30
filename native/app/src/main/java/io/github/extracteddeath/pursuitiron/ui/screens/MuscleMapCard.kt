@@ -245,7 +245,7 @@ private fun Lifts(title: String, sets: MapSets, none: String, onLift: (String) -
             sets.lifts.forEachIndexed { i, lift ->
                 Surface(
                     onClick = { onLift(lift.exerciseId) }, shape = groupedCardShape(i, sets.lifts.size, outer = 22.dp, inner = 6.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(lift.name, style = MaterialTheme.typography.titleSmall)

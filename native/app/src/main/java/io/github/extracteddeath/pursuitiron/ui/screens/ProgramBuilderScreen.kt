@@ -670,8 +670,10 @@ fun ProgramBuilderScreen(
                                 )
                                 OutlinedTextField(
                                     value = draft.name,
-                                    onValueChange = { text -> onUpdateDraft { it.copy(name = text.take(40)) } },
-                                    label = { Text("Program or cycle name") },
+                                    onValueChange = { text -> onUpdateDraft { it.copy(name = text.take(80)) } },
+                                    label = { Text("Name", style = MaterialTheme.typography.titleMedium) },
+                                    placeholder = { Text("Left empty, it's named from your split, days and focus") },
+                                    supportingText = { Text("A name another program has can't be saved.") },
                                     singleLine = true,
                                     shape = MaterialTheme.shapes.large,
                                     colors = OutlinedTextFieldDefaults.colors(

@@ -1,3 +1,4 @@
+import {nameTaken} from './program-names.mjs';
 import {changeableMainLift,mainLiftVersions} from './main-lift-versions.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
@@ -2376,13 +2377,12 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
     if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_RESET_WORKSPACE');
     const replayProof=await exactAutomaticEffortReplay(next,saved.construction,{allowPristine:true});
-    const exact=structuredClone(next);
-    for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
-    const preflight=replayProof?{status:'operation_unchanged',evidence:replayProof}:await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
-        {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
-            targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
-            retentionMode:'constructive',recordConstructionRecipe:true});
-    if(preflight.status!=='operation_unchanged')return fail('PROGRAM_RESET_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
+    // The same proof a target edit takes: a rebuild that only adds rows in the
+    // time the reset frees, or comes out as the rebuild without the reset,
+    // keeps the reset exactly (Dec 30: light weeks let week 4's rebuild add a
+    // leg extension, and Back to automatic was refused).
+    const preflight=replayProof?null:await exactPrescriptionReconstruction(candidate,workspace.revision,next,index,saved.construction,source);
+    if(preflight)return fail('PROGRAM_RESET_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription_reset',weekId:week.id,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},
         to:{sets:reset.sets,reps:reset.prescription.reps,rir:reset.prescription.rir,method:reset.prescription.progressionMethod},
@@ -2844,7 +2844,15 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         changed.exerciseId=q.exerciseId;Object.assign(changed,swapTiming(row,fromDef,toDef));
         // A loaded lift for a bodyweight one progresses by load (swapLoading).
         changed.prescription=withLoading(changed.prescription,candidate.loading);
-        const after=auditFixedSwapWeek(w,catalog);
+        // A Builder amplifier stays on an isolation it can run on; a custom or
+        // compound lift takes the week's sets without it.
+        const plain=()=>{const {advancedTechnique,techniqueContext,...rest}=changed.prescription;changed.prescription=rest;};
+        const automatic=changed.prescription.techniqueContext?.source==='automatic';
+        if(automatic&&(toDef?.custom||toDef?.flags?.compound!==false||String(q.exerciseId).startsWith('custom:')))plain();
+        let after=auditFixedSwapWeek(w,catalog);
+        // An amplifier the new lift can't run (lengthened partials on a high
+        // cable fly) leaves; the week's sets and doses are the same without it.
+        if((!after||after.status!=='pass')&&automatic&&changed.prescription.advancedTechnique){plain();after=auditFixedSwapWeek(w,catalog);}
         if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
         // Weekly sets stay the same and no muscle loses direct sets. Other
         // credits may move within the week's audited ranges (the audit above
@@ -4167,6 +4175,9 @@ async function reviewProgramName(workspace,request,source){
         return fail('INVALID_PROGRAM_NAME');
     const prior=source.preferences.name??source.name??source.id;
     if(q===prior)return {status:'operation_unchanged',reason:'PROGRAM_NAME_UNCHANGED',proposal:null};
+    // Another program's name can't be reused (Haiden, Dec 30); deleted ones don't count.
+    if(nameTaken(q,(workspace.plans??[]).filter(p=>p.id!==source.id&&p.libraryDisposition!=='deleted').map(p=>p.preferences?.name??p.name)))
+        return fail('PROGRAM_NAME_TAKEN');
     const next=structuredClone(source);next.revision++;next.preferences={...next.preferences,name:q};
     if(independentMaintenanceScope(source)||source.independentNameHistory){
         const history=source.independentNameHistory??[];

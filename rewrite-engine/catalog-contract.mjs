@@ -125,6 +125,11 @@ export const DISPLAY_NAMES=Object.freeze({
     // Haiden, Dec 30: the serratus and obliques lift he does is a high-to-low chop.
     'cable-woodchop':'High-to-Low Cable Chop'});
 export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
+// Catalog lifts that aren't real exercises. Their data stays (saved plans
+// fingerprint the catalog), and a saved plan that has one still runs, but no
+// new plan picks one and no swap offers one.
+// Haiden, Dec 30: "Bent-over DB Pullover isn't a real exercise".
+export const NOT_OFFERED=Object.freeze(new Set(['bent-db-pullover']));
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||

@@ -10,7 +10,7 @@ import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlo
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
-import {catalogExerciseEligible,DAY_PATTERN_CREDITS} from './catalog-contract.mjs';
+import {catalogExerciseEligible,DAY_PATTERN_CREDITS,NOT_OFFERED} from './catalog-contract.mjs';
 import {SAME_LIFT} from './exercise-directory.mjs';
 import {reconstructPriorityBlock,reconstructPriorityCycle} from './construct-cycle.mjs';
 import {planCycle,compileCyclePolicy} from './phase-policy.mjs';
@@ -537,7 +537,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     // blocks; a strength or peak block's smaller trap dose stays on Pull.
     const buildingPhase=['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase);
     const coreDays=days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes('core')).map(d=>d.id);
-    const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
+    const usable=(ex,day)=>!NOT_OFFERED.has(ex.id)&&catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(coached&&ex.movementFamily==='shrug'&&!buildingPhase&&trapsSecondDay(input)&&day.intent==='upper')&&
         // A supinated turn's days take no hammer or reverse curl: ranking

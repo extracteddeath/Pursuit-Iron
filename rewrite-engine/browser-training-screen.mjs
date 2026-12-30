@@ -1065,11 +1065,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        readExerciseAlternatives:({workspaceRevision,weekId,dayId,slotId,gymId=null}={})=>exclusive(async()=>{
+        readExerciseAlternatives:({workspaceRevision,weekId,dayId,slotId,gymId=null,sessionOnly=false}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('SWAP_VIEW_STALE_OR_ACTIVE');
+            // Preview the next planned workout on its own date, even on a
+            // rest day. Actual start and approval still require today's
+            // calendar eligibility. Never advance the history cutoff.
+            const cal=current.view.calendar,next=cal?.next;
+            if(sessionOnly&&(!next||next.status!=='planned'||next.weekId!==weekId||next.dayId!==dayId||
+                !current.view.canStart&&!(cal.mode==='strict'&&next.date>cal.today)))
+                return refuse('NEXT_SESSION_NOT_ELIGIBLE');
             return controller.readExerciseAlternatives({workspaceRevision,planId:current.selectedPlanId,weekId,dayId,slotId,
+                ...(sessionOnly?{sessionOnly:{date:cal.mode==='strict'?next.date:cal.today,sessionId:next.id}}:{}),
                 gymId,catalog:EXERCISES,asOf:clock().wallMs});
         }),
         // outsidePlan: extra work beyond today's plan, logged as done (scheduled-workout).

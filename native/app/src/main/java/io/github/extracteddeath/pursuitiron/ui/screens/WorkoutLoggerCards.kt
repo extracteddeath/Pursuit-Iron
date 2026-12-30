@@ -90,6 +90,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -495,7 +496,7 @@ internal fun ActiveSetExpandedCard(
                                 Text(
                                     text = LoggerSetCard.e1rmText(set.load, totalRepsForE1rm),
                                     style = MonoStatSmall,
-                                    color = if (livePrLabel != null) extended.amberAccent else MaterialTheme.colorScheme.primary,
+                                    color = if (livePrLabel != null) extended.amberText else MaterialTheme.colorScheme.primary,
                                     fontWeight = if (livePrLabel != null) FontWeight.Bold else FontWeight.Medium,
                                 )
                             }
@@ -992,7 +993,7 @@ internal fun CompactSetRow(
                     text = subText,
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
-                        set.isPr || prTagText != null -> extended.amberAccent
+                        set.isPr || prTagText != null -> extended.amberText
                         set.type in listOf(SetType.RestPause, SetType.MyoReps, SetType.DropSet) -> extended.amplifierAccent
                         set.type == SetType.ToFailure -> extended.dangerAccent
                         set.isLogged -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)

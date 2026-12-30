@@ -70,6 +70,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 
 /**
@@ -337,7 +338,7 @@ internal fun InlineSparklineCard(
             val deltaSign = if (sparkline.deltaFromPrev > 0) "+" else ""
             val deltaColor = when {
                 sparkline.deltaFromPrev > 0 -> extended.successAccent
-                sparkline.deltaFromPrev < 0 -> extended.amberAccent
+                sparkline.deltaFromPrev < 0 -> extended.amberText
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Column(
@@ -484,7 +485,7 @@ internal fun InlineSparklineCard(
                     Text(
                         text = "Peak PR · ${sparkline.peakE1rm} lb",
                         style = MaterialTheme.typography.labelSmall,
-                        color = extended.amberAccent,
+                        color = extended.amberText,
                         fontWeight = FontWeight.Medium,
                     )
                 }

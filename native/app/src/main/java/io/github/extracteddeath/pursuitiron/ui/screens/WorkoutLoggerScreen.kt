@@ -125,6 +125,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 
@@ -1065,7 +1066,7 @@ private fun WorkoutLoggerBody(
                         Text(
                             text = "PR in reach · ${prInReach.summaryText}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = extended.amberAccent,
+                            color = extended.amberText,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

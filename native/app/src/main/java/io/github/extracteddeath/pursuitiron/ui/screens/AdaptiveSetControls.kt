@@ -82,6 +82,7 @@ import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 import kotlinx.coroutines.delay
 
@@ -564,7 +565,7 @@ internal fun InlineClusterTracker(
                                 fontWeight = FontWeight.Bold,
                                 color = when {
                                     !buttonsEnabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    dropsOff -> extended.amberAccent
+                                    dropsOff -> extended.amberText
                                     else -> MaterialTheme.colorScheme.onSurface
                                 },
                             )

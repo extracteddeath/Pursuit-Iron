@@ -473,7 +473,7 @@ private fun ActiveWorkoutHeroCard(
                     Text(
                         text = "${uiState.activeGym.name} · ${uiState.activeGym.barWeights.barbellLbs} lb bar",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

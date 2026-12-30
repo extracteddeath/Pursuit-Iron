@@ -84,6 +84,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.chosen
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
+import io.github.extracteddeath.pursuitiron.ui.theme.amberText
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
 
 @Composable
@@ -176,7 +177,7 @@ internal fun VolumeLoadWaveCard(
                             text = if (pt.isDeload) "DL" else "W${pt.week}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (pt.isDeload) extended.amberAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (pt.isDeload) extended.amberText else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

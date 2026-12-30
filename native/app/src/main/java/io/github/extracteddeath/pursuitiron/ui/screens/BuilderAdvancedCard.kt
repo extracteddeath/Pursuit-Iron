@@ -29,6 +29,7 @@ import io.github.extracteddeath.pursuitiron.model.AdvancedOptions
 import io.github.extracteddeath.pursuitiron.model.BuilderDraft
 import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ProgramConstraints
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 
 private val CAP_MUSCLES = listOf(
     "chest" to "Chest", "back" to "Back", "quads" to "Quads", "hamstrings" to "Hamstrings", "glutes" to "Glutes", "side_delts" to "Side delts",
@@ -55,7 +56,7 @@ internal fun BuilderAdvancedCard(
 
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("builder_advanced_card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Advanced options", style = MaterialTheme.typography.titleMedium)
+            Text("Advanced options", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             Text(
                 "Reps, effort, rest and progression are set for each lift from your goal. The last step shows the whole program.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

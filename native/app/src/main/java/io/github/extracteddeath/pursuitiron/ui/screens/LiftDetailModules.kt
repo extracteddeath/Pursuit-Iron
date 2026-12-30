@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.engine.levelOf
 import io.github.extracteddeath.pursuitiron.engine.missingText
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.model.formatRestDuration
 import androidx.compose.runtime.LaunchedEffect
@@ -178,7 +179,7 @@ fun LiftWarmupCalculatorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Warm-up calculator", style = MaterialTheme.typography.titleMedium)
+                    Text("Warm-up calculator", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(
                         text = plan?.bar?.let { "${activeGym?.name ?: "Gym"} · ${formatLoadDisplay(it, prefs.weightUnit)} bar" } ?: "Rounded to your gym's weights",
                         style = MaterialTheme.typography.bodySmall,
@@ -340,7 +341,7 @@ fun LiftChartsSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Performance analytics", style = MaterialTheme.typography.titleMedium)
+                    Text("Performance analytics", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(
                         text = when (chartMode) {
                             0 -> "Estimated 1RM trend (${if (trendDeltaLbs >= 0) "+" else ""}${formatWeightDisplay(trendDeltaLbs, prefs.weightUnit)} · ${"%.1f".format(trendDeltaPct)}%)"

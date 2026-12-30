@@ -379,7 +379,7 @@ fun CircularScoreRing(
 fun VolumeUnavailableCard(modifier: Modifier = Modifier) {
     Surface(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Weekly sets", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("Weekly sets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(), color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Create a program to see its sets for each week and muscle here.",
                 style = MaterialTheme.typography.bodySmall,
@@ -420,7 +420,7 @@ fun WeeklySetsVolumeCard(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(

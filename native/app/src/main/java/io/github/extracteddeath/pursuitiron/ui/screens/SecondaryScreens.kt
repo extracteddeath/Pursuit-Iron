@@ -96,6 +96,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.InteractivePlateLoader
 import io.github.extracteddeath.pursuitiron.ui.components.MorphingShapeBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatLarge
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -166,7 +167,7 @@ fun SettingsScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
-                Text("Appearance & Settings", style = MaterialTheme.typography.headlineMedium)
+                Text("Appearance & Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             }
         },
         modifier = modifier,
@@ -790,7 +791,7 @@ fun ToolsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                     Column {
-                        Text("Tools", style = MaterialTheme.typography.headlineMedium)
+                        Text("Tools", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                         Text(
                             text = "${uiState.activeGym.name} · max ${uiState.activeGym.maxLoadLbs(uiState.toolsBarWeight)} lb",
                             style = MaterialTheme.typography.bodySmall,
@@ -956,7 +957,7 @@ fun ToolsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Based on e1RM $est lb · 8 reps", style = MaterialTheme.typography.titleMedium)
+                                    Text("Based on e1RM $est lb · 8 reps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                                     listOf(0, 1, 2, 3, 4).forEach { rir ->
                                         val load = rirAdjustedWeight(est, 8, rir)
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1202,7 +1203,7 @@ fun InjuryJournalScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                     Column {
-                        Text("Injury journal", style = MaterialTheme.typography.headlineMedium)
+                        Text("Injury journal", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                         Text("Protects your training while something heals", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

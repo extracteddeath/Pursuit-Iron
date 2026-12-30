@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.OwnLiftOption
 import iron.shared.OwnLiftReview
@@ -112,7 +113,7 @@ internal fun OwnLiftsSheet(host: OwnLiftHost, firstDay: Int, muscle: Pair<String
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your own lifts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Your own lifts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).asHeading())
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("own_lifts_close")) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close)) }
             }
             val o = own

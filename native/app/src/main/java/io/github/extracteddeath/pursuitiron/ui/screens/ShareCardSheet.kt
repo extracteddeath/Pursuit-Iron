@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.platform.ShareCard
 import io.github.extracteddeath.pursuitiron.platform.ShareCardPicture
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ fun ShareCardSheet(card: ShareCard, onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Share card", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth())
+            Text("Share card", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth().asHeading())
             SegmentedPillBar(options = listOf("Story", "Square"), selectedIndex = if (square) 1 else 0, onSelect = { square = it == 1 }, testTagPrefix = "share_format")
             Image(
                 bitmap = picture.asImageBitmap(), contentDescription = card.caption(weights),

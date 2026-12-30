@@ -102,6 +102,7 @@ import io.github.extracteddeath.pursuitiron.model.weekdayLabels
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
@@ -235,7 +236,7 @@ fun ProgramBuilderScreen(
                     }
                     Text(
                         text = screenTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading(),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -847,7 +848,7 @@ private fun WizardStepHeader(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading(),
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
@@ -1294,7 +1295,7 @@ fun ProgramConstraintsEditor(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
                 )
-                Text("Training rules & constraints", style = MaterialTheme.typography.titleMedium)
+                Text("Training rules & constraints", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             }
 
             if (showBlockWeeks) {
@@ -1562,7 +1563,7 @@ private fun WeekdaySchedulePickerCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Weekly schedule", style = MaterialTheme.typography.titleMedium)
+                    Text("Weekly schedule", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text(
                         text = if (flexibleSchedule) "Optional · rotating queue without fixed days" else "Pick which weekdays you lift & place rest days",
                         style = MaterialTheme.typography.bodySmall,

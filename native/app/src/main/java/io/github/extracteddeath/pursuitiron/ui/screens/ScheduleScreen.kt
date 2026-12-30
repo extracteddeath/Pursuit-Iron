@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.engine.ScheduleText
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.ScheduleChoice
 import iron.shared.ScheduleView
 import iron.shared.ScheduledSession
@@ -69,7 +70,7 @@ fun ScheduleScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("schedule_back_button")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
-                Text("Schedule", style = MaterialTheme.typography.headlineMedium)
+                Text("Schedule", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             }
         },
         modifier = modifier,
@@ -87,7 +88,7 @@ fun ScheduleScreen(
                 item { DaysCard(schedule, onChange) }
                 item {
                     Card {
-                        Text("Coming up", style = MaterialTheme.typography.titleMedium)
+                        Text("Coming up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         if (schedule.upcoming.isEmpty()) Text("No workouts left in this program.", style = MaterialTheme.typography.bodyMedium)
                         schedule.upcoming.forEachIndexed { i, s ->
                             SessionRow(s, when {
@@ -105,7 +106,7 @@ fun ScheduleScreen(
                 }
                 if (schedule.skipped.isNotEmpty()) item {
                     Card {
-                        Text("Skipped", style = MaterialTheme.typography.titleMedium)
+                        Text("Skipped", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         schedule.skipped.forEachIndexed { i, s ->
                             SessionRow(s, s.date?.let(ScheduleText::date) ?: "Week ${s.week}") {
                                 TextButton(onClick = { onChange(ScheduleChoice.Restore(s.id), "${s.title} restored") }, modifier = Modifier.testTag("schedule_restore_$i")) { Text("Restore") }

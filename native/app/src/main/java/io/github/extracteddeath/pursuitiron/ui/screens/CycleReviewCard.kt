@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.CycleReview
 import iron.shared.ReviewMuscle
 import iron.shared.setsWithCredit
@@ -71,7 +72,7 @@ internal fun CycleReviewCard(
     var open by remember(review.selected) { mutableStateOf<String?>(null) }
     val card = Modifier.fillMaxWidth().background(cs.surfaceContainerLow, RoundedCornerShape(18.dp))
     Column(modifier = Modifier.fillMaxWidth().testTag("builder_cycle_review"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Sets each week", style = MaterialTheme.typography.titleMedium)
+        Text("Sets each week", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Row(
             modifier = card.height(132.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom,
@@ -128,7 +129,7 @@ internal fun CycleReviewCard(
             }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-        Text("Sets by muscle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+        Text("Sets by muscle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp).asHeading())
         Text(
             "Week ${sel.week} · the shaded band is the range for your experience and goal; the mark is the target. Direct sets, then +n for sets other lifts add.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

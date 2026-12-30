@@ -75,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.model.LiftAnalyticsEngine
 import io.github.extracteddeath.pursuitiron.model.LiftRecordProfile
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.StrengthView
 import io.github.extracteddeath.pursuitiron.model.SetType
 import io.github.extracteddeath.pursuitiron.model.RirDrift
@@ -338,7 +339,7 @@ private fun ExercisesHeaderAndFilter(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = "Exercises",
-            style = MaterialTheme.typography.displayLarge,
+            style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(),
             color = MaterialTheme.colorScheme.onBackground,
         )
 
@@ -594,7 +595,7 @@ fun ExerciseDetailContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = exercise.name,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineLarge, modifier = Modifier.asHeading(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val metaParts = buildList {
@@ -951,7 +952,7 @@ fun ExerciseDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Muscles", style = MaterialTheme.typography.titleMedium)
+                        Text("Muscles", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -985,7 +986,7 @@ fun ExerciseDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Technique", style = MaterialTheme.typography.titleMedium)
+                        Text("Technique", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         exercise.techniqueCues.forEachIndexed { idx, cue ->
                             Row(
                                 verticalAlignment = Alignment.Top,

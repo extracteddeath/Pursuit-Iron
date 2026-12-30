@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.engine.EngineStatus
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 
 @Composable
@@ -67,7 +68,7 @@ fun AboutScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
                 Column {
-                    Text(AboutText.title, style = MaterialTheme.typography.headlineMedium)
+                    Text(AboutText.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text("Version $version", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("about_version"))
                 }
             }
@@ -98,7 +99,7 @@ fun AboutScreen(
                 item {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("about_health")) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(AboutText.healthTitle, style = MaterialTheme.typography.titleMedium)
+                            Text(AboutText.healthTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                             Text(AboutText.health, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

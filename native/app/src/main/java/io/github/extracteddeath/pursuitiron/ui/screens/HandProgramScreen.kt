@@ -73,6 +73,7 @@ import io.github.extracteddeath.pursuitiron.model.ExerciseCatalog
 import io.github.extracteddeath.pursuitiron.model.ExerciseCategory
 import io.github.extracteddeath.pursuitiron.model.GymProfile
 import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import iron.shared.HandDraft
@@ -136,7 +137,7 @@ fun HandProgramScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
                 Column {
-                    Text(if (edit) "Change anything" else "Build by hand", style = MaterialTheme.typography.headlineMedium)
+                    Text(if (edit) "Change anything" else "Build by hand", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text("${count(draft.days.size, "day")} · ${draft.days.sumOf { d -> d.lifts.sumOf { it.sets } }} sets a week",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -333,7 +334,7 @@ private fun LiftPicker(title: String, gym: GymProfile, used: Set<String>, one: B
     GlassSheet(onDismissRequest = onClose) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).asHeading())
                 TextButton(onClick = onClose, modifier = Modifier.testTag("hand_picker_done")) { Text(if (one) "Cancel" else "Done") }
             }
             OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search exercises") }, singleLine = true, shape = MaterialTheme.shapes.large,
@@ -371,7 +372,7 @@ internal fun HandSheetFrame(title: String, onClose: () -> Unit, content: @Compos
     GlassSheet(onDismissRequest = onClose) {
         // A sheet is its own window, so the app's test ids are switched on here too.
         Column(modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading())
             content()
         }
     }

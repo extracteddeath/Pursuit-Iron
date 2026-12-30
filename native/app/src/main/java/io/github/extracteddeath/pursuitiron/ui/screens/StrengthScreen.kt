@@ -42,6 +42,7 @@ import io.github.extracteddeath.pursuitiron.model.UserGender
 import io.github.extracteddeath.pursuitiron.model.UserProfile
 import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 import iron.shared.LiftLevel
 import iron.shared.StrengthView
@@ -62,7 +63,7 @@ fun StrengthStandardsScreen(
                 IconButton(onClick = onBack, modifier = Modifier.testTag("standards_back_button")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                 }
-                Text("Strength standards", style = MaterialTheme.typography.headlineMedium)
+                Text("Strength standards", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             }
         },
         modifier = modifier,
@@ -103,7 +104,7 @@ fun StrengthStandardsScreen(
 private fun DetailsCard(uiState: PursuitUiState, onUpdate: ((UserProfile) -> UserProfile) -> Unit, onLogBodyweight: () -> Unit) = StrengthCard {
     val known = uiState.profileKnown
     val profile = uiState.userProfile
-    Text("Your details", style = MaterialTheme.typography.titleMedium)
+    Text("Your details", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         UserGender.entries.forEach { g ->
             FilterChip(selected = known && profile.gender == g, onClick = { onUpdate { it.copy(gender = g) } }, label = { Text(g.label) }, modifier = Modifier.testTag("standards_sex_${g.name.lowercase()}"))

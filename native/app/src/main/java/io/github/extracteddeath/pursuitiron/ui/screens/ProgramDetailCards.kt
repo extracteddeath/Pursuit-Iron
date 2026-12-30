@@ -78,6 +78,7 @@ import io.github.extracteddeath.pursuitiron.model.TrainingProgram
 import io.github.extracteddeath.pursuitiron.model.VolumeZone
 import io.github.extracteddeath.pursuitiron.model.formatCredits
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
@@ -112,7 +113,7 @@ internal fun VolumeLoadWaveCard(
                 Column {
                     Text(
                         text = "Volume load wave",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
@@ -272,7 +273,7 @@ internal fun ExpandableAnalyticsCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading(),
                             fontWeight = FontWeight.Bold,
                         )
                         Text(

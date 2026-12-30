@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import iron.shared.CreationSwapOption
 import iron.shared.CreationSwapOptions
@@ -74,9 +75,9 @@ internal fun BuilderLiftsCard(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (showDays) {
-                Text("Your lifts", style = MaterialTheme.typography.titleLarge)
+                Text("Your lifts", style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
                 Text("Tap a lift to swap it or ban it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else Text("Your swaps", style = MaterialTheme.typography.titleMedium)
+            } else Text("Your swaps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
             if (updating) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("builder_swap_updating"))
             swaps.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("builder_swap_$i")) {
@@ -127,7 +128,7 @@ internal fun BuilderLiftsCard(
                 modifier = Modifier.semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(lift.name, style = MaterialTheme.typography.titleLarge)
+                Text(lift.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
                 Text("Swap it for · closest first", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (val found = options) {
                     null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())

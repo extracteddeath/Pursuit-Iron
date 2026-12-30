@@ -75,6 +75,7 @@ import io.github.extracteddeath.pursuitiron.model.SetTypeGroup
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.model.hasSetsLeft
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
@@ -108,7 +109,7 @@ fun LevelRemainingSetsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Level remaining sets", style = MaterialTheme.typography.headlineMedium)
+                    Text("Level remaining sets", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(exercise.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) {
@@ -249,7 +250,7 @@ fun SetTypeMenuSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Set ${set.number}", style = MaterialTheme.typography.headlineMedium)
+                    Text("Set ${set.number}", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text("$exerciseName · change type", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) {
@@ -395,7 +396,7 @@ fun TodayLineupSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Today's lineup", style = MaterialTheme.typography.headlineMedium)
+                    Text("Today's lineup", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(
                         text = "Drag the handle to reorder exercises",
                         style = MaterialTheme.typography.bodySmall,
@@ -651,7 +652,7 @@ fun SomethingHurtSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Something hurt?", style = MaterialTheme.typography.headlineMedium)
+                    Text("Something hurt?", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(exerciseName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) {
@@ -771,7 +772,7 @@ fun FinishEarlySheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text(if (unlogged > 0) "Finish early?" else "Finish workout?", style = MaterialTheme.typography.headlineMedium)
+                    Text(if (unlogged > 0) "Finish early?" else "Finish workout?", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text("$workoutTitle · %02d:%02d".format(mins, secs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onKeepGoing) {
@@ -887,7 +888,7 @@ fun AddSetBlockSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Add set or block", style = MaterialTheme.typography.headlineMedium)
+                    Text("Add set or block", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(
                         text = "${exercise.name} · base ${baseWeight} lb",
                         style = MaterialTheme.typography.bodySmall,

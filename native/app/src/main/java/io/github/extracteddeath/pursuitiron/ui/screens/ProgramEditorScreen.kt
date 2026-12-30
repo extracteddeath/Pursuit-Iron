@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
 import io.github.extracteddeath.pursuitiron.ui.components.ReorderColumn
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.DraftReview
@@ -220,7 +221,7 @@ fun ProgramEditorScreen(
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back, modifier = Modifier.testTag("editor_back")) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back)) }
                 Column {
-                    Text(v?.name ?: "Edit program", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                    Text(v?.name ?: "Edit program", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading(), maxLines = 1)
                     if (v != null) Text(if (v.weekInBlock > 0) "Block ${v.blocks.indexOf(v.block) + 1} · ${v.phase} · week ${v.weekInBlock} of ${v.blockWeeks}" else "${v.phase} · week ${v.week} of ${v.weeks.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

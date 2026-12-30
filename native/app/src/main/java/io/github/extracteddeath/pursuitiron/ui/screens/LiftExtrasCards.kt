@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.WorkoutExercise
 import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import iron.shared.ExtrasChange
 import iron.shared.LiftGoal
@@ -91,7 +92,7 @@ fun LiftGoalCard(exercise: WorkoutExercise, host: LiftExtrasHost, logged: Int) {
     }
     ExtrasCard("lift_goal_card") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(g.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(g.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).asHeading())
             if (g.reached) ExpressiveChipBadge(text = "REACHED", containerColor = LocalPursuitColors.current.successContainer, contentColor = LocalPursuitColors.current.onSuccessContainer)
             else g.percent?.let { Text("$it%", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
         }
@@ -156,7 +157,7 @@ fun LiftMachinesCard(exercise: WorkoutExercise, host: LiftExtrasHost, logged: In
     }
 
     ExtrasCard("lift_machines_card") {
-        Text("Machines", style = MaterialTheme.typography.titleMedium)
+        Text("Machines", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Text(
             if (v.machines.size > 1) "Each keeps its own weights and records. The next workout is on the one in use."
             else "Do this lift on more than one machine? Add each, and it keeps its own weights and records.",

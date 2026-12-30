@@ -73,6 +73,7 @@ import io.github.extracteddeath.pursuitiron.ui.components.ExpressiveChipBadge
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
 import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
 import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
@@ -172,7 +173,7 @@ fun CoachReviewScreen(
                 }
                 item {
                     CoachCard {
-                        Text("What changes", style = MaterialTheme.typography.titleMedium)
+                        Text("What changes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         if (draft.fromPhase != draft.phase) ChangeRow("Phase", "${draft.fromPhase} → ${draft.phase}")
                         if (draft.setsBefore != null && draft.setsAfter != null) ChangeRow("Weekly sets", "${draft.setsBefore} → ${draft.setsAfter}")
                         if (draft.added.isNotEmpty()) ChangeRow("Added", draft.added.joinToString(", "))
@@ -205,7 +206,7 @@ private fun plain(n: Double) = if (n % 1.0 == 0.0) "${n.toInt()}" else "%.1f".fo
 @Composable
 private fun DraftMusclesCard(block: Int, draft: CoachDraft.Ready) = CoachCard {
     Column(modifier = Modifier.testTag("coach_draft_muscles"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Weekly sets: block $block → block ${draft.block}", style = MaterialTheme.typography.titleMedium)
+        Text("Weekly sets: block $block → block ${draft.block}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         draft.muscles.forEach { m ->
             val moved = m.before != m.after
             Row(modifier = Modifier.fillMaxWidth().testTag("coach_draft_muscle_${m.id}"), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +225,7 @@ private fun DraftMusclesCard(block: Int, draft: CoachDraft.Ready) = CoachCard {
 private fun MuscleFocusCard(focus: Map<MuscleGroupOption, MuscleFocusState>, onFocus: (Map<MuscleGroupOption, MuscleFocusState>) -> Unit) = CoachCard {
     var open by remember { mutableStateOf(false) }
     var picks by remember(focus) { mutableStateOf(MuscleGroupOption.split(focus)) }
-    Text("Muscle focus", style = MaterialTheme.typography.titleMedium)
+    Text("Muscle focus", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
     Text("Draft this block again with more or less for the muscles you choose. Same split and days.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!open) { OutlinedButton(onClick = { open = true }, modifier = Modifier.testTag("coach_change_focus")) { Text("Change muscle focus") }; return@CoachCard }
     MuscleGroupOption.choices.forEach { muscle ->
@@ -245,7 +246,7 @@ private fun CoachScaffold(title: String, icon: ImageVector, onBack: () -> Unit, 
         topBar = {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) { Icon(icon, contentDescription = stringResource(R.string.cd_back)) }
-                Text(title, style = MaterialTheme.typography.headlineMedium)
+                Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             }
         },
         modifier = modifier,
@@ -273,7 +274,7 @@ private fun CoachCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun CoachNote(title: String, text: String) = CoachCard {
-    Text(title, style = MaterialTheme.typography.titleLarge)
+    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading())
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -288,7 +289,7 @@ private fun ChangeRow(label: String, value: String) {
 /** Guided or Auto Coach, with what each one does. */
 @Composable
 private fun ModeCard(coach: CoachView, onSetAutoCoach: (Boolean) -> Unit) = CoachCard {
-    Text("Coaching mode", style = MaterialTheme.typography.titleMedium)
+    Text("Coaching mode", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
     ModeChoice("Guided", "Your program runs exactly as written. Coach shows how it's going and changes nothing.", !coach.auto, "coach_mode_guided") { if (coach.auto) onSetAutoCoach(false) }
     ModeChoice("Auto Coach", "When a block ends, Coach drafts the next one from your results. You approve it before anything changes.", coach.auto, "coach_mode_auto") { if (!coach.auto) onSetAutoCoach(true) }
     Text(
@@ -348,7 +349,7 @@ private fun NextDecisionCard(coach: CoachView, onReview: () -> Unit) = CoachCard
 @Composable
 private fun FocusCard(coach: CoachView, onSave: (String) -> Unit) = CoachCard {
     var draft by remember(coach.planId, coach.focusNote) { mutableStateOf(coach.focusNote) }
-    Text("Block focus note", style = MaterialTheme.typography.titleMedium)
+    Text("Block focus note", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
     androidx.compose.material3.OutlinedTextField(
         value = draft, onValueChange = { draft = it.take(120) },
         placeholder = { Text("e.g. Bring up upper chest and lockouts") },
@@ -361,7 +362,7 @@ private fun FocusCard(coach: CoachView, onSave: (String) -> Unit) = CoachCard {
 
 @Composable
 private fun RulesCard() = CoachCard {
-    Text("How Coach decides", style = MaterialTheme.typography.titleMedium)
+    Text("How Coach decides", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
     ChangeRow("Lighter week", "Suggested when at least 25% of comparable sets miss their reps, two training weeks in a row, on two or more lifts.")
     ChangeRow("Stalled lift", "Four comparable workouts of a lift with no gain.")
     ChangeRow("Never swapped", "Lifts you edited yourself, and your favorites.")
@@ -371,7 +372,7 @@ private fun RulesCard() = CoachCard {
 private fun ObservedSection(coach: CoachView) {
     val o = coach.observed
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Planned vs observed", style = MaterialTheme.typography.titleMedium)
+        Text("Planned vs observed", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CoachStatTile(
                 if (o == null) "—" else "${o.performed} / ${o.planned}",
@@ -399,7 +400,7 @@ private fun ObservedSection(coach: CoachView) {
 @Composable
 private fun PermissionsSection(coach: CoachView, onSet: (String, Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("What Auto Coach may propose", style = MaterialTheme.typography.titleMedium)
+        Text("What Auto Coach may propose", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Text("You still approve every block. Logged workouts are never changed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             coach.permissions.forEachIndexed { i, p ->
@@ -422,7 +423,7 @@ private fun PermissionsSection(coach: CoachView, onSet: (String, Boolean) -> Uni
 private fun ChangeSizeSection(coach: CoachView, onSet: (String?) -> Unit) {
     val chosen = coach.sizes.find { it.id == coach.size }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("How much a block may change", style = MaterialTheme.typography.titleMedium)
+        Text("How much a block may change", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = chosen == null, onClick = { if (chosen != null) onSet(null) }, label = { Text("No limit") }, modifier = Modifier.testTag("coach_size_none"))
             coach.sizes.forEach { size ->
@@ -448,7 +449,7 @@ private fun ChangeSizeSection(coach: CoachView, onSet: (String?) -> Unit) {
 private fun DecisionsSection(coach: CoachView, onUndo: (String) -> Unit) {
     val dates = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Decisions", style = MaterialTheme.typography.titleMedium)
+        Text("Decisions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             coach.history.forEachIndexed { i, d ->
                 Surface(
@@ -513,7 +514,7 @@ internal fun CoachVolumeTrendCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Volume & adherence curve", style = MaterialTheme.typography.titleMedium)
+                    Text("Volume & adherence curve", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                     Text("Tap a week to inspect planned vs actual sets", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 ExpressiveChipBadge(

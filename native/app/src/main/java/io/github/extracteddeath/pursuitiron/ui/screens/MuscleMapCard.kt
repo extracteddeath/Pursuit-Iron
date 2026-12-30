@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.model.BodyPath
 import io.github.extracteddeath.pursuitiron.ui.components.SegmentedPillBar
 import io.github.extracteddeath.pursuitiron.ui.components.TermChips
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
 import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatSmall
@@ -151,7 +152,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Muscle map", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Muscle map", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).asHeading())
                 Text("Tap a muscle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (map.hasPlan) SegmentedPillBar(
@@ -224,7 +225,7 @@ private fun MuscleSheet(map: MuscleMap, muscle: MapMuscle, onLift: (String) -> U
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(muscle.label, style = MaterialTheme.typography.headlineMedium)
+            Text(muscle.label, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
             muscle.planned?.let { Lifts(map.plannedLabel.orEmpty(), it, "No lift in this week of your program trains it.", onLift) }
             Lifts(map.doneLabel, muscle.done, "Nothing logged for it yet this week.", onLift)
         }
@@ -235,7 +236,7 @@ private fun MuscleSheet(map: MuscleMap, muscle: MapMuscle, onLift: (String) -> U
 private fun Lifts(title: String, sets: MapSets, none: String, onLift: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).asHeading())
             Text(sets.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (sets.lifts.isEmpty()) Text(none, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -69,6 +69,7 @@ import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
 import io.github.extracteddeath.pursuitiron.engine.planDay
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.PlanWeek
 import iron.shared.ScheduleView
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -99,7 +100,7 @@ fun PlanScreen(
 ) {
     if (!uiState.hasProgram) {
         Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Plan", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text("Plan", style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(), color = MaterialTheme.colorScheme.onBackground)
             NoProgramCard(onOpenProgramBuilder, onOpenTemplates)
         }
         return
@@ -112,8 +113,8 @@ fun PlanScreen(
         // Only the engine plans a program's days, as on the web: until it holds this one, there are none to show.
         val refused = uiState.activeProgramId in uiState.engineRefused
         Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Plan", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(activeProgram.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+            Text("Plan", style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(), color = MaterialTheme.colorScheme.onBackground)
+            Text(activeProgram.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.asHeading(), color = MaterialTheme.colorScheme.onBackground)
             Text(
                 if (refused) "The engine can't build this program from its settings. Create a program it can build, or pick another of yours."
                 else "The engine is setting this program up. Its weeks show here once it's ready.",
@@ -417,7 +418,7 @@ private fun PlanTopHeader(
         ) {
             Text(
                 text = "Plan",
-                style = MaterialTheme.typography.displayLarge,
+                style = MaterialTheme.typography.displayLarge, modifier = Modifier.asHeading(),
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Row(

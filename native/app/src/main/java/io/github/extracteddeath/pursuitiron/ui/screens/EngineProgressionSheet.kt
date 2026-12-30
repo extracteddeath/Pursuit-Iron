@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import io.github.extracteddeath.pursuitiron.ui.theme.GlassSheet
 import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import iron.shared.ProgressionChange
@@ -81,7 +82,7 @@ internal fun EngineProgressionSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Progression engine", style = MaterialTheme.typography.headlineMedium)
+                    Text("Progression engine", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.asHeading())
                     Text(
                         "${name} · ${if (afterWorkout) "applies after this workout" else "applies to your upcoming sessions"}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

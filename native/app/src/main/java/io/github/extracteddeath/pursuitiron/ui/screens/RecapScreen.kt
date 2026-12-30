@@ -56,6 +56,7 @@ import io.github.extracteddeath.pursuitiron.engine.currentWeek
 import io.github.extracteddeath.pursuitiron.engine.muscleVolumes
 import io.github.extracteddeath.pursuitiron.ui.components.VolumeUnavailableCard
 import io.github.extracteddeath.pursuitiron.ui.components.WeeklySetsVolumeCard
+import io.github.extracteddeath.pursuitiron.ui.components.asHeading
 import iron.shared.PlanWeek
 import iron.shared.SessionPreview
 import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
@@ -177,7 +178,7 @@ fun WorkoutRecapScreen(
                                     )
                                     Text(
                                         text = uiState.workoutTitle,
-                                        style = MaterialTheme.typography.displayMedium,
+                                        style = MaterialTheme.typography.displayMedium, modifier = Modifier.asHeading(),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
@@ -236,7 +237,7 @@ fun WorkoutRecapScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Personal records", style = MaterialTheme.typography.titleMedium)
+                            Text("Personal records", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                             Text("$prCount today · ${uiState.allTimePrCount} all-time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (engineRecap != null && engineRecap.records.isNotEmpty()) {
@@ -286,7 +287,7 @@ fun WorkoutRecapScreen(
                 if (next != null) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Next workout", style = MaterialTheme.typography.titleMedium)
+                            Text("Next workout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                             Text("${next.title} · ~${minutes(next.seconds)} min", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(
@@ -320,7 +321,7 @@ fun WorkoutRecapScreen(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("How hard was today overall?", style = MaterialTheme.typography.titleMedium)
+                        Text("How hard was today overall?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.asHeading())
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(3.dp),

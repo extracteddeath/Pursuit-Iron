@@ -92,5 +92,13 @@ const focus=()=>{const e=document.activeElement;if(!e||e===document.body)return 
     const hit=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));
     return {w:where(e),n:nameOf(e).slice(0,40),ring:s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2||s.boxShadow!=='none'&&e.matches('input,textarea'),outline:s.outline.slice(0,50),seen:r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth,covered:!(hit&&(hit===e||e.contains(hit)||hit.contains(e))),inDialog:d?d.contains(e):null};};
 const wobble=()=>[...document.querySelectorAll('.nx *')].filter(e=>{const s=getComputedStyle(e);return /auto|scroll/.test(s.overflowY)&&e.scrollHeight>e.clientHeight&&e.scrollHeight-e.clientHeight<24;}).map(e=>where(e)+' +'+(e.scrollHeight-e.clientHeight));
-return {wobble,contrast,targets,names,headings,marks,spill,focus,where,nameOf,vis,INTER};
+// How far each painted surface of a sheet stands from what it sits on.
+const steps=()=>{const d=[...document.querySelectorAll('[role=dialog]')].filter(vis).at(-1);if(!d)return null;const nx=document.querySelector('.nx'),cs=getComputedStyle(nx),out=[];
+    const page=rgba(cs.backgroundColor),scrim=[0,0,0,nx.dataset.mode==='dark'?.55:.32];
+    const own=(e,bg)=>{const st=getComputedStyle(e),c=rgba(st.backgroundColor),o=+st.opacity;return c[3]>0?over([c[0],c[1],c[2],c[3]*o],bg):bg;};
+    const base=own(d,over(scrim,page));
+    const walk=(e,bg,depth)=>{for(const k of e.children){if(!vis(k))continue;const st=getComputedStyle(k),c=rgba(st.backgroundColor),r=k.getBoundingClientRect(),b=own(k,bg);
+        if(c[3]>0&&r.width>=40&&r.height>=24&&st.backgroundImage==='none'){out.push({w:where(k),t:(k.innerText||'').replace(/\s+/g,' ').slice(0,30),d:depth,c:Math.round(ratio(b,bg)*1000)/1000,bg:hex(b),on:hex(bg),line:/inset/.test(st.boxShadow)||parseFloat(st.borderTopWidth)>0});walk(k,b,depth+1);}else walk(k,b,depth);}};
+    walk(d,base,0);return {base:hex(base),out};};
+return {steps,wobble,contrast,targets,names,headings,marks,spill,focus,where,nameOf,vis,INTER};
 })();

@@ -12,29 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [off]
+        part: [main, more, builder, workout]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci
-      - if: matrix.part == 'look'
-        run: git fetch -q --depth 1 origin c270037c92b07fe2525dfb93608aa6dc52cf0ace && git worktree add -q base FETCH_HEAD
-      - if: matrix.part == 'look'
-        run: |
-          ROOT="$PWD/base/" PORT=8791 OUT=before node ui-next/tools/a11y-check.mjs &
-          node ui-next/tools/a11y-check.mjs; wait
-        env: {OUT: after, PART: look}
-      - if: matrix.part == 'colors'
-        run: |
-          for c in main ui/a11y-colors; do git fetch -q --depth 2 origin $c; [ $c = main ] && git worktree add -q now FETCH_HEAD || { git worktree add -q tonal FETCH_HEAD; git worktree add -q orange FETCH_HEAD~1; }; done
-          NAME=now ROOT="$PWD/now/" PORT=8801 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
-          NAME=tonal ROOT="$PWD/tonal/" PORT=8802 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
-          NAME=orange CSS='.nx.nx[data-pal="ember"][data-mode="light"]{--p:#AD4407!important}' ROOT="$PWD/orange/" PORT=8803 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
-          wait
-      - if: matrix.part != 'look' && matrix.part != 'colors'
-        run: node ui-next/tools/a11y-check.mjs
-        env: {OUT: out, PART: '${{ matrix.part }}'}
+      - run: |
+          for c in main ui/sheet-rows; do git fetch -q --depth 1 origin $c; d=$([ $c = main ] && echo now || echo new); git worktree add -q $d FETCH_HEAD; done
+          for d in now new; do ROOT="$PWD/$d/" PORT=$([ $d = now ] && echo 8811 || echo 8812) OUT=out-$d node ui-next/tools/a11y-check.mjs > $d.log 2>&1 & done; wait
+          for d in now new; do echo "##### $d"; cat $d.log; mkdir -p out; for f in out-$d/*.png; do cp "$f" "out/$(basename "$f" .png)-$d.png"; done; done
+        env: {STEPS: '1', PART: '${{ matrix.part }}'}
       - if: always()
         run: |
           python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow

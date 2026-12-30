@@ -26,7 +26,12 @@ async function contrast(scr){
         for(const r of await p.evaluate(()=>__a11y.contrast())){if(r.off||r.c>=r.need)continue;const k=mode+' | '+r.w+' | '+r.px+'px '+r.wt+(r.o<1?' o'+r.o:'');const x=keep(C,k,scr,{...r,mode,pals:[pal],low:r.c,lowPal:pal});
             if(!x.pals.includes(pal))x.pals.push(pal);if(r.c<x.low){x.low=r.c;x.lowPal=pal;x.fg=r.fg;x.bg=r.bg;x.t=r.t;}}}
     await paint('ember','dark');}
+const ST=new Map();const DUO=[['amethyst','dark'],['ember','light']];
+async function steps(scr){for(const blur of ['on','off'])for(const mode of ['dark','light'])for(const pal of PALS){await paint(pal,mode);await p.evaluate(b=>{document.documentElement.dataset.blur=b;},blur);
+    const r=await p.evaluate(()=>__a11y.steps());if(!r)continue;for(const x of r.out){const k=blur+' '+mode+' d'+x.d+' | '+x.w;const y=ST.get(k);if(!y)ST.set(k,{...x,pal,scr:[scr]});else{if(!y.scr.includes(scr))y.scr.push(scr);if(x.c<y.c)Object.assign(y,x,{pal});}}}
+    await p.evaluate(()=>{delete document.documentElement.dataset.blur;});await paint('ember','dark');}
 async function audit(scr,{height=4200}={}){
+    if(process.env.STEPS){if(!scr.includes('-')||!(await dialog()))return;await size(852);await wait(200);await steps(scr);for(const [pal,mode] of DUO){await paint(pal,mode);await wait(80);await shot(scr+'-'+mode);}await paint('ember','dark');return;}
     try{await size(height);await wait(300);await contrast(scr);
     for(const r of await p.evaluate(()=>__a11y.targets()))keep(T,(r.lost?'lost ':'')+r.w+' | '+r.W+'x'+r.H,scr,r);
     for(const r of await p.evaluate(()=>__a11y.names()))keep(N,r.k+' | '+r.w,scr,r);
@@ -34,6 +39,7 @@ async function audit(scr,{height=4200}={}){
     await size(height,320);await wait(300);const s=await p.evaluate(()=>__a11y.spill());if(s.x>0||s.cut.length)S[scr]=s;
     await size(852);await wait(200);await shot(scr+'-dark');await paint('ember','light');await shot(scr+'-light');await paint('ember','dark');}catch(e){console.log('AUDIT FAIL',scr,String(e).slice(0,200));}}
 async function tabs(scr,n=40){
+    if(process.env.STEPS)return;
     await size(852);await p.evaluate(()=>document.activeElement?.blur());const bad=[];let k=0,seen=new Set();
     for(;k<n;k++){await p.keyboard.press('Tab');const f=await p.evaluate(()=>__a11y.focus());if(!f)break;const id=f.w+f.n;if(!f.ring||!f.seen||f.covered)if(!seen.has(id)){seen.add(id);bad.push((f.ring?'':'no ring ')+(f.seen?'':'off screen ')+(f.covered?'covered ':'')+f.w+' · '+f.n+' · '+f.outline);}}
     F[scr]={stops:k,bad:bad.slice(0,14)};}
@@ -43,7 +49,7 @@ async function sheet(scr,open){
     const lab=await dialog();if(!lab)return null;const key=scr+' › '+lab;if(D[key])return key;const kind=scr+(/details$/.test(lab)?' details':/this week$/.test(lab)?' week':'')+(scr==='TrainingTerms'?' term':'');if(kind!==scr){KIND[kind]=(KIND[kind]??0)+1;if(KIND[kind]>2)return key;}const r=D[key]={};
     r.modal=await p.evaluate(()=>[...document.querySelectorAll('[role=dialog]')].filter(__a11y.vis).at(-1).getAttribute('aria-modal'));
     r.focusIn=(await p.evaluate(()=>__a11y.focus()))?.inDialog??false;
-    let out=0,k=0;for(;k<30;k++){await p.keyboard.press('Tab');const f=await p.evaluate(()=>__a11y.focus());if(!f||f.inDialog===false)out++;}r.tabsOutside=out+'/'+k;
+    let out=0,k=0;for(;k<(process.env.STEPS?0:30);k++){await p.keyboard.press('Tab');const f=await p.evaluate(()=>__a11y.focus());if(!f||f.inDialog===false)out++;}r.tabsOutside=out+'/'+k;
     await audit(key.replace(/[^\w]+/g,'-').slice(0,60),{height:1600});
     if((await dialog())===lab){await p.keyboard.press('Escape');await wait(350);r.escape=(await dialog())!==lab;r.focusBack=await p.evaluate(()=>{const f=__a11y.focus();return f?f.n:null;});r.opener=open;}
     return key;}
@@ -140,7 +146,7 @@ try{
     }
 }catch(e){crashed=1;console.log('CRASH',e.stack);}
 const sort=(m,f)=>[...m.values()].sort(f);
-console.log('=== CONTRAST');for(const x of sort(C,(a,b)=>a.low-b.low))console.log(JSON.stringify({c:x.low,need:x.need,mode:x.mode,pal:x.lowPal,pals:x.pals.length,w:x.w,px:x.px,wt:x.wt,o:x.o,t:x.t,fg:x.fg,bg:x.bg,img:x.image||undefined,blur:x.blur||undefined,hid:x.hid||undefined,on:x.on.slice(0,5)}));
+for(const [k,v] of [...ST].sort((a,b)=>a[1].c-b[1].c))if(v.c<1.3)console.log('STEP',v.c,k,'|',v.pal,v.bg,'on',v.on,v.line?'line':'','|',v.t,'|',v.scr.slice(0,3).join(','));console.log('=== CONTRAST');for(const x of sort(C,(a,b)=>a.low-b.low))console.log(JSON.stringify({c:x.low,need:x.need,mode:x.mode,pal:x.lowPal,pals:x.pals.length,w:x.w,px:x.px,wt:x.wt,o:x.o,t:x.t,fg:x.fg,bg:x.bg,img:x.image||undefined,blur:x.blur||undefined,hid:x.hid||undefined,on:x.on.slice(0,5)}));
 console.log('=== TARGETS');for(const x of sort(T,(a,b)=>Math.min(a.W,a.H)-Math.min(b.W,b.H)))console.log(JSON.stringify({lost:x.lost,hit:x.W+'x'+x.H,box:x.bw+'x'+x.bh,w:x.w,n:x.nm??x.n,on:x.on.slice(0,5)}));
 console.log('=== NAMES');for(const x of sort(N,(a,b)=>a.k<b.k?-1:1))console.log(JSON.stringify({k:x.k,w:x.w,d:x.d,on:x.on.slice(0,5)}));
 console.log('=== HEADINGS');for(const [k,v] of Object.entries(H))console.log(k,JSON.stringify(v));

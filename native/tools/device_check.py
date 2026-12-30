@@ -78,7 +78,7 @@ for i in range(12):
             shot('builder-lifts')
             expect('the added main lift and its day', r'Bench press · Overhead press')
             tap('#builder_lifts_reset', scroll=4)
-        for _ in range(4):
+        for _ in range(8):
             adb('shell', 'input', 'swipe', '540', '900', '540', '1700', '700')
         tap('#builder_lifts_toggle')
         shot('builder-splits')
@@ -154,7 +154,7 @@ if find('#rest_preview_button', wait=3):
     back()
     tap(TABS['today'])
 shot('today-program')
-expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
+expect('the program on Today', r'[1-9]\d* exercises · [1-9]\d* working sets · ~\d+ min', r'Done around|REST DAY', r'~\d+ min · rest', r'Coach · (Guided|Auto)')
 # Today's plan (build 1182): each muscle today trains against its week; This week names the workouts (1183).
 if find('#today_plan', wait=5, scroll=6):
     # Read once the whole card is in view, down to its legend and This week.

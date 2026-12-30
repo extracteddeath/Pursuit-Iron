@@ -1602,12 +1602,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 result.planRevision!==screen.view.planRevision))return refuse('PLAN_COMPARISON_STALE');
             return result;
         }),
-        reviewSessionOnlySubstitution:({workspaceRevision,choice}={})=>exclusive(async()=>{
+        // ahead: what fits a workout planned for a later day, too.
+        reviewSessionOnlySubstitution:({workspaceRevision,choice,ahead=false}={})=>exclusive(async()=>{
             invalidateStartReview();await read();
-            if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+            if(!(startable()||ahead&&screen?.status==='training_screen_ready'&&!screen.view.activeWorkout&&screen.view.calendar?.next)||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
             return controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
-                sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice});
+                sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice,...(ahead?{ahead}:{})});
         }),
         // A swap saved for this day of a week under way (week-swaps.mjs) is the
         // workout's substitution unless the host names its own.

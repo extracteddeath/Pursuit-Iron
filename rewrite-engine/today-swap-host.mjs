@@ -62,7 +62,7 @@ export async function todaySwapOptions(session,{slotId}={}){
     const shown=n.session.exercises.find(e=>e.slotId===slotId),planned=plannedLift(s.view.plan,n,slotId);
     const taken=new Set(n.session.exercises.map(e=>e.exerciseId)),options=[];
     for(const c of r.candidates.filter(c=>!taken.has(c.exerciseId)&&fits(c.exerciseId)).slice(0,20)){
-        const v=await free(()=>session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,choice:{slotId,exerciseId:c.exerciseId}}));
+        const v=await free(()=>session.reviewSessionOnlySubstitution({workspaceRevision:s.workspaceRevision,ahead:true,choice:{slotId,exerciseId:c.exerciseId}}));
         if(v?.status==='session_substitution_review')options.push(option(c.exerciseId));
     }
     const p=planned?.prescription??shown?.prescription,reps=p?.reps;

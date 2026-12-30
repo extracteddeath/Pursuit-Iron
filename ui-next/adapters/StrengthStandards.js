@@ -5,6 +5,7 @@
 // never counted as membership). The equipment identity used for each lift is
 // the first engine choice (a display selection, never stored).
 // Bodyweight / sex / age edits are reviewed profile events (weigh_in, profile).
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {strengthClubValues,exactStandardSingle} from '../models/strength-values.mjs';
 import {readStrengthSelected as readSelected} from '../../rewrite-engine/strength-view.mjs';
@@ -13,7 +14,7 @@ import {exerciseName} from '../models/today.mjs';
 const LV=['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
 const COL=['var(--schh)','#C9C2B8','#E3C27A','#D9A17C','#B5654C','#7A2E1D'];
 const R=n=>Math.round(n);
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const wave=(W,p,H=12,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=H/2;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+A*Math.sin(x/L*2*Math.PI)).toFixed(2);
     const gap=p>0&&p<1?8:0;return {on:d,off:x1+gap<W?'M'+(x1+gap)+','+y+' L'+W+','+y:'M0,0'};};
 const TIERS=[600,800,1000,1200,1500];

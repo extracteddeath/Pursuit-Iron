@@ -3,7 +3,7 @@ import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs'
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis,verifyInitialPercentageReplacementSource} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
-import {reviewExerciseAlternatives,withLoading} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap,withLoading} from './exercise-alternatives.mjs';
 import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock,unconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
@@ -36,7 +36,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,swapRole,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,substitutedActiveSeconds,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots,isOwnLiftSlot} from './own-lifts.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -54,6 +54,7 @@ import {injuryAmplifierHold} from './injury-parts.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
 import {reviewGymBinding,readGymRegistry,reviewUnconfiguredWorkoutBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
+import {copyWorkspace,copyHistory,keepWorkspace} from './history-sharing.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -63,7 +64,7 @@ const validWorkspace=w=>w&&int(w.revision,0,Number.MAX_SAFE_INTEGER-1)&&Array.is
     Array.isArray(w.coachingReceipts??[])&&Array.isArray(w.finishedWorkouts??[])&&
     new Set(w.plans.map(p=>p.id)).size===w.plans.length;
 const planFor=(w,id)=>w.plans.find(p=>p.id===id);
-const nextState=(w,plan)=>({...structuredClone(w),revision:w.revision+1,
+const nextState=(w,plan)=>({...copyWorkspace(w),revision:w.revision+1,
     plans:w.plans.map(p=>p.id===plan.id?plan:structuredClone(p))});
 const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,workspace,...extra});
 const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
@@ -80,7 +81,14 @@ const FIND_LOAD_REASONS=new Set(['CALIBRATION_REQUIRED','NO_PERFORMED_WORK','INC
     'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED','SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED','SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED',
     'SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED','BOUNDARY_LOAD_REQUIRES_CALIBRATION','BOUNDARY_BACKOFF_UNAVAILABLE',
     'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED','TOP_SET_CAPACITY_REVIEW_REQUIRED','BACKOFF_LOAD_UNAVAILABLE','BACKOFF_DECREASE_REVIEW_REQUIRED',
-    'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED','CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED','APPROVED_TOP_SET_BASIS_REQUIRED']);
+    'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED','CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED','APPROVED_TOP_SET_BASIS_REQUIRED',
+    'VERIFIED_LOAD_NOT_AVAILABLE','POSITION_CALIBRATION_REQUIRED','INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED','MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',
+    'PARTIAL_SUBSTITUTION_CONTEXT_REVIEW_REQUIRED','PARTIAL_SUBSTITUTION_LOAD_REVIEW_REQUIRED','PERCENTAGE_TRANSITION_REVIEW_REQUIRED','TEMPORARY_RETURN_REVIEW_REQUIRED',
+    'SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED','SHORT_EXPOSURE_CONTEXT_CHANGED','SHORT_EXPOSURE_LOAD_UNAVAILABLE','SHORT_EXPOSURE_MIXED_LOAD_REVIEW_REQUIRED',
+    'SHORT_EXPOSURE_OMITTED_TARGET_REVIEW_REQUIRED','SHORT_EXPOSURE_REVIEW_REQUIRED','SHORT_EXPOSURE_STRENGTH_REVIEW_REQUIRED',
+    'BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED','TAPER_REQUIRES_PRODUCTIVE_HISTORY','APPROVED_RECOVERY_LOAD_REQUIRED',
+    // A deload done harder than planned can't show the earlier loads are ready to come back.
+    'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED']);
 // Pain, an interruption or a technique flag on the lift's last visit still goes to review.
 function latestVisitFlagged(history,identity,unit){
     const latest=history.filter(h=>h?.unit===unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k])).sort((a,b)=>b.completedAt-a.completedAt)[0];
@@ -400,7 +408,7 @@ export function startFreestyleWorkout(workspace,command){
     if(checked.status!=='freestyle_runtime_candidate_ready')return checked;
     const captured=captureWorkoutClock(checked.state,command.clockSample);
     if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
-    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:checked.state,workoutClockAnchor:captured.anchor};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:checked.state,workoutClockAnchor:captured.anchor};
     delete next.restAlertAcknowledgedId;
     return ready(next,'FREESTYLE_WORKOUT_STARTED',{unscheduled:true});
 }
@@ -417,7 +425,7 @@ function applyFreestyleEvent(workspace,state,event){
             state.rows.length||workoutExercises(state).length||
             (workspace.trainingNotes??[]).some(n=>n.scope?.kind==='session'&&n.scope.workoutId===state.workoutId))
             return fail('ONLY_UNRECORDED_EMPTY_FREESTYLE_CAN_BE_DISCARDED');
-        const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:null};
+        const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:null};
         delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;
         return ready(next,'EMPTY_FREESTYLE_DISCARDED');
     }
@@ -433,7 +441,7 @@ function applyFreestyleEvent(workspace,state,event){
     }
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);
-    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:applied.state};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:applied.state};
     if(applied.state.status!=='finished')return ready(next,'EVENT_APPLIED');
     const receipts=workoutReceipts(applied.state);
     if(receipts.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
@@ -577,7 +585,7 @@ export function applyFreestyleRoutineChange(workspace,command){
     if(fresh.status!=='freestyle_routine_change_review')return fresh;
     if(command.approval?.accepted!==true||JSON.stringify(command.review)!==JSON.stringify(fresh))
         return fail('EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
-    const next={...structuredClone(workspace),revision:workspace.revision+1,
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,
         freestyleRoutineEvents:[...structuredClone(workspace.freestyleRoutineEvents??[]),fresh.event]};
     return ready(next,command.request.action==='save'?'FREESTYLE_ROUTINE_SAVED':'FREESTYLE_ROUTINE_REMOVED');
 }
@@ -791,7 +799,8 @@ export function reviewSessionOnlySubstitution(workspace,request){
         plan.customCatalogSnapshots||plan.legacyPercentageMigration)
         return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
     const next=calendarToday(plan,request.today);
-    if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
+    // ahead: only asking what fits, for a workout planned on a later date.
+    if(!next.issueEligible&&!(request.ahead===true&&next.next?.status==='planned')||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
     // A week under way is checked with its open days' edits (week-swaps.mjs).
     const week=weekWithEdits(plan,plan.weeks.find(w=>w.id===next.next.weekId),EXERCISES),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
     const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;
@@ -801,9 +810,11 @@ export function reviewSessionOnlySubstitution(workspace,request){
         return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
     const equipment=policy.dayEquipment?.find(d=>d.dayId===session.dayId)?.equipment;
     if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const planned=plan.weeks.find(w=>w.id===week.id).sessions.find(d=>d.dayId===session.dayId)?.exercises.find(e=>e.slotId===row.slotId);
     const alternatives=reviewExerciseAlternatives({workspace,planId:plan.id,weekId:week.id,dayId:session.dayId,
         slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
-        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt,openDayOfIssuedWeek:week.status==='issued'});
+        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt,openDayOfIssuedWeek:week.status==='issued',
+        ...(canReplaceRecordedSwap(planned,week,planned?.exerciseId)?{replaceRecordedExerciseId:planned.exerciseId}:{})});
     if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
         return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
     const before=auditFixedSwapWeek(week,EXERCISES);
@@ -815,8 +826,7 @@ export function reviewSessionOnlySubstitution(workspace,request){
     replacement.prescription=withLoading(row.prescription,alternatives.candidates.find(x=>x.exerciseId===request.choice.exerciseId).loading);
     // A one-arm (or one-leg) lift takes each set twice: its working time
     // doubles, and the week's audit checks the day still fits.
-    const oneSided=id=>EXERCISES.find(e=>e.id===id)?.flags?.unilateral===true;
-    if(oneSided(replacement.exerciseId)&&!oneSided(row.exerciseId))replacement.activeSeconds=Math.min(600,row.activeSeconds*2);
+    replacement.activeSeconds=substitutedActiveSeconds(row,replacement.exerciseId);
     const candidate=structuredClone(week),day=candidate.sessions.find(s=>s.dayId===session.dayId);
     day.exercises=day.exercises.map(e=>e.slotId===row.slotId?replacement:e);
     const after=auditFixedSwapWeek(candidate,EXERCISES);
@@ -911,8 +921,11 @@ function startWorkout(workspace,request,shadow){
     const bindings=validateGymBindings(workspace,session,request.equipment);
     if(bindings.status==='gym_registry_unresolved')return fail(bindings.reason,bindings.detail);
     if(customRows.length&&bindings.status!=='gym_bindings_ready')return fail('CUSTOM_PLANNED_EXACT_GYM_REQUIRED');
-    const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
-        equipment:request.equipment,asOf:request.issuedAt});
+    // afterBreak: the lifter trains on with the usual weights and changes them in
+    // the workout. A break never ends a program (browser-training-screen.mjs).
+    if(request.afterBreak!==undefined&&request.afterBreak!==true)return fail('INVALID_AFTER_BREAK_REQUEST');
+    const interruption=request.afterBreak?{status:'interruption_not_required'}:
+        reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,equipment:request.equipment,asOf:request.issuedAt});
     if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);
     const returning=interruption.status==='interruption_review';
     if(customRows.length&&returning)return fail('CUSTOM_PLANNED_RETURN_REVIEW_REQUIRED');
@@ -1150,6 +1163,8 @@ function startWorkout(workspace,request,shadow){
                 registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
             if(discoverySlots?.includes(e.slotId)){
+                // This lift needs its own saved weights. The day's machines without
+                // any (gym_bindings_mixed) don't stand in its way.
                 // A missing working receipt must not masquerade as a fresh exposure.
                 // Only a uniquely replayed and reconciled abandoned calibration is ignored.
                 const lateEntry=protocol.week===2&&discoverySlots.length===1&&!discoverySequence?
@@ -1159,7 +1174,7 @@ function startWorkout(workspace,request,shadow){
                 const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
                 const firstWeekUnissued=protocol.week===1&&verifiedUnissuedFirstWeekSlot(workspace,plan,week,session.dayId,e.slotId,e.exerciseId,request.issuedAt);
                 if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
-                    returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1&&!lateEntry||
+                    returning||temporaryRequest||isUnconfiguredWorkoutIdentity(identity)||!['gym_bindings_ready','gym_bindings_mixed'].includes(bindings.status)||protocol.week!==1&&!lateEntry||
                     requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)||texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3||
                     rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!==(i===0?(lateEntry?'completed':firstWeekUnissued?'issued':'planned'):'planned'))||
                     planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&(!lateEntry||w.blockId!==protocol.blockId)&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
@@ -1190,7 +1205,7 @@ function startWorkout(workspace,request,shadow){
             if(!verifySameWorkoutPercentageBasis(workspace,basis,request.issuedAt)||basisHistory.some(x=>!verifySameWorkoutPercentageBasis(workspace,x.basis,request.issuedAt)))
                 return fail('SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED',e.slotId);
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
             // A percentage block requires consecutive exposures, not just
@@ -1632,7 +1647,12 @@ function startWorkout(workspace,request,shadow){
             if(clock.status!=='clock_evidence_ready')return fail('REDUCED_DOSE_CLOCK_EVIDENCE_REQUIRED',clock);
             const reference=clock.history.find(r=>r.receiptId===reviewed.referenceId);
             const saved=workspace.finishedWorkouts?.filter(w=>w.workoutId===reference?.workoutId)??[];
-            if(!reference||saved.length!==1||reference.clockInterruptedExposure||
+            // A long gap in the middle of the lift holds it at the heaviest set
+            // done. It never stops the workout from starting.
+            const top=reference?.clockInterruptedExposure?Math.max(...reference.sets.filter(r=>r.status==='performed').map(r=>r.load)):null;
+            if(top!==null&&reviewed.targets.some(t=>t.load>top))reviewed={...reviewed,reason:'HOLD_AFTER_CLOCK_INTERRUPTION',
+                targets:reviewed.targets.map(t=>t.load>top?{...t,load:top}:t)};
+            if(!reference||saved.length!==1||
                 checkKnownEvidence(identity,inventory.unit,reviewed.referenceId))
                 return fail('REDUCED_DOSE_EXACT_EXPOSURE_REQUIRED',e.slotId);
         }
@@ -2059,7 +2079,7 @@ export function reviewScheduledEquipmentSwitchUndo(workspace,request){
 // remains a distinct event and receipt, never a regenerated plan.
 // outsidePlan: extra work the lifter did beyond today's plan (time, volume,
 // phase or a second lift of a movement). It is logged, never prescribed.
-function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,outsidePlan=false}={}){
+function liveAdditionContext(workspace,request,{outsidePlan=false}={}){
     if(!validWorkspace(workspace)||request?.expectedWorkspaceRevision!==workspace.revision)return fail('WORKOUT_VIEW_STALE');
     const restored=restoreWorkout(workspace.activeWorkout),state=restored.state;
     if(restored.status!=='session_ready'||state.status!=='active'||request.expectedRevision!==state.revision)
@@ -2068,7 +2088,7 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         state.issuance.legacyPercentageShadow||state.executionGroups?.length||state.issuance.executionGroups?.length||
         state.issuance.exercises.some(e=>e.technique||e.strengthScheme||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.manualEffort)||
         state.rows.some(r=>r.kind==='extension'||r.manualWarmup||r.target.restSeconds!==r.issuedTarget.restSeconds)||
-        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||(!allowLogicalReplacement&&state.liveAddedExercises?.some(e=>e.liveSubstitution)))
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)))
         return fail('LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT');
     const journal=readInjuryJournal(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT');
@@ -2080,15 +2100,6 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false,ou
         return fail('LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION');
     const gyms=new Set(state.rows.map(r=>r.identity.gymId)),saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
-    const defaultGym=saved.registry.gyms.find(g=>g.active&&g.id===saved.registry.defaultGymId);
-    const source=workoutExerciseBySlot(state,request?.sourceSlotId);
-    if(allowLogicalReplacement&&isUnconfiguredWorkoutIdentity(source?.identity)){
-        const scope=unconfiguredDefaultGymId(source.identity);
-        const exactScope=defaultGym?scope===defaultGym.id:source.identity.gymId===UNCONFIGURED_GYM_ID;
-        if(exactScope&&state.rows.every(r=>isUnconfiguredWorkoutIdentity(r.identity)?
-            r.identity.gymId===source.identity.gymId:defaultGym&&r.identity.gymId===defaultGym.id))
-            return {status:'live_addition_context_ready',state,plan,week,day,logical:true,logicalGym:defaultGym??null,options:[],registryRevision:saved.registry.revision};
-    }
     // Lifts whose weights aren't set up (machines with no registered stack)
     // are logged under their gym's unconfigured scope. They belong to the same
     // gym, so they don't block a swap or addition of a registered lift there.
@@ -2242,44 +2253,133 @@ export function readScheduledLiveAdditionOptions(workspace,request){
     return {status:'live_addition_options_ready',...(request?.outsidePlan===true?{outsidePlan:true}:{}),workspaceRevision:workspace.revision,workoutRevision:c.state.revision,
         options:c.options.map(o=>o.customCatalog?{...o,priorActual:reviewCustomLiveAdditionReference(workspace,o,c.state.issuance.issuedAt)}:o),registryRevision:c.registryRevision};
 }
-// Reuse canonical same-family eligibility and the exact saved week audit.
-// Source exercise remains immutable; only the unstarted workout slot is replaced.
+// The day as it is being done: the planned rows, a lift swapped before the
+// start, each swap made since in the order made, and (extras) the lifts the
+// lifter added. A lift split after logged sets, and one added mid-workout,
+// is beyond the day's planned visit count: time and dose still bound the day,
+// the construction's visit cap doesn't. week is a copy to audit; rowOf maps a
+// workout slot to its row there (null for one the plan doesn't count).
+function liveDayWeek(c,{extras}){
+    const week=structuredClone(c.week),day=week.sessions.find(s=>s.dayId===c.day.dayId),slots=new Map(day.exercises.map(e=>[e.slotId,e.slotId]));
+    const rowOf=slotId=>day.exercises.find(e=>e.slotId===slots.get(slotId))??null;
+    const start=c.state.issuance.sessionSubstitution,first=start&&rowOf(start.slotId);
+    // The week's own swap list may already have put it in (week-swaps.mjs).
+    if(first&&first.exerciseId!==start.replacementExerciseId)Object.assign(first,structuredClone(start.replacement));
+    let splits=0;
+    const swap=(sourceSlotId,to)=>{
+        const row=rowOf(sourceSlotId),replaced=to.sets;
+        if(!row)return null;
+        const kept=row.sets-replaced,moved={...row,exerciseId:to.exerciseId,activeSeconds:to.activeSeconds,setupSeconds:to.setupSeconds,sets:replaced};
+        if(kept>0){
+            day.exercises.splice(day.exercises.indexOf(row)+1,0,{...moved,slotId:to.slotId});row.sets=kept;
+            slots.set(to.slotId,to.slotId);splits++;
+        }else{Object.assign(row,moved);slots.set(to.slotId,row.slotId);slots.delete(sourceSlotId);}
+        return row;
+    };
+    const add=row=>{day.exercises.push(row);slots.set(row.slotId,row.slotId);splits++;};
+    for(const e of c.state.liveAddedExercises??[]){
+        const row={slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds};
+        if(e.liveSubstitution)swap(e.liveSubstitution.sourceSlotId,row);
+        else if(extras)add({...row,prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}});
+    }
+    return {week,day,rowOf,swap,add,audit:catalog=>auditFixedSwapWeek(week,catalog,{splitVisits:{[day.dayId]:splits}})};
+}
+const daySeconds=(audit,dayId)=>audit.days.find(d=>d.dayId===dayId).seconds;
+// A lift as an ordinary accessory row to find its alternatives with: what it
+// is doing today, without what holds it in the program (a swap for today never
+// touches the program).
+function todayRow(plan,issued,omit,timing){
+    const reps=omit.targets.map(t=>t.reps),first=omit.targets[0],
+        bodyweight=EXERCISES.find(e=>e.id===issued.identity.exerciseId)?.flags?.bodyweight===true;
+    return {slotId:issued.identity.slotId,exerciseId:issued.identity.exerciseId,sets:omit.workingSets,...timing,
+        prescription:{role:swapRole(issued.role),reps:[Math.min(...reps),Math.max(...reps)],rir:first.rir,restSeconds:first.restSeconds,
+            loadingMode:bodyweight?'bodyweight':'external_load',
+            ...(bodyweight?{progressionMethod:'ladder',progressionSelection:{status:'method_selected',method:'ladder',source:'auto'},
+                effortContext:{experience:plan.preferences?.experience??'intermediate'}}:{})}};
+}
+// How a lift without saved weights is loaded: per hand, on a stack, or both. A
+// named machine (a hack squat, a calf raise) is one its catalog entry lists as
+// an alternative. None for a barbell or Smith lift.
+function typedConventions(ex){
+    if(!ex||ex.flags?.barbell||ex.equipment.some(k=>['barbell','smith'].includes(k)))return [];
+    const kinds=new Set([ex.equipment,...(ex.equipmentAlternatives??[]).filter(g=>!g.some(k=>['barbell','smith'].includes(k)))].flat());
+    return [...(kinds.has('dumbbell')?['dumbbell_per_hand']:[]),...(kinds.has('cable')?['cable_stack']:[]),...(kinds.has('machine')?['machine_stack']:[])];
+}
+// What one lift of the workout can be swapped to for the sets still to do.
+// A planned lift is checked against its audited week, as the program would.
+// Everything else (a lift added today, the lifter's own, one already swapped
+// in, one the program holds in place, a week without that audit such as a
+// strength or recovery block) is swapped outside it, as an added lift can be:
+// the same movement and muscles for the same sets, for today only, and the
+// review says so (outsidePlan). The rest of the workout, whatever was added,
+// left out or swapped in it, never closes a lift's swap.
 function liveSubstitutionContext(workspace,request){
-    const c=liveAdditionContext(workspace,request,{allowLogicalReplacement:true}),slot=request?.sourceSlotId;
-    if(c.status!=='live_addition_context_ready')return c;
-    const prior=activeLiveSubstitutionReviews(c.state);
-    if(c.state.issuance.sessionSubstitution||!prior||prior.some(p=>p.choice.sourceSlotId===slot)||
-        c.state.rows.some(r=>r.manualSupplementalSet||r.manualRosterOmission&&!r.liveSubstituted))
-        return fail('LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
-    const row=c.day.exercises.find(e=>e.slotId===slot),issued=workoutExerciseBySlot(c.state,slot);
-    const omit=reviewLiveSubstitutionSource(c.state,slot);
-    if(!row||!issued||omit.status!=='live_roster_review'||issued.targets.some(t=>t.kind!=='working')||
-        row.exerciseId.startsWith('custom:')||issued.customCatalog)
-        return fail('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
-    const gym=readGymRegistry(workspace).registry.gyms.find(g=>g.active&&g.id===issued.identity.gymId);
-    if(!gym&&!c.logical)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
-    if(c.logical&&issued.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1')return fail('LOGICAL_SUBSTITUTION_MANUAL_SLOT_REQUIRED');
-    // The alternatives policy expects a planned week. Use a read-only
-    // projection of this issued week, preserving every actual restriction.
-    const plan=structuredClone(c.plan);plan.weeks.find(w=>w.id===c.week.id).status='planned';
-    const policy=c.week.constructionLimits.swapPolicy,
-        equipment=policy.dayEquipment.find(d=>d.dayId===c.day.dayId)?.equipment.filter(k=>c.logical?(!c.logicalGym||c.logicalGym.equipment.includes(k)):gym.equipment.includes(k))??[];
-    const alternatives=reviewExerciseAlternatives({workspace:{...workspace,plans:workspace.plans.map(p=>p.id===plan.id?plan:p)},
-        planId:plan.id,weekId:c.week.id,dayId:c.day.dayId,slotId:slot,catalog:EXERCISES,equipment,
-        allowBodyweight:policy.allowBodyweight,excludedExerciseIds:policy.excludedExerciseIds??[],asOf:c.state.lastEventAt});
-    if(alternatives.status!=='swap_review_ready')return fail(alternatives.reason);
+    if(!validWorkspace(workspace)||request?.expectedWorkspaceRevision!==workspace.revision)return fail('WORKOUT_VIEW_STALE');
+    const restored=restoreWorkout(workspace.activeWorkout),state=restored.state,slot=request?.sourceSlotId;
+    if(restored.status!=='session_ready'||state.status!=='active'||request.expectedRevision!==state.revision)
+        return fail('WORKOUT_VIEW_STALE');
+    if(state.issuance.peakEvent||state.issuance.legacyPercentageShadow)return fail('LIVE_SUBSTITUTION_REQUIRES_ORDINARY_SESSION');
+    if(!state.issuance.planId)return fail('LIVE_SUBSTITUTION_REQUIRES_PLANNED_WORKOUT');
+    const prior=activeLiveSubstitutionReviews(state),issued=workoutExerciseBySlot(state,slot),omit=reviewLiveSubstitutionSource(state,slot);
+    if(!prior||!issued||omit.status!=='live_roster_review')return fail(omit.reason??'LIVE_SUBSTITUTION_PROTECTED_SLOT');
+    const plan=planFor(workspace,state.issuance.planId),week=weekWithEdits(plan,plan?.weeks.find(w=>w.id===state.issuance.weekId),EXERCISES,state.issuance.dayId);
+    const day=week?.sessions.find(s=>s.dayId===state.issuance.dayId),policy=week?.constructionLimits?.swapPolicy,saved=readGymRegistry(workspace);
+    if(!day||week.status!=='issued')return fail('LIVE_SUBSTITUTION_REQUIRES_PLANNED_WORKOUT');
+    if(saved.status!=='gym_registry_ready')return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
+    // The gym this lift is done in; one without saved weights belongs to its
+    // gym too, and one done with typed-in weights may have no gym at all.
+    const loose=isUnconfiguredWorkoutIdentity(issued.identity),
+        gym=saved.registry.gyms.find(g=>g.active&&g.id===(loose?unconfiguredDefaultGymId(issued.identity):issued.identity.gymId))??null;
+    if(!gym&&issued.identity.gymId!==UNCONFIGURED_GYM_ID)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
+    const c={state,plan,week,day,issued,omit,gym},auditShape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    const dayEquipment=policy?.dayEquipment?.find(d=>d.dayId===day.dayId)?.equipment,excludedExerciseIds=policy?.excludedExerciseIds??[];
+    const alternatives=(row,equipment,project)=>{
+        // The alternatives policy expects a planned week. Use a read-only
+        // projection of this issued week.
+        const copy=structuredClone(plan),w=copy.weeks.find(w=>w.id===week.id);w.status='planned';project?.(w);
+        const own=issued.customCatalog?.entry;
+        return reviewExerciseAlternatives({workspace:{...workspace,plans:workspace.plans.map(p=>p.id===copy.id?copy:p)},
+            planId:copy.id,weekId:week.id,dayId:day.dayId,slotId:row.slotId,catalog:own?[...EXERCISES,own]:EXERCISES,equipment,
+            allowBodyweight:policy?.allowBodyweight??true,excludedExerciseIds,asOf:state.lastEventAt});
+    };
+    const planned=()=>{
+        if(swapRole(issued.role)!==issued.role)return null;
+        if(!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)||week.audit?.status!=='pass'||
+            !dayEquipment||!week.constructionLimits.days.some(d=>d.dayId===day.dayId))return null;
+        const original=day.exercises.find(e=>e.slotId===slot);
+        if(!original||original.exerciseId!==issued.identity.exerciseId||original.sets!==omit.workingSets+omit.preservedSets||
+            original.exerciseId.startsWith('custom:')||issued.customCatalog)return null;
+        const source=auditFixedSwapWeek(week,EXERCISES);
+        if(source?.status!=='pass'||auditShape(source)!==auditShape(week.audit))return null;
+        const live=liveDayWeek(c,{extras:false}),before=live.audit(EXERCISES);
+        if(before?.status!=='pass'||!live.rowOf(slot))return null;
+        const found=alternatives(original,dayEquipment.filter(k=>!gym||gym.equipment.includes(k)));
+        return found.status==='swap_review_ready'?{row:original,live,before,found}:null;
+    };
+    const inPlan=planned();
+    let row=inPlan?.row,found=inPlan?.found;
+    if(!inPlan){
+        const from=day.exercises.find(e=>e.slotId===slot);
+        row=todayRow(plan,issued,omit,{activeSeconds:issued.activeSeconds??from?.activeSeconds??35,setupSeconds:issued.setupSeconds??from?.setupSeconds??45});
+        found=alternatives(row,(gym?.equipment??dayEquipment??plan.preferences?.equipment??[]).filter(k=>typeof k==='string'),w=>{
+            const d=w.sessions.find(s=>s.dayId===day.dayId);w.protectedSlotIds=[];d.executionGroups=[];d.exercises=[row];
+        });
+        if(found.status!=='swap_review_ready')return fail(found.reason);
+    }
+    // A lift with no saved weights (a machine whose stack was never entered)
+    // still belongs to its gym, so the lifts set up there can replace it too.
     const options=[];
-    for(const a of alternatives.candidates){
+    for(const a of found.candidates){
         const movement=gym?.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
         if(!ex||ex.flags.bodyweight||!compatibleLiveSubstitution(issued,ex)||
-            workoutExercises(c.state).some(e=>e.identity.exerciseId===ex.id))continue;
-        if(c.logical){
-            // Without saved weights, only a dumbbell, cable or machine lift can
-            // take typed-in weights (as the review below requires); a barbell
-            // or Smith lift needs the gym's own setup.
-            if(ex.equipment.some(k=>['barbell','smith'].includes(k))||!ex.equipment.some(k=>['dumbbell','cable','machine'].includes(k)))continue;
+            workoutExercises(state).some(e=>e.identity.exerciseId===ex.id))continue;
+        if(!movement?.variants.some(v=>v.active)){
+            // Without saved weights, a dumbbell, cable or machine lift takes
+            // whatever weight is on it, as a planned one does; a barbell or
+            // Smith lift needs the gym's own setup.
+            if(!typedConventions(ex).length)continue;
             const scope=reviewUnconfiguredWorkoutBinding(workspace,{slotId:slot,exerciseId:ex.id,unit:issued.unit});
-            if(scope.status==='gym_binding_ready'&&scope.binding.gymId===issued.identity.gymId){
+            if(scope.status==='gym_binding_ready'&&(gym?unconfiguredDefaultGymId(scope.binding)===gym.id:scope.binding.gymId===issued.identity.gymId)){
                 const b=scope.binding;
                 options.push({exerciseId:ex.id,name:ex.name,gymId:b.gymId,gymLabel:scope.gymLabel,equipmentInstanceId:b.equipmentInstanceId,
                     equipmentLabel:scope.equipmentLabel,attachmentId:b.attachmentId,unit:issued.unit,loads:[],requiresManualInventory:true});
@@ -2297,81 +2397,61 @@ function liveSubstitutionContext(workspace,request){
                 equipmentLabel:v.label,attachmentId,unit:stock.unit,loads});
         }
     }
-    return {...c,status:'live_substitution_context_ready',row,issued,omit,options,prior};
+    return {...c,status:'live_substitution_context_ready',row,inPlan,options};
 }
 export function readScheduledLiveSubstitutionOptions(workspace,request){
     const c=liveSubstitutionContext(workspace,request);
     return c.status==='live_substitution_context_ready'?{status:'live_substitution_options_ready',
         workspaceRevision:workspace.revision,workoutRevision:c.state.revision,sourceSlotId:c.row.slotId,
-        sourceExerciseId:c.row.exerciseId,sets:c.omit.workingSets,...(c.omit.preservedRowIds?{preservedSets:c.omit.preservedRowIds.length}:{}),options:c.options}:c;
+        sourceExerciseId:c.row.exerciseId,sets:c.omit.workingSets,...(c.omit.preservedSets?{preservedSets:c.omit.preservedSets}:{}),
+        ...(c.inPlan?{}:{outsidePlan:true}),options:c.options}:c;
 }
 export function reviewScheduledLiveSubstitution(workspace,request){
     const q=request?.choice,c=liveSubstitutionContext(workspace,{...request,sourceSlotId:q?.sourceSlotId});
     if(c.status!=='live_substitution_context_ready')return c;
-    if(!q||Object.keys(q).sort().join(',')!==(c.logical?'attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,slotId,sourceSlotId,unit':'attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit')||
+    // The chosen lift decides: typed-in weights, or its own saved equipment.
+    const typed=Object.hasOwn(q??{},'manualInventory');
+    if(!q||Object.keys(q).sort().join(',')!==(typed?'attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,slotId,sourceSlotId,unit':'attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit')||
         !key(q.slotId)||!q.slotId.startsWith('live-replace:')||
-        !c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&
-            (c.logical?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
+        !c.options.some(o=>!!o.requiresManualInventory===typed&&['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&
+            (typed?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
         return fail('EXACT_LIVE_SUBSTITUTION_CHOICE_REQUIRED');
     const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
     // For a logical movement at a saved default gym, every applicable
     // saved limit remains authoritative. No physical stock is inferred.
-    if(c.logicalGym){
-        const ex=EXERCISES.find(e=>e.id===q.exerciseId),eq=ex?.equipment??[];
-        const modes=[...(eq.includes('dumbbell')?['dumbbell_per_hand']:[]),
-            ...(eq.includes('cable')?['cable_stack']:[]),...(eq.includes('machine')?['machine_stack']:[])];
-        const limits=c.logicalGym.stocks.map(s=>s.inventory).filter(i=>validDeferredInventory(i)&&i.scope.startsWith('limit:'));
+    if(typed&&c.gym){
+        const modes=typedConventions(EXERCISES.find(e=>e.id===q.exerciseId));
+        const limits=c.gym.stocks.map(s=>s.inventory).filter(i=>validDeferredInventory(i)&&i.scope.startsWith('limit:'));
         // Only explicit supported conventions are executable in this slice.
-        if(!modes.length||eq.some(k=>['barbell','smith'].includes(k))||
+        if(!modes.length||
             modes.some(convention=>confirmDeferredInventory({kind:'deferred',scope:'logical-replacement',unit:q.unit,convention},
                 q.manualInventory,convention,limits).status!=='inventory_ready'))
             return fail('LOGICAL_SUBSTITUTION_SAVED_STOCK_LIMIT_REQUIRED');
     }
-    const b=c.logical?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
+    const b=typed?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
     if(b.status!=='gym_binding_ready')return fail('LIVE_SUBSTITUTION_EXACT_STOCK_REQUIRED');
-    let before=auditFixedSwapWeek(c.week,EXERCISES);
-    const shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
-    if(before?.status!=='pass'||shape(before)!==shape(c.week.audit))return fail('LIVE_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
-    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
-    // Replay every still-active substitution onto the original audited week.
-    // Never audit the next replacement in isolation against the original roster.
-    const maximumSeconds=c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds;
-    // A lift split after logged sets stays one visit of the day (time still counts).
-    let splits=0;
-    for(const prior of c.prior){
-        const source=day.exercises.find(e=>e.slotId===prior.choice.sourceSlotId),
-            preserved=prior.preservedRowIds?.length??0,replaced=prior.sourceRowIds.length;
-        if(!source||source.sets!==preserved+replaced||
-            prior.audit.beforeSets!==before.workingSets||
-            prior.audit.beforeSeconds!==before.days.find(d=>d.dayId===day.dayId).seconds||
-            prior.audit.maximumSeconds!==maximumSeconds)return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
-        day.exercises=day.exercises.flatMap(e=>e.slotId!==source.slotId?[e]:preserved?
-            [{...e,sets:preserved},{...e,slotId:prior.choice.slotId,sets:replaced,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]:
-            [{...e,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]);
-        if(preserved)splits++;
-        const projected=auditFixedSwapWeek(candidate,EXERCISES,{splitVisits:{[day.dayId]:splits}});
-        if(projected?.status!=='pass'||projected.workingSets!==prior.audit.afterSets||
-            projected.days.find(d=>d.dayId===day.dayId).seconds!==prior.audit.afterSeconds)
-            return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
-        before=projected;
-    }
     // A one-arm (or one-leg) lift for a two-sided one takes each set twice.
-    const replacement=EXERCISES.find(e=>e.id===q.exerciseId),
-        activeSeconds=replacement.flags.unilateral&&!EXERCISES.find(e=>e.id===c.row.exerciseId)?.flags?.unilateral?Math.min(600,c.row.activeSeconds*2):c.row.activeSeconds,
+    const replacement=EXERCISES.find(e=>e.id===q.exerciseId),partial=!!c.omit.preservedRowIds?.length,
+        activeSeconds=replacement.flags.unilateral&&!(EXERCISES.find(e=>e.id===c.row.exerciseId)??c.issued.customCatalog?.entry)?.flags?.unilateral?Math.min(600,c.row.activeSeconds*2):c.row.activeSeconds,
         setupSeconds=Math.max(c.row.setupSeconds,replacement.flags.compound?165:45);
-    const partial=!!c.omit.preservedRowIds?.length;
-    day.exercises=day.exercises.flatMap(e=>e.slotId!==c.row.slotId?[e]:partial?
-        [{...e,sets:c.omit.preservedRowIds.length},{...e,slotId:q.slotId,sets:c.omit.workingSets,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]:
-        [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
-    const after=auditFixedSwapWeek(candidate,EXERCISES,{splitVisits:{[day.dayId]:splits+(partial?1:0)}});
-    if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-    const review={status:'live_substitution_review',policyVersion:c.logical?(partial||c.logicalGym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
-        revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,
-        inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,
-        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
-            beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,
-            afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,
-            maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds}};
+    let audit;
+    if(c.inPlan){
+        const {live,before}=c.inPlan;
+        live.swap(q.sourceSlotId,{slotId:q.slotId,exerciseId:q.exerciseId,sets:c.omit.workingSets,activeSeconds,setupSeconds});
+        const after=live.audit(EXERCISES);
+        if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
+        audit={beforeSets:before.workingSets,afterSets:after.workingSets,beforeSeconds:daySeconds(before,c.day.dayId),
+            afterSeconds:daySeconds(after,c.day.dayId),maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===c.day.dayId).maximumSeconds};
+    }else{
+        // For today only, as it is done: exact set count and time arithmetic.
+        const sets=c.state.rows.filter(r=>r.kind==='working'&&!r.liveSubstituted).length,
+            beforeSeconds=Math.max(1,c.week.audit?.days?.find(d=>d.dayId===c.day.dayId)?.seconds??1),
+            afterSeconds=Math.max(1,beforeSeconds+c.omit.workingSets*(activeSeconds-c.row.activeSeconds)+setupSeconds-(c.omit.preservedSets?0:c.row.setupSeconds));
+        audit={beforeSets:sets,afterSets:sets,beforeSeconds,afterSeconds,maximumSeconds:Math.max(beforeSeconds,afterSeconds)};
+    }
+    const review={status:'live_substitution_review',policyVersion:typed?(partial||c.gym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
+        revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:swapRole(c.issued.role),
+        inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,...(c.inPlan?{}:{outsidePlan:true}),audit};
     const checked=reviewLiveSubstitution(c.state,review);
     return checked.status==='live_substitution_ready'?review:fail(checked.reason);
 }
@@ -2410,17 +2490,12 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const sourceAudit=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
     if(sourceAudit?.status!=='pass'||auditShape(sourceAudit)!==auditShape(c.week.audit))return fail('LIVE_ADDITION_SOURCE_AUDIT_REQUIRED');
-    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
-    const toRow=e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
-        prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}});
-    day.exercises.push(...(c.state.liveAddedExercises??[]).map(toRow));
-    // A lift added mid-workout is beyond the day's planned exercise count:
-    // time and dose still bound it, the construction's visit cap doesn't.
-    const added=(c.state.liveAddedExercises??[]).length;
-    const before=auditFixedSwapWeek(candidate,c.auditCatalog,{splitVisits:{[c.day.dayId]:added}});
-    if(before?.status!=='pass')return fail('LIVE_ADDITION_EXISTING_AUDIT_REQUIRED');
-    day.exercises.push({slotId:q.slotId,exerciseId:q.exerciseId,sets:q.sets,activeSeconds,setupSeconds,prescription:{role:option.role,restSeconds:q.restSeconds}});
-    const after=auditFixedSwapWeek(candidate,option.customCatalog?[...c.auditCatalog,option.customCatalog.entry]:c.auditCatalog,{splitVisits:{[c.day.dayId]:added+1}});
+    // What was swapped or added today counts first: with no room left for that,
+    // there is none for one more, and the lift is extra work outside the plan.
+    const live=liveDayWeek(c,{extras:true}),{day}=live,before=live.audit(c.auditCatalog);
+    if(before?.status!=='pass')return fail('LIVE_ADDITION_DOSE_OR_TIME_REFUSED',before);
+    live.add({slotId:q.slotId,exerciseId:q.exerciseId,sets:q.sets,activeSeconds,setupSeconds,prescription:{role:option.role,restSeconds:q.restSeconds}});
+    const after=live.audit(option.customCatalog?[...c.auditCatalog,option.customCatalog.entry]:c.auditCatalog);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+q.sets)return fail('LIVE_ADDITION_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
         choice:structuredClone(q),identity,inventory:structuredClone(b.binding.inventory),role:option.role,activeSeconds,setupSeconds,
@@ -2500,20 +2575,16 @@ export function reviewScheduledLiveSetAddition(workspace,request){
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const sourceAudit=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
     if(sourceAudit?.status!=='pass'||auditShape(sourceAudit)!==auditShape(c.week.audit))return fail('SUPPLEMENTAL_SET_SOURCE_AUDIT_REQUIRED');
-    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
-    day.exercises.push(...(c.state.liveAddedExercises??[]).map(e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,
-        sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}})));
-    const added={splitVisits:{[c.day.dayId]:(c.state.liveAddedExercises??[]).length}};
-    const before=auditFixedSwapWeek(candidate,c.auditCatalog,added);
-    if(before?.status!=='pass')return fail('SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED');
-    const row=day.exercises.find(e=>e.slotId===q.slotId);
+    const live=liveDayWeek(c,{extras:true}),{day}=live,before=live.audit(c.auditCatalog);
+    if(before?.status!=='pass'||!live.rowOf(q.slotId))return fail('SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED');
+    const row=live.rowOf(q.slotId);
     row.sets+=1;
     const target={load:base.actual.load,reps:base.issuedTarget.reps,rir:Math.max(1,base.issuedTarget.rir??1),unit:base.actual.unit,
         restSeconds:base.issuedTarget.restSeconds};
     // The supplemental set can use the final actual load, but may not
     // demand greater rep work than the audited ordinary prescription.
     if(!int(target.reps,1,100)||!int(target.rir,1,10))return fail('SUPPLEMENTAL_SET_TARGET_UNRESOLVED');
-    const after=auditFixedSwapWeek(candidate,c.auditCatalog,added);
+    const after=live.audit(c.auditCatalog);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+1)return fail('SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_set_addition_review',policyVersion:'manual-supplemental-set-v1',
         workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,
@@ -2635,7 +2706,7 @@ export async function applyActiveEffortReconciliation(workspace,request){
     if(fresh.status!=='active_effort_reconciliation_review'||JSON.stringify(fresh)!==JSON.stringify(q))
         return fail(fresh.reason??'EFFORT_RECONCILIATION_REVIEW_CHANGED');
     const candidate=restoreWorkout(workspace.activeWorkout).state;
-    return ready({...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
+    return ready({...copyWorkspace(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
 }
 // The registry must match the replayed active approval events in BOTH directions.
 // In particular, a fabricated basis for an unresolved slot must not become an
@@ -2664,7 +2735,8 @@ export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceR
         !plan.calendar?.entries.some(e=>e.status==='issued'&&e.workoutId===state.workoutId&&e.weekId===state.issuance.weekId&&e.dayId===state.issuance.dayId))
         return fail('EXACT_DEFERRED_PERCENTAGE_PLAN_REQUIRED');
     const bound=reviewGymBinding(workspace,identity);
-    if(bound.status!=='gym_binding_ready'||bound.binding.manualInventory||JSON.stringify(bound.binding.inventory)!==JSON.stringify(ex.percentageInventory))
+    // The plates may have been edited since the workout started; it keeps its own.
+    if(bound.status!=='gym_binding_ready'||bound.binding.manualInventory||bound.binding.inventory.unit!==ex.percentageInventory?.unit)
         return fail('EXACT_DEFERRED_PERCENTAGE_STOCK_REQUIRED');
     const block=planWeekHistory(plan).filter(w=>w.blockId===review.basis.blockId),forecasts=[];
     if(block.length!==ex.percentageProtocol.weeks)return fail('EXACT_DEFERRED_PERCENTAGE_BLOCK_REQUIRED');
@@ -2726,7 +2798,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,type,workoutId'||
             !key(event.id)||event.workoutId!==state.workoutId||event.expectedRevision!==state.revision||
             !int(event.at,state.lastEventAt??0,Number.MAX_SAFE_INTEGER))return fail('EXPLICIT_WORKOUT_DISCARD_APPROVAL_REQUIRED');
-        let next={...structuredClone(workspace),revision:workspace.revision+1};
+        let next={...copyWorkspace(workspace),revision:workspace.revision+1};
         if(state.issuance.freestyle===undefined){
             const source=planFor(workspace,state.issuance.planId);
             const plan=source&&structuredClone(source),entry=plan?.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
@@ -2845,7 +2917,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);
     if(applied.state.status!=='finished'){
-        return ready({...structuredClone(workspace),revision:workspace.revision+1,
+        return ready({...keepWorkspace(workspace),revision:workspace.revision+1,
             activeWorkout:applied.state},'EVENT_APPLIED');
     }
     if(dayNumber(request.today)===null||request.today<entry.startedOn)return fail('COMPLETION_DATE_REQUIRED');
@@ -2889,10 +2961,10 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
 function publishCompletedWorkout(workspace,next,state,receipts,weekCompleted,unscheduled){
     const old=workspace.coachingReceipts??[];
     next.activeWorkout=null;
-    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),state];
-    next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
-    next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
-    next.warmupReceipts=[...structuredClone(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
+    next.finishedWorkouts=[...copyHistory(workspace.finishedWorkouts??[]),state];
+    next.coachingReceipts=[...copyHistory(old),...receipts.receipts];
+    next.extensionReceipts=[...copyHistory(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
+    next.warmupReceipts=[...copyHistory(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
     // Return only newly earned events for this completion. Historical
     // records remain a derived view of finished snapshots; retries use
     // ALREADY_APPLIED above and cannot award the same PR again.
@@ -3034,7 +3106,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
                 r.receiptId===correctedReceiptId||sameMovement(r.basis?.identity))))
             return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
     }else if(relatedBases.length)return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
-    const next={...structuredClone(workspace),revision:workspace.revision+1,
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1,
         finishedWorkouts:workspace.finishedWorkouts.map(w=>w.workoutId===snapshot.workoutId?
             corrected.state:structuredClone(w)),
         coachingReceipts:(workspace.coachingReceipts??[]).map(r=>r.workoutId===snapshot.workoutId?
@@ -3191,7 +3263,7 @@ export function applyFinishedReceiptRepair(workspace,request){
     if(reviewed.status!=='receipt_repair_review')return reviewed;
     if(request?.accepted!==true||JSON.stringify(request.review)!==JSON.stringify(reviewed))
         return fail('EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED',reviewed);
-    const next={...structuredClone(workspace),revision:workspace.revision+1};
+    const next={...copyWorkspace(workspace),revision:workspace.revision+1};
     const source=workspace.finishedWorkouts.find(w=>w.workoutId===reviewed.workoutId);
     const derived=workoutReceipts(restoreWorkout(source).state);
     const canonical={coachingReceipts:derived.receipts,extensionReceipts:derived.extensionReceipts,
@@ -3221,7 +3293,7 @@ export function reviewScheduledPerformance(workspace,options,onReplay){
     let mismatch=null;
     const strict=options?.requireExactHistory===true;
     const result=reviewFinishedPerformance(snapshots,options,strict?(snapshot,state)=>{
-        if(mismatch===null&&JSON.stringify(snapshot)!==JSON.stringify(state))mismatch=snapshot.workoutId;
+        if(mismatch===null&&snapshot!==state&&JSON.stringify(snapshot)!==JSON.stringify(state))mismatch=snapshot.workoutId;
         if(typeof onReplay==='function')onReplay(snapshot,state);
     }:onReplay);
     if(result.status!=='performance_review')return result;
@@ -3284,7 +3356,7 @@ function applyRestAlertAcknowledgement(workspace,request){
     const ack=acknowledgeRestAlert(review,request.alertId,workspace.restAlertAcknowledgedId);
     if(ack.status!=='rest_alert_ack_ready')return fail(ack.reason);
     if(ack.reason==='ALREADY_ACKNOWLEDGED')return ready(workspace,'ALREADY_APPLIED');
-    return ready({...structuredClone(workspace),revision:workspace.revision+1,
+    return ready({...copyWorkspace(workspace),revision:workspace.revision+1,
         restAlertAcknowledgedId:ack.acknowledgedId},ack.reason);
 }
 export function reviewScheduledClockRecovery(workspace,sample,choice){
@@ -3335,7 +3407,7 @@ export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
         !['start','freestyle_start','freestyle_routine','event','exercise_feedback','rest_alert_ack','history_receipt_repair','active_effort_reconciliation'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
-        const current=await store.read();
+        const current=await (store.readSaved?.()??store.read());
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:

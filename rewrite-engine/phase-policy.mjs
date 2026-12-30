@@ -1,4 +1,5 @@
-import {constructCycle} from './construct-cycle.mjs';
+import {constructCycle,sharedCycle} from './construct-cycle.mjs';
+import {copyOf} from './pure-memo.mjs';
 import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
 // Versioned, explicit phase-curve compiler. The athlete's reviewed bounds
@@ -14,6 +15,7 @@ const phaseIds=new Set(['foundation','hypertrophy_accumulation','mixed_accumulat
 const lerp=(a,b,index,count)=>count===1?a:
     Math.round((a*(count-1-index)+b*index)/(count-1));
 
+const memoOf=make=>{const kept=new Map();return x=>{if(!kept.has(x))kept.set(x,make(x));return kept.get(x);};};
 export function compileCyclePolicy(input){
     if(!input||input.policyVersion!=='explicit-phase-curves-v1'||
         !Array.isArray(input.athleteDoseBounds)||!integer(input.athleteDoseBounds.length,1,100)||
@@ -95,6 +97,8 @@ export function compileCyclePolicy(input){
             phase.weeks<2||phase.weeks%2||input.predecessorWeek||phase.retainPreviousVisits===true))
             return invalid('INVALID_ALTERNATING_UPPER_LOWER_POLICY',phase.id);
         const weeks=[];
+        // One copy for the weeks that use the visits as they are; nothing changes them later.
+        const visitsOf=memoOf(v=>copyOf(v));
         for(let index=0;index<phase.weeks;index++){
             const deload=phase.terminalMainLiftDeload!==undefined&&index===3;
             const targets=[];
@@ -137,8 +141,9 @@ export function compileCyclePolicy(input){
             }
             // A full-body peak runs its main lifts at three sets in the first
             // week and two after (Haiden's SekuFit plan: 3 x 2-3, then 2 x 1-2).
-            let weekVisits=structuredClone(alternate&&index%2?alternate.visits:phase.visits);
-            let weekDays=structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days);
+            const own=alternate&&index%2?alternate.visits:phase.visits,changed=phase.mainLiftTaperSets!==undefined;
+            let weekVisits=changed?copyOf(own):visitsOf(own);
+            let weekDays=copyOf(alternate?alternatingUpperLowerDays(phase.days,index):phase.days);
             if(phase.mainLiftTaperSets!==undefined){
                 if(!integer(phase.mainLiftTaperSets,1,3)||phase.phase!=='peak')return invalid('INVALID_MAIN_LIFT_TAPER',phase.id);
                 if(index>0)for(const v of weekVisits)if(['primary_strength','secondary_strength'].includes(v.role)&&v.percentage===undefined&&v.requiredSets>phase.mainLiftTaperSets)
@@ -166,18 +171,18 @@ export function compileCyclePolicy(input){
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
                 ...(input.preserveAboveReferenceDose===true?{preserveAboveReferenceDose:true}:{}),
                 ...(input.seedRetainedRoster===true?{seedRetainedRoster:true,seedAccessoryCap:input.seedAccessoryCap}:{}),
-                targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
-                muscleWindowBudgets:primer?structuredClone(phase.muscleWindowBudgets)?.filter(b=>(b.dayIds??[]).every(id=>weekDays.some(d=>d.id===id)))
+                targets,recoveryBudgets:copyOf(phase.recoveryBudgets),
+                muscleWindowBudgets:primer?copyOf(phase.muscleWindowBudgets)?.filter(b=>(b.dayIds??[]).every(id=>weekDays.some(d=>d.id===id)))
                     .map(b=>b.minimumMilliSets!==undefined?{...b,minimumMilliSets:0}:b):
-                    structuredClone(phase.muscleWindowBudgets),
-                pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
-                automaticTechniques:deload||phase.texasRecoveryDay?false:structuredClone(phase.automaticTechniques),
+                    copyOf(phase.muscleWindowBudgets),
+                pairs:copyOf(phase.pairs),allowSupersets:input.allowSupersets===true,
+                automaticTechniques:deload||phase.texasRecoveryDay?false:copyOf(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.varyExercises===true?{varyExercises:true}:{}),
                 ...(phase.distinctVerticalPulls===true?{distinctVerticalPulls:true}:{}),
                 ...(phase.distinctRows===true?{distinctRows:true}:{}),
-                ...(phase.exerciseOrder?{exerciseOrder:structuredClone(phase.exerciseOrder)}:{}),
+                ...(phase.exerciseOrder?{exerciseOrder:copyOf(phase.exerciseOrder)}:{}),
                 ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
                 ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
@@ -186,7 +191,7 @@ export function compileCyclePolicy(input){
                 maximumWorkingSets:phase.maximumWorkingSets,
                 minimumPreviousSetRatioPermille:deload?450:primer?0:phase.minimumPreviousSetRatioPermille,
                 maximumPreviousSetRatioPermille:deload?750:phase.maximumPreviousSetRatioPermille,
-                minimumPreviousDoseRatios:deload||primer?[]:structuredClone(phase.minimumPreviousDoseRatios??[])});
+                minimumPreviousDoseRatios:deload||primer?[]:copyOf(phase.minimumPreviousDoseRatios??[])});
         }
         blocks.push({id:phase.id,phase:phase.phase,weeks,
             ...(alternate?{alternatingUpperLower:ALTERNATING_UPPER_LOWER}:{}),
@@ -201,9 +206,10 @@ export function compileCyclePolicy(input){
         retainExactMaintenancePredecessor:input.retainProtectedPredecessor===true&&input.retainExactMaintenancePredecessor===true,
         carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
 }
-export function planCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
+// shared: the caller only reads the answer (the builder's own tries).
+export function planCycle(input,{reviewedPersonalPairPeakTaper=false,shared=false}={}){
     const policy=compileCyclePolicy(input);
     if(policy.status!=='policy_compiled')return policy;
-    const result=constructCycle(policy.contract,{reviewedPersonalPairPeakTaper});
+    const result=(shared?sharedCycle:constructCycle)(policy.contract,{reviewedPersonalPairPeakTaper});
     return {...result,policyVersion:policy.policyVersion};
 }

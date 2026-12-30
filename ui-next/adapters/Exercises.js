@@ -4,6 +4,7 @@
 // readHistory, machine variants from the gym registry. Favourite uses
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {LiftExtras} from '../screens/lift-extras.js';
@@ -95,9 +96,9 @@ export class ExercisesAdapter extends Adapter{
         const favFlip=async id=>{if(!id)return;const on=favs.has(id);
             const prev=(this.screen.exerciseFavorites??[]).find(f=>f.exerciseId===id);
             const rv=await this.run(()=>this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'exercise_favorite',value:{exerciseId:id,favorite:!on},previousEventId:prev?.eventId??null}),{refresh:false});
-            if(!/review/.test(rv?.status??'')){this.snack('Not changed · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+            if(!/review/.test(rv?.status??'')){this.snack('Not changed · '+plainReason(rv?.reason??''));return;}
             const r=await this.run(()=>this.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));
-            if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));
+            if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+plainReason(r?.reason??''));
             else this.snack(on?'Removed from favourites':'Added to favourites. Auto Coach never swaps favourites.');};
         const flipFav=()=>favFlip(selEx?.id);
         const sessions=selectedSessions.slice(0,6);
@@ -128,7 +129,7 @@ export class ExercisesAdapter extends Adapter{
             setupHead:gym?'Setup at '+gym.label:'Setup',
             variants:variants.map(x=>{const on=x.id===curVar;return {t:x.id+' · '+x.label,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({variant:x.id})};}),
             setupTxt:(variants.length>1?'Each variant keeps its own history. ':'')+(setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):movement?'Nothing pinned yet.':'Not set up at this gym yet.'),
-            cuesOn:false,sessTxt:selectedSessions.length+' replayed session'+(selectedSessions.length===1?'':'s')+(selectedScope?' · '+selectedScope.unit+' · '+(selectedScope.attachmentId==='none'?'':selectedScope.attachmentId+' · ')+selectedScope.equipmentInstanceId:''),
+            cuesOn:false,sessTxt:selectedSessions.length+' session'+(selectedSessions.length===1?'':'s')+' logged'+(selectedScope?' · '+selectedScope.unit:'')+(variants.length>1&&curVar?' · setup '+curVar:''),
             axis0:selectedSessions.length?new Date(selectedSessions.at(-1).at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             axis1:selectedSessions.length?new Date(selectedSessions[0].at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             availTxt:gyms.filter(g=>g.active&&g.movements?.some(m=>m.exerciseId===selEx?.id&&m.variants.some(v=>v.active))).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',

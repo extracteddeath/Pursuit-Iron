@@ -54,7 +54,7 @@ async function change(session,exerciseId,mutate){
     if(refused)return refused;
     if(JSON.stringify(gyms)!==JSON.stringify(r.reg.gyms)){
         const rv=await session.reviewGymChange({workspaceRevision:r.rev,registryRevision:r.reg.revision,gyms,defaultGymId:r.reg.defaultGymId});
-        if(rv?.status!=='gym_registry_review')return no(rv?.reason??'REFUSED',rv?.reason==='ACTIVE_WORKOUT_GYM_SETTINGS_LOCK'?'Finish this workout first. To use another machine now, switch it in the workout.':'That can\'t be saved. Check the weights.');
+        if(rv?.status!=='gym_registry_review')return no(rv?.reason??'REFUSED',rv?.reason==='ACTIVE_WORKOUT_USES_THIS_EQUIPMENT'?'Finish this workout first. To use another machine now, switch it in the workout.':'That can\'t be saved. Check the weights.');
         const a=await session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true});
         if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))return no(a?.reason??'REFUSED','Not saved. Try again.');
     }
@@ -72,6 +72,18 @@ export async function usedMachineFirst(session,options){
     if(!r)return options??[];
     const uses=o=>Number(r.reg.gyms.find(g=>g.id===o.gymId)?.movements.find(m=>m.exerciseId===o.exerciseId)?.defaultId===o.equipmentInstanceId);
     return options.map((o,i)=>[o,i]).sort(([a,i],[b,j])=>uses(b)-uses(a)||i-j).map(([o])=>o);
+}
+
+/**
+ * The engine's options, each lift once. The engine lists a cable lift for every
+ * attachment and machine it can use; in a list to pick from those read as
+ * repeats. perMachine keeps one for each machine, whose name tells them apart.
+ * The machine the lift uses first is the one kept; the list keeps its order.
+ */
+export async function eachLiftOnce(session,options,{perMachine=false}={}){
+    const key=o=>perMachine?o.exerciseId+'|'+o.gymId+'|'+o.equipmentInstanceId:o.exerciseId,kept=new Map();
+    for(const o of await usedMachineFirst(session,options))if(!kept.has(key(o)))kept.set(key(o),o);
+    return [...new Set((options??[]).map(key))].map(k=>kept.get(k));
 }
 
 /** A new machine (machineId null), which the next workout then uses, or one renamed. weights: {minimum,maximum,increment} in the gym's unit. */

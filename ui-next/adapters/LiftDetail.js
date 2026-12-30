@@ -3,6 +3,7 @@
 // scopes, records and e1RM evidence; per-session top load, reps at a load and
 // workload come from readHistory rows with that exact identity. Different
 // equipment (Smith vs barbell, another gym) is its own line, never joined.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {readCompleteScopedHistory,completeLiftStrengthEvidence} from '../models/discovery-trends.mjs';
 import {exerciseName} from '../models/today.mjs';
@@ -43,7 +44,7 @@ export class LiftDetailAdapter extends Adapter{
         });
         if(!current())return;
         if(snapshot?.status!=='lift_snapshot_ready'){
-            this.setState({toast:'History unavailable · '+String(snapshot?.reason??'try again').toLowerCase().replace(/_/g,' ')});
+            this.setState({toast:'History unavailable · '+plainReason(snapshot?.reason??'try again')});
             return;
         }
         this.scopes=snapshot.mine;this.dash=snapshot.dash;this.hist=snapshot.workouts;this.strengthSeries=snapshot.strengthSeries??[];

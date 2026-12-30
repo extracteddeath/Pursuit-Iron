@@ -67,6 +67,10 @@ const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||(e.userOwned&&!(replac
     Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique||
     e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.percentageProtocol||
     (s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));
+// Whether reviewExerciseAlternatives takes this lift at all: an accessory that
+// nothing holds in place (a lift swapped or set by hand in the editor counts).
+export const swappableLift=(e,w,s)=>!!e&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
+    !protectedSlot(e,w,s,canReplaceRecordedSwap(e,w,e.exerciseId));
 const sameScope=(a,b)=>identityFields.every(k=>a[k]===b[k]);
 const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadability-
     3*e.fatigue.systemic-2*e.setupCost);

@@ -109,6 +109,8 @@ test('Today delegates load history to issuance review instead of guessing first 
     const m=todayModel({status:'training_screen_ready',view});
     assert.equal(m.state,'start');assert.equal(m.insight.t,'1 lift without a weight yet.');
     assert.equal(m.outline[0].tag,'weight set in workout');assert.equal(m.outline[1].tag,'');
+    const up={...e,exerciseId:'pullup'},own=todayModel({status:'training_screen_ready',view:{...view,nextSession:{...view.nextSession,session:{...ses,exercises:[up]}}}});
+    assert.equal(own.insight,null,'a bodyweight lift needs no weight');
     assert.doesNotMatch(JSON.stringify(m),/first time|First session/);
     assert.equal(todayModel({status:'training_screen_ready',view:{...view,canStart:false}}).state,'blocked');
 });

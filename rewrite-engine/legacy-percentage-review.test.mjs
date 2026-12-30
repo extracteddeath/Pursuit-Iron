@@ -640,7 +640,8 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.equal(reviewed.evidence.samples.length,4);
             assert.equal(reviewed.evidence.samples[3].estimated1RM,null);
             const missing={...native,finishedWorkouts:native.finishedWorkouts.filter(w=>w.workoutId!==reviewed.evidence.samples[0].workoutId)};
-            assert.equal(reviewTrainingMax({workspace:missing,plan:nextWave,request:req}).reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
+            const kept=reviewTrainingMax({workspace:missing,plan:nextWave,request:req});
+            assert.deepEqual([kept.evidence?.reason,kept.evidence?.refused,kept.basis?.load],['TRAINING_MAX_CARRIED_AFTER_BLOCK','EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',previous]);
             renewalReviews.push({slot:lift.identity.slotId,previous,next:reviewed.basis.load,
                 ceiling:reviewed.evidence.supportedTrainingMax,reason:reviewed.evidence.reason});
         }

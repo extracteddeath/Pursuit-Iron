@@ -7,6 +7,7 @@ import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName,catalogLedgerContribution} from './catalog-contract.mjs';
 import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog} from './own-lifts.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {swappedFrom,todaySwappable,mainLift} from './today-swap.mjs';
 import {LABEL} from './cycle-review.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
@@ -183,10 +184,16 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     // A saved swap for this day of a week under way (week-swaps.mjs) is the lift that will be done.
     const exercises=sessionWithWeekSwap(plan,week,next.session,EXERCISES).exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
+    // The lifts Today can swap for this workout, and what a swapped one stands in for.
+    const swappable=todaySwappable(screen);
     // A plan's completed-week status cannot establish actual comparable
     // history, especially after skipped sets or an equipment change. The
     // issuance review owns that decision; do not announce a first exposure.
-    const needsReview=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
+    // Every prescription asks for calibration or history, so only a loaded
+    // lift never logged has no weight yet (view.loggedBefore, browser-training-controller.mjs).
+    const before=new Set(view.loggedBefore??[]);
+    const bodyweight=e=>!!EXERCISES.find(x=>x.id===e.exerciseId)?.flags?.bodyweight;
+    const needsReview=e=>!before.has(e.exerciseId)&&!bodyweight(e)&&e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
     const reviewCount=exercises.filter(needsReview).length;
     // Only disclose authoritative calendar signals. A preferred gap is
     // scheduling advice, not a measured recovery or fatigue diagnosis.
@@ -222,6 +229,6 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
         primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),weekQueue:weekQueue(screen),
-        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

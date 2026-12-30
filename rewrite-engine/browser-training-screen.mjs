@@ -1,5 +1,6 @@
 // UI command adapter. No programming, progression, timer or persistence
 // decisions live here. All numerical targets come from the controller.
+import {changeMainLift} from './main-lift-versions.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {dayNumber,prepareCalendarFile} from './training-calendar.mjs';
@@ -86,6 +87,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // A session over a scratch copy of the workspace (scratchController),
         // with this session's clock: what it changes is never saved.
         scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),
+        warmHistory:pause=>controller.warmHistory(pause),
+        // The saved workspace, for a worker that rehearses a step on a copy of it.
+        rehearsalSource:async()=>({workspace:await controller.rehearsalSource(),today:today()}),
         // The screen as the last read left it (every accepted event reads it
         // again), for a caller that just made one. Read-only: never change it.
         lastRead:()=>screen,
@@ -753,7 +757,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope,allowDoseReduction}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope,allowDoseReduction,mainLift}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -810,12 +814,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return saved;
             }
             if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
+            // Another version of a main lift on its day, for the weeks still to
+            // come; every other lift of those weeks stays (plan-operations.mjs).
+            if(mainLift!==undefined){
+                if(operation!=='refresh'||p.continuous||saved.construction.kind!=='automatic')return refuse('MAIN_LIFT_CHANGE_UNSUPPORTED');
+                const blocks=new Set(p.weeks.filter(w=>w.status==='planned').map(w=>w.blockId));let changed=0;
+                for(const phase of saved.construction.input.phases)if(blocks.has(phase.id)&&phase.anchors?.length){
+                    // A peak builds to and tests the lift itself, so its heavy day keeps it.
+                    if(phase.phase==='peak'&&phase.anchors.some(a=>a.dayId===mainLift.dayId&&a.exerciseId===mainLift.from&&a.role==='primary_strength'))continue;
+                    const next=changeMainLift(phase.anchors,mainLift);if(next){phase.anchors=next;changed++;}
+                }
+                if(!changed)return refuse('MAIN_LIFT_CHANGE_UNSUPPORTED');
+            }
             const scope=(fromIndex>=0?p.weeks.slice(fromIndex):p.weeks.filter(w=>w.status==='planned')).map(w=>w.id);
             if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 construction:saved.construction,recordConstructionRecipe:true,
-                ...(allowDoseReduction===true?{reviewedDoseReduction:true}:{}),
+                ...(allowDoseReduction===true?{reviewedDoseReduction:true}:{}),...(mainLift!==undefined?{retentionMode:'constructive'}:{}),
                 ...(saved.construction.input.seedRetainedRoster===true||saved.construction.kind==='automatic'&&p.customCatalogSnapshots?.length||p.weeks.some(w=>(w.reviewedPairEdit===true||w.sessions.some(s=>s.executionGroups?.length))&&(copy||w.status==='planned'))?{retentionMode:'constructive'}:{}),
                 ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
             const review=await controller.reviewPlan(request);
@@ -1586,12 +1602,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 result.planRevision!==screen.view.planRevision))return refuse('PLAN_COMPARISON_STALE');
             return result;
         }),
-        reviewSessionOnlySubstitution:({workspaceRevision,choice}={})=>exclusive(async()=>{
+        // ahead: what fits a workout planned for a later day, too.
+        reviewSessionOnlySubstitution:({workspaceRevision,choice,ahead=false}={})=>exclusive(async()=>{
             invalidateStartReview();await read();
-            if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+            if(!(startable()||ahead&&screen?.status==='training_screen_ready'&&!screen.view.activeWorkout&&screen.view.calendar?.next)||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
             return controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
-                sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice});
+                sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice,...(ahead?{ahead}:{})});
         }),
         // A swap saved for this day of a week under way (week-swaps.mjs) is the
         // workout's substitution unless the host names its own.
@@ -1703,9 +1720,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     !Array.isArray(m.targets)||m.targets.some((t,i)=>!t||t.position!==i+1||
                         !Number.isFinite(t.load)||t.load<0||!Number.isSafeInteger(t.reps)||!Number.isSafeInteger(t.rir))))
                 return refuse('EXACT_MANUAL_TARGET_INPUT_REQUIRED');
-            const equipment=[];
-            for(const e of exercises){
-                const bound=await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
+            const equipment=[],bindings=typeof controller.reviewWorkoutBindings==='function'?
+                await controller.reviewWorkoutBindings(exercises.map(e=>bindingRequest(e,selections)),manualUnit):null;
+            for(const [i,e] of exercises.entries()){
+                const bound=bindings?bindings[i]:await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
                 const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId),injuryReturn=injuryReturnLoads.find(x=>x.slotId===e.slotId);
                 if(bound.manualContext){
@@ -1736,6 +1754,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 readiness:{catalog:EXERCISES,accepted:false},
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             let result=await controller.reviewStart(request);
+            // Three weeks or more without training never locks the program: it
+            // goes on where it was, and the lifter picks lighter weights if needed.
+            if(/^(INTERRUPTION_|CUSTOM_PLANNED_RETURN_)/.test(result?.reason??'')){request.afterBreak=true;result=await controller.reviewStart(request);}
             // A lift whose weight can't be worked out from the last visits
             // never stops the day: it is chosen in the workout instead.
             for(let k=0;k<exercises.length&&result?.reason==='LOAD_REVIEW_REQUIRED'&&loadCanBeFoundInWorkout(result.detail?.reviewed);k++){

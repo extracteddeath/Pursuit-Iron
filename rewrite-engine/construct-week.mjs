@@ -1,4 +1,5 @@
 import {normalizePairs} from './pair-policy.mjs';
+import {memo} from './pure-memo.mjs';
 
 // Independent construction kernel; not connected to the production worker.
 // All dose quantities are integer milli-sets; times are exact seconds.
@@ -122,7 +123,12 @@ export function constructWeek(input){
     }
     return constructWeekPlain(input);
 }
+// The same week is asked for by several tries of a plan; it is built once.
+const keptWeeks=memo(600);
 function constructWeekPlain(input){
+    return keptWeeks(JSON.stringify(input)+visitFloorFallback,()=>buildWeek(input));
+}
+function buildWeek(input){
     const result=constructWeekOnce(input);
     if(result.status!=='search_unresolved'||!Array.isArray(input?.targets))return result;
     const lowered=t=>Number.isInteger(t?.basePreferred)&&t.basePreferred<t.preferred;
@@ -579,7 +585,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     for(const pair of pairs)if(pair.schedule)
         fixedSavings.set(pair.dayId,fixedSavings.get(pair.dayId)+pair.schedule.savedSeconds);
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set()}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set(),rows:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     // Work a method or the athlete authored (main lifts, retained visits) is
@@ -598,6 +604,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     let filling=false;
     const pairAll=model.pairAll===true;
     const group=o=>(filling||pairAll)&&o.pairedGroup?o.pairedGroup:family(o);
+    // A front raise beside a shoulder press: the search doesn't pick the two
+    // together, but balanceWorkload may move one there, so a week that has
+    // both can be built again as it stands (every set change does that).
+    const taken=(o,d)=>o.requiredSets?d.rows.has((filling||pairAll)&&o.pairedGroup||o.exclusiveGroup):d.groups.has(group(o));
     const usedDays=new Map();
     function trial(o,n){
         // Last week's placement of a balance-only visit is the roster now.
@@ -609,7 +619,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
-            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(group(o)))||
+            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&taken(o,d))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
         let minimumGain=0,preferredGain=0,focusGain=0;
         for(const [key,credit] of o.credits){
@@ -665,7 +675,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     function award(a){
         a=rowSwap(a)??a;
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(group(o));if(o.pairedGroup)d.groups.add(o.pairedGroup);}
+        if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup){d.groups.add(group(o));d.rows.add((filling||pairAll)&&o.pairedGroup||o.exclusiveGroup);}if(o.pairedGroup){d.groups.add(o.pairedGroup);d.rows.add(o.pairedGroup);}}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);

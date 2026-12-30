@@ -3,6 +3,7 @@
 // score card (each only once it has numbers), working sets per week, PR Vault
 // with filters and the first three starting points, lift trends (two columns
 // on a wide screen). Values come from adapters/Progress.js.
+import {TermChips} from '../screens/terms.js';
 import {createElement as h,Fragment} from 'react';
 import {Scroll} from '../kit.js';
 import {Badge,Ring,Header,Waiting} from './parts.js';
@@ -94,7 +95,8 @@ function Trends(v){
             h('svg',{width:72,height:28,viewBox:'0 0 72 28','aria-hidden':'true'},h('polyline',{points:t.pts,fill:'none',stroke:t.c,strokeWidth:2.4,strokeLinecap:'round',strokeLinejoin:'round'})),
             h('span',{className:'e mono',style:{background:t.bg,color:t.fg}},t.e)))):
             h('div',{className:'nx-empty'},'Trends show once a lift has two sessions.'),
-        h('div',{className:'nx-foot-note'},'Tap a lift for its full e1RM history. Same top set with more reps or sets is progress, not a plateau. Deload and shortened weeks are excluded.'));
+        h('div',{className:'nx-foot-note'},'Tap a lift for its full e1RM history. Same top set with more reps or sets is progress, not a plateau. Deload and shortened weeks are excluded.'),
+        h(TermChips,{ids:['e1rm','top_set','deload']}));
 }
 // A program's weeks, as Android draws them: a bar of sets done over each
 // week's planned line; tap a week for its numbers.

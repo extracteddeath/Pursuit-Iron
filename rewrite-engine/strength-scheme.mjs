@@ -161,11 +161,10 @@ function autoTopBackoff(scheme,stock,latest,matches=[latest]){
         }else reason='TOP_BACKOFF_INCREMENT_NOT_SUPPORTED';
     }else if(same&&(misses[0]||misses.slice(1).filter(Boolean).length>=Math.ceil((scheme.sets-1)/2))){
         const step=availableDecrease(stock.loads,baseline),lower=step.load;
-        if(lower===null)return fail(step.reason);
-        const reduced=proposed(lower);
-        if(reduced.some((n,i)=>!n||n>loads[i]||n*100<loads[i]*80))
-            return fail('BACKOFF_DECREASE_REVIEW_REQUIRED');
-        selected=reduced;reason='TOP_BACKOFF_VERIFIED_HARD_MISS';
+        const reduced=lower===null?null:proposed(lower);
+        // No lighter weight near enough: the same weights again, never a locked day.
+        if(!reduced||reduced.some((n,i)=>!n||n>loads[i]||n*100<loads[i]*80))reason=lower===null?step.reason:'TOP_BACKOFF_HOLD';
+        else{selected=reduced;reason='TOP_BACKOFF_VERIFIED_HARD_MISS';}
     }else if(!same&&!supported(loads))return fail('CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED');
     const targets=scheme.rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,
         reps:timeLimited||selected[i]!==loads[i]||!same?r.reps[0]:Math.max(r.reps[0],Math.min(r.reps[1],

@@ -5,9 +5,10 @@
 // body_measurement / remove_body_measurement); remove asks for a second tap.
 // Missing weeks are never interpolated. Health Connect sync and progress photos
 // are native-only (prototype) — the web says so.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const SITES=[['waist','Waist'],['chest','Chest'],['arms','Arm'],['thighs','Thigh'],['hips','Hips'],['shoulders','Shoulders'],['calves','Calf'],['neck','Neck'],['body_fat','Body fat']];
 const SITE=Object.fromEntries(SITES);
 const fmt=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(1)));

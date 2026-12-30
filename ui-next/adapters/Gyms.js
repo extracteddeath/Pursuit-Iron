@@ -1,23 +1,25 @@
 // Gyms and equipment — board Gyms (+ GymsTablet). Reads readGymDashboard;
 // every edit (plate pairs, machine on/off, default gym) is one reviewed
 // registry change: reviewGymChange({registryRevision, gyms, defaultGymId})
-// → acceptGymChange. The engine refuses changes during a workout.
+// → acceptGymChange. During a workout only what that workout uses has to stay.
 //
 // Gym-level setup from the original web app, which the board has no markup
 // for (layouts/Gyms.js draws it): rename, new gym (blank or from a preset),
 // equipment by group with search and Select all / Clear all, default gym and
 // archive. Equipment is the same item-by-item list as first setup
 // (models/gear.mjs): each machine, cable station and attachment. Plates, bars, dumbbells and stacks stay in Inventory.
+import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {GymFitNotice} from '../screens/gym-fit.js';
 import {Adapter} from '../board.js';
 import {EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {GEAR_GROUPS,GEAR_LABEL,GEAR_PRESETS,CABLE_STATIONS,CABLE_ATTACHMENTS,editableGear,hasGear,storedEquipment} from '../models/gear.mjs';
+import {refitGym} from '../../rewrite-engine/gym-stock.mjs';
 import {setDiscoveryVariantActive} from '../models/exercise-filters.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const clone=x=>structuredClone(x);
 
 export class GymsAdapter extends Adapter{
@@ -60,7 +62,7 @@ export class GymsAdapter extends Adapter{
         const gear=editableGear(gym),on=new Set(gear),cables=CABLE_STATIONS.some(k=>on.has(k));
         const save=(next,msg)=>void this.commit(gs=>{const has=new Set(next);
             if(!CABLE_STATIONS.some(k=>has.has(k)))for(const k of CABLE_ATTACHMENTS)has.delete(k);
-            gs[gi].equipment=storedEquipment([...has]);},msg);
+            gs[gi].equipment=storedEquipment([...has]);if(gs[gi].stocks.length)refitGym(gs[gi]);},msg);
         const groups=GEAR_GROUPS.filter(([,items])=>cables||items[0][0]!==CABLE_ATTACHMENTS[0]).map(([label,entries])=>{
             const items=entries.map(([k])=>k).filter(k=>!q||GEAR_LABEL[k].toLowerCase().includes(q));
             const allOn=items.length>0&&items.every(k=>on.has(k));

@@ -1,11 +1,13 @@
 // The program editor's less used sheets: pair two lifts, add, move or remove a
 // program lift, add your own lift, and compare your saved gyms for a day.
+import {TermChips} from './terms.js';
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {Overline,Grp,Li,Note,Chips,Button,OutlineButton,Sheet} from '../kit.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
 import {programPairOptions,programLiftMoves} from '../../rewrite-engine/program-editor-host.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf} from '../../rewrite-engine/own-lifts-host.mjs';
+import {liftKey,muscleWithSets} from '../../rewrite-engine/editor-muscles.mjs';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -79,14 +81,15 @@ export function TopologySheet({session,act,weekId,busy,onRun,onAnything,onClose}
 const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALREADY_ON_THIS_DAY:'This day already has it.',
     OWN_LIFT_EXERCISE_NOT_ALLOWED:'A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
     OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
-export function OwnLiftSheet({session,act,screen,dayId,dayName,onClose,onSaved}){
+// muscle: {key,label} to start with the lifts that train it (from the week by muscle).
+export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
-    const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+    const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[only,setOnly]=useState(muscle?.key??null);
     useEffect(()=>{let live=true;(async()=>{const [a,b]=await Promise.all([ownLiftsOf(session),ownLiftOptionsOf(session,{dayId})]);if(live){setOwn(a);setOpts(b);}})();return ()=>{live=false;};},[]);
     useEffect(()=>{if(!pick){setRv(null);return;}let live=true;setRv(null);
         (async()=>{const r=await reviewOwnLiftOf(session,{action:'add',dayId,exerciseId:pick,sets});if(live)setRv(r);})();return ()=>{live=false;};},[pick,sets]);
     const lifts=own?.days?.find(d=>d.dayId===dayId)?.lifts??[];
-    const rows=(opts?.options??[]).filter(o=>o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
+    const rows=(opts?.options??[]).filter(o=>(!only||o.muscle===only)&&o.name.toLowerCase().includes(query.toLowerCase().trim())).slice(0,40);
     const save=async(edit,label)=>{setBusy(true);setErr('');const r=await act('saveOwnLift',edit);setBusy(false);
         if(r.status==='own_lift_saved')onSaved(label);else setErr(ownWhy[r.reason]??'Not saved: '+String(r.reason??'').toLowerCase().replace(/_/g,' ')+'.');};
     const weeks=rv?.status==='own_lift_review'?rv.weeks:[];
@@ -102,6 +105,7 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,onClose,onSaved})
                 trail:h(OutlineButton,{disabled:busy||!own.editable,onClick:()=>void save({action:'remove',slotId:l.slotId},l.name+' removed'),'data-own-remove':l.slotId},'Remove')}))),
             !own.editable?h(Note,null,'Lifts can be added when no workout is in progress and the program has weeks left.'):h(Fragment,null,
                 h(Overline,null,'Add a lift'),
+                muscle&&h(Chips,{label:'Show',value:only??'all',onChange:x=>setOnly(x==='all'?null:x),options:[{value:muscle.key,label:muscle.label},{value:'all',label:'Every lift'}]}),
                 h('label',{style:{display:'grid',gap:6}},'Search · '+rows.length+(rows.length===40?'+':''),
                     h('input',{type:'search',placeholder:'Exercise name, like neck',value:query,onChange:e=>{setQuery(e.target.value);},'data-own-search':'',
                         style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}})),
@@ -120,3 +124,39 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,onClose,onSaved})
                     rv?.status==='own_lift_review'?'Add '+rv.name+' · '+sets+(sets===1?' set':' sets'):'Pick a lift'))));
 }
 
+// The week by muscle (rewrite-engine/editor-muscles.mjs): one muscle's sets
+// across the week, its range, and every lift behind it. The steppers show what
+// the new sets come to at once; Change sets makes them in the draft together.
+// A lift the engine won't change says why on its row and the others go through.
+const setsText=n=>n+(n===1?' set':' sets');
+export function MuscleSheet({act,v,muscle,busy,onRun,onAdd,onPick,onClose}){
+    const [to,setTo]=useState({}),[no,setNo]=useState({}),[adding,setAdding]=useState(false);
+    useEffect(()=>{setTo({});},[muscle]);
+    const m=muscleWithSets(muscle,to),was=l=>muscle.lifts.find(x=>liftKey(x)===liftKey(l)).sets;
+    const changes=m.lifts.filter(l=>l.sets!==was(l)).map(l=>({dayId:l.dayId,slotId:l.slotId,name:l.name,sets:l.sets}));
+    const put=(l,n)=>{setNo(q=>({...q,[liftKey(l)]:null}));setTo(q=>({...q,[liftKey(l)]:n}));};
+    const save=async()=>{const refused=await onRun(()=>act('setMuscleSets',{weekId:v.weekId,label:muscle.label,changes}));
+        setNo(Object.fromEntries((refused??[]).map(x=>[liftKey(x),x.why])));setTo({});};
+    const block=v.blocks.find(b=>b.from<=v.week&&v.week<=b.to),group=(label,lifts)=>lifts.length>0&&h(Fragment,{key:label},h(Overline,null,label),
+        h('div',{className:'nx-ed-msets',role:'list','aria-label':label},lifts.map(l=>{const k=liftKey(l),[a,b]=l.limits??[l.sets,l.sets];
+            return h('div',{key:k,role:'listitem',className:'row','data-muscle-lift':l.slotId,'data-changed':l.sets!==was(l)?'':undefined},
+                h('span',{className:'l'},h('b',null,l.name),h('span',null,l.day+(l.direct?'':' · each set counts '+l.credit)),
+                    l.sets!==was(l)&&h('span',{className:'was'},'was '+setsText(was(l))),(no[k]||l.why)&&h('span',{'data-why':'',className:no[k]?'no':undefined},no[k]?'Not changed: '+no[k]:l.why)),
+                l.limits?h('span',{className:'st'},h('button',{type:'button','aria-label':'One set less of '+l.name+', '+l.day,disabled:busy||l.sets<=a,onClick:()=>put(l,l.sets-1)},'−'),
+                    h('b',{className:'num','aria-live':'polite'},l.sets),h('button',{type:'button','aria-label':'One set more of '+l.name+', '+l.day,disabled:busy||l.sets>=b,onClick:()=>put(l,l.sets+1)},'+')):
+                    h('b',{className:'num fixed'},setsText(l.sets)));})));
+    return h(Sheet,{title:muscle.label,label:muscle.label+' this week',onClose},
+        h('div',{className:'nx-chips',role:'radiogroup','aria-label':'Muscle'},v.muscles.map(x=>h('button',{key:x.key,type:'button',role:'radio',className:'nx-chip','aria-checked':x.key===muscle.key?'true':'false',disabled:busy,
+            onClick:()=>{setNo({});setAdding(false);onPick(x.key);}},h('span',null,x.label)))),
+        h('div',{className:'nx-ed-mtotal','data-level':m.level,'data-muscle-total':''},h('b',{className:'num'},m.text),h('span',null,' sets in week '+v.week),
+            h('span',{className:'lv'},m.range?m.levelText+' · '+Math.round(m.range.min)+'–'+Math.round(m.range.max):m.levelText)),
+        h(TermChips,{ids:[['weekly_range','Weekly range'],...(m.credited>=.5?[['direct_sets','+'+Math.round(m.credited)+' credited']]:[])]}),
+        v.locked&&h(Note,null,v.locked),
+        group('Trains it directly',m.lifts.filter(l=>l.direct)),group('Helps',m.lifts.filter(l=>!l.direct)),
+        !m.lifts.length&&h('p',{className:'nx-ed-small'},'No lift trains it this week.'),
+        !v.workoutOpen&&(adding?h(Fragment,null,h(Overline,null,'Add to'),h('div',{className:'nx-chips'},v.days.map(d=>h('button',{key:d.dayId,type:'button',className:'nx-chip','data-muscle-add-day':d.dayId,onClick:()=>onAdd(d,muscle)},h('span',null,d.label))))):
+            h(OutlineButton,{disabled:busy,'data-muscle-add':'',onClick:()=>setAdding(true)},'Add a lift for '+muscle.label.toLowerCase())),
+        !v.locked&&h('p',{className:'nx-ed-small'},v.week<block.to?'Sets move by the same amount in weeks '+v.week+'–'+block.to+'.':'Sets change in week '+v.week+'.'),
+        !v.locked&&h(Button,{kind:'filled',full:true,disabled:!changes.length||busy,'data-muscle-save':'',style:{flex:'none',minHeight:52},onClick:()=>void save()},
+            busy?'Checking the program…':changes.length>1?'Change '+changes.length+' lifts':'Change sets'));
+}

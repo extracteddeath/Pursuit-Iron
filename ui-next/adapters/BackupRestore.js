@@ -7,6 +7,7 @@
 //     device (exportBackup with its own passphrase) and confirm it's saved;
 //     acceptRestore({…,safetyBackup,safetyPassword,fingerprint,accepted,safetySaved}).
 //   verifyEncryptedWorkspaceBackup checks a file without restoring.
+import {autoBackups} from '../models/auto-backups.mjs';
 import {Adapter} from '../board.js';
 import {verifyEncryptedWorkspaceBackup} from '../../rewrite-engine/workspace-backup.mjs';
 
@@ -83,7 +84,7 @@ export class BackupRestoreAdapter extends Adapter{
             bkNote:'Includes programs, workouts, notes, injuries and settings. Keep the file and its passphrase separately: a lost passphrase can’t be recovered.',
             pass:S.pass,setPass:e=>this.setState({pass:e.target.value}),bkPassLbl:'Backup passphrase (12+ characters)',
             prepare:()=>void this.prepare(),prepareLbl:S.bk?'Prepare a new backup':'Prepare backup',
-            bkReady:!!S.bk,bkRows:rows(S.bk?.summary),bkUrl:S.bk?.url??'',bkName:S.bk?.name??'',bkDl:S.bkOffered?'Downloaded · download again':'Download backup',bkUrlOffered:()=>set({bkOffered:true}),
+            bkReady:!!S.bk,bkRows:rows(S.bk?.summary),bkUrl:S.bk?.url??'',bkName:S.bk?.name??'',bkDl:S.bkOffered?'Downloaded · download again':'Download backup',bkUrlOffered:()=>{autoBackups().fileSaved();set({bkOffered:true});},
             fileLbl:S.fileName?S.fileName+' · change':'Choose file',pickFile:e=>void this.pick(e),fileOn:!!S.file,
             rpass:S.rpass,setRpass:e=>{this.resetReview();this.setState({rpass:e.target.value,msg:null});},rPassLbl:'Passphrase for this backup',
             reviewR:()=>void this.review(),reviewLbl:'Review restore',verify:()=>void this.verify(),verifyLbl:'Check file only',

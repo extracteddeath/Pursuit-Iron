@@ -5,13 +5,16 @@
 // engine review accepted in the same call (the button is the lifter's
 // acceptance), for the weeks still to come, with one Undo (undoPlanChange).
 // A week the engine won't change stays as planned and is reported.
+import {changeableMainLift,mainLiftOnDay,mainLiftVersions,mainLiftVersionsIn} from './main-lift-versions.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
 import {programRestEditable} from './plan-operations.mjs';
 import {ownTargets} from './exercise-alternatives.mjs';
+import {mainLift} from './today-swap.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
 import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
 import {weekDose} from './program-audit.mjs';
+import {weekMuscles} from './editor-muscles.mjs';
 import {LABEL,ORDER} from './cycle-review.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
 import {exerciseName,sessionTitle,phaseTitle,methodKey} from './today-view.mjs';
@@ -42,11 +45,15 @@ const WHY=Object.freeze({
     UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'main lifts and lifts set by hand can\'t be replaced here',
     AUTOMATIC_SWAP_AUDIT_UNRESOLVED:'it wouldn\'t fit that day\'s time or barbell limit',
     AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW:'it would take weekly sets away from a muscle',
+    DOSE_REDUCTION_REQUIRES_REVIEW:'the rest of the program would train a muscle too little with it',PROTECTED_SLOT_CHANGED:'the rest of the program couldn\'t stay as planned with it',
     ACTIVE_WORKOUT_LOCK:'finish your workout first',ONE_WEEK_SWAP_PER_WORKOUT:'a workout this week takes one swap, and that day already has one',
     SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED:'it would change that day\'s sets or time',SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE:'it isn\'t a swap the engine offers there',
     SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED:'this week\'s phase keeps its lifts',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first'});
 export const editorWhy=r=>WHY[r]??words(r);
 const limitWhy=(r,plan)=>{if(/RETAINED_SET_BOUND_CONFLICT/.test(JSON.stringify(r?.detail??null)))return 'that is more sets than this lift can have in a workout';
+    // Built again with it, a week can't give another muscle its sets any more.
+    const short=/"absoluteWeek":(\d+),"result":\{"status":"search_unresolved","reason":"MINIMUM_DOSE_UNRESOLVED"/.exec(JSON.stringify(r?.detail??null));
+    if(short)return 'week '+short[1]+' would have no room left for another muscle\'s weekly minimum';
     const t=(r?.detail?.issues??[]).find(x=>/^TIME:/.test(x));
     return t?'the workout would run past your '+(plan?.preferences?.minutes?plan.preferences.minutes+'-minute ':'')+'session length':editorWhy(r?.reason??r?.status);};
 
@@ -56,7 +63,7 @@ const plannedBlock=(plan,week)=>plan.weeks.filter(w=>w.blockId===week.blockId&&w
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
 // The muscle a lift is for, by the names the volume views use.
-function mainMuscle(ex){
+export function mainMuscle(ex){
     const m=Object.entries(ex?.muscles??{}).filter(([,c])=>c.role==='primary').map(([k])=>k)[0];
     if(m!=='back')return LABEL[m]??null;
     return ['vertical_pull','lat_isolation','pullover'].includes(ex.movementFamily)?LABEL.lats:LABEL.upper_back;
@@ -73,7 +80,7 @@ function dayHits(sessions,catalog){
     return hits.map(h=>({...h,strong:h.sets>=most*.6}));
 }
 // The best working set of each lift's most recent workout.
-async function lastSets(session,screen,ids){
+export async function lastSets(session,screen,ids){
     const out=new Map(),want=new Set(ids);
     for(let offset=0;want.size&&offset<150;offset+=50){
         const page=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset,limit:50});
@@ -111,7 +118,7 @@ function equipmentView(plan,gear,week,day,catalog){
         without:[!have.has('bands')&&'Bands',p.allowBodyweight===false&&'Bodyweight lifts',p.allowSupersets===false&&'Supersets'].filter(Boolean),
         barbell:Number.isInteger(p.barbellCap)&&barbell!==null?{today:barbell,most:p.barbellCap}:null};
 }
-async function defaultGear(session,screen){
+export async function defaultGear(session,screen){
     const d=await session.readGymDashboard?.({workspaceRevision:screen.workspaceRevision}),r=d?.registry;
     return d?.status==='gym_registry_ready'?gymGear(r.gyms.find(g=>g.id===r.defaultGymId)):null;
 }
@@ -120,7 +127,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
     const gi=groups.findIndex(g=>g.optionIds.includes(e.slotId)),pair=gi<0?null:String.fromCharCode(65+gi)+(groups[gi].optionIds.indexOf(e.slotId)+1);
     const planned=!locked&&week.status==='planned',b=planned?manualProgramPrescriptionBounds(week,day,e,catalog):null;
     const key=methodKey(p),scheme=p.percentageProtocol?.scheme??null;
-    const isMain=/_strength$/.test(p.role??'')||!!p.strengthScheme||!!scheme;
+    const isMain=mainLift(e);
     // Your own sets and reps go with the lift when it moves.
     const move=planned&&!groups.length&&(personalExerciseOrderEditable(week,day,e,catalog)||
         p.role==='hypertrophy_isolation'&&!!b&&!plan.customCatalogSnapshots&&!!e.userOwned&&!!e.reviewedPrescription);
@@ -131,7 +138,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&!!day&&mainLiftVersionsIn(plan,week,day.dayId,e).length>0||planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 
@@ -164,6 +171,8 @@ export async function programEditorOf(session,{weekId=null}={}){
     });
     const blocks=[...new Set(plan.weeks.map(w=>w.blockId))].map((id,i)=>{const ws=plan.weeks.filter(w=>w.blockId===id);
         return {id,n:i+1,title:phaseTitle(ws[0].phase),from:ws[0].absoluteWeek,to:ws.at(-1).absoluteWeek};});
+    const whyLocked=locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
+            week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null;
     return {status:'program_editor_ready',planId:plan.id,name:plan.preferences?.name??'Program',blocks,
         weeks:plan.weeks.map(w=>({id:w.id,week:w.absoluteWeek,blockId:w.blockId,phase:phaseTitle(w.phase),deload:w.phase==='recovery',status:w.status,
             next:w.id===next.id,sets:w.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)})),
@@ -171,8 +180,7 @@ export async function programEditorOf(session,{weekId=null}={}){
         // The week as Today and Plan count it: within its block (Haiden's audit, Dec 29).
         block:blocks.findIndex(b=>b.id===week.blockId)+1,weekInBlock:week.weekInBlock,blockWeeks:plan.weeks.filter(w=>w.blockId===week.blockId).length,
         // Why nothing on this week can change, in the lifter's words; null when it can.
-        locked:locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
-            week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null,
+        locked:whyLocked,
         // The week under way, when the page opens on the one after it.
         underWay:!locked&&week.status==='planned'&&next!==week&&next.status!=='planned'&&next.absoluteWeek===week.absoluteWeek-1?next.absoluteWeek:null,
         workoutOpen:locked,
@@ -180,6 +188,8 @@ export async function programEditorOf(session,{weekId=null}={}){
         // only while a program of one block is untouched; Change anything does the rest.
         moves:!locked&&blocks.length===1&&!plan.continuous&&!plan.archivedBlocks?.length&&plan.weeks.every(w=>w.status==='planned'&&!w.reviewedPairEdit&&!w.reviewedExerciseOrder&&
             !w.exerciseSwapSelections?.length&&!w.protectedSlotIds?.length&&w.sessions.every(d=>!d.executionGroups?.length&&d.exercises.every(e=>!e.reviewedPrescription&&!e.prescription.restAdjustment))),
+        // Each muscle's week, with the lifts behind it (editor-muscles.mjs).
+        muscles:weekMuscles({plan,week,days,catalog,locked:whyLocked}),
         days};
 }
 
@@ -201,7 +211,8 @@ const field=op=>({edit_program_prescription:'prescriptionEdit',edit_program_rest
 // Up to 32 single-week steps as one save. A step the engine refuses drops its
 // whole week, which stays as planned; the rest is reviewed again.
 // Weeks without the lift come in as kept.
-async function saveWeeks(session,plan,items,label,kept=[]){
+// must: the week on screen; when it can't take the change, no other week gets it.
+async function saveWeeks(session,plan,items,label,kept=[],must=null){
     for(let left=items.filter(x=>x.steps.length);left.length;){
         while(left.reduce((n,x)=>n+x.steps.length,0)>32){const x=left.at(-1);kept.push({week:x.week,why:'too many changes for one save'});left=left.slice(0,-1);}
         if(!left.length)break;
@@ -215,6 +226,7 @@ async function saveWeeks(session,plan,items,label,kept=[]){
             for(const x of left.slice(1))kept.push({week:x.week,why:editorWhy(r?.reason)});left=left.slice(0,1);
             if(left[0].steps.length>1)return no(r?.reason??'REFUSED',limitWhy(r,plan));continue;}
         const bad=left.find(x=>(k+=x.steps.length)>i),d=one?r:{reason:r.detail.reason,detail:r.detail.detail};
+        if(bad.week===must)return no(d.reason??'REFUSED',limitWhy(d,plan));
         kept.push({week:bad.week,why:limitWhy(d,plan),reason:d.reason});left=left.filter(x=>x!==bad);
     }
     return kept.length?{...no(kept[0].reason??'KEPT_AS_PLANNED',kept[0].why),kept}:no('NOTHING_TO_CHANGE','Already set that way');
@@ -236,7 +248,7 @@ export async function setProgramTargets(session,{scope='block',sets,reps,rir,res
         if(to.sets!==q.e.sets||!same(to.reps,p.reps)||to.rir!==p.rir)steps.push({operation:'edit_program_prescription',prescriptionEdit:{...id,...to}});
         items.push({week:w.absoluteWeek,steps});
     }
-    const done=await saveWeeks(session,x.plan,items,x.name+' updated',kept);
+    const done=await saveWeeks(session,x.plan,items,x.name+' updated',kept,x.week.absoluteWeek);
     if(scope==='week'||done.status!=='program_changed')return done;
     // Haiden, Dec 29: "The edited program still doesn't match". The days still
     // to come in the week under way take the new targets too (week-swaps.mjs).
@@ -270,6 +282,8 @@ export async function moveProgramLift(session,{to,scope='block',...where}={}){
 // with only lifts the default gym has the equipment for.
 export async function programSwapOptions(session,where={}){
     const x=await at(session,where);if(x.refused)return {status:'swap_options_unavailable',reason:x.refused,why:cap(editorWhy(x.refused))+'.',options:[]};
+    if(changeableMainLift(x.plan,x.row))return {status:'swap_options_ready',slotId:x.row.slotId,name:x.name,mainLift:true,
+        options:await mainLiftOptions(session,x.s,x.week,x.day,x.row)};
     const r=await session.readExerciseAlternatives({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId});
     if(r?.status!=='swap_review_ready')return {status:'swap_options_unavailable',reason:r?.reason??'SWAP_REFUSED',why:cap(editorWhy(r?.reason))+'.',options:[]};
     const gear=await defaultGear(session,x.s),byId=new Map(EXERCISES.map(e=>[e.id,e])),last=await lastSets(session,x.s,r.candidates.map(c=>c.exerciseId));
@@ -278,8 +292,36 @@ export async function programSwapOptions(session,where={}){
             return {exerciseId:c.exerciseId,name:exerciseName(x.s,c.exerciseId),muscle:mainMuscle(ex),kind:ex?.flags?.compound?'compound':'isolation',
                 sets:c.preservedWorkingSets,last:last.get(c.exerciseId)??null};})};
 }
+// The other versions of a main lift this gym can do, for the same day.
+export async function mainLiftOptions(session,s,week,day,row){
+    const gear=await defaultGear(session,s),byId=new Map(EXERCISES.map(e=>[e.id,e])),taken=new Set(day.exercises.map(e=>e.exerciseId));
+    const ids=mainLiftVersionsIn(s.view.plan,week,day.dayId,row).filter(id=>!taken.has(id)&&(!gear||gearAllows(byId.get(id),gear))),last=await lastSets(session,s,ids);
+    return ids.map(id=>({exerciseId:id,name:exerciseName(s,id),equipment:[...(byId.get(id).equipment??[])],muscle:mainMuscle(byId.get(id)),
+        kind:'compound',sets:row.sets,last:last.get(id)??null}));
+}
+// A main lift changed to another version of it: every week still to come in
+// the program, its strength blocks too, and this week's day when it is still
+// to be done. The other lifts stay as they are.
+async function changeProgramMainLift(session,x,exerciseId){
+    const r=await session.reviewReconstruction({workspaceRevision:x.s.workspaceRevision,operation:'refresh',mainLift:{dayId:x.day.dayId,from:x.row.exerciseId,to:exerciseId}});
+    if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',r?.reason==='CONSTRUCTION_UNRESOLVED'?'the program can\'t be kept whole with that lift':limitWhy(r,x.plan));
+    const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[],kept:[]});
+    if(done.status!=='program_changed')return done;
+    const plan=(await session.read())?.view?.plan,later=plan.weeks.filter(w=>w.status==='planned'&&w.sessions.some(d=>d.dayId===x.day.dayId));
+    const has=w=>w.sessions.find(d=>d.dayId===x.day.dayId).exercises.some(e=>e.exerciseId===exerciseId);
+    done.weeks=later.filter(has).map(w=>w.absoluteWeek);
+    done.kept=later.filter(w=>!has(w)).map(w=>({week:w.absoluteWeek,why:'peak weeks keep '+x.name+', the lift they build to'}));
+    const w=plan?.weeks.find(q=>q.status==='issued'),d=w?.sessions.find(q=>q.dayId===x.day.dayId);
+    const row=d&&weekSwapDayOpen(plan,w,d.dayId)?mainLiftOnDay(sessionWithWeekSwap(plan,w,d,EXERCISES),x.row.slotId,x.row.exerciseId):null;
+    if(!row||row.exerciseId===exerciseId)return done;
+    const s=await session.read(),v=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',weekSwapEdit:{action:'set',weekId:w.id,dayId:d.dayId,slotId:row.slotId,exerciseId}});
+    const a=v?.status==='operation_review'?await session.acceptPlanSettings({accepted:true,fingerprint:v.approvalFingerprint}):null;
+    return a?.status==='transaction_committed'?{...done,weeks:[w.absoluteWeek,...done.weeks],thisWeek:[sessionTitle(d)],operationId:null}:
+        {...done,kept:[...done.kept,{week:w.absoluteWeek,why:'on '+sessionTitle(d)+', '+editorWhy(v?.reason??a?.reason??'REFUSED')}]};
+}
 export async function swapProgramLift(session,{exerciseId,...where}={}){
     const x=await at(session,where);if(x.refused)return no(x.refused);
+    if(changeableMainLift(x.plan,x.row))return mainLiftVersions(x.row.exerciseId).includes(exerciseId)?changeProgramMainLift(session,x,exerciseId):no('SWAP_REFUSED');
     const r=await session.reviewSavedExerciseSwap({workspaceRevision:x.s.workspaceRevision,weekId:x.week.id,dayId:x.day.dayId,slotId:x.row.slotId,exerciseId});
     if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',limitWhy(r,x.plan));
     const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[...new Set((r.proposal?.diff??[]).map(d=>d.week).filter(Boolean))].sort((a,b)=>a-b),kept:[]});

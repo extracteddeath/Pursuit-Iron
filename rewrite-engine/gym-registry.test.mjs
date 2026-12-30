@@ -55,7 +55,7 @@ test('gym editing protects historical scopes, rejects invalid stock and locks ac
     q.gyms=[gym('home')];q.gyms[0].movements[0].variants[0].active=false;
     assert.equal((await reviewGymRegistryUpdate(w,q)).reason,'INVALID_GYM_CONFIGURATION');
     q.gyms[0].movements[0].defaultId='B';q.gyms[0].movements[0].legacyHistoryMachineId='A';
-    assert.equal((await reviewGymRegistryUpdate({...w,activeWorkout:{workoutId:'w'}},q)).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK');
+    assert.equal((await reviewGymRegistryUpdate({...w,activeWorkout:{workoutId:'w'}},q)).reason,'ACTIVE_WORKOUT_USES_THIS_EQUIPMENT');
     const r=await reviewGymRegistryUpdate(w,q);
     assert.equal(r.status,'gym_registry_review');w=(await applyGymRegistryUpdate(w,{request:q,review:r,approval:{accepted:true,fingerprint:r.approvalFingerprint}})).workspace;
     const pick=reviewGymBinding(w,{exerciseId:'cable_curl',slotId:'curl'});
@@ -391,16 +391,20 @@ test('historical equipment labels indexed once retain collision semantics across
     assert.equal(JSON.stringify(peers),before);
     console.log('M3E_SETUP_SCOPE_INDEX',JSON.stringify({exactEquivalence:true,scopes:peers.length,unseenCollision:true,repeatedIdentityNotCollision:true,immutable:true}));
 });
-test('during a workout only a custom lift on a copy of a registered lift\'s setups may be added',async()=>{
+test('a gym can be edited during a workout, and keeps what that workout uses',async()=>{
     let w={revision:0,plans:[]};w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','create'))).workspace;
-    const active={...w,activeWorkout:{workoutId:'w'}},base=gym('home');
-    const q=gyms=>({operationId:'add-custom',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:1,defaultGymId:'home',gyms});
-    const add=structuredClone(base);add.movements.push({...structuredClone(base.movements[0]),exerciseId:'custom:my-curl'});
-    assert.equal((await reviewGymRegistryUpdate(active,q([add]))).status,'gym_registry_review');
-    const catalog=structuredClone(base);catalog.movements.push({...structuredClone(base.movements[0]),exerciseId:'db_curl'});
-    assert.equal((await reviewGymRegistryUpdate(active,q([catalog]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','catalog lifts wait');
-    const changed=structuredClone(add);changed.movements.at(-1).variants[0].label='Other';
-    assert.equal((await reviewGymRegistryUpdate(active,q([changed]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','a copy, not a new setup');
-    const edit=structuredClone(add);edit.label='Renamed';
-    assert.equal((await reviewGymRegistryUpdate(active,q([edit]))).reason,'ACTIVE_WORKOUT_GYM_SETTINGS_LOCK','nothing else changes');
+    const base=gym('home'),lift=base.movements[0],v=lift.variants[0];
+    const identity={slotId:'s1',exerciseId:lift.exerciseId,gymId:'home',equipmentInstanceId:v.id,attachmentId:v.defaultAttachmentId};
+    const active={...w,activeWorkout:{workoutId:'w',rows:[{identity}]}};
+    const q=(gyms,defaultGymId='home')=>({operationId:'edit',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:1,defaultGymId,gyms});
+    const edit=async(f,gyms=[structuredClone(base)])=>{const d=f(gyms[0],gyms);return reviewGymRegistryUpdate(active,q(gyms,d||'home'));};
+    const stockOf=g=>g.stocks.find(s=>s.id===v.stockId);
+    assert.equal((await edit(g=>{g.label='Renamed';})).status,'gym_registry_review');
+    assert.equal((await edit(g=>{g.movements.push({...structuredClone(lift),exerciseId:'custom:my-curl'});})).status,'gym_registry_review');
+    assert.equal((await edit(g=>{stockOf(g).inventory={kind:'exact',unit:stockOf(g).inventory.unit,loads:[10,20]};})).status,'gym_registry_review','other weights on the same machine');
+    assert.equal((await edit((g,all)=>{all.push(gym('other'));return 'other';})).status,'gym_registry_review','another default gym for next time');
+    const no=async(f,why)=>assert.equal((await edit(f)).reason,'ACTIVE_WORKOUT_USES_THIS_EQUIPMENT',why);
+    await no((g,all)=>{g.active=false;all.push(gym('other'));return 'other';},'the gym being trained at stays');
+    await no(g=>{const m=g.movements[0];m.variants.find(x=>x.id===v.id).active=false;m.defaultId=m.variants.find(x=>x.active)?.id??null;},'the machine in use stays');
+    await no(g=>{stockOf(g).inventory={kind:'exact',unit:stockOf(g).inventory.unit==='kg'?'lb':'kg',loads:[10]};},'its unit stays');
 });

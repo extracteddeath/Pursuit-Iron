@@ -65,7 +65,7 @@ try{
     assert.equal(await page.$eval('[aria-label="Set 2 weight"]',e=>e.value),'50','the next set starts from the load just logged');
 
     // Finish early and save; History keeps it after a reload.
-    await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
     await open();await tap(/^Progress$/);await until(/Working sets per week/);
     await tap(/^Body$/);await until(/180/);
     await tap(/^History$/);await until(/1 sets? · |Logged/,30000);

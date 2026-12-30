@@ -57,3 +57,13 @@ test('moving between screens checks the remembered screen last, and notices a ch
     assert.deepEqual(s.log.slice(1),['readPlanUndo','read'],'the screen first, then one check');
     assert.equal((await q.read()).workspaceRevision,2);assert.equal(s.log.length,3);
 });
+
+test('an automatic copy can be made ahead, and changes nothing',async()=>{
+    let reads=0;const asked=[];
+    const q=queueSession({read:async()=>({status:'training_screen_ready',workspaceRevision:4}),readHistory:async()=>({status:'history_ready',n:++reads}),
+        exportBackup:async a=>{asked.push(a);return {status:'encrypted_backup_ready'};}});
+    await q.readHistory({workspaceRevision:4});
+    assert.equal((await q.ahead.exportBackup({workspaceRevision:4,password:'x'})).status,'encrypted_backup_ready');
+    assert.deepEqual(asked,[{workspaceRevision:4,password:'x'}]);
+    assert.equal((await q.readHistory({workspaceRevision:4})).n,1,'what a screen read is still remembered');
+});

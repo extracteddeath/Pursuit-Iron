@@ -58,12 +58,26 @@ export const DAY_PATTERN_CREDITS=Object.freeze({
     hamstring:x=>['hip_hinge','knee_flexion'].includes(x.movementFamily)&&(x.muscles?.hamstrings?.credit??0)>=.5,
     lower:x=>x.flags?.compound===true&&['squat','leg_press','hip_hinge'].includes(x.movementFamily)});
 const PATTERN_FAMILIES=Object.freeze({squat:['squat','leg_press']});
-function contribution(ex,target){
-    return parsedContribution(ex,target.split('.'));
+// A plan's build asks this millions of times for the same few names.
+const LEDGER_NAMES=new Map();
+function ledgerName(target){
+    let parts=LEDGER_NAMES.get(target);
+    if(!parts){const [kind,name,...extra]=target.split('.');parts={kind,name:extra.length?'':name};if(LEDGER_NAMES.size<5000)LEDGER_NAMES.set(target,parts);}
+    return parts;
 }
-function parsedContribution(ex,parts){
-    const [kind,name]=parts;
-    if(parts.length!==2||!name)return null;
+// What one set of a lift counts for one target, kept per lift: the catalog's
+// entries never change while a plan is built.
+const LIFT_CREDITS=new WeakMap();
+function contribution(ex,target){
+    let kept=LIFT_CREDITS.get(ex);
+    if(!kept)LIFT_CREDITS.set(ex,kept=new Map());
+    let amount=kept.get(target);
+    if(amount===undefined)kept.set(target,amount=creditOf(ex,target));
+    return amount;
+}
+function creditOf(ex,target){
+    const {kind,name}=ledgerName(target);
+    if(!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
     // Weekly movement-pattern ledger: one per working set of that family.
     // A hinge counts only when it trains the hamstrings (an RDL or a
@@ -164,16 +178,17 @@ export function catalogWeekContract(input){
         return refused('DUPLICATE_OR_EXCESS_LEDGER_TARGETS',null);
     // Scope reuse to one contract. Equipment and fatigue windows can
     // differ by day even when the same exercise appears on multiple days.
-    const equipmentByDay=new Map(input.days.map(d=>[d.id,new Set(d.equipmentOverride??input.equipment)]));
-    const targets=input.targets.map(t=>[t.id,t.id.split('.')]);
+    const targets=input.targets.map(t=>[t.id]);
     const baseCredits=new Map();
     const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
+    // Each day's equipment, once for all its visits.
+    const gear=new Map(input.days.map(d=>{const set=new Set(d.equipmentOverride??input.equipment);return [d.id,{set,list:[...set].sort()}];}));
     for(const v of input.visits){
         const ex=catalog.get(v.exerciseId),day=days.get(v.dayId);
         if(!ex||!day)return refused('UNKNOWN_EXERCISE_OR_DAY',v.id);
         if(!Number.isSafeInteger(v.requiredSets)||v.requiredSets<0)
             return refused('INVALID_REQUIRED_SETS',v.id);
-        if(!catalogExerciseEligible(ex,equipmentByDay.get(day.id),
+        if(!catalogExerciseEligible(ex,gear.get(day.id).set,
             input.allowBodyweight,excluded)){
             if(v.requiredSets>0)return refused('REQUIRED_EXERCISE_UNAVAILABLE',v.id);
             omitted.push({id:v.id,reason:'INELIGIBLE'});
@@ -181,8 +196,8 @@ export function catalogWeekContract(input){
         }
         if(!baseCredits.has(ex)){
             const credits=[];
-            for(const [id,parts] of targets){
-                const amount=parsedContribution(ex,parts);
+            for(const [id] of targets){
+                const amount=contribution(ex,id);
                 if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+id);
                 if(amount)credits.push([id,amount]);
             }
@@ -220,7 +235,7 @@ export function catalogWeekContract(input){
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
             ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>covers(ex,m))?{covers:day.coverMuscles.filter(m=>covers(ex,m))}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
-                [...new Set(day.equipmentOverride??input.equipment)].sort()]),
+                gear.get(day.id).list]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,
             credits:{...Object.fromEntries(entries),...stress.credits}});
     }

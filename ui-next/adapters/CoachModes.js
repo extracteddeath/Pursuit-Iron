@@ -10,11 +10,12 @@
 // plan after its current block (the review names the boundary week); second
 // tap approves, Undo reverts. A week in progress is refused until it's done;
 // unsupported plans (multi-block, specialized…) open the builder instead.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 
 export class CoachModesAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={toast:'',pending:null};}

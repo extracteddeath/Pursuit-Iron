@@ -66,7 +66,7 @@ async function run(c){
             equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]};
         if(i===1){
             const missing={...w,coachingReceipts:[]};
-            assert.equal(startScheduledWorkout(missing,req).detail.reviewed.reason,'PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
+            assert.equal(startScheduledWorkout(missing,req).status,'training_ready','a week without a record never stops the next');
         }
         const issued=startScheduledWorkout(w,req);assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
         trace.push(w.activeWorkout.rows.map(r=>r.target.load));

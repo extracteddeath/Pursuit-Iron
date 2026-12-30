@@ -61,9 +61,10 @@ test('normalized event timestamps continue logging after wall rollback without c
 });
 
 test('clock-interrupted straight work remains logged but cannot award automatic overload or comparable plateau evidence',()=>{
+    // Three quarters of an hour away. A short restart is the next test.
     let s=setup();
     const anchor=captureWorkoutClock(s,sample(1000)).anchor;
-    const q=reviewWorkoutClockRecovery(s,anchor,sample(2000,wall+600000,'boot-b'),'restart_remaining');
+    const q=reviewWorkoutClockRecovery(s,anchor,sample(2000,wall+45*60000,'boot-b'),'restart_remaining');
     const apply=(type,extra={})=>{
         const r=reduceWorkout(s,{id:'event-'+s.revision,type,workoutId:s.workoutId,
             expectedRevision:s.revision,at:s.lastEventAt+1000,...extra});
@@ -89,6 +90,21 @@ test('clock-interrupted straight work remains logged but cannot award automatic 
     assert.equal(constrained.reason,'HOLD_AFTER_CLOCK_INTERRUPTION',JSON.stringify(constrained));
     assert.ok(constrained.targets.every(x=>x.load===35));
     assert.equal(constrained.evidence.amplifierGuard.clockInterrupted,true);
+});
+
+test('an app that closed and came back between two sets does not hold a lift back',()=>{
+    for(const [away,held] of [[5000,false],[3*60000,false],[29*60000,false],[31*60000,true],[-3600000,true]]){
+        let s=setup();const apply=(type,extra={})=>{
+            const r=reduceWorkout(s,{id:'event-'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra});
+            assert.equal(r.status,'session_ready',JSON.stringify(r));s=r.state;};
+        // Between the first and the last set, whatever setup already logged.
+        const anchor=captureWorkoutClock(s,sample(1000)).anchor;
+        const q=reviewWorkoutClockRecovery(s,anchor,sample(2000,s.lastEventAt+away,'boot-b'),'restart_remaining');
+        assert.equal(q.status,'workout_clock_recovery_review',q.reason);
+        apply('recover_clock',{at:q.at,recovery:q,approved:true});
+        for(const row of s.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,actual:{load:35,reps:10,rir:2,unit:'lb'}});
+        assert.equal(clockInterruptedExposure(s,identity.slotId),held,'away '+away+' ms');
+    }
 });
 
 test('original pause, resume and retained maximum are replayed without changing issued or actual rows',()=>{

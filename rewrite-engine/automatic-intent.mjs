@@ -14,6 +14,7 @@ import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs
 import {selectProgressionMethod} from './progression-selection.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
 import {memo,nameOf,copyOf} from './pure-memo.mjs';
+import {planningPriorities} from './core-parts.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -139,13 +140,15 @@ export function referenceAthleteBounds(athlete,{builder=false}={}){
         !['minimalist','balanced','high_volume'].includes(athlete.volumeApproach)||
         !athlete.musclePriorities||typeof athlete.musclePriorities!=='object'||
         Array.isArray(athlete.musclePriorities)||
-        Object.entries(athlete.musclePriorities).some(([m,p])=>!MUSCLES.has(m)||!Object.hasOwn(priorities,p)))
+        Object.entries(planningPriorities(athlete.musclePriorities)).some(([m,p])=>!MUSCLES.has(m)||!Object.hasOwn(priorities,p)))
         return fail('INVALID_ATHLETE_INTENT');
+    // Abs, obliques and serratus dose as one core here (core-parts.mjs).
+    const chosen=planningPriorities(athlete.musclePriorities);
     const volume={minimalist:750,balanced:1000,high_volume:1200}[athlete.volumeApproach];
     const [lo,mid,hi]=(builder?prior:PRIOR_BEFORE_RULES)[athlete.experience];
     const bounds=[];
     for(const muscle of MUSCLES){
-        const p=athlete.musclePriorities[muscle]??(CORE.includes(muscle)?'normal':'maintenance');
+        const p=chosen[muscle]??(CORE.includes(muscle)?'normal':'maintenance');
         const [mult,weight]=priorities[p];
         const optional=OPTIONAL.includes(muscle)&&p==='maintenance';
         // Front delts get their work from pressing (no weekly floor of their
@@ -1122,7 +1125,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             ...(p.rosterFirst===true?{rosterFirst:true}:focusRaised.size&&(PRODUCTIVE.includes(p.phase)||p.phase==='peak')?{rosterFirstSoft:true}:{}),
             ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
             ...(input.exerciseOrder==='by_muscle_v1'?{exerciseOrder:{policyVersion:'by_muscle_v1',
-                first:Object.keys(input.athlete.musclePriorities??{}).filter(m=>priorities[input.athlete.musclePriorities[m]]?.[1]>=3).sort(order)}}:{}),
+                first:Object.entries(planningPriorities(input.athlete.musclePriorities)).filter(([,p])=>priorities[p]?.[1]>=3).map(([m])=>m).sort(order)}}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
             ...(p.phase==='peak'&&(athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'||focusRaised.size)?{doseMatchedPeakRetry:true}:{}),
             // A full-body peak changes the days' training, not their identities;

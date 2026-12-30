@@ -359,9 +359,12 @@ export function normalizeBuilderChoices(q){
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
-            ...(q.experience!=='novice'&&!personalExerciseIds.length&&q.directSessionCaps===undefined?
-                {builderExtras:{version:1,protectedMethod,extensions:q.automaticAmplifiers!==false,
-                    singles:!protectedMethod&&q.heavySingles!==false&&q.includeWarmups===true&&q.experience==='advanced'}}:{}),
+            // Current drafts supply explicit switches. Replaying older choices
+            // without those switches must preserve their original prescriptions.
+            ...((q.automaticAmplifiers===true||q.heavySingles===true)&&q.experience!=='novice'&&
+                !personalExerciseIds.length&&q.directSessionCaps===undefined?
+                {builderExtras:{version:1,protectedMethod,extensions:q.automaticAmplifiers===true,
+                    singles:!protectedMethod&&q.heavySingles===true&&q.includeWarmups===true&&q.experience==='advanced'}}:{}),
             ...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
             // Up to five sets of one accessory for higher volume or an
             // advanced lifter, four otherwise (program audit DAY_LIFT_SETS).

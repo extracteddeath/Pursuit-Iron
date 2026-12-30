@@ -373,6 +373,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription=reviewedAccessoryRest(prescription,visit.reviewedRestSeconds);
         }
         const schemeRest=visit.percentage!==undefined&&visit.schemeRestSeconds!==undefined?visit.schemeRestSeconds:null;
+        // Charge the actual primer rest before construction and verify it
+        // again here so the saved audit agrees with the issued prescription.
+        if(visit.speedPrimer===true&&prescription)prescription.restSeconds=120;
         if(!prescription||(schemeRest??prescription.restSeconds)!==visit.restSeconds||
             schemeRest!==null&&(schemeRest!==SCHEME_REST_SECONDS[visit.percentage.scheme]||schemeRest>=prescription.restSeconds))
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
@@ -442,7 +445,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
         if(visit.speedPrimer===true){
             if(visit.role!=='secondary_strength'||phase!=='peak'||row.sets<2||row.sets>3)
                 return {status:'unresolved',reason:'SPEED_PRIMER_PRESCRIPTION_MISMATCH',optionId:row.optionId};
-            prescription.reps=[2,2];prescription.rir=10;prescription.restSeconds=120;
+            prescription.reps=[2,2];prescription.rir=10;
             prescription.repSource='speed_primer';prescription.speedPrimer=true;
             delete prescription.repFlex;delete prescription.straightCurve;
         }

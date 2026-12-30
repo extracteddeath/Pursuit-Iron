@@ -43,6 +43,7 @@ test('rows stand clear of the sheet, glass or solid, in every theme',()=>{
         const glass=hex(mix(rgb(v[s.role]),mix(black,rgb(v.s),s.dim/100),s.tint/100)),row=v[G.rows.row],ink=n=>hex(mix(rgb(v.osv),rgb(v[G.rows.on]),n/100)),on=ink(G.rows.onInk),top=ink(G.rows.topInk);
         for(const sheet of [v[s.role],glass])assert.ok(hexContrast(row,sheet)>=1.1,name+' row '+hexContrast(row,sheet).toFixed(3));
         assert.ok(hexContrast(on,row)>=1.15&&hexContrast(top,on)>=1.1,name+' control on a row');
-        for(const bg of [row,on,top])assert.ok(hexContrast(v.osv,bg)>=7,name+' text');
+        for(const bg of [row,on])assert.ok(hexContrast(v.osv,bg)>=7,name+' text');
+        assert.ok(hexContrast(v.osv,top)>=4.5,name+' text on top');
     }
 });

@@ -819,6 +819,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // The better-ranked name stays (the tie goes to the directory's
             // preferred one), so the merge changes no other choice.
             if(sameLiftHidden(ex))continue;
+            // A row already placed on this day (a peak's speed primer) is not
+            // offered again: one id per day and lift (Android walk, Dec 30: a
+            // second Pull-day bench failed the 40-60 min home-gym ULPPL's peak,
+            // and the fallback construction reshuffled every week's lifts).
+            if(exact.has(day.id+':'+ex.id))continue;
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||!coachedPick(ex,day)||
                 offOwnDay(ex,day)&&!phasePersonal.has(JSON.stringify([day.id,ex.id])))continue;

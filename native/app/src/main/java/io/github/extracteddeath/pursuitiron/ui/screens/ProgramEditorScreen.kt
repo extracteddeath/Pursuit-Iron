@@ -544,6 +544,7 @@ private fun LiftRow(
                             append(listOfNotNull(r.muscle, r.kind.ifEmpty { null }).joinToString(" · "))
                             r.last?.text?.let { append(" · last "); withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) { append(it) } }
                         }, style = MaterialTheme.typography.bodySmall, color = muted)
+                        r.once?.let { Text("Your next workout has $it instead", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("editor_once_${r.exerciseId}")) }
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${r.sets} × ${r.repsText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

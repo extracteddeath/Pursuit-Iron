@@ -71,7 +71,8 @@ import {noteLastsOf} from './lift-notes-view.mjs';
 import {createEditorDraft} from './editor-draft.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {muscleWithSets} from './editor-muscles.mjs';
-import {sessionWithWeekSwap} from './week-swaps.mjs';
+import {shownSession} from './week-muscles.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 import {trainingTerms} from './training-terms.mjs';
 import {backupList,copyDue} from './auto-backup-plan.mjs';
 import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
@@ -94,7 +95,7 @@ export function todayView(screen,readiness=null){
     const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
     const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
     const days=(week?.sessions??[]).map(s=>{
-        s=sessionWithWeekSwap(plan,week,s,EXERCISES);
+        s=shownSession(plan,week,s,screenOwnLiftCatalog(screen),v.doneLifts);
         const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
         const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),

@@ -5,11 +5,11 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName,catalogLedgerContribution} from './catalog-contract.mjs';
-import {sessionWithOwnLifts,screenOwnLiftCatalog} from './own-lifts.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
 import {swappedFrom,todaySwappable,mainLift} from './today-swap.mjs';
 import {LABEL,ORDER,catalogWithParts} from './muscle-parts.mjs';
-import {shownLedgers} from './week-muscles.mjs';
+import {shownLedgers,shownSession} from './week-muscles.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const PHASES={mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',
@@ -112,7 +112,7 @@ export function todayPlanView(screen){
     const week=plan?.weeks?.find(w=>w.id===next?.weekId);
     if(!week||view?.activeWorkout||screen?.freestyleView?.activeWorkout)return null;
     const cat=screenOwnLiftCatalog(screen),entries=plan.calendar?.entries??[];
-    const shown=d=>sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,d,cat),cat);
+    const shown=d=>shownSession(plan,week,d,cat,view.doneLifts);
     const status=d=>entries.find(e=>e.weekId===week.id&&e.dayId===d.dayId)?.status,parts=catalogWithParts(cat);
     const todayDay=week.sessions.find(d=>d.dayId===next.session?.dayId)??next.session;
     const today=directSets(shown(todayDay),parts),done={},later={};
@@ -121,7 +121,7 @@ export function todayPlanView(screen){
         const into=status(d)==='completed'?done:later;
         for(const [k,n] of Object.entries(directSets(shown(d),parts)))into[k]=(into[k]??0)+n;
     }
-    const mins=new Map(shownLedgers(plan,week,cat).map(l=>[l.id,(l.min??0)/1000]));
+    const mins=new Map(shownLedgers(plan,week,cat,view.doneLifts).map(l=>[l.id,(l.min??0)/1000]));
     const muscles=ORDER.filter(k=>(today[k]??0)>=.5).map(k=>{
         const t=r1(today[k]),d=r1(done[k]??0),l=r1(later[k]??0),w=r1(d+t+l),m=r1(mins.get('direct.'+k)??0);
         return {key:k,name:LABEL[k],today:t,done:d,later:l,week:w,minimum:m,

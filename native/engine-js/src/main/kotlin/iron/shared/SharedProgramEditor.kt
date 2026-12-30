@@ -67,6 +67,8 @@ data class EditorLift(
   val restSeconds: Int, val progression: EditorProgression? = null, val own: Boolean = false, val can: EditorCan = EditorCan(),
   /** The lifter banned this lift; or it needs gear the default gym doesn't have. */
   val banned: Boolean = false, val notInGym: Boolean = false,
+  /** The lift the next workout has in its place, when it was swapped for that workout alone. */
+  val once: String? = null,
 ) {
   val repsText: String get() = if (reps.first() == reps.last()) "${reps.first()}" else "${reps.first()}–${reps.last()}"
 }

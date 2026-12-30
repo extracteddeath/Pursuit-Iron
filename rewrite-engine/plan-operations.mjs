@@ -2832,7 +2832,9 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         const before=auditFixedSwapWeek(old,catalog);
         // Recompute source evidence too; stale/incomplete audit provenance
         // cannot authorize a new movement. Sort ledgers by stable identity.
-        const auditBytes=x=>x?{...x,ledgers:[...x.ledgers].sort((a,b)=>order(a.id,b.id))}:null;
+        // Apart from what each ledger counts, which a changed credit rule moves
+        // (the seated cable row's lat credit, Dec 30) without anything the lifter did.
+        const auditBytes=x=>x?{...x,ledgers:[...x.ledgers].map(({actual,...t})=>t).sort((a,b)=>order(a.id,b.id))}:null;
         if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(old.audit)))
             return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
         const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
@@ -4033,7 +4035,11 @@ async function reviewWeekSwapsOperation(workspace,request,source){
             if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===q.exerciseId))
                 return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
             const before=auditFixedSwapWeek(week,EXERCISES);
-            const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+            // The saved week's audit, apart from what each ledger counts: a credit rule
+    // that changed since the week was saved (the seated cable row's lat credit,
+    // Dec 30) moves those counts and nothing the lifter did. Days, sets, issues
+    // and every ledger's range must still match exactly.
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].map(({actual,...t})=>t).sort((a,b)=>a.id.localeCompare(b.id))});
             if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
             const candidate=structuredClone(nextDay?weekWithEdits(source,week,EXERCISES):week),d=candidate.sessions.find(s=>s.dayId===day.dayId);
             d.exercises=d.exercises.map(e=>e.slotId===row.slotId?weekSwapRow(row,q.exerciseId,EXERCISES,week,source):e);
@@ -4090,7 +4096,11 @@ async function reviewWeekEditOperation(workspace,request,source,q){
     if(week.volumeExperiment||week.accessoryRecoverySlotIds?.length||!week.constructionLimits?.swapPolicy)return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const before=auditFixedSwapWeek(week,EXERCISES);
-    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    // The saved week's audit, apart from what each ledger counts: a credit rule
+    // that changed since the week was saved (the seated cable row's lat credit,
+    // Dec 30) moves those counts and nothing the lifter did. Days, sets, issues
+    // and every ledger's range must still match exactly.
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].map(({actual,...t})=>t).sort((a,b)=>a.id.localeCompare(b.id))});
     if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
     let list=(source.weekEdits??[]).filter(x=>{const w=source.weeks.find(y=>y.id===x.weekId);return weekSwapDayOpen(source,w,x.dayId);});
     let diff;

@@ -118,7 +118,9 @@ export const SETUP_OVERRIDES=Object.freeze({chest_supported_row:Object.freeze([O
 // its name and screens show this one.
 export const DISPLAY_NAMES=Object.freeze({
     // Haiden, Dec 27: the machine row, beside Chest-Supported Dumbbell Row.
-    chest_supported_row:'Chest-Supported Row (Machine)'});
+    chest_supported_row:'Chest-Supported Row (Machine)',
+    // Haiden, Dec 30: the serratus and obliques lift he does is a high-to-low chop.
+    'cable-woodchop':'High-to-Low Cable Chop'});
 export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;

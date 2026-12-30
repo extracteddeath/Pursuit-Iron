@@ -302,7 +302,8 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
         // through a building block; the week's total work for that muscle may
         // fall short of it by less than one set (Haiden, Dec 27: chest at
         // Priority gave lower chest volume than the plan's target).
-        if(BUILDING.has(phase)&&!limited)for(const [m,range] of ranged){
+        // A planned light week (lightWeek) is below the ramp on purpose.
+        if(BUILDING.has(phase)&&!limited&&w.lightWeek!==true)for(const [m,range] of ranged){
             if(!FOCUS.has(prefs.musclePriorities?.[m]))continue;
             const t=(w.audit?.ledgers??[]).find(x=>x.id==='fractional.'+m);
             const got=dose[m]?.sets??0,want=Number.isFinite(t?.preferred)?r1(t.preferred/1000):null;
@@ -354,8 +355,13 @@ export function auditProgram(plan,catalog,{limits=null,constrained=null}={}){
                 .map(t=>[t.id,[t.min,t.preferred,t.max,t.actual].map(n=>Number.isFinite(n)?r1(n/1000):null)]))};
     });
     // Blocks: the same lifts each week; sets only climb or hold while building.
+    // A planned light week (plan.weeks[i].lightWeek) may drop sets; the week
+    // after it is held to the week before it.
+    const light=new Set((plan.weeks??[]).flatMap((w,i)=>w.lightWeek===true?[i]:[]));
     for(let i=1;i<summary.length;i++){
-        const a=summary[i-1],b=summary[i];if(a.blockId!==b.blockId)continue;
+        if(light.has(i))continue;
+        const j=light.has(i-1)&&i>=2&&summary[i-2].blockId===summary[i].blockId?i-2:i-1;
+        const a=summary[j],b=summary[i];if(a.blockId!==b.blockId)continue;
         const roster=d=>d.lifts.map(l=>l.exerciseId).sort().join(',');
         // A taper (peak) or recovery week may drop lifts; a building block keeps them.
         if(!BUILDING.has(b.phase))continue;

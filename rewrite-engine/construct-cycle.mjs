@@ -385,6 +385,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                     Math.floor(predecessor*policy.maximumPreviousSetRatioPermille/1000);
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
+                ...(policy.distinctVerticalPulls===true?{distinctVerticalPulls:true}:{}),
                 ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:policy.rosterFirstSoft===true&&rosterPredecessor?{rosterFirst:true,rosterFirstSoft:true}:{}),
                 ...(policy.rosterFirstSoft===true&&rosterPredecessor&&['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)?{holdRetainedPlacement:true}:{}),
                 // A week below its block's working-set floor keeps filling any

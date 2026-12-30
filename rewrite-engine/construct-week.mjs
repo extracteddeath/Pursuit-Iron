@@ -734,11 +734,21 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(!winner)break;
         award(winner.a);
     }
+    // In a split with an Upper and a Pull day (distinctVerticalPulls), a
+    // week's second pulldown or pull-up is another variant where the day
+    // has one (Haiden, Dec 29: a lat pulldown on Upper and a wide-grip one on
+    // Pull): a vertical pull already on another day waits while a different
+    // one on this day is still open. Any of them is taken when none other is.
+    const verticalPull=o=>o.compound&&o.credits.some(([k,c])=>k==='pattern.vertical_pull'&&c>=1000);
+    const elsewhere=o=>[...(usedDays.get(o.exerciseId)??[])].some(day=>day!==o.dayId);
+    const repeatPull=o=>input.distinctVerticalPulls===true&&!counts.get(o.id)&&verticalPull(o)&&elsewhere(o)&&
+        options.some(x=>x!==o&&x.dayId===o.dayId&&verticalPull(x)&&!counts.get(x.id)&&!elsewhere(x)&&!x.balanceOnly&&!x.fillOnly&&trial(x,x.minimumVisitSets));
     while(awards<MAX_AWARDS){
         let winner=null;
         for(const o of options){
             const n=counts.get(o.id)?1:o.minimumVisitSets;
             candidatesChecked++;
+            if(repeatPull(o))continue;
             const a=trial(o,n);
             if(a&&a.minimumGain===0&&a.dayGain===0&&a.compoundGain===0&&pastHeadroom(o,n))continue;
             if(a&&(a.minimumGain>0||a.preferredGain>0||(model.visitFloor===true&&a.dayGain>0))&&better(a,winner))winner=a;

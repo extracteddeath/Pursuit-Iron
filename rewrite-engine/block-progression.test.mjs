@@ -95,8 +95,11 @@ test('a plateau trial respects the ramp, other muscles, phase changes, locks and
     const {saved}=JSON.parse(await host.call('createPlanFromDraft',JSON.stringify(draft)));
     const plan=(await (await createMemoryWorkspaceStore(saved)).read()).plans[0];
     const exit=plan.weeks[2],next=plan.weeks[3],target='direct.biceps';
+    // The trial starts from the plan's own planned dose for the last week:
+    // a focus muscle now ramps to its target (Haiden, Dec 27), 14 sets here.
+    const planned=next.audit.ledgers.find(t=>t.id===target).actual/1000;
     for(const week of plan.weeks.slice(0,3))week.status='completed';
-    const row={target,history:[13,13,13,13],stable:true,trialReady:true,weeks:4,action:'hold',reason:'REVIEW_STABLE_PLATEAU',
+    const row={target,history:Array(4).fill(planned),stable:true,trialReady:true,weeks:4,action:'hold',reason:'REVIEW_STABLE_PLATEAU',
         trend:'plateau',slots:exit.sessions.flatMap(d=>d.exercises.map(x=>({dayId:d.dayId,slotId:x.slotId,exerciseId:x.exerciseId})))};
     const evidence={status:'adaptive_week_ready',planId:plan.id,planRevision:plan.revision,
         workspaceRevision:1,weekId:exit.id,rows:[row]};
@@ -106,7 +109,7 @@ test('a plateau trial respects the ramp, other muscles, phase changes, locks and
     const before=structuredClone(plan);
     const added=await run();
     assert.equal(added.weeks[0].action,'add_review');
-    assert.equal(added.goal,14);
+    assert.equal(added.goal,planned+1);
     assert.equal(added.weeks[0].edit.sets,added.weeks[0].beforeSets+1);
     assert.ok(added.weeks[0].seconds<=added.weeks[0].limit);
     assert.deepEqual(plan,before);
@@ -124,9 +127,9 @@ test('a plateau trial respects the ramp, other muscles, phase changes, locks and
     row.reason='KEEP_PRODUCTIVE_DOSE';
     assert.equal((await run()).delta,0);
     row.reason='REVIEW_STABLE_PLATEAU';
-    row.history=[12,12,12,12];
+    row.history=Array(4).fill(planned-1);
     assert.equal((await run()).weeks[0].reason,'ALREADY_PLANNED');
-    row.history=[13,13,13,13];
+    row.history=Array(4).fill(planned);
     for(const d of next.constructionLimits.days)d.maximumSeconds=next.audit.days.find(a=>a.dayId===d.dayId).seconds;
     const full=(await run()).weeks[0];
     assert.equal(full.reason,'NO_AUDITED_ISOLATION_FIT');

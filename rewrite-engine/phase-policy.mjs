@@ -175,6 +175,7 @@ export function compileCyclePolicy(input){
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.varyExercises===true?{varyExercises:true}:{}),
+                ...(phase.distinctVerticalPulls===true?{distinctVerticalPulls:true}:{}),
                 ...(phase.exerciseOrder?{exerciseOrder:structuredClone(phase.exerciseOrder)}:{}),
                 ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
                 ...(phase.rosterFirstSoft===true?{rosterFirstSoft:true}:{}),

@@ -11,6 +11,7 @@ import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible,DAY_PATTERN_CREDITS} from './catalog-contract.mjs';
+import {SAME_LIFT} from './exercise-directory.mjs';
 import {reconstructPriorityBlock,reconstructPriorityCycle} from './construct-cycle.mjs';
 import {planCycle,compileCyclePolicy} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
@@ -708,6 +709,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     for(const day of days){
         const groups=new Map();
         for(const ex of catalog){
+            // One lift under two catalog names is offered once (Haiden, Dec 29:
+            // Overhead Cable Extension and Overhead Cable Triceps Extension
+            // back to back on one day).
+            if(Object.hasOwn(SAME_LIFT,ex.id)&&byId.has(SAME_LIFT[ex.id]))continue;
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||!coachedPick(ex,day))continue;
             // A main lift holds its movement family for the day; the
@@ -724,9 +729,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // Upper, and a leg day takes one triceps lift at most (owner
             // feedback, Dec 22: triceps work had moved to leg days).
             if(armsHere){const what=ex.muscles.triceps?.credit===1?'triceps':'forearms';row.exclusiveGroup='lower_day_'+what;
-                // Up to 3 sets: forearms reached 13 direct sets a week with 5
-                // and 4 sets of wrist curls on the two leg days.
-                if(what==='forearms')row.maximumSets=Math.max(row.minimumVisitSets??1,Math.min(row.maximumSets,3));}
+                // Up to 3 sets, small work beside the legs: forearms reached 13
+                // direct sets a week with 5 and 4 sets of wrist curls on the
+                // two leg days, and triceps work belongs on Push and Upper.
+                row.maximumSets=Math.max(row.minimumVisitSets??1,Math.min(row.maximumSets,3));}
             if(finisher(ex,day)&&!armsHere)row.balanceOnly=true;
             // Triceps on a lower day ranks below the same work on Push or
             // Upper when the week has two such days; still available when
@@ -1139,7 +1145,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.directSessionCaps!==undefined?input.days.flatMap(d=>Object.entries(p.directSessionCaps).map(([muscle,n])=>({
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
-            }))):p.muscleWindowBudgets??builderSessionWindows(phaseInput,{peak:!!fullPeak}),retainPreviousVisits:p.retainPreviousVisits===true,
+            }))):p.muscleWindowBudgets??builderSessionWindows(phaseInput,{peak:!!fullPeak,phase:p.phase}),retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
             // A focus-raised dose ramps within the block: the later weeks add
             // sets to the exercises already chosen before any new exercise,
@@ -1147,6 +1153,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             // (then the ordinary choice decides).
             ...(p.rosterFirst===true?{rosterFirst:true}:focusRaised.size&&(PRODUCTIVE.includes(p.phase)||p.phase==='peak')?{rosterFirstSoft:true}:{}),
             ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
+            // Two pulldowns a week in a split with an Upper and a Pull day are
+            // two variants where the gym has them (construct-week).
+            ...(input.visitBalance==='session_budget_v1'&&input.days.some(d=>d.intent==='upper')&&input.days.some(d=>d.intent==='pull')?{distinctVerticalPulls:true}:{}),
             ...(input.exerciseOrder==='by_muscle_v1'?{exerciseOrder:{policyVersion:'by_muscle_v1',
                 first:Object.keys(input.athlete.musclePriorities??{}).filter(m=>priorities[input.athlete.musclePriorities[m]]?.[1]>=3).sort(order)}}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
@@ -1169,7 +1178,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // (technique-policy), and an injured lift skips it when issued.
         if(input.visitBalance==='session_budget_v1'&&input.amplifiers==='on'&&!p.automaticTechniques&&methodPolicyForSplit(input.split).mode!=='pursuit_interpretation'&&
             ['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)&&p.weeks>=4&&input.athlete.experience!=='novice'){
-            phases.at(-1).automaticTechniques={enabled:true,source:'builder',startWeek:Math.floor(p.weeks/2)+1,endWeek:p.weeks,
+            phases.at(-1).automaticTechniques={enabled:true,source:'builder',
+                // None in a light week: they start the week after it.
+                startWeek:Math.floor(p.weeks/2)+(lightWeekIndexes(input,p).includes(Math.floor(p.weeks/2))?2:1),endWeek:p.weeks,
                 weeklyMaximum:6,dailyMaximum:2,maximumAffectedDailyMilliSets:10000,experience:input.athlete.experience,
                 musclePriorities:structuredClone(input.athlete.musclePriorities??{}),allowedTypes:['lengthened_partials','myo_reps','drop_set']};
         }
@@ -1830,7 +1841,7 @@ function builderFullBodyPeak(input,p){
         const {coverMuscles,...rest}=d;
         return {...rest,intent:'full',maxVisits:cap,...(d.minVisits!==undefined?{minVisits:Math.min(d.minVisits,cap)}:{})};});
 }
-function builderSessionWindows(input,{peak=false}={}){
+function builderSessionWindows(input,{peak=false,phase=null}={}){
     if(input.visitBalance!=='session_budget_v1')return undefined;
     const excluded=new Set(input.excludedExerciseIds??[]);
     const caps=input.days.flatMap(d=>SESSION_CAP_MUSCLES.map(muscle=>({id:'session-'+d.id+'-'+muscle,kind:'fractional',muscle,
@@ -1838,7 +1849,16 @@ function builderSessionWindows(input,{peak=false}={}){
     // Four or more full-body days already press, pull and squat or hinge
     // twice a week or more; each day then needs a lower lift and an upper one.
     const fullDays=input.days.filter(d=>d.intent==='full').length;
-    const needs=d=>peak?[]:d.intent==='full'&&fullDays>=4?['upper','lower']:DAY_PATTERN_NEEDS[d.intent]??[];
+    // In a building block, an Upper day in a week that also has a Pull day
+    // holds a row and a pulldown, so the week pulls vertically twice (Haiden,
+    // Dec 29: a lat pulldown on Upper and another on Pull in his ULPPL, as in
+    // Nippard's). A strength block keeps the Pull day's pulldown only, so the
+    // Upper day beside its main-lift back-offs stays in line with the others.
+    // Only on a day of 75 minutes or more, room for eight lifts: a shorter
+    // Upper day keeps its press and its pull, and the Pull day its pulldown.
+    const pullDay=['hypertrophy_accumulation','mixed_accumulation','foundation'].includes(phase)&&input.days.some(d=>d.intent==='pull');
+    const needs=d=>peak?[]:d.intent==='full'&&fullDays>=4?['upper','lower']:
+        d.intent==='upper'&&pullDay&&sessionVisitBudget(d.maximumSeconds)>=8?['horizontal_press','row','compound_vertical_pull']:DAY_PATTERN_NEEDS[d.intent]??[];
     const patterns=input.days.flatMap(d=>needs(d).filter(name=>input.catalog.some(ex=>DAY_PATTERN_CREDITS[name](ex)&&
         catalogExerciseEligible(ex,new Set(d.equipmentOverride??input.equipment),input.allowBodyweight,excluded)))
         .map(name=>({id:'pattern-'+d.id+'-'+name,kind:'daypattern',muscle:name,dayIds:[d.id],minimumMilliSets:2000,maximumMilliSets:600000})));
@@ -2025,7 +2045,49 @@ function lowerDayArms(input,p,days,d){
     return [...(input.workloadPolicy==='spread_v2'&&focus('forearms')?['forearms']:[]),
         ...(input.allowTricepsOnLower&&focus('triceps')&&run('triceps')<3?['triceps']:[])];
 }
+// Light weeks (Haiden's pick, Dec 30): a Builder building block of eight weeks
+// or more opens with an easier week and takes a lighter week halfway (week 6
+// of 10), as in Nippard's program (66 sets in weeks 1 and 6 against 73 in
+// weeks 2 to 5). A shorter block has too few hard weeks to give one up. A block
+// that follows a deload the lifter set opens normally, and the lifter can turn
+// both off (lightWeeks).
+function lightWeekIndexes(input,p){
+    if(input.visitBalance!=='session_budget_v1'||input.lightWeeks!=='on'||!['hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)||
+        p.weeklyVolumeRamp==='flat'||p.reviewedProductiveContinuation||p.weeks<8||methodPolicyForSplit(input.split).mode==='pursuit_interpretation')return [];
+    return [...(input.phases[input.phases.indexOf(p)-1]?.phase==='recovery'?[]:[0]),Math.floor(p.weeks/2)];
+}
+// A light week keeps the block's lifts and its main lifts' sets; each other
+// lift above two sets does one set fewer (about nine tenths of the week).
+function lightenWeeks(input,base,options){
+    if(base?.status!=='cycle_constructed_for_review'||options.personalPhaseSource||REPLAY_FIELDS.some(k=>input[k]?.length))return base;
+    const original=base.proposal.weeks,light=new Set();let start=0;
+    for(const p of input.phases){for(const k of lightWeekIndexes(input,p))light.add(start+k);start+=p.weeks;}
+    if(!light.size||start!==original.length)return base;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment:options.focusedChestPhaseExperiment??true});
+    if(compiled.status!=='automatic_intent_compiled')return base;
+    const policy=compileCyclePolicy(compiled.contract);
+    if(policy.status!=='policy_compiled')return base;
+    const visitMaps=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>new Map(w.visits.map(v=>[v.id,v]))));
+    if(visitMaps.length!==original.length)return base;
+    const rows=original.map((w,i)=>w.rows.map(({optionId,sets})=>{
+        const v=visitMaps[i].get(optionId);
+        const trim=light.has(i)&&v&&!v.requiredSets&&!['primary_strength','secondary_strength'].includes(v.role)&&sets>Math.max(2,v.minimumVisitSets??1);
+        return {optionId,sets:sets-Number(!!trim)};
+    }));
+    const built=reconstructPriorityCycle(policy.contract,rows);
+    if(built.status!=='cycle_constructed_for_review')return base;
+    built.proposal.weeks.forEach((w,i)=>{w.evidence={...original[i].evidence,...w.evidence};if(light.has(i))w.lightWeek=true;});
+    const preferences={...input.athlete,split:input.split,equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
+        allowBodyweight:input.allowBodyweight,...(input.gripPause?{gripPause:input.gripPause}:{})};
+    const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
+    const count=r=>auditProgram({...r.proposal,preferences},input.catalog,{limits}).violations.length;
+    if(count({proposal:built.proposal})>count(base))return base;
+    return {...base,proposal:built.proposal,assumptions:{...base.assumptions,lightWeeks:[...light].sort((a,b)=>a-b).map(i=>i+1)}};
+}
 export function planAutomaticCycle(input,options={}){
+    return lightenWeeks(input,planWithWeeklyFloorGuard(input,options),options);
+}
+function planWithWeeklyFloorGuard(input,options={}){
     const result=planWithDayFloor(input,options);
     // The 4-set weekly floor never costs a Builder plan its program audit: a
     // 2-day dumbbell Full Body at 60 minutes built with the floor trained
@@ -3606,7 +3668,17 @@ function addPriorityLift(input,base,options,defs){
         ...(input.gripPause?{gripPause:input.gripPause}:{})};
     const limits=input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}));
     const audit=plan=>auditProgram({...plan,preferences},input.catalog,{limits});
-    const original=base.proposal.weeks,before=audit(base.proposal),gaps=before.violations;
+    const original=base.proposal.weeks,before=audit(base.proposal);
+    // A plan that passes can still leave a focus muscle two sets or more
+    // under its dose at the end of a building block (biceps flat at 12 against
+    // 14 in a 120-minute ULPPL, its Pull day at the session cap).
+    const focus=m=>['high','primary','specialization'].includes(input.athlete.musclePriorities?.[m]);
+    const short=before.violations.length?[]:original.flatMap((w,i)=>{
+        if(!['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||original[i+1]?.blockId===w.blockId)return [];
+        return w.audit.ledgers.filter(t=>t.id.startsWith('direct.')&&focus(t.id.slice(7))&&t.actual<=Math.round(t.preferred/1000)*1000-2000)
+            .map(t=>({rule:'WEEK_FOCUS_BELOW_TARGET',muscle:t.id.slice(7),week:i+1}));
+    }).slice(0,1);
+    const gaps=before.violations.length?before.violations:short;
     if(!gaps.length||gaps.some(v=>v.rule!=='WEEK_FOCUS_BELOW_TARGET'||v.muscle!==gaps[0].muscle))return base;
     const m=gaps[0].muscle,block=original[gaps[0].week-1]?.blockId;
     if(!block||gaps.some(v=>original[v.week-1]?.blockId!==block))return base;
@@ -3632,6 +3704,9 @@ function addPriorityLift(input,base,options,defs){
             ...(w.blockId===block?[{optionId:add.id,sets:add.minimumVisitSets}]:[])]);
         const built=reconstructPriorityCycle(policy.contract,rows);
         if(built.status!=='cycle_constructed_for_review'||audit(built.proposal).violations.length)continue;
+        // Every other muscle keeps its work.
+        if(!built.proposal.weeks.every((w,i)=>{const ledger=new Map(w.audit.ledgers.map(t=>[t.id,t]));
+            return original[i].audit.ledgers.every(t=>!/^(direct|fractional)\./.test(t.id)||ledger.get(t.id)?.actual>=t.actual);}))continue;
         built.proposal.weeks.forEach((w,i)=>{w.evidence={...original[i].evidence,...w.evidence,
             ...(w.blockId===block?{priorityLift:{muscle:m,added:add.id}}:{})};});
         return {...base,proposal:built.proposal};

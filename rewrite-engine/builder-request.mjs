@@ -20,7 +20,7 @@ import {GEAR_PRESETS,gearExclusions} from './gym-gear.mjs';
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
 export const ADV_DEFAULTS=Object.freeze({spreadSessions:true,forearmsOnLower:true,blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
     allowBodyweight:true,allowTricepsOnLower:true,strengthStyle:'top_backoff',includeWarmups:true,equipment:'full',
-    weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:true,lighterLoadsEnabled:false,adaptiveRestEnabled:false,readinessMode:'off',strengthBarbellCap:null,gripPause:true,amplifiers:true});
+    weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:true,lighterLoadsEnabled:false,adaptiveRestEnabled:false,readinessMode:'off',strengthBarbellCap:null,gripPause:true,amplifiers:true,lightWeeks:true});
 export const EQUIPMENT_PRESETS=Object.freeze({
     full:{label:'Full gym',list:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','pullup_bar']},
     standard:{label:'Commercial basics',list:['barbell','bench','rack','dumbbell','machine','cable']},
@@ -70,7 +70,7 @@ export function builderRequest(draft){
     const own=typeof draft.name==='string'?draft.name.trim().slice(0,80):'';
     const base={name:own||publicSplitName(S.split)+' · '+S.days+' days',operation:OPERATIONS[S.kind],
         ...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
-        experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,...(A.strengthBarbellCap!=null&&A.strengthBarbellCap>A.barbellCap?{strengthBarbellCap:A.strengthBarbellCap}:{}),gripPause:A.gripPause!==false,amplifiers:A.amplifiers!==false,
+        experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,...(A.strengthBarbellCap!=null&&A.strengthBarbellCap>A.barbellCap?{strengthBarbellCap:A.strengthBarbellCap}:{}),gripPause:A.gripPause!==false,amplifiers:A.amplifiers!==false,lightWeeks:A.lightWeeks!==false,
         equipment:builderDraftEquipment(draft),
         musclePriorities:builderMusclePriorities(S.mus,effectiveBuilderLifts(draft)),
         ...(draft.recoverySchedule?{scheduleMode:'strict',scheduleAnchor:draft.recoverySchedule.input.anchorDate,

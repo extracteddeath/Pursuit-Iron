@@ -215,6 +215,7 @@ export function normalizeBuilderChoices(q){
         q.strengthBarbellCap!==undefined&&!integer(q.strengthBarbellCap,q.barbellCap,BUILDER_BARBELL_CAP.max)||
         q.gripPause!==undefined&&typeof q.gripPause!=='boolean'||
         q.amplifiers!==undefined&&typeof q.amplifiers!=='boolean'||
+        q.lightWeeks!==undefined&&typeof q.lightWeeks!=='boolean'||
         !Array.isArray(q.phases)||!integer(q.phases.length,BUILDER_PHASE_COUNT.min,BUILDER_PHASE_COUNT.max)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
@@ -344,7 +345,7 @@ export function normalizeBuilderChoices(q){
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(musclePriorities),
         focus:Object.keys(musclePriorities).filter(m=>['high','specialization','primary'].includes(musclePriorities[m])),
-        equipment:[...q.equipment],barbellCap:q.barbellCap,...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',allowBodyweight:q.allowBodyweight,
+        equipment:[...q.equipment],barbellCap:q.barbellCap,...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',lightWeeks:q.lightWeeks===false?'off':'on',allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,
         strengthStyle:q.strengthStyle,anchors:structuredClone(q.anchors),excludedExerciseIds:[...q.excludedExerciseIds],
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
@@ -359,7 +360,7 @@ export function normalizeBuilderChoices(q){
         // Strength and peak blocks pause direct forearm work so grip stays
         // fresh for heavy pulls (Haiden, Dec 29: "Use all four"); a strength
         // block may allow more barbell lifts a day than the rest of the plan.
-        gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
+        gripPause:q.gripPause===false?'off':'on',amplifiers:q.amplifiers===false?'off':'on',lightWeeks:q.lightWeeks===false?'off':'on',...(q.strengthBarbellCap!==undefined?{strengthBarbellCap:q.strengthBarbellCap}:{}),exerciseOrder:EXERCISE_ORDER,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

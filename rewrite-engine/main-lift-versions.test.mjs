@@ -52,9 +52,22 @@ test('Today changes a bench to incline for the rest of the program, and back',{t
     const now=await day(0);
     // The same day trains incline in every block but the peak, with its other lifts.
     now.forEach(([phase,ids],w)=>assert.deepEqual(ids,phase==='peak'?was[w][1]:was[w][1].map(id=>id==='barbell_bench'?'inc-bb-bench':id),'week '+(w+1)));
-    assert.deepEqual(await day(2),push);
+    // The other bench becomes primary. Only its prescribed lighter back-off
+    // may be added to Push, with the original unrelated lifts intact.
+    const updated=(await call('read')).view.plan;
+    for(const [i,w] of updated.weeks.entries()){
+        const rows=w.sessions[2].exercises,extra=rows.filter(e=>!push[i][1].includes(e.exerciseId));
+        assert.deepEqual(rows.filter(e=>!extra.includes(e)).map(e=>e.exerciseId),push[i][1]);
+        assert.ok(extra.length<=1);
+        for(const e of extra){
+            assert.equal(w.phase,'strength_accumulation');
+            assert.deepEqual(e.prescription.backoffStart,{slotId:rows[0].slotId,permille:900});
+            assert.equal(e.sets,2);assert.ok(e.prescription.rir>=2);
+        }
+        assert.equal(w.audit.status,'pass');
+    }
     assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
-    assert.deepEqual(await day(0),was);
+    assert.deepEqual(await day(0),was);assert.deepEqual(await day(2),push);
 });
 
 // Haiden, Dec 29: the first or second bench can be another version. Close-grip

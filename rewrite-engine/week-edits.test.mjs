@@ -102,7 +102,7 @@ test('a program swapped before build 1176: this week\'s days still to come take 
 });
 
 // Haiden, Dec 29: "The last exercise on the list is still showing the old one"
-// (Hack Squat Calf Raise, exercise 6, on 1180). A day with a workout done this
+// (Donkey Calf Raise, exercise 6, on 1180). A day with a workout done this
 // week took one swap; a second swap on the same day was left out of the week.
 import {encodeWorkspace,decodeWorkspace} from './shared-host.mjs';
 test('a second swap on the same day reaches this week, and a program saved without it is put right',{timeout:600000},async()=>{
@@ -119,28 +119,34 @@ test('a second swap on the same day reaches this week, and a program saved witho
     for(const x of w.exercises)for(const t of x.sets.filter(t=>t.kind==='working'))w=await call('logSet',{rowId:t.rowId,load:50,reps:t.target.reps??8,rir:2});
     assert.equal((await call('finishWorkout',{})).status,'workout_finished');
     const ed=await call('programEditor'),at=slotId=>({weekId:ed.weekId,dayId:'d2',slotId});
-    assert.ok(ed.days.find(d=>d.dayId==='d2').rows.some(r=>r.exerciseId==='hack-calf'),'the plan holds Hack Squat Calf Raise on day 2');
-    const to={};
-    for(const slot of ['d2:machine-crunch','d2:hack-calf']){
-        const o=await call('programSwapOptions',at(slot));to[slot]=o.options[0].exerciseId;
-        const r=await call('swapProgramLift',{...at(slot),exerciseId:to[slot]});
+    const rows=ed.days.find(d=>d.dayId==='d2').rows,changes=[];
+    for(const [index,row] of [...rows.entries()].reverse()){
+        if(!row.can.swap)continue;
+        const o=await call('programSwapOptions',at(row.slotId));
+        const pick=o.options?.find(x=>x.exerciseId!==row.exerciseId);
+        if(!pick)continue;
+        const r=await call('swapProgramLift',{...at(row.slotId),exerciseId:pick.exerciseId});
         assert.equal(r.status,'program_changed',r.why);assert.deepEqual(r.kept,[],JSON.stringify(r.kept));
+        changes.push({index,id:pick.exerciseId});
+        if(changes.length===2)break;
     }
+    assert.equal(changes.length,2);
+    const verify=({ids,t,p})=>{
+        for(const {index,id} of changes){
+            assert.equal(ids[index],id);assert.equal(t[index],name(id));assert.equal(p[index],name(id));
+        }
+    };
     const both=async()=>{
         const s=await call('read'),n=s.view.nextSession,ids=n.session.exercises.map(e=>e.exerciseId);
         const t=(await call('today')).model.outline.map(x=>x.name);
         const p=(await call('planWeeks')).weeks.find(x=>x.id===n.weekId).days.find(d=>d.dayId==='d2').preview.map(x=>x.name);
         return {ids,t,p};
     };
-    let v=await both();
-    assert.equal(v.ids[4],to['d2:hack-calf']);assert.equal(v.ids[5],to['d2:machine-crunch']);
-    assert.equal(v.t[4],name(to['d2:hack-calf']));assert.equal(v.p[4],name(to['d2:hack-calf']));
+    verify(await both());
     // As a program was saved before this build: the second swap kept out of this week.
     const old=structuredClone((await decodeWorkspace(raw)).workspace);delete old.plans[0].weekEdits;
     call=await start((await encodeWorkspace(old)).raw);
-    v=await both();
-    assert.equal(v.ids[4],to['d2:hack-calf'],'this week takes the swap the next week holds: '+v.ids.join(' '));
-    assert.equal(v.t[4],name(to['d2:hack-calf']));assert.equal(v.p[4],name(to['d2:hack-calf']));
+    const v=await both();verify(v);
     w=await call('startWorkout',{});
     assert.deepEqual(w.exercises.map(x=>x.exerciseId),v.ids);
     for(const x of w.exercises)for(const t of x.sets.filter(t=>t.kind==='working'))w=await call('logSet',{rowId:t.rowId,load:50,reps:t.target.reps??8,rir:2});

@@ -1469,8 +1469,16 @@ test('flexible curl search saves real setup time and stops at nine across priori
     const call=async(name,value)=>JSON.parse(await host.call(name,JSON.stringify(value)));
     for(const [len,mus,sets] of [[70,{biceps:1},9],[75,{chest:1,biceps:1,triceps:1},8],
         [80,{chest:1,biceps:1,triceps:1},9]]){
-        const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len,mus},
-            adv:{blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false}};
+        // At 70 minutes the block's amplifiers (Haiden's Dec 29 pick, on by
+        // default) use the time the extra curl sets need, so the review holds;
+        // without amplifiers it finds the same exchange as before.
+        const adv={blockWeeks:4,volumeApproach:'high_volume',allowBodyweight:false,allowSupersets:false};
+        if(len===70){
+            const held=(await call('reviewWeeklyOptimization',{draft:{state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len,mus},adv}})).result;
+            assert.equal(held.status,'weekly_optimization_held');
+            assert.equal(held.reason,'NO_SAFE_WEEKLY_EXCHANGE');
+        }
+        const draft={state:{kind:0,goal:0,exp:2,split:'ppl',days:3,len,mus},adv:len===70?{...adv,amplifiers:false}:adv};
         const {result:r,saved}=await call('reviewWeeklyOptimization',{draft});
         assert.equal(saved,undefined);
         assert.equal(r.recovery?.days,2,len);

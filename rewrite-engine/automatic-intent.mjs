@@ -705,6 +705,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const pairedMembers=new Set(input.carryPairPredecessor===true?(input.predecessorWeek?.sessions??[]).flatMap(s=>
         (s.executionGroups??[]).flatMap(g=>g.optionIds.map(id=>JSON.stringify([s.dayId,s.exercises.find(e=>e.slotId===id)?.exerciseId])))):[]);
     const optional=[];
+    const twinOf=new Map();
+    for(const [alias,main] of Object.entries(SAME_LIFT))if(byId.has(alias)&&byId.has(main)){twinOf.set(alias,main);twinOf.set(main,alias);}
+    const sameLiftHidden=ex=>{const twin=byId.get(twinOf.get(ex.id));if(!twin)return false;
+        const a=quality(ex),b=quality(twin);return Object.hasOwn(SAME_LIFT,ex.id)?b>=a:b>a;};
     const tricepsHomes=days.filter(d=>INTENT[dayIntent(input,d)]?.includes('triceps')).length;
     for(const day of days){
         const groups=new Map();
@@ -712,7 +716,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // One lift under two catalog names is offered once (Haiden, Dec 29:
             // Overhead Cable Extension and Overhead Cable Triceps Extension
             // back to back on one day).
-            if(Object.hasOwn(SAME_LIFT,ex.id)&&byId.has(SAME_LIFT[ex.id]))continue;
+            // The better-ranked name stays (the tie goes to the directory's
+            // preferred one), so the merge changes no other choice.
+            if(sameLiftHidden(ex))continue;
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||!coachedPick(ex,day))continue;
             // A main lift holds its movement family for the day; the

@@ -572,6 +572,7 @@ function balanceWorkload(input,model,result){
 
 function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false,capacityBalanced=false,reservationIds=[]){
     const {days,targets,options,pairs}=model;
+    const floorWeek=Array.isArray(input?.targets)&&input.targets.some(t=>Number.isInteger(t.floorMin));
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
     const fixedSavings=new Map(days.map(d=>[d.id,0]));
@@ -691,8 +692,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         // A retry that emphasizes the minimums the first try left unmet places
         // them before spreading a muscle over more days: six full-body days
         // each covering back with a row filled the weekly back ceiling before
-        // any lat work (Dec 29). The first try is unchanged.
-        if(emphasis.size&&a.focusGain!==b.focusGain)return a.focusGain>b.focusGain;
+        // any lat work (Dec 29). The first try is unchanged, and so is every
+        // week without the Builder's weekly floor (the planner's PPL, tight
+        // three-day and two-day reviews were built on the plain order).
+        if(emphasis.size&&floorWeek&&a.focusGain!==b.focusGain)return a.focusGain>b.focusGain;
         if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;
         if(timeDensity){
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);

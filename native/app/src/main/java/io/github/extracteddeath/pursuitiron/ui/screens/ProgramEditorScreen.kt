@@ -345,7 +345,7 @@ fun ProgramEditorScreen(
             onPair = { a, b, kind, block -> run { pairProgramLifts(EditorPlace(v.weekId, day.dayId, a), b, kind, block) } },
             onUnpair = { group, block -> run { unpairProgramLifts(v.weekId, day.dayId, group, block) } }, onClose = close)
         is EditorSheet.Own -> OwnLiftsSheet(
-            host = ownLifts, firstDay = v.days.indexOfFirst { it.dayId == (open.day ?: day.dayId) }.coerceAtLeast(0), muscle = open.muscle?.let { it.key to it.label }, replacing = open.replacing,
+            host = ownLifts, firstDay = v.days.indexOfFirst { it.dayId == (open.day ?: day.dayId) }.coerceAtLeast(0), muscle = open.muscle?.let { it.key to it.label }, replacing = open.replacing, canMove = v.moves,
             onSaved = { sheet = null; onNotice(it) }, onDismiss = close,
         )
         is EditorSheet.Muscle -> v.muscles.find { it.key == open.key }?.let { m ->

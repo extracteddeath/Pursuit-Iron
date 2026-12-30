@@ -18,6 +18,7 @@ test('the web and Android use the token values',()=>{
     const k=read(kt),num=n=>Number(k.match(new RegExp('const val '+n+' = ([0-9.]+)'))?.[1]);
     assert.deepEqual([num('BLUR_DP'),num('SHEET_CORNER_DP'),num('BAR_TINT'),num('SHEET_TINT_DARK'),num('SHEET_TINT_LIGHT'),num('SHEET_DIM_DARK'),num('SHEET_DIM_LIGHT')],
         [G.blur,G.sheetCorner,G.bar.tint,G.sheetDark.tint,G.sheetLight.tint,G.sheetDark.dim,G.sheetLight.dim]);
+    if(k.includes('ROW_ON_INK'))assert.deepEqual([num('ROW_ON_INK'),num('ROW_TOP_INK')],[G.rows.onInk,G.rows.topInk]);
 });
 
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),hex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('').toUpperCase();

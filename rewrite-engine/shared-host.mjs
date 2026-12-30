@@ -21,6 +21,7 @@ import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
 import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
+import {exerciseMuscles} from './exercise-groups.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
@@ -841,7 +842,9 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
             percentage:BUILDER_PERCENTAGE_OPTIONS}),
         // Names as screens show them (DISPLAY_NAMES); the data stays as saved plans hold it.
-        catalog:()=>EXERCISES.map(e=>DISPLAY_NAMES[e.id]?{...e,name:DISPLAY_NAMES[e.id]}:e),
+        // Muscles too: abs, obliques, serratus, brachialis, tibialis, lats and upper back by name.
+        catalog:()=>EXERCISES.map(e=>({...e,name:DISPLAY_NAMES[e.id]??e.name,
+            muscles:Object.fromEntries(exerciseMuscles(e).map(m=>[m.key,{role:m.role,credit:m.credit}]))})),
         // Alternate display directory. Preserve the raw catalog for existing callers.
         exerciseDirectory:async(options={})=>{
             const s=await session.read(),dash=await session.readGymDashboard({workspaceRevision:s?.workspaceRevision});

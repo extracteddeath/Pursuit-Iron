@@ -145,7 +145,7 @@ fun ProgramBuilderScreen(
     guide: io.github.extracteddeath.pursuitiron.engine.BuilderGuide?,
     onGuide: () -> Unit,
     /** Shows the cycle review for another week (index), or by Groups / Heads. */
-    onReviewWeek: (Int, Boolean) -> Unit = { _, _ -> },
+    onReviewWeek: (Int) -> Unit = {},
     /** The other ways to make a program; null during setup, which has its own. */
     onBuildByHand: (() -> Unit)? = null,
     onOpenTemplates: (() -> Unit)? = null,
@@ -607,7 +607,7 @@ fun ProgramBuilderScreen(
                                     muscleFocus = draft.constraints.muscleFocus,
                                     onSetFocus = { muscle, state ->
                                         onUpdateDraft {
-                                            val next = it.constraints.muscleFocus.toMutableMap()
+                                            val next = MuscleGroupOption.split(it.constraints.muscleFocus).toMutableMap()
                                             if (state == MuscleFocusState.Normal) next.remove(muscle) else next[muscle] = state
                                             it.copy(constraints = it.constraints.copy(muscleFocus = next))
                                         }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,14 +51,14 @@ import iron.shared.ReviewMuscle
 private fun fmt(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else "%.1f".format(x)
 
 /**
- * [onSelect]: show another week (index) or Groups / Heads. [priorities]: muscle keys the lifter raised.
+ * [onSelect]: show another week (index). [priorities]: muscle keys the lifter raised.
  * [slotOf]: the place in the first week a lift is swapped by (null when it can't be);
  * with [onLift], a lift here is the one tapped to swap or ban (Haiden, Dec 28: one list, not two).
  */
 @Composable
 internal fun CycleReviewCard(
     review: CycleReview,
-    onSelect: (week: Int, byHead: Boolean) -> Unit,
+    onSelect: (week: Int) -> Unit,
     priorities: Set<String> = emptySet(),
     note: String? = null,
     slotOf: (dayId: String, exerciseId: String) -> String? = { _, _ -> null },
@@ -68,7 +67,7 @@ internal fun CycleReviewCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val sel = review.weeks.getOrNull(review.selected) ?: return
-    var open by remember(review.selected, review.byHead) { mutableStateOf<String?>(null) }
+    var open by remember(review.selected) { mutableStateOf<String?>(null) }
     val card = Modifier.fillMaxWidth().background(cs.surfaceContainerLow, RoundedCornerShape(18.dp))
     Column(modifier = Modifier.fillMaxWidth().testTag("builder_cycle_review"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Sets each week", style = MaterialTheme.typography.titleMedium)
@@ -80,7 +79,7 @@ internal fun CycleReviewCard(
                 val on = w.index == review.selected
                 Column(
                     modifier = Modifier.width(22.dp).fillMaxHeight()
-                        .clickable { onSelect(w.index, review.byHead) }
+                        .clickable { onSelect(w.index) }
                         .semantics { selected = on; contentDescription = "Week ${w.week} · ${w.phaseLabel} · ${w.total} sets" }
                         .testTag("builder_review_week_${w.index}"),
                     verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally,
@@ -128,13 +127,7 @@ internal fun CycleReviewCard(
             }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Sets by muscle", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = !review.byHead, onClick = { onSelect(review.selected, false) }, label = { Text("Groups") }, modifier = Modifier.testTag("builder_review_groups"))
-                FilterChip(selected = review.byHead, onClick = { onSelect(review.selected, true) }, label = { Text("Heads") }, modifier = Modifier.testTag("builder_review_heads"))
-            }
-        }
+        Text("Sets by muscle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Text(
             "Week ${sel.week} · the shaded band is the range for your experience and goal; the mark is the target. Partial lifts count by how much they train the muscle.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
@@ -176,18 +169,12 @@ private fun MuscleRow(m: ReviewMuscle, scale: Double, raised: Boolean, open: Boo
         Text(fmt(m.sets), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
             color = if (m.status == "low" || m.status == "high") cs.error else cs.onSurface, modifier = Modifier.width(40.dp))
     }
-    // Under Biceps: how many of its curl sets are brachialis curls (Dec 28).
-    m.share?.let { sh ->
-        Text("${sh.label}: ${fmt(sh.sets)} of ${fmt(sh.of)} curl sets", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp).testTag("builder_review_share_${m.key}"))
-    }
     if (open) Column(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val small = MaterialTheme.typography.bodySmall
         m.range?.let { r ->
             Text("Range ${fmt(r.min)}–${fmt(r.max)} sets · target ${fmt(r.target)}" +
                 (if (m.status == "low") " · below range" else if (m.status == "high") " · above range" else ""), style = small, color = cs.onSurfaceVariant)
         }
-        if (m.heads.isNotEmpty()) Text(m.heads.joinToString(" · ") { "${it.label} ${fmt(it.sets)}" }, style = small, color = cs.onSurfaceVariant)
         m.lifts.forEach { l ->
             Text("${l.name} · day ${l.day} · ${l.sets} sets" + if (l.direct || l.credit >= 1) " · direct" else " · helps ×${fmt(l.credit)} = ${fmt(l.counts)}",
                 style = small, color = cs.onSurfaceVariant)

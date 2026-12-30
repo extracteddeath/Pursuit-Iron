@@ -1104,7 +1104,7 @@ test('a weighted plank done with added weight still lets the next workouts start
     const ask=async(m,arg)=>(await host.call(m,arg)).result;
     await ask('registerHostGym',HOME_GYM);
     // Exercise the weighted-plank load path even if another core lift ranks first.
-    const coreAlternatives=(await ask('catalog')).filter(e=>e.muscles.core?.credit===1&&e.id!=='weighted-plank').map(e=>e.id);
+    const coreAlternatives=(await ask('catalog')).filter(e=>['abs','obliques','serratus'].some(m=>e.muscles[m]?.credit===1)&&e.id!=='weighted-plank').map(e=>e.id);
     assert.ok(coreAlternatives.includes('bicycle'));
     assert.equal((await ask('createPlanFromChoices',{...CHOICES,excludedExerciseIds:coreAlternatives,split:'full_body',count:3,minutes:60,
         equipment:['barbell','rack','bench','dumbbell'],phases:[{phase:'hypertrophy_accumulation',weeks:4}]})).status,'transaction_committed');

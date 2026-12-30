@@ -840,13 +840,13 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             if (r.options.forearmsOnLower) "Forearms allowed on lower days. Change in Advanced settings → Exercise selection." else "Forearm work stays on upper days."
         else null
 
-    /** The cycle review for another week (index), or by Groups / Heads. */
-    fun reviewWeek(week: Int, byHead: Boolean) {
+    /** The cycle review for another week (index). */
+    fun reviewWeek(week: Int) {
         val shown = _planPreview.value as? io.github.extracteddeath.pursuitiron.engine.PreviewState.Ready ?: return
         val request = reviewRequest ?: return
         reviewJob?.cancel()
         reviewJob = viewModelScope.launch(Dispatchers.Default) {
-            val next = runCatching { (engineWithGym(_uiState.value).cycleReview(request, week, byHead) as? iron.shared.CycleReviewResult.Ready)?.review }.getOrNull()
+            val next = runCatching { (engineWithGym(_uiState.value).cycleReview(request, week) as? iron.shared.CycleReviewResult.Ready)?.review }.getOrNull()
                 ?: return@launch
             if (!isActive) return@launch
             if (_planPreview.value === shown) _planPreview.value = shown.copy(review = next)

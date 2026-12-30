@@ -132,7 +132,7 @@ internal fun MuscleMapCard(map: MuscleMap?, onLoad: () -> Unit, onLift: (String)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val done = showDone || !map.hasPlan
     fun of(m: MapMuscle) = if (done) m.done else m.planned ?: m.done
-    val rows = map.muscles.filter { it.range != null || it.done.sets > 0 || (it.planned?.sets ?: 0.0) > 0 }
+    val rows = map.muscles
     val top = (rows.maxOfOrNull { maxOf(of(it).sets, it.range?.max ?: 0.0, it.done.soFar ?: 0.0) } ?: 1.0).coerceAtLeast(1.0) * 1.05
     val used = map.muscles.map { of(it).level }.toSet()
     val levels = (if (done) map.doneLevels.ifEmpty { map.levels } else map.levels).filter { it.id in used }

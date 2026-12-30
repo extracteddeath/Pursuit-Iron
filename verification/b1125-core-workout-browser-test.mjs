@@ -43,7 +43,10 @@ try{
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));},sel,v);
     const build=async kind=>{
         await tap(new RegExp('^'+kind));await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);
-        await until(/Review before you create/);await tap(/^Create program$/);await until(/Edit program/,60000);};
+        await until(/Review before you create/);
+        // Create is off while the review is still being built: a tap then does nothing.
+        await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Create program'&&!b.disabled),{timeout:60000});
+        await tap(/^Create program$/);await until(/Edit program/,60000);};
     await open();
 
     // Onboarding straight into the builder: a fixed program.
@@ -65,7 +68,7 @@ try{
     assert.equal(await page.$eval('[aria-label="Set 2 weight"]',e=>e.value),'50','the next set starts from the load just logged');
 
     // Finish early and save; History keeps it after a reload.
-    await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
     await open();await tap(/^Progress$/);await until(/Working sets per week/);
     await tap(/^Body$/);await until(/180/);
     await tap(/^History$/);await until(/1 sets? · |Logged/,30000);

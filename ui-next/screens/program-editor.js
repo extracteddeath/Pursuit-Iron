@@ -4,14 +4,16 @@
 // the same calls Android makes. A change saves right away with Undo, for the
 // rest of the block unless "this week only" is picked; weeks the engine keeps
 // as planned are named. There is no typing: every value is a bounded stepper.
+import {TermChips} from './terms.js';
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Snackbar,Icon} from '../kit.js';
 import {programEditorOf,programSwapOptions} from '../../rewrite-engine/program-editor-host.mjs';
 import {flagEditorRows,bannedIdsOf} from '../../rewrite-engine/lift-bans-host.mjs';
 import {createEditorDraft} from '../../rewrite-engine/editor-draft.mjs';
+import {openPlanHelper} from '../../rewrite-engine/automatic-intent.mjs';
 import {settle} from '../models/gym-fit.mjs';
 import {ProgressionSheet} from './progression-sheet.js';
-import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet} from './program-editor-sheets.js';
+import {PairSheet,TopologySheet,OwnLiftSheet,GymCompareSheet,MuscleSheet} from './program-editor-sheets.js';
 
 // The session runs one command at a time and turns the next one away while it
 // is busy; the page and its sheets read side by side, so each call waits its turn.
@@ -42,6 +44,12 @@ function Weeks({v,onPick}){
         h('span',{className:'bl'},b.title),h('div',{className:'ws'},v.weeks.filter(w=>w.blockId===b.id).map(w=>h('button',{key:w.id,ref:w.id===v.weekId?cur:null,type:'button',role:'radio','aria-checked':w.id===v.weekId?'true':'false',
             'aria-label':'Week '+w.week+', '+b.title+(w.deload?', deload':'')+(w.next?', next':''),'data-done':w.status==='completed'?'':undefined,onClick:()=>onPick(w.id)},'W'+w.week))))));
 }
+// The week by muscle; a chip opens the lifts behind it, with their sets to change.
+function WeekMuscles({v,onOpen}){
+    const low=v.muscles.filter(m=>m.level==='low').length;
+    return h('div',{className:'nx-ed-hits nx-ed-wk','data-week-muscles':''},h('div',{className:'ov'},'Weekly sets · tap to change',low>0&&h('span',null,low+' under range')),
+        h('div',{className:'chips'},v.muscles.map(m=>h('button',{key:m.key,type:'button','data-week-muscle':m.key,'data-level':m.level,'aria-label':m.label+', '+m.text+' sets'+(m.range?', '+m.levelText.toLowerCase():''),onClick:()=>onOpen(m.key)},m.label,h('b',{className:'num'},m.text)))));
+}
 // What the day trains; a chip opens the lifts that add up to its number.
 function Hits({hits}){
     const [open,setOpen]=useState(null),sel=hits.find(x=>x.muscle===open);
@@ -69,7 +77,8 @@ function Rows({rows,busy,onOpen,onSwap,onProgression,onMore,onMove}){
                 h('div',{className:'body'},
                     h('button',{type:'button',className:'top','aria-label':'Change '+r.name,onClick:()=>onOpen(r)},
                         h('span',{className:'l'},h('span',{className:'n'},r.name,r.mainLift&&h('i',null,'Main lift'),r.own&&h('i',null,'Yours'),r.banned&&h('i',{'data-banned':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Banned'),r.notInGym&&h('i',{'data-not-in-gym':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Not in your gym')),
-                            h('span',{className:'m'},[r.muscle,r.kind].filter(Boolean).join(' · '),last&&h(Fragment,null,' · last ',h('b',null,last)))),
+                            h('span',{className:'m'},[r.muscle,r.kind].filter(Boolean).join(' · '),last&&h(Fragment,null,' · last ',h('b',null,last))),
+                            r.once&&h('span',{className:'m','data-once':''},'Your next workout has ',h('b',null,r.once),' instead')),
                         h('span',{className:'r'},h('span',{className:'dose num'},r.sets+' × '+range(r.reps)),h('span',{className:'e num'},'RIR '+r.rir+' · '+fmt(r.restSeconds)))),
                     h('div',{className:'acts'},
                         r.progression?h('button',{type:'button',className:'prog',disabled:busy,'data-progression':r.slotId,'aria-label':'Progression for '+r.name+': '+r.progression.label,onClick:()=>onProgression(r)},
@@ -107,6 +116,7 @@ function TargetsSheet({r,v,busy,onSave,onSwap,onProgression,onReset,onClose}){
             h(Stepper,{name:'rest',label:'Rest',value:to.rest,was:r.restSeconds,show:fmt,lock:!r.can.rest,...step('rest',15,r.can.rest??[to.rest,to.rest])}),
             v.week<b.to&&h(Chips,{label:'Applies to',value:scope,onChange:setScope,options:[{value:'block',label:'Weeks '+v.week+'–'+b.to},{value:'week',label:'Week '+v.week+' only'}]}),
             v.week<b.to&&scope==='block'&&(to.sets!==r.sets||to.rir!==r.rir)&&h('p',{className:'nx-ed-small'},'Sets and RIR move by the same amount in each week, so the program still builds up.')),
+        (t||r.can.rest)&&h(TermChips,{ids:['rir','rest','working_set']}),
         h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},r.can.swap&&h(OutlineButton,{onClick:onSwap},'Swap'),r.can.progression&&h(OutlineButton,{onClick:onProgression},'Progression'),
             r.can.reset&&h(OutlineButton,{disabled:busy,onClick:onReset,'data-auto':''},'Back to automatic')),
         (t||r.can.rest)&&h(Button,{kind:'filled',full:true,disabled:!changed||busy,'data-save':'',style:{flex:'none',minHeight:52},
@@ -121,7 +131,7 @@ function SwapSheet({session,where,r,busy,onPick,onAnything,onClose}){
     return h(Sheet,{title:'Swap '+r.name,onClose},
         !o?h('p',{style:{color:'var(--osv)'}},'Finding lifts that fit…'):h(Fragment,null,
             o.why?h(Note,null,o.why):!o.options.length?h(Note,null,'No lift does the same job with your gym\'s equipment.'):h(Fragment,null,
-                h('p',{className:'nx-ed-small'},'Best match first. The new lift keeps your '+r.sets+' sets for the rest of this block.'),
+                h('p',{className:'nx-ed-small'},o?.mainLift?'A main lift changes to another version of it, on this day for the rest of the program.':'Best match first. The new lift keeps your '+r.sets+' sets for the rest of this block.'),
                 o.options.length>8&&h('input',{className:'nx-fld',type:'search',placeholder:'Search',value:q,onChange:e=>setQ(e.target.value),'aria-label':'Search lifts'}),
                 h(Grp,{label:'Lifts that fit'},rows.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,'aria-disabled':busy?'true':undefined,'data-cand':x.exerciseId,style:{cursor:'pointer'},onClick:()=>void pick(x),
                     title:x.name,sub:no[x.exerciseId]?'Not here: '+no[x.exerciseId]:[x.muscle,x.kind,lastText(x.last)?'last '+lastText(x.last):'new to you'].filter(Boolean).join(' · ')})))),
@@ -157,6 +167,7 @@ function ReviewSheet({draft,count,leaving,busy,onSave,onDiscard,onClose}){
             h(OutlineButton,{disabled:busy,'data-review-keep':'',onClick:onClose},'Keep editing'),
             h(OutlineButton,{disabled:busy,'data-review-discard':'',onClick:onDiscard},leaving?'Discard and leave':'Discard changes')));
 }
+const keptText=k=>(k.length===1?'Week ':'Weeks ')+[...new Set(k.map(x=>x.week))].join(', ')+(k.length===1?' stays':' stay')+' as planned: '+k[0].why+'.';
 const cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 
 export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite,onLift}){
@@ -165,7 +176,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
     const plan=screen.view?.plan;
     const [v,setV]=useState(null),[weekId,setWeekId]=useState(null),[dayId,setDayId]=useState(null),[sheet,setSheet]=useState(null),[busy,setBusy]=useState(false),[said,setSaid]=useState(null),[err,setErr]=useState(null);
     const [open,setOpen]=useState(false),[count,setCount]=useState(0),[rev,setRev]=useState(0);
-    useEffect(()=>{let live=true;draft.start().then(()=>{if(live)setOpen(true);});return ()=>{live=false;draft.discard();};},[draft]);
+    useEffect(()=>{let live=true;openPlanHelper();draft.start().then(()=>{if(live)setOpen(true);});return ()=>{live=false;draft.discard();};},[draft]);
     // The page reads the draft: the program as it will be once saved.
     const ds=useMemo(()=>{const c=open?draft.session():null;return c?patient(c):null;},[open,rev]);
     // Each lift says when it's banned or needs gear the gym doesn't have (Dec 27).
@@ -192,8 +203,15 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
         if(r.status!=='program_changed'){setErr({why:r.why});return null;}
         setCount(draft.count);setRev(n=>n+1);
         setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):'')+' · not saved yet',undo:'draft'});
-        if(r.kept?.length)setErr({kept:true,why:(r.kept.length===1?'Week ':'Weeks ')+r.kept.map(x=>x.week).join(', ')+(r.kept.length===1?' stays':' stay')+' as planned: '+r.kept[0].why+'.'});
+        if(r.kept?.length)setErr({kept:true,why:keptText(r.kept)});
         return null;};
+    // A muscle's new sets: the sheet stays open on what they came to, and hears which lifts kept their sets.
+    const runSets=async fn=>{if(busy)return null;setBusy(true);setErr(null);let r;try{r=await fn();}catch{r={status:'program_not_changed',refused:[],why:'It wasn\'t changed. Try again.'};}
+        setBusy(false);
+        if(r.status==='program_changed'){setCount(draft.count);setRev(n=>n+1);setSaid({text:r.label+(r.weeks?.length?' · '+weeksText(r.weeks):'')+' · not saved yet',undo:'draft'});
+            if(r.kept?.length)setErr({kept:true,why:keptText(r.kept)});}
+        else if(!r.refused?.length){setSheet(null);setErr({why:r.why});}
+        return r.refused??null;};
     const undo=async id=>{setSaid(null);setErr(null);setBusy(true);
         if(id==='draft'){const r=await draft.undo();setBusy(false);setCount(draft.count);setRev(n=>n+1);setSaid({text:r.status==='plan_change_undone'?'Undone':'It can\'t be undone.'});return;}
         const s=await session.read(),r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:id});setBusy(false);
@@ -210,6 +228,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
         h(DetailBar,{title:v.name,sub:'Block '+v.block+' · '+v.phase+' · week '+v.weekInBlock+' of '+v.blockWeeks,onBack:back}),
         h(Scroll,null,
             v.weeks.length>1&&h(Weeks,{v,onPick:id=>{setWeekId(id);setErr(null);}}),
+            v.muscles?.length>0&&h(WeekMuscles,{v,onOpen:key=>{setErr(null);setSheet({kind:'muscle',key});}}),
             h(Segmented,{label:'Day',value:day.dayId,onChange:setDayId,options:v.days.map(d=>({value:d.dayId,label:d.label}))}),
             v.locked&&h(Note,null,v.locked),
             v.underWay&&h('p',{className:'nx-ed-small'},'Week '+v.underWay+' is under way. Its days still to come take the changes you make here.'),
@@ -244,7 +263,9 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             }),{'data-ban':''}),
             r.own?item('Remove','You added this lift yourself',()=>void run(async()=>{const x=await act('saveOwnLift',{action:'remove',slotId:r.slotId});return x.status==='own_lift_saved'?{status:'program_changed',label:r.name+' removed'}:{status:'program_not_changed',why:r.name+' wasn\'t removed. Try again.'};}),{'data-own-remove':r.slotId}):
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
-        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:day.dayId,dayName:day.label,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
+        sheet?.kind==='muscle'&&v.muscles.some(m=>m.key===sheet.key)&&h(MuscleSheet,{key:v.weekId+sheet.key,act,v,muscle:v.muscles.find(m=>m.key===sheet.key),busy,onClose:close,onRun:runSets,
+            onPick:key=>setSheet({kind:'muscle',key}),onAdd:(d,m)=>setSheet({kind:'own',day:d,muscle:{key:m.key,label:m.label}})}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session:ds,act,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
         sheet?.kind==='gyms'&&h(GymCompareSheet,{session:ds,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
         sheet?.kind==='pair'&&h(PairSheet,{session:ds,act,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),

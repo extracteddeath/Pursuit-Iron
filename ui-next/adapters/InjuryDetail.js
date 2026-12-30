@@ -7,7 +7,10 @@
 // current plan's exercises whose catalog parts overlap the area
 // (compileInjuryCatalogProjection) — area matching, not a diagnosis.
 // In-workout application stays in the logger (reviewInjuryWorkoutChange).
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
+import {shownSessions} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
 import {exerciseName} from '../models/today.mjs';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
@@ -17,7 +20,7 @@ const LEVEL={twinge:'Twinge',sore:'Sore',sharp:'Sharp'};
 const IMPACT={monitor:['Watch only','Nothing changes; it stays in your journal'],reduce:['Fewer sets','Affected lifts drop their remaining sets (rounded up)'],skip:['Skip affected lifts','Affected lifts are skipped until it feels fine']};
 const DEFAULT={twinge:'monitor',sore:'reduce',sharp:'skip'};
 const SIDE={left:'Left',right:'Right',both:'Both sides',unspecified:''};
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const D=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 const ACT={report:'Reported',resolve:'Feels fine',remove:'Removed'};
 let PROJ=null;
@@ -70,7 +73,7 @@ export class InjuryDetailAdapter extends Adapter{
         // Affected plan lifts (area overlap).
         PROJ??=compileInjuryCatalogProjection();
         const parts=new Set(rep.region?INJURY_REGIONS[rep.region]:[rep.part]);
-        const plan=this.screen.view?.plan,ids=new Set((plan?.weeks??[]).flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
+        const plan=this.screen.view?.plan,cat=screenOwnLiftCatalog(this.screen),ids=new Set((plan?.weeks??[]).flatMap(w=>shownSessions(plan,w,cat,this.screen.view.doneLifts).flatMap(s=>s.exercises.map(e=>e.exerciseId))));
         const hit=[...ids].filter(id=>(PROJ.exerciseParts?.[id]??[]).some(p=>parts.has(p)));
         const unknown=[...ids].filter(id=>PROJ.unknownExerciseIds?.includes(id));
         const ed=S.ed;

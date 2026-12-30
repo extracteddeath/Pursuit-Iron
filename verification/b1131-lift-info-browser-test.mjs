@@ -38,7 +38,10 @@ try{
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));},sel,v);
     const build=async kind=>{
         await tap(new RegExp('^'+kind));await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);
-        await until(/Review before you create/);await tap(/^Create program$/);await until(/Edit program/,60000);};
+        await until(/Review before you create/);
+        // Create is off while the review is still being built: a tap then does nothing.
+        await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Create program'&&!b.disabled),{timeout:60000});
+        await tap(/^Create program$/);await until(/Edit program/,60000);};
     await open();
     await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Save gym and continue$/);
     await page.waitForSelector('select[name=sex]');
@@ -75,7 +78,7 @@ try{
     assert.ok(heavy>minimal,'presets change the ramp '+heavy+' vs '+minimal);
     await tap(/^About$/);t=await sheet();assert.match(t,/Muscles/);assert.match(t,/Add a note|Edit notes/);
     await close();
-    await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
 
     // Later workouts: when the same lift comes back, its sheet has the saved session.
     let found=false;
@@ -100,7 +103,7 @@ try{
             await close();break;
         }
         await fill('[aria-label="Set 1 weight"]','50');await fill('[aria-label="Set 1 reps"]','8');await tap(/^Log$/);await until(/1\/\d+ sets/);
-        await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
+        await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);await until(/WORKOUT COMPLETE/,30000);await tap(/^Done$/);
     }
     assert.ok(found,'the lift came back within 7 workouts');
     assert.deepEqual(errors,[]);

@@ -15,7 +15,7 @@ export const RECAP_METRICS=Object.freeze({estimated1RM:['Estimated 1RM',v=>num(v
 const MEASURED=['estimated1RM','heaviestLoad','totalLoadVolume','highestSetVolume'];
 const words=s=>s.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const durationText=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);
-    return h?h+':'+String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0'):m+':'+String(s%60).padStart(2,'0');};
+    return h?h+'h '+String(m).padStart(2,'0')+'m':m+':'+String(s%60).padStart(2,'0');};
 
 // One record line: the lift's headline metric and how far it moved.
 function recordLine(screen,g){
@@ -54,7 +54,7 @@ export function recapModel(screen,hist,workoutId=null){
     return {status:'recap_ready',workspaceRevision:screen?.workspaceRevision??null,workoutId:w.workoutId,finishedAt:w.finishedAt,completedDate:w.completedDate,
         title:session?sessionTitle(session):w.planName??historicalPlan?.name??(w.freestyle?'Quick workout':'Workout'),
         subtitle:week?'Week '+week.weekInBlock+' of '+plan.weeks.filter(x=>x.blockId===week.blockId).length+' · '+phaseTitle(week.phase)+'.':'',
-        duration:dur?{ms:dur.durationMs,incomplete:!!dur.incomplete,text:durationText(dur.durationMs)+(dur.incomplete?'+':'')}:null,
+        duration:dur?{ms:dur.durationMs,incomplete:!!dur.incomplete,text:durationText(dur.durationMs)}:null,
         sets:{done:done.length,total:work.length},volume:recapVolumeDisplay(recapVolume(work,id=>EXERCISES.find(e=>e.id===id))),
         records,muscles,
         next:next?{title:sessionTitle(next.session),absoluteWeek:next.absoluteWeek,

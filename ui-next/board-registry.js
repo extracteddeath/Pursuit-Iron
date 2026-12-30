@@ -136,6 +136,7 @@ export const BOARD_MODULES={
     runtime:()=>import('./boards/runtime.js')
 };
 export const LAYOUT_MODULES={
+    Data:()=>import('./layouts/Data.js'),
     Exercises:()=>import('./layouts/Exercises.js'),
     Gyms:()=>import('./layouts/Gyms.js'),
     LiftInfo:()=>import('./layouts/LiftInfo.js'),

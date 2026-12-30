@@ -5,9 +5,11 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {dayNumber,addCalendarDays} from './training-calendar.mjs';
 import {displayName,catalogLedgerContribution} from './catalog-contract.mjs';
-import {sessionWithOwnLifts,weekLedgersWithOwnLifts,screenOwnLiftCatalog} from './own-lifts.mjs';
+import {screenOwnLiftCatalog} from './own-lifts.mjs';
 import {sessionWithWeekSwap} from './week-swaps.mjs';
-import {LABEL} from './cycle-review.mjs';
+import {swappedFrom,todaySwappable,mainLift} from './today-swap.mjs';
+import {LABEL,ORDER,catalogWithParts} from './muscle-parts.mjs';
+import {shownLedgers,shownSession} from './week-muscles.mjs';
 
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 export const PHASES={mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',
@@ -91,18 +93,17 @@ export function weekQueue(screen){
 
 // Today's plan: what the next workout trains and where that leaves each
 // muscle's week. Each muscle trained today (half a direct set or more; back as
-// its regions) shows today's direct sets and the week's planned direct sets,
+// its regions, abs, obliques and serratus apart) shows today's direct sets and the week's planned direct sets,
 // split into days done, today and days still to come, with the week's minimum
 // from the week's audit. Days are as they will be done: a day still to come in
 // a week under way takes its swaps and edits (week-swaps.mjs), then the
 // lifter's own lifts. Done days count as planned, not as logged.
-const DIRECT_KEYS=Object.keys(LABEL).filter(k=>!['back','shoulders'].includes(k));
 const r1=n=>Math.round(n*10)/10;
 function directSets(session,catalog){
     const out={};
     for(const e of session?.exercises??[]){
         const ex=catalog.find(x=>x.id===e.exerciseId);
-        for(const k of DIRECT_KEYS){const c=ex?catalogLedgerContribution(ex,'direct.'+k):0;if(c)out[k]=(out[k]??0)+c*e.sets/1000;}
+        for(const k of ORDER){const c=ex?catalogLedgerContribution(ex,'direct.'+k):0;if(c)out[k]=(out[k]??0)+c*e.sets/1000;}
     }
     return out;
 }
@@ -111,17 +112,17 @@ export function todayPlanView(screen){
     const week=plan?.weeks?.find(w=>w.id===next?.weekId);
     if(!week||view?.activeWorkout||screen?.freestyleView?.activeWorkout)return null;
     const cat=screenOwnLiftCatalog(screen),entries=plan.calendar?.entries??[];
-    const shown=d=>sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,d,cat),cat);
-    const status=d=>entries.find(e=>e.weekId===week.id&&e.dayId===d.dayId)?.status;
+    const shown=d=>shownSession(plan,week,d,cat,view.doneLifts);
+    const status=d=>entries.find(e=>e.weekId===week.id&&e.dayId===d.dayId)?.status,parts=catalogWithParts(cat);
     const todayDay=week.sessions.find(d=>d.dayId===next.session?.dayId)??next.session;
-    const today=directSets(shown(todayDay),cat),done={},later={};
+    const today=directSets(shown(todayDay),parts),done={},later={};
     for(const d of week.sessions){
         if(d.dayId===todayDay.dayId||status(d)==='skipped')continue;
         const into=status(d)==='completed'?done:later;
-        for(const [k,n] of Object.entries(directSets(shown(d),cat)))into[k]=(into[k]??0)+n;
+        for(const [k,n] of Object.entries(directSets(shown(d),parts)))into[k]=(into[k]??0)+n;
     }
-    const mins=new Map(weekLedgersWithOwnLifts(plan,week,cat).map(l=>[l.id,(l.min??0)/1000]));
-    const muscles=DIRECT_KEYS.filter(k=>(today[k]??0)>=.5).map(k=>{
+    const mins=new Map(shownLedgers(plan,week,cat,view.doneLifts).map(l=>[l.id,(l.min??0)/1000]));
+    const muscles=ORDER.filter(k=>(today[k]??0)>=.5).map(k=>{
         const t=r1(today[k]),d=r1(done[k]??0),l=r1(later[k]??0),w=r1(d+t+l),m=r1(mins.get('direct.'+k)??0);
         return {key:k,name:LABEL[k],today:t,done:d,later:l,week:w,minimum:m,
             text:t+(t===1?' set':' sets'),weekText:w+' this week'+(m>w?', under '+m:'')};
@@ -183,10 +184,16 @@ export function todayModel(screen,readiness=null,outlook=undefined){
     // A saved swap for this day of a week under way (week-swaps.mjs) is the lift that will be done.
     const exercises=sessionWithWeekSwap(plan,week,next.session,EXERCISES).exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
+    // The lifts Today can swap for this workout, and what a swapped one stands in for.
+    const swappable=todaySwappable(screen);
     // A plan's completed-week status cannot establish actual comparable
     // history, especially after skipped sets or an equipment change. The
     // issuance review owns that decision; do not announce a first exposure.
-    const needsReview=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
+    // Every prescription asks for calibration or history, so only a loaded
+    // lift never logged has no weight yet (view.loggedBefore, browser-training-controller.mjs).
+    const before=new Set(view.loggedBefore??[]);
+    const bodyweight=e=>!!EXERCISES.find(x=>x.id===e.exerciseId)?.flags?.bodyweight;
+    const needsReview=e=>!before.has(e.exerciseId)&&!bodyweight(e)&&e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
     const reviewCount=exercises.filter(needsReview).length;
     // Only disclose authoritative calendar signals. A preferred gap is
     // scheduling advice, not a measured recovery or fatigue diagnosis.
@@ -222,6 +229,6 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
         primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),weekQueue:weekQueue(screen),
-        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

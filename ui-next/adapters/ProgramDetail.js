@@ -6,6 +6,7 @@
 //   Lifts: per main lift, its weekly top-set intensity (percentage methods) or
 //     working sets — planned, not issued loads; issued loads come at start.
 //   Muscles: direct + credited weekly sets from the week's audit ledgers.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange,UNDO_LABEL} from '../models/plan-undo.mjs';
 import {programDetailView,doneByWeek,READINESS_MODES} from '../../rewrite-engine/program-detail-view.mjs';
@@ -25,10 +26,10 @@ export class ProgramDetailAdapter extends Adapter{
         if(st.nmPend?.name===name){
             const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.nmPend.review.approvalFingerprint}));
             const ok=r?.status==='transaction_committed';
-            this.setState({nmPend:null,nm:ok?null:st.nm,nmMsg:ok?'Renamed.':'Not renamed · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;
+            this.setState({nmPend:null,nm:ok?null:st.nm,nmMsg:ok?'Renamed.':'Not renamed · '+plainReason(r?.reason??r?.status)});return;
         }
         const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'rename_program',programName:name}),{refresh:false});
-        if(r?.status!=='operation_review'){this.setState({nmMsg:'Can’t rename · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;}
+        if(r?.status!=='operation_review'){this.setState({nmMsg:'Can’t rename · '+plainReason(r?.reason??r?.status)});return;}
         this.setState({nmPend:{name,review:r},nmMsg:'Rename to “'+name+'”? Tap Confirm.'});
     }
     // Remove a planned recovery (deload) block: reviewPlanSettings kind 'remove_planned_deload'
@@ -36,10 +37,10 @@ export class ProgramDetailAdapter extends Adapter{
     async removeDeload(blockId){
         const st=this.state;
         if(st.dlPend){const a=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.dlPend.approvalFingerprint}));
-            const ok=a?.status==='transaction_committed';this.setState({dlPend:null,dlMsg:ok?'Recovery week removed. Undo from “Last change”.':'Not removed · '+String(a?.reason??a?.status).toLowerCase().replace(/_/g,' ')});void this.loadUndo();return;}
+            const ok=a?.status==='transaction_committed';this.setState({dlPend:null,dlMsg:ok?'Recovery week removed. Undo from “Last change”.':'Not removed · '+plainReason(a?.reason??a?.status)});void this.loadUndo();return;}
         const why=DL_WHY[st.dlWhy??0][1];
         const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'remove_planned_deload',deload:{blockId,reason:why}}),{refresh:false});
-        if(r?.status!=='operation_review'){this.setState({dlMsg:'Can’t remove · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;}
+        if(r?.status!=='operation_review'){this.setState({dlMsg:'Can’t remove · '+plainReason(r?.reason??r?.status)});return;}
         const d=r.proposal?.diff?.find(x=>x.kind==='remove_planned_deload');
         this.setState({dlPend:r,dlMsg:'Week '+(d?.absoluteWeek??'')+' ('+(d?.previousSets??'?')+' sets) will be removed. Tap Confirm.'});
     }
@@ -48,7 +49,7 @@ export class ProgramDetailAdapter extends Adapter{
         if(st.rdPend?.mode===mode){
             const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.rdPend.review.approvalFingerprint}));
             const ok=r?.status==='transaction_committed';
-            this.setState({rdPend:null,rdMsg:ok?'Saved. Applies from your next workout.':'Not changed · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;
+            this.setState({rdPend:null,rdMsg:ok?'Saved. Applies from your next workout.':'Not changed · '+plainReason(r?.reason??r?.status)});return;
         }
         const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'configure_workout_reviews',workoutReviews:{readinessMode:mode}}),{refresh:false});
         if(r?.status!=='operation_review'){
@@ -63,7 +64,7 @@ export class ProgramDetailAdapter extends Adapter{
     async undoLast(){
         if(!this.state.puArm){this.setState({puArm:true});return;}
         const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision,this.pu?.operationId));
-        const ok=/undone|applied/.test(r?.status??'');this.setState({puArm:false,nmMsg:ok?'Undone.':'Can’t undo · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});await this.loadUndo();
+        const ok=/undone|applied/.test(r?.status??'');this.setState({puArm:false,nmMsg:ok?'Undone.':'Can’t undo · '+plainReason(r?.reason??r?.status)});await this.loadUndo();
     }
     async load(){
         const plan=this.screen.view?.plan;if(!plan)return;

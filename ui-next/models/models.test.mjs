@@ -14,6 +14,9 @@ test('today: next session hero from real plan',()=>{
     const m=todayModel(screen);
     assert.equal(m.state,'start');
     assert.equal(m.title,'Upper');
+    // Every prescription asks for calibration or history: with all its lifts logged before, nothing is missing a weight.
+    const again=todayModel({...screen,view:{...screen.view,loggedBefore:screen.view.nextSession.session.exercises.map(e=>e.exerciseId)}});
+    assert.equal(again.insight,null);assert.equal(again.outline[0].tag,'Double progression');
     const ex=screen.view.nextSession.session.exercises;
     assert.equal(m.over,'SekuFit Cycle · Week 1 of 5 · Hypertrophy');
     assert.match(m.dose,new RegExp('^'+ex.length+' exercises · '+ex.reduce((n,e)=>n+e.sets,0)+' working sets · ~\\d+ min$'));

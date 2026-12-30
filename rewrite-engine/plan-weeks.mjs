@@ -4,14 +4,10 @@
 // Planned sets and muscles come from the plan and its audit; done sets are
 // the performed working sets in completed workouts of that plan week.
 import {phaseTitle,sessionTitle,exerciseName,doseText} from './today-view.mjs';
-import {muscleRows} from './muscle-rows.mjs';
-import {sessionWithOwnLifts,weekLedgersWithOwnLifts,ownLiftSeconds} from './own-lifts.mjs';
-import {sessionWithWeekSwap,weekLedgersWithWeekSwaps} from './week-swaps.mjs';
+import {weekMuscleRows,shownSession} from './week-muscles.mjs';
+import {ownLiftSeconds,isOwnLiftSlot} from './own-lifts.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
-const MUSCLES=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],
-    ['front_delts','Front delts'],['side_delts','Side delts'],['rear_delts','Rear delts'],['biceps','Biceps'],['triceps','Triceps'],
-    ['forearms','Forearms'],['traps','Traps'],['calves','Calves'],['core','Abs'],['adductors','Adductors'],['abductors','Abductors']];
 const setsOf=s=>s.exercises.reduce((n,x)=>n+x.sets,0);
 
 // The program's blocks over its weeks, in order: number, title (its phase; a
@@ -41,13 +37,13 @@ export function planWeeks(screen,workouts=[],catalog=EXERCISES){
     const blockOf=i=>blocks.find(b=>i+1>=b.fromWeek&&i+1<=b.toWeek);
     return {status:'plan_weeks_ready',planId:plan.id,blocks,weeks:plan.weeks.map((w,i)=>({
         week:i+1,id:w.id,phase:phaseTitle(w.phase),blockId:w.blockId??null,block:blockOf(i).n,blockTitle:blockOf(i).title,current:w.id===current,
-        planned:w.sessions.reduce((n,s)=>n+setsOf(sessionWithOwnLifts(plan,w,s,catalog)),0),done:done.get(w.id)??0,
-        muscles:muscleRows(weekLedgersWithWeekSwaps(plan,w,weekLedgersWithOwnLifts(plan,w,catalog),catalog),MUSCLES).map(r=>({id:r.k,name:r.m,direct:r.dv,credited:r.fv,minimum:r.mev})),
+        planned:w.sessions.reduce((n,s)=>n+setsOf(shownSession(plan,w,s,catalog,v.doneLifts)),0),done:done.get(w.id)??0,
+        muscles:weekMuscleRows(plan,w,catalog,v.doneLifts).map(r=>({id:r.k,name:r.m,direct:r.dv,credited:r.fv,minimum:r.mev})),
         days:w.sessions.map(engine=>{
             // The day as it is issued: the engine's rows, then the lifter's own lifts.
-            // A day still to come in a week under way takes its saved swap (week-swaps.mjs).
-            const s=sessionWithOwnLifts(plan,w,sessionWithWeekSwap(plan,w,engine,catalog),catalog),e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),audited=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds,
-                secs=Number.isFinite(audited)?audited+s.exercises.slice(engine.exercises.length).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
+            // A day still to come takes its saved swap, one done the lifts it was done with (week-muscles.mjs).
+            const s=shownSession(plan,w,engine,catalog,v.doneLifts),e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),audited=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds,
+                secs=Number.isFinite(audited)?audited+s.exercises.filter(x=>isOwnLiftSlot(x.slotId)).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
             return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,
                 done:e?.status==='completed',next:w.id===next?.weekId&&s.dayId===next?.session?.dayId,date:e?.completedOn??e?.date??null,
                 preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x),slotId:x.slotId,exerciseId:x.exerciseId}))};

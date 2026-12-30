@@ -4,6 +4,7 @@
 // and next loads recompute from the corrected sets. The workout note uses
 // readWorkoutNotes / saveWorkoutNote. Deleting a workout has no engine
 // command yet (ENGINE-HANDOFF), so that button is hidden.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 import {setPendingCorrections} from '../models/history-edit.mjs';
@@ -41,9 +42,9 @@ export class SessionAdapter extends Adapter{
     }
     async remove(w){
         const rv=await this.run(()=>this.session.reviewFinishedWorkoutRemoval({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision}),{refresh:false});
-        if(rv?.status!=='finished_workout_removal_review'){this.setState({del:false});this.snack('Can’t delete · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        if(rv?.status!=='finished_workout_removal_review'){this.setState({del:false});this.snack('Can’t delete · '+plainReason(rv?.reason??''));return;}
         const r=await this.run(()=>this.session.acceptFinishedWorkoutRemoval({fingerprint:rv.approvalFingerprint,accepted:true}));
-        if(!['finished_workout_removed','finished_workout_removal_already_applied'].includes(r?.status)){this.setState({del:false});this.snack('Not deleted · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        if(!['finished_workout_removed','finished_workout_removal_already_applied'].includes(r?.status)){this.setState({del:false});this.snack('Not deleted · '+plainReason(r?.reason??''));return;}
         this.ctx.go('HistoryList',{removed:r.receipt?.operationId??''});
     }
     workout(){const id=this.ctx.params?.workoutId;return (this.hist?.workouts??[]).find(w=>!id||w.workoutId===id)??null;}
@@ -51,12 +52,12 @@ export class SessionAdapter extends Adapter{
         const st=this.state;
         if(!st.undoRv){
             const rv=await this.run(()=>this.session.reviewHistoryCorrectionUndo({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision,sourceEventId:u.sourceEventId}),{refresh:false});
-            if(!rv?.approvalFingerprint){this.snack('Can’t undo · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' '));return;}
+            if(!rv?.approvalFingerprint){this.snack('Can’t undo · '+plainReason(rv?.reason??rv?.status??''));return;}
             this.setState({undoRv:rv});return;
         }
         const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:st.undoRv.approvalFingerprint,accepted:true}));
         this.setState({undoRv:null});
-        if(/unresolved|refus/.test(r?.status??'')){this.snack('Not undone · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        if(/unresolved|refus/.test(r?.status??'')){this.snack('Not undone · '+plainReason(r?.reason??''));return;}
         await this.load();this.snack('Correction undone');
     }
     renderVals(){
@@ -98,9 +99,9 @@ export class SessionAdapter extends Adapter{
                 if(load===row.actual.load&&reps===row.actual.reps)continue;
                 const rv=await this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision,rowId,
                     actual:{...row.actual,load,reps}}),{refresh:false});
-                if(!rv?.approvalFingerprint){this.snack('Not corrected · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' '));return;}
+                if(!rv?.approvalFingerprint){this.snack('Not corrected · '+plainReason(rv?.reason??rv?.status??''));return;}
                 const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
-                if(/unresolved|refus/.test(r?.status??'')){this.snack('Not corrected · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+                if(/unresolved|refus/.test(r?.status??'')){this.snack('Not corrected · '+plainReason(r?.reason??''));return;}
                 await this.load();
             }
             this.setState({edits:{}});this.snack('Corrections saved');

@@ -5,12 +5,13 @@
 // kept as issued). Save accepts them one at a time, re-reviewing each against
 // the current state. The original entry stays in history.
 // Deleting a workout has no engine command (ENGINE-HANDOFF), so it isn't offered.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 import {pendingCorrections,clearPendingCorrections,historyCorrectionDraft,matchesPendingCorrections} from '../models/history-edit.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 
 export class HistoryEditAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;this.sourceWorkspaceRevision=null;this.reviewRevision=null;this.reviewedDraft=null;this.draftGeneration=pendingCorrections.generation;this.disposed=false;}

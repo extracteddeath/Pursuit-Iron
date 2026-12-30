@@ -183,12 +183,20 @@ export function acknowledgeRestAlert(review,alertId,previousId){
 }
 
 
-// Derive interruption evidence from the replayed event order, not from
-// wall-clock differences (a clock correction can create a large jump).
-// Recovery between actual sets of a slot is not comparable continuous
-// work. Recovery before its first set or after its last set is not by
-// itself evidence that the slot was interrupted.
-export function clockInterruptedExposure(state,slotId){
+// The app closed and came back within a normal rest: a phone drops a page
+// between sets all the time, and the lifter kept training. A long gap, or a
+// clock that can't say how long it was, still counts as an interruption.
+const REOPENED_CLOCK_SLACK_MS=60000;
+function reopenedWithinWorkout(event){
+    const q=event.recovery,gap=q?.sample?.wallMs-q?.previousEventAt;
+    return q?.reason!=='LEGACY_CLOCK_ANCHOR_MISSING'&&gap>=-REOPENED_CLOCK_SLACK_MS&&gap<=RECOVERED_GAP_MAX_MS;
+}
+// Derive interruption evidence from the replayed event order. Recovery between
+// actual sets of a slot is not comparable continuous work, unless the app was
+// only reopened (above). Recovery before its first set or after its last set
+// is not by itself evidence that the slot was interrupted. Drop sets and
+// myo-reps run on timed rests, so their reviews ask for anyGap.
+export function clockInterruptedExposure(state,slotId,{anyGap=false}={}){
     const rowIds=new Set(state.rows.filter(r=>r.identity.slotId===slotId&&
         ['working','extension'].includes(r.kind)&&r.status==='performed').map(r=>r.id));
     const finalCompletions=new Map();
@@ -200,5 +208,5 @@ export function clockInterruptedExposure(state,slotId){
     const positions=[...finalCompletions.values()];
     if(positions.length<2)return false;
     const first=Math.min(...positions),last=Math.max(...positions);
-    return state.events.some((e,i)=>e.type==='recover_clock'&&i>first&&i<last);
+    return state.events.some((e,i)=>e.type==='recover_clock'&&i>first&&i<last&&(anyGap||!reopenedWithinWorkout(e)));
 }

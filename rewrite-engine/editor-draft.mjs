@@ -21,12 +21,13 @@
 // a saved program is exactly what the same changes made one by one would give.
 import {swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,
     programEditorOf} from './program-editor-host.mjs';
+import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {saveOwnLiftOf,catalogOf} from './own-lifts-host.mjs';
 import {banLiftOf} from './lift-bans-host.mjs';
 import {planWeeks} from './plan-weeks.mjs';
 
 export const EDITOR_DRAFT_STEPS=Object.freeze({swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,
-    unpairProgramLifts,changeProgramLifts,saveOwnLift:saveOwnLiftOf,banLift:banLiftOf});
+    unpairProgramLifts,changeProgramLifts,setMuscleSets,saveOwnLift:saveOwnLiftOf,banLift:banLiftOf});
 // Not a training limit: the most changes one draft holds.
 export const EDITOR_DRAFT_LIMIT=40;
 const CHANGED=new Set(['program_changed','own_lift_saved','lift_banned','lift_unbanned']);
@@ -99,7 +100,8 @@ export function createEditorDraft(session){
             if(!copy||!f)return {status:'program_not_changed',reason:'EDITOR_DRAFT_REQUIRED',why:'Open the editor again.'};
             if(steps.length>=EDITOR_DRAFT_LIMIT)return {status:'program_not_changed',reason:'EDITOR_DRAFT_FULL',why:'Save or undo a change first: one review holds up to '+EDITOR_DRAFT_LIMIT+' changes.'};
             const r=await f(copy,clone(args));
-            if(changed(r))steps.push({method,args:clone(args),label:labelOf(method,args,r),weeks:r.weeks??[],kept:r.kept??[]});
+            // What the draft makes again is what went through (a muscle's sets may leave a lift out).
+            if(changed(r))steps.push({method,args:clone(r.replay??args),label:labelOf(method,args,r),weeks:r.weeks??[],kept:r.kept??[]});
             // Not saved yet, so there is nothing to undo in the saved program.
             return {...r,operationId:null,draft:true,changes:steps.length};
         },

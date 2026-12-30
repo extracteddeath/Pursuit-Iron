@@ -1,11 +1,11 @@
 import {fingerprint} from './plan-operations.mjs';
-import {referenceAthleteBounds,verticalPullBound} from './automatic-intent.mjs';
+import {referenceAthleteBounds,verticalPullBound,ownLiftBounds} from './automatic-intent.mjs';
 // Builder plans (visitBalance) also carry the weekly vertical-pull ledger;
 // the productive baseline and its renewals must share the same ledgers.
 // Only ledgers the productive week was actually built with (a refused
 // budgeted plan is rebuilt without them).
 const withBuilderBounds=(r,input,catalog,week)=>r.status!=='bounds_ready'?r:{...r,bounds:[...r.bounds,
-    ...verticalPullBound(input,catalog).filter(b=>week?.audit?.ledgers?.some(t=>t.id===b.id))]};
+    ...[...verticalPullBound(input,catalog),...ownLiftBounds(input,catalog)].filter(b=>week?.audit?.ledgers?.some(t=>t.id===b.id))]};
 import {planWeekHistory} from './continuous-history.mjs';
 import {planCustomCatalog,resolveSavedCustomCatalogRevision,validPlannedCustomRows,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
@@ -93,11 +93,15 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
                 return fail('REVIEWED_SUPERSET_POLICY_CHANGED');
             if(allowed)common.allowSupersets=true;
         }
+        // Most blocks renew a week at a time. A strength block's top sets get
+        // heavier week by week, so the next one is a whole block again.
+        const curved=productive.sessions.some(d=>d.exercises.some(e=>e.prescription.strengthScheme||e.prescription.straightCurve));
+        const blockWeeks=curved?Math.min(6,Math.max(2,history.filter(w=>w.blockId===productive.blockId).length)):1;
         const template={kind:'explicit',preferences:clone(plan.preferences),input:{
             policyVersion:'explicit-phase-curves-v1',catalog:common.catalog,equipment:common.equipment,
             ...(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)?{independentPlanningChoices:clone(recipe.input.independentPlanningChoices)}:{}),
             excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
-            ...(common.allowSupersets===true?{allowSupersets:true}:{}),athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:1,days,visits,
+            ...(common.allowSupersets===true?{allowSupersets:true}:{}),athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:blockWeeks,days,visits,
                 doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,
                 minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
                 recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};
@@ -120,7 +124,7 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
                     muscleWindowBudgets:common.muscleWindowBudgets}]}};
         }
         return {status:'renewal_inputs_ready',templates,
-            recoveryConstraints:{...common,blockId},restorationConstraints:{...common,blockId,weeks:1}};
+            recoveryConstraints:{...common,blockId},restorationConstraints:{...common,blockId,weeks:blockWeeks}};
     }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
 }
 

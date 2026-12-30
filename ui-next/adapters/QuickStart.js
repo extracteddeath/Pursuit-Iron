@@ -6,9 +6,10 @@
 // Start = reviewFreestyleStart({choices} or {routineId}) → engine review →
 // second tap → acceptFreestyleStart({review, accepted}) → the logger.
 // One gym per workout (engine rule): the first pick fixes the gym.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 
 export class QuickStartAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={s:0,dash:null,picked:[],adding:false,q:'',review:null,routine:null,toast:''};}

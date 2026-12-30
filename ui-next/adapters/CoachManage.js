@@ -7,13 +7,14 @@
 // Decision history: readCoachingDecisionHistory — committed coaching transactions
 // only (approved / undone); no drafts, declines or invented dispositions. Undo
 // is offered only where the engine says mayUndo, and needs a second tap.
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 
 const PERMS=[['volume','Sets per muscle','Add or remove weekly sets where your results show it'],['deload','Deloads','Plan a lighter week when fatigue builds'],
     ['exercises','Exercise swaps','Replace a lift that has stalled; favourites stay'],['phase','Phase','Move between building, strength and peaking'],
     ['split','Split','Change how muscles are spread across days'],['frequency','Training days','Change how many days a week you train']];
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 const OPS={configure_continuous:'Coaching settings changed',migrate_continuous:'Switched to Auto Coach',configure_phase_strategy:'Phase strategy changed',
     advance_continuous:'Next block approved',advance_legacy_queued_round:'Queued round approved',advance_future_intent:'Planned change approved',
     advance_future_topology:'Planned split change approved',configure_coach_proposal_size:'Change size set',configure_coach_minor_auto:'Small automatic reductions changed',resolve_volume_experiment:'Volume test resolved'};

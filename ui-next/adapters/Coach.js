@@ -3,6 +3,8 @@
 // observed" from readHistory against the plan's prescriptions; the next
 // decision is reviewNextBlock (continuous plans, after the block's last
 // week). Review opens the proposal (board CoachProposal) with that review.
+import {focusNames} from '../../rewrite-engine/coach-view.mjs';
+import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {phaseTitle,exerciseName} from '../models/today.mjs';
 
@@ -15,7 +17,7 @@ const PERMS=[['volume','Volume','Add or trim sets from repeated comparable expos
 // queue), in words. They never apply until the next block is reviewed.
 const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minute sessions',maxVisits:v=>'at most '+v+' exercises a session',barbellCap:v=>'at most '+v+' barbell lifts a session',allowSupersets:v=>v?'supersets allowed':'no supersets',
     allowBodyweight:v=>v?'bodyweight allowed':'no bodyweight',equipment:v=>v.length+' equipment types',split:v=>'split '+String(v).replace(/_/g,' '),
-    excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
+    excludedExerciseIds:(v,s)=>v.length>4?v.length+' exercises left out':'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>focusNames({musclePriorities:v}).map(m=>m.toLowerCase()+' priority').join(', ')||'priorities changed'};
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
 // What the engine really goes by (coach-assessment.mjs, performance-records.mjs,
@@ -64,7 +66,7 @@ export class CoachAdapter extends Adapter{
         const a=r?.approvalFingerprint?await this.session.acceptProfileChange({fingerprint:r.approvalFingerprint,accepted:true}):r;
         if(['profile_event_ready','profile_already_applied'].includes(a?.status)){
             this.focus={...f,note:draft,eventId:a.workspace?.profileEvents?.at(-1)?.id??f.eventId};this.setState({focusDraft:undefined,focusSaved:true});
-        }else this.setState({focusSaved:false,deadMsg:'Focus note not saved · '+String(a?.reason??'').toLowerCase().replace(/_/g,' ')});
+        }else this.setState({focusSaved:false,deadMsg:'Focus note not saved · '+plainReason(a?.reason??'')});
     }
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;
@@ -115,11 +117,11 @@ export class CoachAdapter extends Adapter{
                     this.setState({deadMsg:'Next block started with the small reductions you allowed'+(rows?': '+rows+' accessory '+(rows===1?'row':'rows')+' −1 set ('+cut+' sets a week)':'')+'. Undo in Coach settings › Decision history.'});
                     return;
                 }
-                if(!/NO_|NOT_ELIGIBLE|REQUIRED|REFUSED|UNCHANGED/.test(a?.reason??'')&&a?.reason)this.setState({deadMsg:'Automatic step skipped · '+String(a.reason).toLowerCase().replace(/_/g,' ')});
+                if(!/NO_|NOT_ELIGIBLE|REQUIRED|REFUSED|UNCHANGED/.test(a?.reason??'')&&a?.reason)this.setState({deadMsg:'Automatic step skipped · '+plainReason(a.reason)});
             }
             const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
             if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.ctx.go('CoachProposal',{review:r});
-            else this.setState({deadMsg:'Not ready yet · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
+            else this.setState({deadMsg:'Not ready yet · '+plainReason(r?.reason??'')});
         };
         if(this.focusFor!==plan.id)queueMicrotask(()=>void this.loadFocus(plan.id));
         const perms=plan.continuous?.permissions??null;

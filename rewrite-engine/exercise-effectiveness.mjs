@@ -27,11 +27,16 @@ export function amplifierExposure(state,receipt){
         resolution:work.at(-1)?.extensionResolution??null,
         ...(issued?.amplifierHold?{hold:structuredClone(issued.amplifierHold)}:{})};
 }
-export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback){
+export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback,{scheduled=false}={}){
     const latest=exposures.at(-1);
     if(!latest)return {status:'insufficient_evidence',mayAutoApply:false};
     const adverse=exposures.some(e=>e.adverse);
-    const changed=exposures.some(e=>e.type!==latest.type||e.status!==latest.status);
+    // A Builder amplifier starts partway through its block by plan (Haiden's
+    // Dec 29 pick), so the straight weeks before its first issue are not a
+    // change of protocol. Any other change still holds for comparable evidence.
+    let from=0;
+    if(scheduled&&latest.type)while(from<exposures.length-1&&exposures[from].status==='straight_only'&&!exposures[from].adverse)from++;
+    const changed=exposures.slice(from).some(e=>e.type!==latest.type||e.status!==latest.status);
     const recommendation=adverse||flag==='review_discomfort'?'review_suspend_extension':
         ['review_stalled_high_fatigue','review_reported_fatigue','review_preference'].includes(flag)?
             'review_recovery_before_extension':
@@ -151,7 +156,9 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
             exposures:series.length,receiptIds:series.map(r=>r.receiptId),feedback:summary,
             performance:plateau??{status:'insufficient_comparable_history'},flag,
             performanceAdvice:reviewExercisePerformanceAdvice(plateau,flag),
-            amplifier:reviewAmplifierEffectiveness(exposures,flag,plateau,summary),mayAutoApply:false});
+            amplifier:reviewAmplifierEffectiveness(exposures,flag,plateau,summary,{scheduled:exit.sessions
+                .find(d=>d.dayId===latest.dayId)?.exercises.find(e=>e.slotId===latest.identity.slotId)
+                ?.prescription?.techniqueContext?.source==='automatic'}),mayAutoApply:false});
     }
     return {status:'effectiveness_review',policyVersion:'exercise-effectiveness-v1',planId,phase:exit.phase,
         weekIds:weeks.map(w=>w.id),exercises,measuredMuscleGrowth:false,mayAutoApply:false};

@@ -80,9 +80,10 @@ export class YouAdapter extends Adapter{
                 {badge:'BW',icon:'scale',t:'Bodyweight',s:bw?R(bwDisplay*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No weigh-ins yet',trail:'Log',go:go('Body')},
                 {badge:'IJ',icon:'injury',t:'Injury journal',s:activeInj.length?activeInj.length+' active':'No active injuries',trail:'Open',go:go('Injuries'),danger:activeInj.length>0},
                 {badge:'TL',icon:'tools',t:'Tools',s:'Plates, 1RM and RIR load calculators',trail:'Open',go:go('Tools')},
+                {badge:'TT',icon:'info',t:'Training terms',s:'RIR, e1RM, weekly range and more, explained',trail:'Open',go:go('TrainingTerms')},
                 {badge:'ST',icon:'settings',t:'All settings',s:'Theme ('+readTheme().name+'), units, timer, coach',trail:'Open',go:go('Settings')}]
                 // Not "No workouts yet" before the answer is known.
-                .map(r=>this.loading&&!['TL','ST'].includes(r.badge)?{...r,s:'…'}:r)};
+                .map(r=>this.loading&&!['TL','TT','ST'].includes(r.badge)?{...r,s:'…'}:r)};
         return {
             layout,loading:this.loading,
             initial:Array.from(displayName)[0].toUpperCase(),name:displayName,youSub:[EXP[prefs.experience]??'',prefs.days?prefs.days+' days a week':'',unit].filter(Boolean).join(' · '),
@@ -126,7 +127,7 @@ export class SettingsAdapter extends Adapter{
                 ['Schedule','Training days and order','Schedule'],['Reminders','On the phone app','Reminders'],
                 ['Health data','On the phone app','HealthData'],
                 ['Coaching','Auto Coach permissions and preferences','CoachModes'],['Data, backup and engine','Encrypted backup · CSV · self-check','Data'],
-                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about',(globalThis.__pursuitRelease?.build?'Build '+globalThis.__pursuitRelease.build+' · ':'')+'Changelog · offline help','Search']]
+                ['Injury journal','Pain reports and restrictions','Injuries'],['Run setup again','Restore, upgrade or start fresh','Onboarding'],['Help and about',(globalThis.__pursuitRelease?.build?'Build '+globalThis.__pursuitRelease.build+' · ':'')+'Report a problem · privacy · health note','About']]
                 .map(([t,d,b])=>({t,d,href:b+'.dc.html',line:'0'}))
         };
     }

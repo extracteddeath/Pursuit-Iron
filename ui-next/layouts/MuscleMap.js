@@ -1,6 +1,7 @@
 // The muscle map on Progress › Volume: tap a muscle on the body, or in the list
 // under it, for its lifts and this week's sets. Everything shown comes from
 // rewrite-engine/muscle-map-view.mjs, as on Android.
+import {TermChips} from '../screens/terms.js';
 import {setsWithCredit} from '../../rewrite-engine/muscle-rows.mjs';
 import {createElement as h} from 'react';
 import {Sheet} from '../kit.js';
@@ -14,7 +15,7 @@ const n1=n=>String(Math.round(n*10)/10),n0=n=>String(Math.round(n));
 export function MuscleMap({map,mode,setMode,onOpen}){
     if(map?.status!=='muscle_map_ready')return h('section',{className:'nx-wk'},h('div',{className:'hd'},h('span',{className:'emph'},'Muscle map')),h('div',{className:'nx-empty'},'Your weekly sets can’t be read right now.'));
     const side=map.hasPlan&&mode!=='done'?'planned':'done',of=k=>map.muscles.find(m=>m.key===k)[side];
-    const rows=map.muscles.filter(m=>m.range||m.done.sets>0||m.planned?.sets>0),used=new Set(map.muscles.map(m=>m[side].level));
+    const rows=map.muscles,used=new Set(map.muscles.map(m=>m[side].level));
     const levels=(side==='done'?map.doneLevels??map.levels:map.levels).filter(l=>used.has(l.id));
     const top=Math.max(1,...rows.map(m=>Math.max(m[side].sets,m.range?.max??0,m.done.soFar??0)))*1.05,pct=n=>(Math.min(n,top)/top*100).toFixed(1)+'%';
     const right=m=>side==='planned'?(m.range?setsWithCredit(m.planned.direct,m.planned.credited)+' / '+n0(m.range.min)+'–'+n0(m.range.max):setsWithCredit(m.planned.direct,m.planned.credited)):
@@ -38,7 +39,8 @@ export function MuscleMap({map,mode,setMode,onOpen}){
                     side==='done'&&x.done.soFar>0&&h('i',{className:'tick',style:{left:pct(x.done.soFar)}})),
                 h('span',{className:'t mono'},right(x))))),
             side==='done'&&map.hasPlan&&h('div',{className:'nx-foot-note'},map.daysDone?'Each muscle against what your program had for the '+(map.daysDone===1?'day':map.daysDone+' days')+' you’ve done this week.':'No day of your program done yet this week.'),
-            h('div',{className:'nx-foot-note'},map.note));
+            h('div',{className:'nx-foot-note'},map.note),
+            h(TermChips,{ids:['weekly_range','direct_sets']}));
 }
 // The tapped muscle: its lifts this week, planned and done. A lift opens its details.
 export function MuscleSheet({map,open,onOpen,onLift}){

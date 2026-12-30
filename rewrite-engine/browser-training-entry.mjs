@@ -1,5 +1,8 @@
 import {openFencedRewriteRoute} from './browser-training-bootstrap.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {setPlanHelper} from './automatic-intent.mjs';
+import {createPlanHelper} from './plan-helper.mjs';
+import {letPageBreathe} from './page-breath.mjs';
 import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 
 // One monotonic identity per document, never persisted as if it were
@@ -26,6 +29,7 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
     let route;
     try{
         const platform=browserPlatform();
+        setPlanHelper(createPlanHelper());letPageBreathe();
         route=await openFencedRewriteRoute({storage,indexedDB,locks});
         if(route.status!=='rewrite_bootstrap_ready')return route;
         const session=createTrainingScreenSession(route.controller,platform);

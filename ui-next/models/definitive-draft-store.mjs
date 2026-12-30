@@ -26,7 +26,10 @@ export function copyDefinitiveIntent(d){
     // Lifts swapped on the review step (Dec 27): made when the program is built.
     const swaps=d.liftSwaps??[];
     if(!Array.isArray(swaps)||swaps.length>32||!swaps.every(q=>keys(q,['dayId','slotId','exerciseId'])&&id(q.dayId)&&id(q.slotId)&&id(q.exerciseId)))return null;
-    const {step,kind,goal,exp,days,len,split,mus}=d.state;
+    const {step,kind,goal,exp,days,len,split}=d.state;
+    // A draft from before abs, obliques and serratus were apart said "core".
+    const {core,...parts}=record(d.state.mus)?d.state.mus:{};
+    const mus=!record(d.state.mus)?d.state.mus:core===undefined?parts:{abs:core,...parts};
     if(!int(step,0,5)||!int(kind,0,2)||!int(goal,0,2)||!int(exp,0,2)||!int(days,2,6)||
         !int(len,20,240)||len%5!==0||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
         !record(mus)||!Object.entries(mus).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,0,2)))return null;

@@ -4,28 +4,32 @@
 // first session is the Day 1 preview. Create = acceptPlanSettings → Plan.
 // Equipment, session cap and strength style come from the current plan when
 // there is one (BuilderAdvanced edits them; not ported yet).
+import {plainReason} from '../models/plain-reason.mjs';
 import {setsWithCredit,splitCredit} from '../../rewrite-engine/muscle-rows.mjs';
 import {createElement as h,Fragment,useState} from 'react';
 import {describeBuilderConstructionFailure,describeBuilderReviewRefusal} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {Adapter} from '../board.js';
-import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
+import {ORDER,LABEL} from '../../rewrite-engine/muscle-parts.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS,BUILDER_MUSCLES} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
-import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure,builderCycleDefaults as cycleDefaults,BUILDER_GOAL_PHASE,BUILDER_CYCLES,NAMED_WEEKS} from '../../rewrite-engine/builder-request.mjs';
+import {builderRequest,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure,builderCycleDefaults as cycleDefaults,BUILDER_GOAL_PHASE,BUILDER_CYCLES,NAMED_WEEKS,TEMPLATE_START} from '../../rewrite-engine/builder-request.mjs';
 import {builderSplitChoices,builderLiftChoices,builderDayLabel,recommendedSplit as recommend} from '../../rewrite-engine/builder-guide.mjs';
 import {gearChoice} from '../models/gear.mjs';
 import {cycleReview} from '../../rewrite-engine/cycle-review.mjs';
 import {Sheet} from '../kit.js';
 import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from '../../rewrite-engine/lift-bans-host.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
+import {planBuilds} from '../models/plan-builds.mjs';
 
-const MUSCLES=[['Chest','chest'],['Back','back'],['Traps','traps'],['Front delts','front_delts'],['Lower back','lower_back'],['Adductors','adductors'],['Abductors','abductors'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
-    ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
-const LABEL=Object.fromEntries([...MUSCLES.map(([l,k])=>[k,l]),['back','Back'],['traps','Traps'],['lats','Lats'],['upper_back','Upper back'],['front_delts','Front delts'],['adductors','Adductors'],['abductors','Abductors'],['lower_back','Lower back']]);
+// What can be a focus: the engine's own muscles in the order every breakdown
+// lists them, with abs, obliques and serratus apart. Back is one choice, for
+// lats and upper back together.
+const MUSCLES=[['Chest','chest'],['Back','back'],...ORDER.filter(k=>BUILDER_MUSCLES.includes(k)&&k!=='chest').map(k=>[LABEL[k],k])];
 // The split ranking and Strength lifts summary are the shared engine's
 // (rewrite-engine/builder-guide.mjs), the same ones the Android builder shows;
 // named methods are seeded by editBuilderTopology. Custom needs the authored
@@ -45,7 +49,7 @@ function timeControl(S,set){
  onChange:e=>update(Number(e.target.value)),style:{minWidth:0,flex:1,height:48,accentColor:'var(--p)'}}),button(5,'Increase cap by 5 minutes')),
  h('small',{style:{lineHeight:1.5}},'20–240 min in 5-minute steps. The plan can finish early. Each estimate includes setup and rest.'));
 }
-const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const words=plainReason;
 
 // Default blocks for the cycle editor: the goal's preset cycle.
 export const builderCycleDefaults=()=>cycleDefaults(builderDraft);
@@ -78,6 +82,12 @@ function workoutRules(a){
  row('Weekly volume',options('Weekly volume',A.volumeApproach,Object.entries(volumeNames),v=>put({volumeApproach:v})),
  'Higher volume can be harder to fit within your time limit.'));
 }
+// The main lifts, on the goal, split and review steps: easy to spot, with what is picked.
+function mainLiftsCard(a,m){
+ return h('button',{type:'button','data-main-lifts':'',onClick:()=>a.ctx.go('StrengthPriorities'),style:{display:'flex',alignItems:'center',gap:12,width:'100%',textAlign:'left',padding:'16px 18px',borderRadius:24,background:'var(--pc)',color:'var(--opc)'}},
+  h('span',{style:{flex:1,minWidth:0,display:'grid',gap:2}},h('strong',{style:{fontSize:17}},m.method?'Main lifts':'Choose your main lifts'),h('span',{style:{fontSize:13,lineHeight:'18px'}},m.summary)),
+  h('svg',{width:20,height:20,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2.2,strokeLinecap:'round','aria-hidden':'true',style:{flex:'none'}},h('path',{d:'M9 6l6 6-6 6'})));
+}
 function rulesSummary(a){
  const A={...ADV_DEFAULTS,...builderDraft.adv};
  return h('button',{style:rowStyle,onClick:()=>{a.returning=true;a.edit({step:2})},'aria-label':'Edit workout rules'},
@@ -90,13 +100,11 @@ function rulesSummary(a){
 // and sets by muscle against its range with the lifts behind each number.
 const TONE={low:'var(--err)',high:'var(--err)',ok:'var(--p)',none:'var(--osv)'};
 export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapped=null}){
- const [index,select]=useState(0),[byHead,setByHead]=useState(false),[open,setOpen]=useState(null);
- const v=cycleReview(plan,EXERCISES,{week:index,byHead,constrained}),w=plan.weeks[v.selected]??plan.weeks[0],sel=v.weeks[v.selected];
+ const [index,select]=useState(0),[open,setOpen]=useState(null);
+ const v=cycleReview(plan,EXERCISES,{week:index,constrained}),w=plan.weeks[v.selected]??plan.weeks[0],sel=v.weeks[v.selected];
  const A={...ADV_DEFAULTS,...builderDraft.adv};
  const card={background:'var(--scl)',padding:'0 14px',borderRadius:18};
  const line={display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:46};
- const chip=(on,label,onClick)=>h('button',{onClick,'aria-pressed':on,style:{minHeight:36,padding:'0 14px',borderRadius:18,fontWeight:600,
-   background:on?'var(--pc)':'var(--sch)',color:on?'var(--opc)':'var(--os)'}},label);
  return h('section',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:8,fontSize:14,lineHeight:1.45}},
  h('h3',{style:{margin:'4px 0 0'}},'Sets each week'),
  h('div',{role:'listbox','aria-label':'Weeks',style:{...card,display:'flex',alignItems:'flex-end',gap:4,height:132,padding:'12px 10px 8px',overflowX:'auto'}},
@@ -124,9 +132,7 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
    h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},...body);
  }));}),
  ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'),
- h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:12}},
- h('h3',{style:{margin:0}},'Sets by muscle'),
- h('div',{style:{display:'flex',gap:6}},chip(!byHead,'Groups',()=>{setByHead(false);setOpen(null);}),chip(byHead,'Heads',()=>{setByHead(true);setOpen(null);}))),
+ h('h3',{style:{margin:'12px 0 0'}},'Sets by muscle'),
  h('small',null,'Week '+sel.week+' · the shaded band is the range for your experience and goal; the mark is the target. Direct sets, then +n for sets other lifts add.'),
  h('div',{style:card},v.muscles.map(m=>h(Fragment,{key:m.key},
  h('button',{onClick:()=>setOpen(open===m.key?null:m.key),'aria-expanded':open===m.key,
@@ -137,11 +143,8 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
      h('div',{style:{position:'absolute',left:0,top:2,bottom:2,width:Math.min(100,m.sets/v.scale*100)+'%',background:TONE[m.status],borderRadius:9}}),
      m.range&&h('div',{style:{position:'absolute',left:'calc('+m.range.target/v.scale*100+'% - 1px)',top:-3,bottom:-3,width:2,background:'var(--os)'}})),
    h('strong',{style:{textAlign:'right',color:m.status==='low'||m.status==='high'?'var(--err)':'var(--os)'}},(()=>{const x=splitCredit(m.lifts);return m.lifts?.length?setsWithCredit(x.direct,x.credited):String(m.sets);})())),
- // Under Biceps: how many of its curl sets are brachialis curls (Dec 28).
- m.share&&h('small',{'data-curl-share':'',style:{display:'block',margin:'-4px 0 6px',color:'var(--osv)'}},m.share.label+': '+m.share.sets+' of '+m.share.of+' curl sets'),
  open===m.key&&h('div',{style:{display:'grid',gap:2,padding:'0 0 10px 8px',color:'var(--osv)'}},
    m.range&&h('small',null,'Range '+m.range.min+'–'+m.range.max+' sets · target '+m.range.target+(m.status==='low'?' · below range':m.status==='high'?' · above range':'')),
-   m.heads&&h('small',null,m.heads.map(x=>x.label+' '+x.sets).join(' · ')),
    ...m.lifts.map((l,j)=>h('small',{key:j},l.name+' · day '+l.day+' · '+l.sets+' sets'+(l.direct||l.credit>=1?' · direct':' · helps ×'+l.credit+' = '+l.counts))))))),
  v.notes.length>0&&h('details',{style:{...card,padding:'0 14px 10px'}},h('summary',{style:{cursor:'pointer',padding:'14px 0',fontWeight:700}},'Notes · '+v.notes.length),
    ...v.notes.slice(0,30).map((x,i)=>h('small',{key:i,style:{display:'block'}},x.text))));
@@ -160,6 +163,7 @@ function overview(plan){
  return h('details',{style:{borderRadius:16,background:'var(--scl)',padding:14,fontSize:14,lineHeight:1.45}},h('summary',{style:{fontWeight:700}},'Block preview · '+plan.weeks.length+' weeks'),rows);
 }
 const explain=r=>explainBuilderFailure(r);
+const OPEN_WORKOUT='You can set up a program now. Finish or discard your workout before you create it.';
 function equipment(){return builderDraft.equip?.list??EQUIPMENT_PRESETS[builderDraft.adv?.equipment??'full'].list;}
 const rankSplits=S=>builderSplitChoices({...builderDraft,state:S});
 function startOptions(a){
@@ -214,11 +218,12 @@ export class BuilderAdapter extends Adapter{
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
-        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
+        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
-        this.alive=true;this.reviewGeneration=0;
+        this.alive=true;this.reviewGeneration=0;this.builds=planBuilds();
     }
     mount(){
+        this.builds.open();
         const before=builderDraft.equip,open=!before&&!builderDraft.adv?.equipment;
         this.gymsLoaded=this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).catch(()=>null).then(r=>{
             if(!this.alive)return;
@@ -254,7 +259,7 @@ export class BuilderAdapter extends Adapter{
             return this.alive;
         }finally{this.leaving=false;}
     }
-    unmount(){this.alive=false;this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();
+    unmount(){this.alive=false;this.reviewGeneration++;this.builds.close();this.session.invalidatePlanSettingsReview?.();
     }
     setState(u){if(!this.alive)return;super.setState(u);builderDraft.state=this.state;}
     edit(u){
@@ -295,8 +300,11 @@ export class BuilderAdapter extends Adapter{
         if(checked.status!=='builder_request_ready'){this.setState({review:null,msg:checked.message});return;}
         const q=checked.choices,n=checked.normalized;
         this.setState({review:'pending',msg:''});
-        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
-            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
+        const request={operation:n.operation??q.operation,preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar};
+        // Built beside the page first, so the screen keeps moving meanwhile.
+        await this.builds.create(this.session,request);
+        if(!this.alive||generation!==this.reviewGeneration)return;
+        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,...request}),{refresh:false});
         if(!this.alive||generation!==this.reviewGeneration)return;
         if(r?.status!=='operation_review'){this.setState({review:null,msg:explainBuilderFailure(r,q.minutes)});return;}
         const problem=builderProposalProblem(q,r);
@@ -368,7 +376,7 @@ export class BuilderAdapter extends Adapter{
         const ranked=[2,3,4].includes(step)?rankSplits(S):[];
         return {
             start:step===0?startOptions(this):null,fit:[2,3,4].includes(step)?suggestion(this,ranked):null,
-            step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
+            step,mainLifts:[1,3,5].includes(step)?mainLiftsCard(this,builderLiftChoices({...builderDraft,state:S})):null,
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:S.shown??rv.proposal.plan,screen:this.screen,priorities:S.mus,
                 onLift:p=>void this.openLift(p),swapped:new Set((S.swapResults??[]).filter(r=>r.kept).map(r=>r.exerciseId)),
                 constrained:rv.proposal.transition?.constrainedSessionReview??(rv.proposal.transition?.coverageSharePermille?{coverageSharePermille:rv.proposal.transition.coverageSharePermille}:null)}):null,
@@ -380,7 +388,6 @@ export class BuilderAdapter extends Adapter{
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
             eqSum:equipSummary(),isCycle:S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation',
             cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[])+' · '+(builderDraft.blocks??builderCycleDefaults()??[]).map(b=>words(b.phase).replace(' accumulation','')).join(' → '),
-            liftSum:builderLiftChoices({...builderDraft,state:S}).summary,
             stepTxt:S.quick&&![3,4].includes(step)?(step===5?4:step+1)+' of 4':(step+1)+' of 6',bars:(S.quick&&![3,4].includes(step)?[0,1,2,5]:[0,1,2,3,4,5]).map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>{if(this.returning){this.returning=false;this.edit({step:5});void this.review()}else if(step>0)this.edit({step:S.quick&&step===5?2:step-1})},backFg:step>0?'var(--p)':'var(--ol)',
             next:async()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}if(step===0&&!await this.keepGym())return;const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},

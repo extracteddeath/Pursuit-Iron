@@ -28,6 +28,17 @@ const entryOf=(plan,weekId,dayId)=>plan?.calendar?.entries?.find(e=>e.weekId===w
 // A day that a week swap can still change: its week is under way and the day
 // hasn't been started, done or skipped.
 export const weekSwapDayOpen=(plan,week,dayId)=>week?.status==='issued'&&entryOf(plan,week.id,dayId)?.status==='planned';
+// A swap picked in Today is for the next workout alone, which can be the first
+// of a planned week: it is saved as a second swap is (plan.weekEdits 'to',
+// below), so the program's own weeks stay as they are. It holds while the day
+// is still to come and the lift planned there is still the one swapped.
+export const todaySwapDayOpen=(plan,week,dayId)=>weekSwapDayOpen(plan,week,dayId)||
+    week?.status==='planned'&&week.sessions.some(s=>s.dayId===dayId)&&(entryOf(plan,week.id,dayId)?.status??'planned')==='planned';
+const plannedDaySwaps=(plan,week,session)=>week?.status==='planned'&&session&&todaySwapDayOpen(plan,week,session.dayId)?
+    (plan.weekEdits??[]).filter(q=>q.to&&q.weekId===week.id&&q.dayId===session.dayId&&
+        session.exercises.some(e=>e.slotId===q.slotId&&e.exerciseId===q.exerciseId)):[];
+const doDaySwaps=(plan,week,exercises,swaps)=>exercises.map(e=>{const q=swaps.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId);
+    return q?weekSwapRow(e,q.to,EXERCISES,week,plan):e;});
 // A swap made in the editor before Dec 29 (build 1176) reached the weeks after
 // the one under way only. For such a program, an open day of the week under
 // way takes the swap the next week of its block holds for that lift: the
@@ -77,6 +88,8 @@ export function sessionWithWeekSwap(plan,week,session,catalog){
 export function weekLedgersWithWeekSwaps(plan,week,ledgers,catalog){
     const swaps=[...liveWeekSwaps(plan).filter(q=>q.weekId===week?.id),
         ...(week?.status==='issued'?week.sessions.filter(d=>weekSwapDayOpen(plan,week,d.dayId)).flatMap(d=>daySwapEdits(plan,week,d))
+            .map(q=>({weekId:q.weekId,dayId:q.dayId,slotId:q.slotId,exerciseId:q.to,from:q.exerciseId})):[]),
+        ...(week?.status==='planned'?week.sessions.flatMap(d=>plannedDaySwaps(plan,week,d))
             .map(q=>({weekId:q.weekId,dayId:q.dayId,slotId:q.slotId,exerciseId:q.to,from:q.exerciseId})):[])];
     const edits=(plan?.weekEdits??[]).filter(q=>q.slotId&&q.weekId===week?.id&&weekSwapDayOpen(plan,week,q.dayId));
     if(!swaps.length&&!edits.length||!catalog)return ledgers;
@@ -123,7 +136,8 @@ export function weekLedgersWithWeekSwaps(plan,week,ledgers,catalog){
 //   {weekId,dayId,slotId,exerciseId,to}  a second swap on a day that already
 //       has one (a workout takes one swap through plan.weekSwaps): the lift
 //       planned there (exerciseId) is done as another (to). Haiden, Dec 29:
-//       "The last exercise on the list is still showing the old one".
+//       "The last exercise on the list is still showing the old one". Also a
+//       swap picked in Today for the first workout of a planned week.
 export const WEEK_EDIT_LIMIT=64;
 const TARGET_KEYS='dayId,exerciseId,prescription,sets,slotId,weekId',ORDER_KEYS='dayId,order,weekId',SWAP_KEYS='dayId,exerciseId,slotId,to,weekId';
 export function validWeekEdits(list){
@@ -174,6 +188,8 @@ export function daySwapEdits(plan,week,session){
 // come. Other days and weeks are returned as they are.
 // activeDayId: the day of the workout under way, done with its edits too.
 export function sessionWithWeekEdits(plan,week,session,activeDayId=null){
+    const picked=plannedDaySwaps(plan,week,session);
+    if(picked.length)return {...session,exercises:doDaySwaps(plan,week,session.exercises,picked)};
     if(!session||week?.status!=='issued'||session.dayId!==activeDayId&&!weekSwapDayOpen(plan,week,session.dayId))return session;
     const edits=(plan.weekEdits??[]).filter(q=>q.slotId&&q.sets!==undefined&&q.weekId===week.id&&q.dayId===session.dayId);
     const swaps=daySwapEdits(plan,week,session);
@@ -182,8 +198,7 @@ export function sessionWithWeekEdits(plan,week,session,activeDayId=null){
     let exercises=session.exercises.map(e=>{const q=edits.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId);
         return q?{...structuredClone(e),sets:q.sets,prescription:structuredClone(q.prescription),userOwned:true,
             reviewedPrescription:{policyVersion:'reviewed-program-prescription-v1',progression:'engine'}}:e;});
-    exercises=exercises.map(e=>{const q=swaps.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId);
-        return q?weekSwapRow(e,q.to,EXERCISES,week,plan):e;});
+    exercises=doDaySwaps(plan,week,exercises,swaps);
     if(order)exercises=order.map(id=>exercises.find(e=>e.slotId===id));
     return {...session,exercises};
 }

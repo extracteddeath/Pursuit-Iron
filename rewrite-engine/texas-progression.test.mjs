@@ -81,12 +81,12 @@ test('actual shared Texas weekly renewal checks volume, recovery and intensity b
     assert.deepEqual(advanced.plans[0].trainingMaxBases.slice(3).map(b=>b.load),[355,355,355]);
     assert.deepEqual(held.plans[0].trainingMaxBases.slice(3).map(b=>b.load),[350,350,350]);
     assert.deepEqual(tired.plans[0].trainingMaxBases.slice(3).map(b=>b.load),[350,350,350]);
-    const bad=await reviewPlanOperation(failed,op(failed,2));
-    assert.equal(bad.detail.reason,'TEXAS_COMPLETE_COMPARABLE_WORK_REQUIRED');
+    const kept=async(w,request=op(w,2))=>{const t=(await reviewPlanOperation(w,request)).proposal.transition.trainingMax;return [...t.bases.map(b=>b.load),t.evidence.refused];};
+    assert.deepEqual(await kept(failed),[315,315,315,'TEXAS_COMPLETE_COMPARABLE_WORK_REQUIRED']);
     const partial={...strong,finishedWorkouts:strong.finishedWorkouts.slice(1)};
-    assert.equal((await reviewPlanOperation(partial,op(partial,2))).detail.reason,'TEXAS_EXACT_REPLAY_REQUIRED');
+    assert.deepEqual(await kept(partial),[350,350,350,'TEXAS_EXACT_REPLAY_REQUIRED']);
     const changed=op(strong,2,{inventory:{...inventory,increment:10}});
-    assert.equal((await reviewPlanOperation(strong,changed)).detail.reason,'TEXAS_SHARED_BASIS_OR_INVENTORY_CHANGED');
+    assert.deepEqual(await kept(strong,changed),[350,350,350,'TEXAS_SHARED_BASIS_OR_INVENTORY_CHANGED']);
     assert.deepEqual(advanced.plans[0].weeks,strong.plans[0].weeks);
     assert.deepEqual(advanced.coachingReceipts,strong.coachingReceipts);
     let w=advanced;const next=[];

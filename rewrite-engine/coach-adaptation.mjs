@@ -5,6 +5,7 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {normalizePairs} from './pair-policy.mjs';
 import {isPersonalSelection} from './custom-exercise-catalog.mjs';
+import {curveExposure} from './strength-intensity-curve.mjs';
 
 const fail=(reason,detail=null)=>({status:'adaptation_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -168,8 +169,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             !int(v.minimumVisitSets,1,e.sets)||v.setupSeconds!==e.setupSeconds||
             v.activeSeconds!==e.activeSeconds||(!p.restAdjustment&&v.restSeconds!==p.restSeconds))
             return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
+        // A weekly strength curve (heavier top sets as the block goes on)
+        // starts again with the next block, so it needs a whole block.
+        const curved=!!(p.strengthScheme||p.straightCurve);
         if(['wave','e1rm','percentage'].includes(p.progressionMethod)||p.percentageProtocol||
-            p.strengthScheme||p.straightCurve)
+            curved&&!recovery&&phase.weeks<2)
             return fail('ADVANCED_PRESCRIPTION_ADAPTATION_REQUIRES_REVIEW',e.slotId);
         // The executed productive baseline, not the caller's template,
         // owns amplifier type and provenance. Legacy ambiguous context
@@ -381,6 +385,15 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
         for(const field of ['techniqueType','techniquePhase','techniqueExperience','techniqueSource'])delete copy[field];
         if(technique)Object.assign(copy,technique);
+        // The finished block's own rep and effort scheme, not a caller's.
+        for(const field of ['strengthStyle','strengthExperience','exposure','backoffOf'])delete copy[field];
+        const p=e.prescription,scheme=p.strengthScheme,curve=p.straightCurve;
+        if(!recovery&&(scheme||curve)){
+            copy.strengthStyle=scheme?'top_backoff':'straight_curve';
+            copy.strengthExperience=scheme?.experience??plan.preferences?.experience??'intermediate';
+            if(curve&&curveExposure(curve)!=='heavy')copy.exposure=curveExposure(curve);
+        }
+        if(!recovery&&p.backoffStart)copy.backoffOf=p.backoffStart.slotId;
         delete copy.reviewedRestSeconds;
         copy.restSeconds=e.prescription.restSeconds;
         if(e.prescription.restAdjustment)copy.reviewedRestSeconds=e.prescription.restSeconds;

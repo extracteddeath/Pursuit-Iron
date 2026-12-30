@@ -8,6 +8,7 @@
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
 import {Sheet} from '../kit.js';
+import {autoBackups} from '../models/auto-backups.mjs';
 import {readHistoryFile,importHistoryFile} from '../../rewrite-engine/history-file.mjs';
 
 const plural=(n,what)=>n.toLocaleString('en-US')+' '+what+(n===1?'':'s');
@@ -17,7 +18,8 @@ const CHECK={workspace:'Your saved data',plan_structure:'Program structure',cons
 const MEAN={pass:['var(--p)','checks out'],review_required:['var(--err)','needs a look'],not_available:['var(--ol)','can’t be checked (older data)']};
 export class DataAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={csv:null,busyCsv:false,toast:''};this.counts=null;this.csvGeneration=0;this.alive=true;}
-    mount(){this.alive=true;this.setState({busyCsv:false});void this.load();}
+    mount(){this.alive=true;this.setState({busyCsv:false});void this.load();void this.loadCopies();this.unwatch=autoBackups().watch(()=>void this.loadCopies());}
+    async loadCopies(){const copies=await autoBackups().list().catch(()=>null);if(this.alive&&copies)this.setState({copies});}
     async load(){
         const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1}));
         const g=await this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}));
@@ -80,7 +82,36 @@ export class DataAdapter extends Adapter{
         this.setState({importing:null,toast:a?.status==='history_file_imported'?'Added '+plural(a.workouts,'workout')+' from '+a.label+' to your history':a?.message??'Not imported. Try again.'});
         await this.load();
     }
+    // An automatic copy put back: what it holds shows first, and what is here
+    // now is kept as a copy of its own before anything changes.
+    async openCopy(row){
+        if(this.busy)return;
+        this.setState({copy:{row,busy:'Reading this copy…'},toast:''});
+        const r=await autoBackups().review(this.session,row.id).catch(()=>null);
+        if(!this.alive||this.state.copy?.row!==row)return;
+        this.setState({copy:r?.status==='copy_review'?{row,review:r.review}:{row,no:r?.reason==='WORKOUT_OPEN'?'Finish or discard the workout you have open first.':'This copy can’t be read, so nothing was changed.'}});
+    }
+    async putBack(){
+        const C=this.state.copy;if(!C?.review||C.busy||this.busy)return;
+        this.setState({copy:{...C,busy:'Restoring…'}});
+        const r=await this.run(()=>autoBackups().restore(this.session,{id:C.row.id,review:C.review}).catch(e=>({status:'copy_not_restored',reason:String(e?.message??e)})));
+        if(!this.alive)return;
+        const ok=r?.status==='copy_restored';
+        this.setState({copy:null,toast:ok?'Restored '+C.row.title+'. What was here before is in the list, so you can go back.':r?.reason==='WORKOUT_OPEN'?'Finish or discard the workout you have open first.':'Not restored. Your data is as it was.'});
+        await Promise.all([this.load(),this.loadCopies()]);
+    }
+    copySheet(C){
+        const close=()=>{if(C.busy!=='Restoring…')this.setState({copy:null});},a=C.review?.proposal?.after??{},b=C.review?.proposal?.before??{};
+        const line=x=>[plural(x.finishedWorkouts??0,'workout'),plural(x.plans??0,'program')].join(' · ');
+        return h(Sheet,{title:'Restore '+C.row.title+'?',onClose:close},
+            C.no?h('div',{role:'alert'},C.no):!C.review?h('div',{className:'hint'},C.busy):h('div',{style:{display:'flex',flexDirection:'column',gap:10}},
+                h('div',null,h('b',null,'This copy: '),line(a)),h('div',null,h('b',null,'On this device now: '),line(b)),
+                h('div',{className:'hint'},'Everything here is replaced by the copy. What is here now is kept in the list first, so you can go back.')),
+            h('div',{className:'nx-pacts'},h('button',{type:'button',className:'nx-btn','data-kind':'out',disabled:C.busy==='Restoring…',onClick:close},C.no?'Close':'Cancel'),
+                C.review&&h('button',{type:'button',className:'nx-btn','data-full':'','data-copy-restore':'',disabled:!!C.busy,onClick:()=>void this.putBack()},C.busy??'Restore')));
+    }
     overlay(){
+        if(this.state.copy)return this.copySheet(this.state.copy);
         const I=this.state.importing;if(!I)return null;
         const r=I.r,close=()=>this.setState({importing:null}),btn=(label,onClick,kind)=>h('button',{type:'button',className:'nx-btn','data-kind':kind,'data-full':kind?undefined:'',disabled:this.busy,onClick},label);
         if(r.reason==='UNIT_REQUIRED')return h(Sheet,{title:'Pounds or kilograms?',onClose:close},h('div',{className:'hint'},r.label+'’s file doesn’t say which unit the weights are in.'),
@@ -93,7 +124,7 @@ export class DataAdapter extends Adapter{
             h('div',{className:'hint'},'They show in History under Imported. Your program’s weights still come only from sets you log here.'),
             h('div',{className:'nx-pacts'},btn('Cancel',close,'out'),btn('Add',()=>void this.addFile())));
     }
-    unmount(){this.alive=false;this.csvGeneration++;if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,importing:null,busyCsv:false};}
+    unmount(){this.alive=false;this.unwatch?.();this.csvGeneration++;if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,importing:null,copy:null,busyCsv:false};}
     testVals(T){
         if(!T)return {testSub:'Reads your programs and workouts. Changes nothing.',testCta:'Run',testRows:[]};
         if(T.busy)return {testSub:'Checking…',testCta:'',testRows:[]};
@@ -109,6 +140,7 @@ export class DataAdapter extends Adapter{
             bkTitle:'Encrypted backup',bkCta:'Back up now',backup:()=>this.ctx.go('BackupRestore',{tab:'backup'}),
             bkSub:c?[c.workouts+' workout'+(c.workouts===1?'':'s'),c.plans+' program'+(c.plans===1?'':'s'),c.gyms+' gym'+(c.gyms===1?'':'s'),'injury journal · settings. Encrypted with your passphrase.'].join(' · '):'Encrypted with your passphrase.',
             openRestore:()=>this.ctx.go('BackupRestore',{tab:'restore'}),restoreOpen:false,restored:false,doRestore:()=>{},undoRestore:()=>{},
+            back:()=>this.ctx.go('back'),reminders:()=>this.ctx.go('Reminders'),copies:S.copies??null,openCopy:r=>void this.openCopy(r),
             csv:()=>void this.csv(),csvIn:()=>this.pickCsv(),
             csvInSub:'From Hevy, Strong, Boostcamp or this app · you see what’s in the file first',share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
             engTitle:'Pursuit training engine',engSub:'Stable · plans, progression and history run on this device',engPending:false,

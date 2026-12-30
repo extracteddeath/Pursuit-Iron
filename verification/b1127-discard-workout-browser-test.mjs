@@ -41,7 +41,10 @@ try{
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));},sel,v);
     const build=async kind=>{
         await tap(new RegExp('^'+kind));await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);await tap(/^Next$/);
-        await until(/Review before you create/);await tap(/^Create program$/);await until(/Edit program/,60000);};
+        await until(/Review before you create/);
+        // Create is off while the review is still being built: a tap then does nothing.
+        await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Create program'&&!b.disabled),{timeout:60000});
+        await tap(/^Create program$/);await until(/Edit program/,60000);};
     await open();
     await tap(/^Start fresh/);await tap(/^Continue$/);await tap(/^Intermediate/);await tap(/^Save gym and continue$/);
     await page.waitForSelector('select[name=sex]');await page.select('select[name=sex]','male');await fill('input[name=age]','30');await fill('input[name=weight]','180');
@@ -52,7 +55,7 @@ try{
     const first=await page.$eval('h1,h2',e=>e.innerText).catch(()=>'');
 
     // Saving with nothing logged offers Discard; no set is skipped.
-    await tap(/^Finish early$/);await tap(/^Save workout$/);
+    await page.click('[aria-label^="Workout options"]');await tap(/^Finish early$/);await tap(/^Save workout$/);
     await page.waitForSelector('[data-discard-workout]',{timeout:15000});
     assert.doesNotMatch(await text(),/Skipped/,'no set was skipped by trying to save');
 

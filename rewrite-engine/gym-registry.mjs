@@ -158,9 +158,26 @@ export function historyEquipmentLabels(registry,identity){
     return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active,
         ...registeredSetupMetadata(variant)};
 }
-// During a workout the gyms are locked, with one exception: a custom lift made
-// mid-workout may be added to a gym on a copy of an existing lift's setups
-// there, so it can be added to the workout. Nothing already registered changes.
+// During a workout the gyms stay editable: the open workout keeps the weights
+// it was made with, and what is asked of it next (an extra set, a swap) uses the
+// gym as it is now. So only what the workout stands on has to stay: every lift
+// in it keeps its gym, its machine and that machine's unit.
+function openWorkoutKeepsItsGym(workout,before,after){
+    if(!Array.isArray(workout?.rows)||!workout.rows.length)return false;
+    const active=(r,id)=>r.gyms.some(g=>g.active&&g.id===id);
+    const unit=(r,identity)=>{const b=resolveBinding(r,{...identity,manualInventory:undefined});
+        return ['gym_binding_ready','gym_binding_deferred'].includes(b.status)?b.binding.inventory.unit??null:undefined;};
+    return workout.rows.every(({identity})=>{
+        if(isUnconfiguredWorkoutIdentity(identity)){
+            const gym=unconfiguredDefaultGymId(identity);
+            return gym===null||gym===undefined||!active(before,gym)||active(after,gym);
+        }
+        const was=unit(before,identity);
+        return was===undefined||unit(after,identity)===was;
+    });
+}
+// A custom lift made mid-workout may always be added to a gym, on a copy of an
+// existing lift's setups there. Nothing already registered changes.
 function customLiftSetupsOnly(registry,gyms,defaultGymId){
     if(!Array.isArray(gyms)||gyms.length!==registry.gyms.length||defaultGymId!==registry.defaultGymId)return false;
     let added=0;
@@ -181,7 +198,6 @@ export async function reviewGymRegistryUpdate(workspace,request){
     try{
         const old=readGymRegistry(workspace);
         if(old.status!=='gym_registry_ready')return old;
-        if(workspace.activeWorkout&&!customLiftSetupsOnly(old.registry,request?.gyms,request?.defaultGymId))return fail('ACTIVE_WORKOUT_GYM_SETTINGS_LOCK');
         if(!int(workspace?.revision,0,Number.MAX_SAFE_INTEGER-1)||!key(request?.operationId)||
             request.expectedWorkspaceRevision!==workspace.revision||request.expectedRegistryRevision!==old.registry.revision)
             return fail('INVALID_OR_STALE_GYM_REQUEST');
@@ -193,6 +209,8 @@ export async function reviewGymRegistryUpdate(workspace,request){
         if(!validGymRegistry(next))return fail('INVALID_GYM_CONFIGURATION');
         if(!retainsIdentities(old.registry,next))return fail('HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
         if(same({...old.registry,revision:next.revision},next))return fail('GYM_CONFIGURATION_UNCHANGED');
+        if(workspace.activeWorkout&&!customLiftSetupsOnly(old.registry,next.gyms,next.defaultGymId)&&
+            !openWorkoutKeepsItsGym(workspace.activeWorkout,old.registry,next))return fail('ACTIVE_WORKOUT_USES_THIS_EQUIPMENT');
         const proposal={policyVersion:'gym-registry-v1',operationId:request.operationId,
             workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
             registry:next,previousRegistryRevision:old.registry.revision,mayAutoApply:false};

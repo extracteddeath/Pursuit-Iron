@@ -19,7 +19,19 @@ const fit=(load,unit,stock)=>{
     const step=unit==='kg'?2.5:5;
     return stock.length?[...stock].sort((a,b)=>a-b).filter(x=>x>0&&x<=load+1e-6).at(-1)??null:Math.floor(load/step+1e-6)*step;
 };
-export function loggerPrefill(row,rows=[],previousActuals=null,stock=[]){
+// A set that was logged and then un-logged keeps what was logged for it, until
+// something else changes its target. events: the workout's own events.
+const MOVES=new Set(['level_remaining','undo_level_remaining','switch_equipment','undo_equipment_switch']);
+function unlogged(row,events){
+    if(row?.status!=='pending'||!Array.isArray(events))return null;
+    const of=events.filter(e=>e.rowId===row.id||MOVES.has(e.type)&&e.review?.slotId===row.identity?.slotId);
+    if(of.at(-1)?.type!=='undo')return null;
+    const was=of.slice(0,-1).findLast(e=>e.type!=='undo');
+    return ['complete','edit_actual'].includes(was?.type)&&was.actual&&was.actual.unit===(row.target??row.issuedTarget)?.unit?was.actual:null;
+}
+export function loggerPrefill(row,rows=[],previousActuals=null,stock=[],events=null){
+    const kept=unlogged(row,events);
+    if(kept)return {load:kept.load,reps:kept.reps,rir:kept.rir??null,source:'unlogged'};
     const t=row?.target??row?.issuedTarget??{};
     const reps=Array.isArray(t.reps)?t.reps[0]:t.reps??null;
     if(t.load!=null||row?.kind!=='working')return {load:t.load??null,reps,source:t.load!=null?'target':null};

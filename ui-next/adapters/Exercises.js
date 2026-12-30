@@ -7,6 +7,7 @@
 import {plainReason} from '../models/plain-reason.mjs';
 import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {shownSessions} from '../../rewrite-engine/week-muscles.mjs';
 import {LiftExtras} from '../screens/lift-extras.js';
 import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
@@ -44,7 +45,7 @@ export class ExercisesAdapter extends Adapter{
         const favs=new Set((s.exerciseFavorites??[]).filter(f=>f.favorite!==false).map(f=>f.exerciseId));
         const today=new Set(v?.nextSession?.session?.exercises?.map(e=>e.exerciseId)??[]);
         const weekId=v?.nextSession?.weekId,week=v?.plan?.weeks?.find(w=>w.id===weekId)??v?.plan?.weeks?.[0];
-        const freq=new Map();for(const ses of week?.sessions??[])for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
+        const freq=new Map();for(const ses of shownSessions(v?.plan,week,all,v?.doneLifts))for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
         const history=this.hist?.workspaceRevision===s.workspaceRevision?this.hist:null;
         // Recent retains the same bounded 50-workout definition as Filters.
         const recent=discoveryRecent(history?{...history,workouts:history.workouts.slice(0,50)}:null,s.workspaceRevision);

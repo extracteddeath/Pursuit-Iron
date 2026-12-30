@@ -81,7 +81,7 @@ export class RecapAdapter extends Adapter{
             next:(next?.exercises??[]).map(e=>({n:e.name,t:e.dose})),
             // Weekly sets as Plan and Android's recap show them: the week planned, direct then +credited (audit, Dec 29).
             mus:(()=>{const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId)??null,cat=screenOwnLiftCatalog(this.screen);
-                const rows=weekMuscleRows(plan,week,cat);
+                const rows=weekMuscleRows(plan,week,cat,v.doneLifts);
                 const top=Math.max(8,...rows.map(r=>r.dv+r.fv),...rows.map(r=>r.mev))*1.1;
                 return rows.map(r=>({n:r.m,v:setsWithCredit(r.dv,r.fv),wk:((r.dv+r.fv)/top*100).toFixed(1)+'%',tx:(r.dv/top*100).toFixed(1)+'%',td:(r.fv/top*100).toFixed(1)+'%',tg:r.mev>0?(r.mev/top*100).toFixed(1)+'%':'-10%'}));})(),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),

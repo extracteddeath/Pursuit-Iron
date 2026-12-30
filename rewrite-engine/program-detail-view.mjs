@@ -10,8 +10,7 @@
 import {exerciseName,phaseTitle,METHODS,methodKey} from './today-view.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {focusNames} from './coach-view.mjs';
-import {weekMuscleRows} from './week-muscles.mjs';
-import {sessionWithOwnLifts} from './own-lifts.mjs';
+import {weekMuscleRows,shownSessions} from './week-muscles.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -44,10 +43,12 @@ export function programDetailView(screen,{done=new Map(),lift=0,catalog=EXERCISE
     const phases=[...new Set(block.map(w=>w.phase))].map(phaseTitle);
     const mode=MODES[v.mode?.mode]??(plan.continuous?'Auto Coach':blocks.length>1?'Fixed cycle':'Fixed program');
     const p=plan.preferences??{},nextBlock=blocks[bi+1];
-    const setsOf=w=>w.sessions.reduce((n,s)=>n+sessionWithOwnLifts(plan,w,s,catalog).exercises.reduce((m,e)=>m+e.sets,0),0);
+    // The days with their swaps and the lifter's own lifts, as Today and Plan show them.
+    const shown=new Map(plan.weeks.map(w=>[w.id,shownSessions(plan,w,catalog,v.doneLifts)]));
+    const setsOf=w=>shown.get(w.id).reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     // Overview
     const wave=bars(block.map(w=>({id:w.id,v:setsOf(w),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id})),cur.id);
-    const ex=block.flatMap(w=>w.sessions.flatMap(s=>s.exercises));
+    const ex=block.flatMap(w=>shown.get(w.id).flatMap(s=>s.exercises));
     const groups=new Map();
     for(const e of ex){const k=ROLE[e.prescription?.role]??'Accessories';const m=e.prescription?.percentageProtocol?.scheme?
         publicSplitName(e.prescription.percentageProtocol.scheme)+' percentages':METHODS[methodKey(e.prescription)]??String(methodKey(e.prescription)??'').replace(/_/g,' ');
@@ -64,12 +65,12 @@ export function programDetailView(screen,{done=new Map(),lift=0,catalog=EXERCISE
     if(!mains.length){const tot=new Map();for(const e of ex)tot.set(e.exerciseId,(tot.get(e.exerciseId)??0)+e.sets);
         mains=uniq(ex).sort((a,b)=>tot.get(b.exerciseId)-tot.get(a.exerciseId)).slice(0,5);}
     const li=Math.min(Math.max(0,lift|0),Math.max(0,mains.length-1)),main=mains[li];
-    const perWeek=main?block.map(w=>{const e=w.sessions.flatMap(s=>s.exercises).find(x=>x.exerciseId===main.exerciseId);
+    const perWeek=main?block.map(w=>{const e=shown.get(w.id).flatMap(s=>s.exercises).find(x=>x.exerciseId===main.exerciseId);
         const pp=e?.prescription?.percentageProtocol,top=pp?Math.max(...pp.rows.map(r=>r.permille))/10:null;
         return {id:w.id,v:top??(e?.sets??0),label:top!=null?top+'%':String(e?.sets??0),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id};}):[];
     const pct=main?.prescription?.percentageProtocol;
     // Muscles
-    const rows=weekMuscleRows(plan,cur,catalog).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
+    const rows=weekMuscleRows(plan,cur,catalog,v.doneLifts).sort((a,b)=>b.dv+b.fv-a.dv-a.fv);
     const mx=Math.max(8,...rows.map(r=>r.dv+r.fv))*1.1;
     const prio=focusNames(p);
     // A planned recovery week the lifter may remove.

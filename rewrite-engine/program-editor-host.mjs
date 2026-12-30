@@ -12,6 +12,7 @@ import {ownTargets} from './exercise-alternatives.mjs';
 import {mainLift} from './today-swap.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {ownLiftRow} from './own-lifts.mjs';
+import {sessionAsDone} from './done-lifts.mjs';
 import {weekSwapDayOpen,sessionWithWeekEdits,sessionWithWeekSwap} from './week-swaps.mjs';
 import {weekMuscles} from './editor-muscles.mjs';
 import {LABEL,ORDER,muscleDose} from './muscle-parts.mjs';
@@ -150,12 +151,17 @@ export async function programEditorOf(session,{weekId=null}={}){
     const own=d=>(plan.ownLifts??[]).filter(l=>l.dayId===d.dayId&&week.absoluteWeek>=l.fromWeek).map(l=>({lift:l,row:ownLiftRow(plan,week,l,catalog)})).filter(x=>x.row);
     // The week under way as its days will be done: a day still to come takes the
     // week's swaps and edits (week-swaps.mjs), as Today, Plan and the workout show it.
-    const shown=week.status==='issued'?week.sessions.map(d=>sessionWithWeekSwap(plan,week,d,EXERCISES)):week.sessions;
+    // A day done has the lifts it was done with (done-lifts.mjs).
+    const shown=week.status==='issued'?week.sessions.map(d=>sessionAsDone(plan,week,sessionWithWeekSwap(plan,week,d,EXERCISES),s.view.doneLifts,catalog)):week.sessions;
+    // A week not yet started is the program itself, where a lift swapped for the
+    // next workout alone stays: its row says what that workout has instead.
+    const onceOf=(d,e)=>{if(week.status!=='planned')return null;
+        const x=sessionWithWeekSwap(plan,week,d,EXERCISES).exercises.find(q=>q.slotId===e.slotId);return x&&x.exerciseId!==e.exerciseId?exerciseName(s,x.exerciseId):null;};
     const last=await lastSets(session,s,new Set(shown.flatMap(d=>[...d.exercises.map(e=>e.exerciseId),...own(d).map(x=>x.lift.exerciseId)])));
     const gear=await defaultGear(session,s),titles=shown.map(sessionTitle);
     const days=shown.map((d,i)=>{
         const mine=own(d),seconds=week.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds,limit=week.constructionLimits?.days?.find(x=>x.dayId===d.dayId)?.maximumSeconds;
-        const rows=[...d.exercises.map((e,k)=>rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last})),
+        const rows=[...d.exercises.map((e,k)=>({...rowView({screen:s,plan,week,day:d,e,i:k,catalog,locked,last}),once:onceOf(d,e)})),
             ...mine.map(({lift,row},k)=>({slotId:lift.slotId,exerciseId:lift.exerciseId,name:displayName(catalog.find(e=>e.id===lift.exerciseId))??exerciseName(s,lift.exerciseId),
                 n:d.exercises.length+k+1,pair:null,mainLift:false,muscle:mainMuscle(catalog.find(e=>e.id===lift.exerciseId)),
                 kind:catalog.find(e=>e.id===lift.exerciseId)?.flags?.compound?'compound':'isolation',last:last.get(lift.exerciseId)??null,bodyweight:false,

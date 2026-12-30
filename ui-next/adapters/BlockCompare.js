@@ -35,7 +35,7 @@ export class BlockCompareAdapter extends Adapter{
                 sets:ref.audit?.workingSets??ref.sessions.reduce((a,s)=>a+s.exercises.reduce((b,e)=>b+e.sets,0),0),days,
                 split:[...new Set(ref.sessions.map(sessionTitle))].join(' · '),avg:secs.length?Math.round(secs.reduce((a,b)=>a+b,0)/secs.length/60):null,
                 phase:phaseTitle(ref.phase),weeks:ws.length,
-                dose:muscleDose({sessions:shownSessions(plan,ref,cat)},cat)};});
+                dose:muscleDose({sessions:shownSessions(plan,ref,cat,scr.view.doneLifts)},cat)};});
         const sel=(S.sel??info.slice(-3).map(x=>x.i)).filter(i=>info[i]).sort((a,b)=>a-b);
         const pick=info.filter(x=>sel.includes(x.i));
         const toggle=i=>{const has=sel.includes(i);if(has&&sel.length<=2){set({toast:'Compare at least two blocks'});return;}
@@ -51,7 +51,7 @@ export class BlockCompareAdapter extends Adapter{
             return n(d)+(c?' ('+n(c)+')':'');}),true)},i));
         // Per-exercise working sets, last two selected blocks (by exercise, summed over the reference week).
         const [A,B]=pick.slice(-2);
-        const sum=x=>{const m=new Map();for(const s of x.ref.sessions)for(const e of s.exercises)m.set(e.exerciseId,(m.get(e.exerciseId)??0)+e.sets);return m;};
+        const sum=x=>{const m=new Map();for(const s of shownSessions(plan,x.ref,cat,scr.view.doneLifts))for(const e of s.exercises)m.set(e.exerciseId,(m.get(e.exerciseId)??0)+e.sets);return m;};
         const a=sum(A),b=sum(B),all=[...new Set([...a.keys(),...b.keys()])];
         const exs=all.map(id=>{const x=a.get(id),y=b.get(id);
             return {n:exerciseName(scr,id),d:x&&y?x+' → '+y:x?x+' → removed':'new · '+y,tag:x&&y?(y>x?'+'+(y-x):y<x?'−'+(x-y):''):x?'−'+x:'new',

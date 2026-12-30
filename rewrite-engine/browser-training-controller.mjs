@@ -1,5 +1,6 @@
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
 import {sessionWithWeekSwap,weekSwapDayOpen} from './week-swaps.mjs';
+import {doneLifts} from './done-lifts.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
@@ -570,6 +571,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 // With a swap saved for this day of a week under way (week-swaps.mjs): the lift that will be done.
                 phase:week.phase,session:upcoming}:null,
             loggedBefore:upcoming?liftsLoggedBefore(w,upcoming):[],
+            // Where a day was done with other lifts than planned (done-lifts.mjs), for every screen that lists them.
+            doneLifts:doneLifts(plan,[...(w.finishedWorkouts??[]),...(active?[active]:[])]),
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};

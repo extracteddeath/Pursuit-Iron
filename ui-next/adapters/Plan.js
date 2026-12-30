@@ -10,9 +10,8 @@ import {ProgramSwitcher} from '../layouts/ProgramSwitcher.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle} from '../models/today.mjs';
 import {planBlocks} from '../../rewrite-engine/plan-weeks.mjs';
 import {setsWithCredit} from '../models/muscle-rows.mjs';
-import {weekMuscleRows} from '../../rewrite-engine/week-muscles.mjs';
-import {sessionWithOwnLifts,screenOwnLiftCatalog,ownLiftSeconds} from '../../rewrite-engine/own-lifts.mjs';
-import {sessionWithWeekSwap} from '../../rewrite-engine/week-swaps.mjs';
+import {weekMuscleRows,shownSession} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog,ownLiftSeconds,isOwnLiftSlot} from '../../rewrite-engine/own-lifts.mjs';
 
 const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -56,14 +55,14 @@ export class PlanAdapter extends Adapter{
         const nextIdx=(week?.sessions??[]).findIndex(ses=>v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId);
         const selIdx=st.sel??Math.max(0,nextIdx);
         // Days and weekly sets as the workout does them, as planWeeks reads them for Android:
-        // a day still to come in a week under way takes its swaps and edits (week-swaps.mjs), then the lifter's own lifts.
-        const cat=screenOwnLiftCatalog(s),withOwn=x=>week?sessionWithOwnLifts(plan,week,sessionWithWeekSwap(plan,week,x,cat),cat):x;
+        // a day still to come takes its swaps and edits, then the lifter's own lifts; one done has the lifts it was done with (week-muscles.mjs).
+        const cat=screenOwnLiftCatalog(s),withOwn=x=>week?shownSession(plan,week,x,cat,v.doneLifts):x;
         const days=(week?.sessions??[]).map((engineSes,i)=>{const ses=withOwn(engineSes);
             const e=entryOf(week,ses.dayId),done=e?.status==='completed';
             const isNext=v.nextSession?.weekId===week.id&&v.nextSession?.session?.dayId===ses.dayId;
             const date=e?.completedOn??e?.date??null;
             const d=date?new Date(date+'T12:00:00Z'):null;
-            const audited=week.audit?.days?.find(x=>x.dayId===ses.dayId)?.seconds,secs=Number.isFinite(audited)?audited+ses.exercises.slice(engineSes.exercises.length).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
+            const audited=week.audit?.days?.find(x=>x.dayId===ses.dayId)?.seconds,secs=Number.isFinite(audited)?audited+ses.exercises.filter(x=>isOwnLiftSlot(x.slotId)).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
             const sets=ses.exercises.reduce((n,x)=>n+x.sets,0);
             const draft=week.status==='planned'&&!e;
             const stLabel=done?'Done':isNext?(v.activeWorkout?'In progress':date===today?'Today':'Next'):draft?'Draft':'Planned';
@@ -79,7 +78,7 @@ export class PlanAdapter extends Adapter{
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),
                 on:selIdx===i?'true':'false',ring:selIdx===i?'inset 0 0 0 2px var(--p)':'none',r:'20px',pick:()=>this.setState({sel:i})};
         });
-        const rows=weekMuscleRows(plan,week,cat);
+        const rows=weekMuscleRows(plan,week,cat,v.doneLifts);
         const mx=Math.max(8,...rows.map(r=>r.dv+r.fv,r=>r.mev))*1.1;
         const dose=rows.map(r=>({m:r.m,d:(r.dv/mx*100).toFixed(1)+'%',c:(r.fv/mx*100).toFixed(1)+'%',mev:(r.mev/mx*100).toFixed(1)+'%',t:setsWithCredit(r.dv,r.fv)}));
         const sel=days[selIdx]??days[0];

@@ -29,7 +29,7 @@ export class VolumeAnalyticsAdapter extends Adapter{
         if(!weeks.length)return {...base,noteOn:true,noteT:'No finished weeks yet',noteD:'Volume shows here once you finish a week of your program.'};
         const wi=S.wk??weeks.length-1,w=weeks[wi],mode=S.mode;
         const cat=screenOwnLiftCatalog(this.screen);
-        const ledgers=x=>Object.fromEntries(shownLedgers(plan,plan?.weeks?.find(y=>y.id===x.weekId),cat).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
+        const ledgers=x=>Object.fromEntries(shownLedgers(plan,plan?.weeks?.find(y=>y.id===x.weekId),cat,this.screen.view?.doneLifts).filter(l=>l.id.startsWith('direct.')).map(l=>[l.id.slice(7),l]));
         const led=ledgers(w),direct=(x,m)=>x.muscles?.[m]?.direct??0,all=(x,m)=>x.muscles?.[m]?.sets??0;
         const top=Math.max(12,...MUSCLES.map(([m])=>Math.max(all(w,m),k(led[m]?.max),k(led[m]?.actual))));
         const pc=v=>(Math.min(v,top)/top*100).toFixed(1)+'%';

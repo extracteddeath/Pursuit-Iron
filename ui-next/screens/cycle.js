@@ -7,8 +7,9 @@
 import {createElement as h,Fragment,useEffect,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,OutlineButton} from '../kit.js';
 import {phaseTitle,sessionTitle} from '../models/today.mjs';
+import {shownSessions} from '../../rewrite-engine/week-muscles.mjs';
+import {screenOwnLiftCatalog} from '../../rewrite-engine/own-lifts.mjs';
 
-const sets=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const md=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'';
 
 export function CycleScreen({session,screen,go,onBack}){
@@ -21,6 +22,8 @@ export function CycleScreen({session,screen,go,onBack}){
         const out=[];for(let off=0;off<200;off+=50){let r;for(let i=0;i<40;i++){r=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:off,limit:50,filter:{planId:plan?.id}});if(r?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(z=>setTimeout(z,150));}
             if(r?.status!=='training_history_ready')break;out.push(...r.workouts);if(!r.hasMore)break;}
         if(live)setHist(out);})();return ()=>{live=false;};},[screen.workspaceRevision]);
+    // The days with their swaps, edits and the lifter's own lifts, as Plan shows them.
+    const cat=screenOwnLiftCatalog(screen),shown=w=>shownSessions(plan,w,cat,v.doneLifts),sets=w=>shown(w).reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     if(!plan)return h(Fragment,null,h(DetailBar,{title:'Cycle',onBack}),h(Scroll,null,h(Note,{tone:'tc',icon:'info',title:'No program'},'Pick a program first.')));
     const weeks=plan.weeks.filter(w=>w.blockId===sel),bi=blocks.indexOf(sel);
     const state=b=>{const ws=plan.weeks.filter(w=>w.blockId===b);return ws.every(w=>w.status==='completed')?'done':b===nowWeek?.blockId?'now':'planned';};
@@ -29,7 +32,7 @@ export function CycleScreen({session,screen,go,onBack}){
     const st=state(sel),mx=Math.max(1,...weeks.map(sets));
     const prs=(hist??[]).filter(w=>weeks.some(x=>x.id===w.weekId)).reduce((t,w)=>t+(w.recapEvidence?.records?.groups?.length??0),0);
     const lastDone=cal.filter(e=>weeks.some(w=>w.id===e.weekId)&&e.status==='completed').at(-1);
-    const sessRows=weeks.flatMap(w=>w.sessions.map((s,si)=>{
+    const sessRows=weeks.flatMap(w=>shown(w).map(s=>{
         const same=w.sessions.filter(x=>sessionTitle(x)===sessionTitle(s)),tag=same.length>1?' '+'ABCD'[same.indexOf(s)]:'';
         const e=cal.find(x=>x.weekId===w.id&&x.dayId===s.dayId),fin=byWeek.get(w.id+'|'+s.dayId);
         const work=fin?fin.rows.filter(r=>r.kind==='working'):[],done=work.filter(r=>r.status==='performed').length,om=work.length-done;

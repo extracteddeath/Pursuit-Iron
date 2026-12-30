@@ -26,22 +26,23 @@ def build():
     for _ in range(3): tap('#onboarding_continue_button')
     tap('#onboarding_open_builder_button')
     for _ in range(14):
-        if find('#floating_start_fab', wait=1): break
-        if re.search(r'Serratus', words()) and re.search(r'Obliques', words()):
-            press(r'^Obliques', settle=2); shot('builder-focus')
-        if find('#program_builder_save_button', wait=1):
-            time.sleep(30); size(6400); shot('builder-review'); every('Builder review'); size(0)
+        if re.search(r'Review your plan', words()): break
         if not tap('#program_builder_(next|save)_button', wait=60, settle=3): break
-    time.sleep(60)
+    need(press(r'^Edit Focus', settle=4) or press(r'^Focus', settle=4), 'no Focus step')
+    size(4200); shot('builder-focus'); print('CHOICES', words()[:1500], flush=True)
+    need(press(r'Obliques', settle=3), 'no Obliques'); shot('builder-focus-picked'); size(0)
+    for _ in range(8):
+        if re.search(r'Review your plan', words()): break
+        tap('#program_builder_next_button', wait=30, settle=4)
+    time.sleep(40); size(7600); time.sleep(4); shot('builder-review'); every('Builder review'); size(0)
+    tap('#program_builder_save_button', wait=60, settle=3); time.sleep(60)
     tap(TABS['plan'])
-    if tap('#plan_schedule_card', scroll=6):
-        tap('#schedule_any_day', scroll=2, settle=6); back()
 
 
 def plan():
-    tap(TABS['plan']); size(5200); shot('plan'); every('Plan')
-    core = re.findall(r'[^|]*(?:[Ww]oodchop|[Cc]runch)[^|]*', words()); print('CORE LIFTS ON PLAN', core[:6], flush=True)
-    size(0)
+    tap(TABS['plan']); size(5200); shot('plan-focus'); every('Plan')
+    press(r'^Lower$', settle=4); shot('plan-lower')
+    print('CORE LIFTS ON PLAN', re.findall(r'[^|]*(?:hop|runch|wist|lank|erratus P|aise)[^|]*', words())[:12], flush=True); size(0)
 
 
 def progress():
@@ -70,5 +71,5 @@ def swap():
 
 
 wake(); launch(); size(0)
-for p in (build, plan, progress, editor, swap): part(p); size(0)
+for p in (build, plan): part(p); size(0)
 finish()

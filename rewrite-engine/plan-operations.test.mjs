@@ -1,3 +1,4 @@
+import {regionalCredit} from './catalog-contract.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -262,7 +263,7 @@ test('equal aggregate back work cannot mask direct lat contraction during optimi
         const c=construction(),p=c.input.phases[0];
         const ex=EXERCISES.find(e=>e.legacyPart===part&&e.muscles?.back?.credit===1&&
             e.equipment?.every(x=>x==='cable')&&e.flags?.barbell===false&&!e.flags?.bodyweight&&
-            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'));
+            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'&&regionalCredit(e,'lats')<1));
         assert.ok(ex,part);
         c.input.athleteDoseBounds=[{id:'direct.back',min:3000,preferred:3000,max:3000,weight:3}];
         p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound',restSeconds:150};

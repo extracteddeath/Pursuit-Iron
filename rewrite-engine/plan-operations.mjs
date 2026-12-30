@@ -5411,12 +5411,12 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const baseline=planWeekHistory(source).findLast(w=>w.status==='completed'&&w.phase!=='recovery');
                 if(!baseline)return fail('PRODUCTIVE_PREDECESSOR_REQUIRED');
                 constructionInput.predecessorWeek=baseline;
-            }else if(phaseSelection?.fromPhase==='peak'&&phaseSelection.nextPhase!=='peak'){
+            }else if(adaptation?.primerBaselineWeekId||phaseSelection?.fromPhase==='peak'&&phaseSelection.nextPhase!=='peak'){
                 // The completed taper is evidence of readiness, not a
                 // new dose or roster baseline. Restore the reviewed
                 // pre-peak productive prescription through the same
                 // constructive continuity authority used for all cycles.
-                const baseline=planWeekHistory(source).find(w=>w.id===phaseSelection.productiveAnchorWeekId);
+                const baseline=planWeekHistory(source).find(w=>w.id===(adaptation?.primerBaselineWeekId??phaseSelection.productiveAnchorWeekId));
                 if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase))
                     return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
                 // A native fixed terminal peak converted to Coach must
@@ -5543,7 +5543,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                             productive.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0]))) });
             }
             const transition=reviewContinuousTransition({configuration:source.continuous,
-                previous:recoveryExit,weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange,
+                previous:phaseSelection?.rosterEvidence?.kind==='terminal_primer'||adaptation?.primerBaselineWeekId?constructionInput.predecessorWeek:recoveryExit,weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange,
                 ...(temporaryRecovery?{temporaryRecovery}:{})});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             if(adaptation){

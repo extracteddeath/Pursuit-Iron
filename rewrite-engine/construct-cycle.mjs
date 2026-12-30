@@ -6,6 +6,63 @@ import {builderExtensions,selectWeekTechniques} from './automatic-techniques.mjs
 import {reserveRenewalPairs} from './pair-policy.mjs';
 import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
+// Compare the same fractional push and pull doses as the program audit.
+// Add only the smallest complete correction on an existing accessory.
+// Nothing may borrow sets or clock time from another day or a main lift.
+function balancedAccessory(result,contract,policy,catalog){
+    const defs=new Map(catalog.map(e=>[e.id,e])),visits=new Map(policy.visits.map(v=>[v.id,v]));
+    const {rows,audit}=result.proposal;
+    let push=0,pull=0;
+    const candidates=[];
+    for(const row of rows){
+        const v=visits.get(row.optionId),ex=defs.get(v?.exerciseId);
+        if(!ex)return result;
+        const credit=m=>Math.min(1,ex.muscles[m]?.credit??0);
+        const press=credit('chest')+.5*credit('front_delts'),back=credit('back');
+        push+=press*row.sets;pull+=back*row.sets;
+        if(!v.balanceProtected&&!v.requiredSets&&!v.percentage&&!v.strengthStyle&&
+            v.role==='hypertrophy_isolation'&&!v.techniqueType&&!v.reviewedRestSeconds)
+            candidates.push({row,press,back});
+    }
+    const balanced=(p,b)=>Math.round(p*10)*3>=Math.round(b*10)*2&&Math.round(b*10)*3>=Math.round(p*10)*2;
+    if(!push||!pull||balanced(push,pull))return result;
+    for(const {row,press,back} of candidates){
+        if(!balanced(push+press,pull+back)||row.sets>=5||audit.workingSets>=policy.maximumWorkingSets)continue;
+        const trial=rows.map(r=>r===row?{...r,sets:r.sets+1}:r);
+        const checked=auditConstructedWeek(contract,trial);
+        if(checked.status==='pass')return {...result,proposal:{...result.proposal,rows:trial,audit:checked},
+            evidence:{...result.evidence,balanceAccessory:row.optionId}};
+    }
+    return result;
+}
+
+// Split an existing direct arm allocation across two eligible training
+// days. Keep the exercise and all of its sets. The second setup must fit.
+function spreadDirectArms(result,contract,policy,catalog){
+    const defs=new Map(catalog.map(e=>[e.id,e])),visits=new Map(policy.visits.map(v=>[v.id,v]));
+    const {rows}=result.proposal;
+    for(const muscle of ['triceps','biceps']){
+        const homes=policy.days.filter(d=>d.coverMuscles?.includes(muscle));
+        if(homes.length<2)continue;
+        const direct=rows.filter(r=>defs.get(visits.get(r.optionId)?.exerciseId)?.muscles?.[muscle]?.role==='primary');
+        if(direct.length!==1||direct[0].sets<4)continue;
+        const from=direct[0],v=visits.get(from.optionId);
+        if(v.role!=='hypertrophy_isolation'||v.balanceProtected||v.requiredSets||v.techniqueType||v.reviewedRestSeconds)continue;
+        for(const day of homes){
+            if(day.id===v.dayId)continue;
+            const to=policy.visits.find(x=>x.dayId===day.id&&x.exerciseId===v.exerciseId&&x.role===v.role&&
+                !x.requiredSets&&!x.balanceProtected&&!x.techniqueType&&!x.reviewedRestSeconds);
+            if(!to)continue;
+            const trial=rows.map(r=>r===from?{...r,sets:r.sets-2}:r).concat({optionId:to.id,sets:2});
+            trial.sort((a,b)=>a.optionId<b.optionId?-1:a.optionId>b.optionId?1:0);
+            const audit=auditConstructedWeek(contract,trial);
+            if(audit.status==='pass')return {...result,proposal:{...result.proposal,rows:trial,audit},
+                evidence:{...result.evidence,spreadDirectArm:muscle}};
+        }
+    }
+    return result;
+}
+
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
 // declared continuity constraint is a refusal gate, never permission to add
@@ -646,6 +703,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             }
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
+            if(index===0&&policy.builderExtras?.balanceAccessories===true&&!policy.builderExtras.protectedMethod&&
+                ['strength_accumulation','hypertrophy_accumulation'].includes(block.phase)&&!source&&!protectedBaseline&&!historical&&
+                !policy.retainedRows&&!policy.automaticTechniques&&!policy.pairs?.length)
+                result=block.phase==='strength_accumulation'?spreadDirectArms(result,contract,policy,input.catalog):
+                    balancedAccessory(result,contract,policy,input.catalog);
             // Semantic automatic phase renewal must not publish a taper
             // that its own exact exit-evidence policy will later reject.
             // This guard is scoped to the reviewed semantic phase search;

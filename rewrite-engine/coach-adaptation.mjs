@@ -1,3 +1,4 @@
+import {terminalPrimerBaseline} from './coach-phase.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit,reviewPostRecoveryEvidenceWeek} from './coach-assessment.mjs';
 import {visitPrescription,validReviewedRest,reviewedAccessoryRest} from './prescription-policy.mjs';
@@ -34,7 +35,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     const assessment=evidenceOnly?reviewPostRecoveryEvidenceWeek(context):restoring?reviewRecoveryExit(context):assessContinuousCoaching(context);
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===(evidenceOnly?action:maintaining?'continue_current_structure':action)&&r.authority===(evidenceOnly?'athlete':'coach')))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
-    const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';
+    const history=planWeekHistory(plan),boundary=history.at(-1),primer=action==='review_maintain_structure'&&!volumeExperiment&&!amplifierSuspension&&!amplifierRestoration?
+        terminalPrimerBaseline(plan,assessment):null,exit=restoring?history.at(-2):primer??boundary,recovery=action==='review_recovery_week';
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
     if(amplifierSuspension!==undefined&&(!maintaining||volumeExperiment!==undefined||
@@ -168,8 +170,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             !int(v.minimumVisitSets,1,e.sets)||v.setupSeconds!==e.setupSeconds||
             v.activeSeconds!==e.activeSeconds||(!p.restAdjustment&&v.restSeconds!==p.restSeconds))
             return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
+        // A one-week return to the productive split uses fresh standard
+        // prescriptions. Never copy a prior block's intensity curve or single.
         if(['wave','e1rm','percentage'].includes(p.progressionMethod)||p.percentageProtocol||
-            p.strengthScheme||p.straightCurve)
+            (p.strengthScheme&&!(primer&&p.role==='primary_strength'&&p.strengthScheme.kind==='top_backoff'))||
+            (p.straightCurve&&!(primer&&['primary_strength','secondary_strength'].includes(p.role))))
             return fail('ADVANCED_PRESCRIPTION_ADAPTATION_REQUIRES_REVIEW',e.slotId);
         // The executed productive baseline, not the caller's template,
         // owns amplifier type and provenance. Legacy ambiguous context
@@ -416,7 +421,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             maximumPreviousSetRatioPermille:experiment?Math.ceil(proposedSets*1000/original):1000,
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:temporaryAccessoryOmissions.length===0,allowSplitChangeFromPrevious:false}]};
-    return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
+    return {status:'adaptation_compiled',input,evidence:{action,assessment,...(primer?{primerBaselineWeekId:primer.id}:{}),originalSets:original,
         proposedSets,techniqueChanges,...(temporaryAccessoryOmissions.length?{temporaryAccessoryOmissions:structuredClone(temporaryAccessoryOmissions)}:{}),...(recoveryAmplifierSuspensions.length?{recoveryAmplifierSuspensions:structuredClone(recoveryAmplifierSuspensions)}:{}),...(amplifierRestoration?{amplifierRestoration:structuredClone(amplifierRestoration)}:{}),...(amplifierSuspension?{amplifierSuspension:structuredClone(amplifierSuspension)}:{}),...(experiment?{volumeExperiment:structuredClone(volumeExperiment)}:{}),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
             recoverySets:boundary.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0)}:{}),
         changes:rows.map(r=>({slotId:r.e.slotId,before:restoring?

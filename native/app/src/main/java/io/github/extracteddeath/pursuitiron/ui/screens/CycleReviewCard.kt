@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import iron.shared.CycleReview
 import iron.shared.ReviewMuscle
+import iron.shared.setsWithCredit
 
 private fun fmt(x: Double) = if (x % 1.0 == 0.0) x.toInt().toString() else "%.1f".format(x)
 
@@ -129,7 +130,7 @@ internal fun CycleReviewCard(
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
         Text("Sets by muscle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Text(
-            "Week ${sel.week} · the shaded band is the range for your experience and goal; the mark is the target. Partial lifts count by how much they train the muscle.",
+            "Week ${sel.week} · the shaded band is the range for your experience and goal; the mark is the target. Direct sets, then +n for sets other lifts add.",
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
         )
         Column(card.padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -166,8 +167,10 @@ private fun MuscleRow(m: ReviewMuscle, scale: Double, raised: Boolean, open: Boo
             Box(Modifier.padding(vertical = 2.dp).width(at(m.sets)).fillMaxHeight().background(tone, RoundedCornerShape(9.dp)))
             m.range?.let { r -> Box(Modifier.offset(x = at(r.target) - 1.dp, y = (-3).dp).width(2.dp).height(16.dp).background(cs.onSurface)) }
         }
-        Text(fmt(m.sets), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-            color = if (m.status == "low" || m.status == "high") cs.error else cs.onSurface, modifier = Modifier.width(40.dp))
+        // Direct sets, then what other lifts add, as the web's review writes it.
+        val (own, helped) = m.lifts.partition { it.direct || it.credit >= 1 }
+        Text(setsWithCredit(own.sumOf { it.sets.toDouble() }, helped.sumOf { it.sets * it.credit }), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+            color = if (m.status == "low" || m.status == "high") cs.error else cs.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(52.dp))
     }
     if (open) Column(Modifier.padding(start = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val small = MaterialTheme.typography.bodySmall

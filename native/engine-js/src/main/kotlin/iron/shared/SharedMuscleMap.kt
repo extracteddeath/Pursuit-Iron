@@ -9,6 +9,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 
+/** A muscle's weekly sets as every screen writes them: direct, then "+n" from other lifts at half a set or more. */
+fun setsWithCredit(direct: Double, credited: Double): String {
+  val more = Math.round(credited)
+  return "${Math.round(direct)}" + if (credited >= 0.5 && more > 0) " +$more" else ""
+}
+
 /** text says the day, the sets and what they count as; the engine words it. */
 @Serializable
 data class MapLift(val exerciseId: String, val name: String, val sets: Int, val counts: Double, val direct: Boolean = false, val text: String = "")
@@ -18,7 +24,7 @@ data class MapLift(val exerciseId: String, val name: String, val sets: Int, val 
  * week so far, soFar is what the program had for the days done and low means behind it.
  */
 @Serializable
-data class MapSets(val sets: Double = 0.0, val level: String = "none", val text: String = "", val lifts: List<MapLift> = emptyList(), val soFar: Double? = null)
+data class MapSets(val sets: Double = 0.0, val direct: Double = 0.0, val credited: Double = 0.0, val level: String = "none", val text: String = "", val lifts: List<MapLift> = emptyList(), val soFar: Double? = null)
 
 @Serializable
 data class MapRange(val min: Double, val max: Double)

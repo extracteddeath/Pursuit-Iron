@@ -1,0 +1,38 @@
+# Throwaway: pictures of the ui/all-muscles screens. Lives on the shots branch only.
+name: all-muscles-shots
+on:
+  push:
+    branches: ['shots/all-muscles']
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci
+      - run: node scripts/build-bundle.mjs
+        if: always()
+      - run: mkdir -p out && node ui-next/tools/all-muscles-shots.mjs
+        if: always()
+        env: {OUT: out}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: out, retention-days: 3}
+      # Small copies in the log, as iron-native-app.yml prints its own.
+      - if: always()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pil" && "$RUNNER_TEMP/pil/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/pil/bin/python" - <<'PY'
+          import base64, io, pathlib, textwrap
+          from PIL import Image
+          for path in sorted(pathlib.Path('out').glob('*.png')):
+              shot = Image.open(path).convert('RGB'); shot.thumbnail((786, 1704), Image.Resampling.LANCZOS)
+              out = io.BytesIO(); shot.save(out, 'WEBP', quality=88)
+              print(f'SHOT_BEGIN {path.stem}')
+              print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))
+              print('SHOT_END')
+          PY

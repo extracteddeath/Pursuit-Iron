@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [bar]
+        part: [colors, build, builder]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,7 +30,14 @@ jobs:
           git fetch -q --depth 1 origin ui/next-lift-bar && git worktree add -q older FETCH_HEAD
           ROOT="$PWD/older/" PORT=8792 OUT=out PART=bar node ui-next/tools/a11y-check.mjs || true
           for f in out/*.png; do mv "$f" "out/older-$(basename "$f")"; done
-      - if: matrix.part != 'look'
+      - if: matrix.part == 'colors'
+        run: |
+          for c in main ui/a11y-colors; do git fetch -q --depth 2 origin $c; [ $c = main ] && git worktree add -q now FETCH_HEAD || { git worktree add -q tonal FETCH_HEAD; git worktree add -q orange FETCH_HEAD~1; }; done
+          NAME=now ROOT="$PWD/now/" PORT=8801 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
+          NAME=tonal ROOT="$PWD/tonal/" PORT=8802 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
+          NAME=orange CSS='.nx.nx[data-pal="ember"][data-mode="light"]{--p:#AD4407!important}' ROOT="$PWD/orange/" PORT=8803 OUT=out PART=colors node ui-next/tools/a11y-check.mjs &
+          wait
+      - if: matrix.part != 'look' && matrix.part != 'colors'
         run: node ui-next/tools/a11y-check.mjs
         env: {OUT: out, PART: '${{ matrix.part }}'}
       - if: always()

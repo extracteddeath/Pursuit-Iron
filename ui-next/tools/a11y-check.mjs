@@ -90,6 +90,13 @@ try{
         await css('6-noradius','.nx-nav .bar{border-radius:0!important}');await css('7-blur16','.nx-nav .bar{backdrop-filter:blur(16px)!important}');await css('8-bar-layer','.nx-nav .bar{will-change:transform}');await css('9-fab-gone','.nx-fab{display:none!important}');
         await css('a-noshadow-fab','.nx-fab,.nx-nav .bar{box-shadow:none!important}');await css('b-saturate','.nx-nav .bar{background:none!important;backdrop-filter:blur(32px) saturate(1)!important}');await css('c-invert','.nx-nav .bar{background:none!important;backdrop-filter:invert(1)!important}');
     }
+    if(PART==='colors'){
+        const N=process.env.NAME;await load('&history=5');if(process.env.CSS)await p.addStyleTag({content:process.env.CSS});
+        const both=async n=>{for(const m of ['light','dark']){await paint('ember',m);await size(852);await p.evaluate(()=>document.fonts.ready);await wait(400);await shot(n+'-'+m+'-'+N);}};
+        await go('Main');await both('today');await go('Exercises');await both('exercises');await go('You');await both('you');
+        await go('Main');await p.evaluate(()=>document.querySelector('[data-nav-fab]')?.click());await p.waitForFunction(()=>document.querySelector('.nx').dataset.route==='Workout',{timeout:60000}).catch(()=>{});await wait(2500);
+        await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Weight up 10 lb')?.click());await wait(300);await press(/^(Log set|Log)/);await wait(1500);await both('rest');
+    }
     if(PART==='build'){
         await load('&empty=1');await go('Main');
         for(let i=0;i<9;i++){const h1=await p.evaluate(()=>(document.querySelector('h1,h2')?.innerText??'').slice(0,30));console.log('onboarding',i,h1);await audit('Onboarding-'+i);await tabs('Onboarding-'+i);await size(852);

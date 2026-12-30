@@ -1,3 +1,4 @@
+import {compoundReplacement} from './block-compound.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
@@ -1670,7 +1671,7 @@ async function reviewProgramBatch(workspace,request,source){
     const saved=await restoreSavedConstruction(source,request.catalog);
     if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,request.catalog))
         return fail('EXACT_PROGRAM_BATCH_CATALOG_REQUIRED');
-    const fields={edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder',reset_program_prescription:'prescriptionReset'};
+    const fields={replace_block_compound:'compoundEdit',edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder',reset_program_prescription:'prescriptionReset'};
     let working=structuredClone(workspace);
     const scope=new Set(),diff=[],steps=[];
     for(const [index,step] of q.entries()){
@@ -1681,10 +1682,33 @@ async function reviewProgramBatch(workspace,request,source){
         const current=working.plans.find(p=>p.id===source.id);
         const sub={...structuredClone(step),sourcePlanId:source.id,expectedWorkspaceRevision:working.revision,
             expectedPlanRevision:current.revision,targetPolicyVersion:source.policyVersion,catalog:request.catalog};
+        let ids=[step[field].weekId];
+        if(step.operation==='replace_block_compound'){
+            const edit=step.compoundEdit;
+            if(index!==0||saved.construction.kind!=='automatic'||source.customCatalogSnapshots||
+               Object.keys(edit).sort().join(',')!=='asOf,dayId,exerciseId,slotId,weekId'||
+               !key(edit.slotId)||!key(edit.dayId)||!key(edit.exerciseId)||
+               q.slice(1).some(x=>x?.operation!=='edit_program_prescription'||x.prescriptionEdit?.weekId!==edit.weekId))
+                return fail('INVALID_COMPOUND_BATCH');
+            const first=source.weeks.find(w=>w.status==='planned');
+            if(first?.id!==edit.weekId)return fail('NEXT_PLANNED_WEEK_REQUIRED');
+            const weeks=source.weeks.filter(w=>w.status==='planned'&&w.blockId===first.blockId);
+            if(weeks.some(w=>w.phase!==first.phase))return fail('SAME_PHASE_REQUIRED');
+            ids=weeks.map(w=>w.id);
+            const {slotId,dayId,exerciseId,asOf}=edit;
+            const stock=reviewGymBinding(working,{slotId,exerciseId});
+            if(stock.status!=='gym_binding_ready')return fail('REGISTERED_REPLACEMENT_REQUIRED');
+            const {gymId,equipmentInstanceId,attachmentId,inventory}=stock.binding;
+            delete sub.catalog;
+            delete sub.compoundEdit;
+            Object.assign(sub,{operation:'swap_exercise',scopeWeekIds:ids,construction:saved.construction,
+                recordConstructionRecipe:true,exerciseSwap:{weekIds:ids,dayId,slotId,exerciseId,asOf,
+                    coordinatedCompound:true,bindings:[{exerciseId,gymId,equipmentInstanceId,attachmentId,unit:inventory.unit}]}});
+        }
         if(step.operation==='edit_program_prescription')DEFERRED_EXACT_RECONSTRUCTION.add(sub);
         const review=await reviewPlanOperation(working,sub);
-        if(review.status!=='operation_review'||!same(review.proposal.scopeWeekIds,[step[field].weekId])||
-            review.proposal.plan.id!==source.id||review.proposal.diff.length!==1)
+        if(review.status!=='operation_review'||!same(review.proposal.scopeWeekIds,ids)||
+            review.proposal.plan.id!==source.id||review.proposal.diff.length!==ids.length)
             return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:review.reason??'UNEXPECTED_STEP_SCOPE',detail:review.detail??null});
         // Applying re-reviews the step from its own copy of the request.
         const copy=review.proposal.transition?.prescriptionEditRequest;
@@ -1692,7 +1716,7 @@ async function reviewProgramBatch(workspace,request,source){
         const applied=await applyPlanOperation(working,review,{accepted:true,fingerprint:review.approvalFingerprint});
         if(applied.status!=='operation_applied_for_persistence')
             return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:applied.reason,detail:applied.detail??null});
-        working=applied.workspace;scope.add(step[field].weekId);
+        working=applied.workspace;for(const id of ids)scope.add(id);
         diff.push(...structuredClone(review.proposal.diff));
         steps.push({index,operation:step.operation,weekId:step[field].weekId,approvalFingerprint:review.approvalFingerprint});
     }
@@ -2755,7 +2779,14 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(old.audit)))
             return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
         const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
-        changed.exerciseId=q.exerciseId;Object.assign(changed,swapTiming(row,fromDef,toDef));
+        let timing=swapTiming(row,fromDef,toDef);
+        if(q.coordinatedCompound===true){
+            const fit=compoundReplacement(row,fromDef,toDef);
+            if(!fit||candidate.reportedFeedback?.preference?.avoid||candidate.history.status==='review_regression')
+                return fail('COMPOUND_REPLACEMENT_UNAVAILABLE');
+            timing={activeSeconds:fit.activeSeconds,setupSeconds:fit.setupSeconds};
+        }
+        changed.exerciseId=q.exerciseId;Object.assign(changed,timing);
         // A loaded lift for a bodyweight one progresses by load (swapLoading).
         changed.prescription=withLoading(changed.prescription,candidate.loading);
         const after=auditFixedSwapWeek(w,catalog);
@@ -2764,7 +2795,7 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         // credits may move within the week's audited ranges (the audit above
         // passed); the review shows each weekly change before it's accepted.
         if(after.workingSets!==before.workingSets||contraction(old,w,defs,false))return fail('AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW',old.id);
-        const evidence={status:'swap_review_ready',reviews:[review],timing:swapTiming(row,fromDef,toDef)};
+        const evidence={status:'swap_review_ready',reviews:[review],timing};
         const conflict=checkProtection(old,w,q,evidence);
         if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
         w.audit=after;

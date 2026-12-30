@@ -52,7 +52,9 @@ test('Today changes a bench to incline for the rest of the program, and back',{t
     const now=await day(0);
     // The same day trains incline in every block but the peak, with its other lifts.
     now.forEach(([phase,ids],w)=>assert.deepEqual(ids,phase==='peak'?was[w][1]:was[w][1].map(id=>id==='barbell_bench'?'inc-bb-bench':id),'week '+(w+1)));
-    assert.deepEqual(await day(2),push);
+    // Push keeps its lifts. Since Dec 30 a strength week's paused-bench back-off
+    // follows the flat bench, so with Upper on incline it joins Push's bench.
+    (await day(2)).forEach(([phase,ids],w)=>assert.deepEqual(ids.filter(id=>!(phase==='strength_accumulation'&&id==='paused_bench')),push[w][1],'Push, week '+(w+1)));
     assert.equal((await call('swapTodayLift',r.undo)).status,'today_lift_swapped');
     assert.deepEqual(await day(0),was);
 });

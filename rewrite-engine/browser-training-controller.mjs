@@ -1,4 +1,5 @@
 import {sessionWithOwnLifts,ownLiftCatalog,ownCustomSnapshots} from './own-lifts.mjs';
+import {ledgersWithParts} from './muscle-parts.mjs';
 import {sessionWithWeekSwap,weekSwapDayOpen} from './week-swaps.mjs';
 import {doneLifts} from './done-lifts.mjs';
 import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
@@ -221,7 +222,10 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
     const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m),['region.lats','region.upper_back']);
     const result=executablePredecessor({sessions},catalog,ids);
     if(result.status!=='predecessor_ready')return {status:'unavailable',reason:result.reason};
-    const rows=result.predecessor.ledger.filter(r=>r.actual>0).map(r=>({id:r.id,name:r.id.split('.')[1],sets:r.actual/1000}));
+    // The parts the plan's breakdowns tell apart (abs, obliques, serratus,
+    // brachialis, tibialis) counted the same way, so a week done as planned logs
+    // the planned sets (muscle-parts.mjs).
+    const rows=ledgersWithParts(result.predecessor.ledger,sessions,catalog).filter(r=>r.actual>0).map(r=>({id:r.id,name:r.id.split('.')[1],sets:r.actual/1000}));
     // Recovery evidence is descriptive: count actual direct exposures and the
     // last verified completion, not a prediction of physiological readiness.
     const directIds=ids.filter(id=>id.startsWith('direct.')), exposure=new Map();
@@ -235,7 +239,8 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
                 lastCompletedAt:Math.max(prev?.lastCompletedAt??0,replayed[i].finishedAt)});
         }
     }
-    const recovery=rows.filter(r=>r.id.startsWith('direct.')).map(r=>{
+    // Exposures are counted on the catalog's own muscles; a part (brachialis) has none of its own.
+    const recovery=rows.filter(r=>r.id.startsWith('direct.')&&exposure.has(r.id)).map(r=>{
         const evidence=exposure.get(r.id);
         return {...r,...evidence,hoursSinceCompletion:Math.floor((asOf-evidence.lastCompletedAt)/3600000)};
     });

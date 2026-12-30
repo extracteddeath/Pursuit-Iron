@@ -9,6 +9,8 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {encodeSharedCycle,WRITTEN_REPS} from './program-sharing.mjs';
 import {validateCatalogPairs} from './pair-policy.mjs';
 import {catalogExerciseEligible,GEAR_ONLY_EXERCISES,displayName} from './catalog-contract.mjs';
+import {sessionTitle} from './today-view.mjs';
+import {nameTaken} from './program-names.mjs';
 
 export const HAND_LIMITS=Object.freeze({days:7,lifts:16,sets:10,weeks:16,rir:5,rest:600,name:80,label:40});
 export const HAND_GOALS=Object.freeze([['size','Size'],['strength','Strength'],['both','Size and strength']]);
@@ -123,6 +125,9 @@ async function archive(session,planId){
 // saved program this is a new version of. gymEquipment is the gym's
 // coarse list; a lift it can't do is still allowed, because the athlete wrote it.
 export async function saveHandProgram(session,draft,gymEquipment=[]){
+    // A name another program has is refused; the version this one replaces doesn't count.
+    const screen=await whenFree(()=>session.read()),others=[...(screen?.library??[]),...(screen?.archivedLibrary??[])].filter(p=>p.id!==draft?.replaces).map(p=>p.name);
+    if(nameTaken(draft?.name,others))return {status:'hand_program_refused',reason:'PROGRAM_NAME_TAKEN',problems:[{text:'You already have a program called '+String(draft.name).trim()+'. Pick another name.',day:null,lift:null}]};
     const made=await handProgramCode(draft);
     if(made.status!=='shared_cycle_encoded')return made.status==='hand_program_refused'?made:{status:'hand_program_refused',reason:made.reason,problems:[{text:'This program couldn\'t be saved as written.',day:null,lift:null}]};
     const equipment=new Set(gymEquipment);
@@ -153,7 +158,9 @@ export function handDraftFromPlan(plan,name=plan?.preferences?.name??plan?.name)
         weeks:clamp(work.length||4,1,HAND_LIMITS.weeks),deload:left.some(x=>x.phase==='recovery'),
         days:w.sessions.map((s,i)=>{
             const next=new Set((s.executionGroups??[]).filter(g=>g.kind==='superset').map(g=>g.optionIds[0])),rows=s.exercises.filter(known);
-            return {label:String(s.label??'').slice(0,HAND_LIMITS.label)||'Day '+(i+1),intent:s.intent??null,lifts:rows.map((e,j)=>{
+            // A generated day keeps its name (Upper, Pull): it has an intent, no label (Haiden, Dec 30).
+            const named=s.label||(sessionTitle(s)!=='Training session'?sessionTitle(s):'');
+            return {label:String(named).slice(0,HAND_LIMITS.label)||'Day '+(i+1),intent:s.intent??null,lifts:rows.map((e,j)=>{
                 const p=e.prescription,[min,max]=handRepLimits(e.exerciseId),lo=clamp(p.reps[0],min,max),reps=[lo,clamp(p.reps[1],lo,max)],ok=handMethods(e.exerciseId).map(([m])=>m);
                 const method=ok.includes(p.progressionMethod)?p.progressionMethod:ok[0];
                 return {exerciseId:e.exerciseId,sets:clamp(e.sets,1,HAND_LIMITS.sets),reps,rir:clamp(p.rir,0,HAND_LIMITS.rir),rest:clamp(p.restSeconds,0,HAND_LIMITS.rest),method,

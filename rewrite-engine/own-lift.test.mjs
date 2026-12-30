@@ -37,7 +37,11 @@ test('upper/lower with two core days, serratus: one day a serratus lift, the oth
 test('both picked: a chop works both, and a crunch stays; a serratus lift too where it costs nothing',{timeout:600000},async()=>{
     const p=await plan({split:'ulppl',days:5,len:75,mus:{obliques:1,serratus:1}}),q=await plan({split:'upper_lower',days:4,len:60,goal:2,mus:{obliques:1,serratus:1}});
     assert.ok(every(p,'obliques')&&every(p,'abs'));
-    assert.ok(['abs','obliques','serratus'].every(k=>every(q,k)));
+    // Since the 3-week peak (Dec 30) the serratus lift would cost a peak week two
+    // hamstring sets in this 60-minute upper/lower, so it doesn't come: the chop
+    // trains serratus beside the obliques, and the crunch stays.
+    assert.ok(['abs','obliques'].every(k=>every(q,k)));
+    assert.ok(q.weeks.filter(w=>w.phase!=='peak').every(w=>w.sessions.some(s=>s.exercises.some(x=>byId.get(x.exerciseId)?.muscles?.serratus||x.exerciseId==='cable-woodchop'))));
 });
 test('powerbuilding with free weights only, as the Android walk built it: planks and an oblique lift',{timeout:600000},async()=>{
     const p=await plan({split:'ulppl',days:5,len:60,goal:2,mus:{obliques:1}},'full',['barbell','bench','rack','dumbbell']);

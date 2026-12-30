@@ -46,7 +46,7 @@ data class CoachView(
   val focusNote: String = "",
 )
 
-data class DraftMuscle(val id: String, val label: String, val before: Double, val after: Double)
+data class CoachDraftMuscle(val id: String, val label: String, val before: Double, val after: Double)
 
 /** The next block to approve or decline, or the reason there is none. */
 sealed interface CoachDraft {
@@ -56,7 +56,7 @@ sealed interface CoachDraft {
     val fingerprint: String, val reconsiders: String?, val block: Int, val phase: String, val fromPhase: String, val weeks: Int, val days: Int?, val reason: String?, val phaseReason: String?,
     val setsBefore: Int?, val setsAfter: Int?, val added: List<String>, val removed: List<String>, val changed: List<String>,
     /** Direct weekly sets for every muscle, in the block now and in this draft. */
-    val muscles: List<DraftMuscle> = emptyList(),
+    val muscles: List<CoachDraftMuscle> = emptyList(),
   ) : CoachDraft
 }
 
@@ -114,7 +114,7 @@ private fun draft(r: JsonObject): CoachDraft {
     fingerprint = fingerprint, reconsiders = r.str("reconsiders"), block = r.int("block") ?: 1, phase = r.str("phase") ?: "", fromPhase = r.str("fromPhase") ?: "",
     weeks = r.int("weeks") ?: 0, days = r.int("days"), reason = r.str("reason"), phaseReason = r.str("phaseReason"), setsBefore = r.int("setsBefore"), setsAfter = r.int("setsAfter"),
     added = r.names("added"), removed = r.names("removed"), changed = r.names("changed"),
-    muscles = r.arr("muscles").map { m -> m.obj().let { DraftMuscle(it.str("id") ?: "", it.str("label") ?: "", it.value("before")?.doubleOrNull ?: 0.0, it.value("after")?.doubleOrNull ?: 0.0) } },
+    muscles = r.arr("muscles").map { m -> m.obj().let { CoachDraftMuscle(it.str("id") ?: "", it.str("label") ?: "", it.value("before")?.doubleOrNull ?: 0.0, it.value("after")?.doubleOrNull ?: 0.0) } },
   )
 }
 

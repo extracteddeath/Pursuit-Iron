@@ -449,7 +449,10 @@ function liveWorkoutView(s){
         if(!by.has(slotId)){
             // The lift's own notes that show now (the web's pin).
             const pins=(v.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===exerciseId);
-            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pins.map(n=>n.text).join(' · ')||null,sets:[]};by.set(slotId,lift);lifts.push(lift);}
+            const lift={slotId,exerciseId,name:exerciseName(s,exerciseId),note:pins.map(n=>n.text).join(' · ')||null,sets:[]};
+            // The slot a lift swapped in today stands in for.
+            const from=w.liveAddedExercises?.find(e=>e.identity.slotId===slotId)?.liveSubstitution?.sourceSlotId;if(from)lift.swappedFrom=from;
+            by.set(slotId,lift);lifts.push(lift);}
         const t=row.target??row.issuedTarget??{},a=row.actual;
         by.get(slotId).sets.push({rowId:row.id,kind:row.kind,position:row.position??null,status:row.status,
             target:{load:t.load??null,unit:t.unit??'lb',reps:t.reps??null,rir:t.rir??null,restSeconds:t.restSeconds??null},

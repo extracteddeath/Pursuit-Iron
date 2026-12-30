@@ -131,7 +131,10 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,
             rest:planned&&programRestEditable(week,day,e,catalog,plan)?(p.role==='hypertrophy_compound'?[150,300]:[90,180]):null,
-            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique,
+            move,swap:planned&&['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&(!e.userOwned||ownTargets(e))&&!e.protected&&!p.advancedTechnique&&
+                // A block swap must also be editable in later planned weeks.
+                !plan.weeks.some(w=>w.blockId===week.blockId&&w.status==='planned'&&
+                    w.sessions.find(d=>d.dayId===day.dayId)?.exercises.some(x=>x.slotId===e.slotId&&x.prescription.advancedTechnique)),
             progression:planned,reset:planned&&!!(e.userOwned&&e.reviewedPrescription)}};
 }
 

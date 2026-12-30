@@ -1836,7 +1836,10 @@ function rebuildReviewedAutomaticTopology(input,referenceCache=null,verifiedPref
         verifiedPrefix.baseline.proposal.weeks.length===built.proposal.weeks.length;
     const weeks=structuredClone(usePrefix?verifiedPrefix.baseline.proposal.weeks:built.proposal.weeks);
     if(weeks.some(w=>w.audit?.status!=='pass'||w.sessions.some(d=>d.executionGroups?.length||
-        d.exercises.some(e=>manual(e)||e.prescription?.advancedTechnique||e.prescription?.percentageProtocol||
+        // An untouched automatic finisher need not lock every other lift.
+        // ordinary() still rejects edits to its own slot in any week.
+        d.exercises.some(e=>manual(e)||(e.prescription?.advancedTechnique&&
+            !(e.prescription.builderExtension===true&&e.prescription.techniqueContext?.source==='automatic'))||e.prescription?.percentageProtocol||
             e.prescription?.strengthScheme||e.prescription?.straightCurve||e.prescription?.restAdjustment))))
         return unresolved('AUTOMATIC_TOPOLOGY_ADVANCED_OWNERSHIP_REVIEW_REQUIRED');
     for(let step=usePrefix?prefixLength:0;step<edits.length;step++){

@@ -236,14 +236,14 @@ fun GlassSheet(
 
 /**
  * The colors of what stands on a sheet, a clear step from the sheet in every
- * theme (tokens.json "glass.rows", as the web's kit.css): cards take the tone
- * above the sheet's own and what sits on a card the tones above that, so no
- * screen has to know that it is on a sheet.
+ * theme (tokens.json "glass.rows", as the web's kit.css): the page's own tones
+ * are the sheet's color or next to it, so here they are the row tone, and what
+ * stands on a row goes a tone further. No screen has to know that it is on a sheet.
  */
 internal fun ColorScheme.onSheet(): ColorScheme {
     val row = surfaceContainerHigh
-    val on = surfaceContainerHighest
-    val top = lerp(on, onSurfaceVariant, GlassTokens.ROW_TOP_INK / 100f)
+    val on = lerp(surfaceContainerHighest, onSurfaceVariant, GlassTokens.ROW_ON_INK / 100f)
+    val top = lerp(surfaceContainerHighest, onSurfaceVariant, GlassTokens.ROW_TOP_INK / 100f)
     return copy(surface = row, surfaceContainerLow = row, surfaceContainer = row, surfaceContainerHigh = on, surfaceVariant = on, surfaceContainerHighest = top)
 }
 

@@ -102,7 +102,7 @@ private fun Line(title: String, sub: String, index: Int, count: Int, modifier: M
     val on = chosen == true
     val fg = if (on) MaterialTheme.colorScheme.onPrimaryContainer else Color.Unspecified
     Surface(
-        shape = shape, color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = shape, color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth().clip(shape).selectable(selected = on, role = if (chosen == null) Role.Button else Role.RadioButton, onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {

@@ -4,15 +4,16 @@
 // back, lower back), never as one "Back" row: the engine keeps separate
 // direct and regional ledgers for lats and upper back, and lower back is a
 // muscle of its own. Regional totals are views of back work, not extra sets.
+// Muscles with no sets are left out unless empty is set.
 const FRACTIONAL={lats:'region.lats',upper_back:'region.upper_back'};
 export const BACK_REGIONS=Object.freeze([['lats','Lats'],['upper_back','Upper back'],['lower_back','Lower back']]);
-export function muscleRows(ledgers,muscles){
+export function muscleRows(ledgers,muscles,{empty=false}={}){
     const L=new Map((ledgers??[]).map(l=>[l.id,l]));
     return muscles.flatMap(([k,m])=>k==='back'?BACK_REGIONS:[[k,m]]).map(([k,m])=>{
-        const d=L.get('direct.'+k),f=L.get(FRACTIONAL[k]??'fractional.'+k);if(!d&&!f)return null;
+        const d=L.get('direct.'+k),f=L.get(FRACTIONAL[k]??'fractional.'+k);
         const dv=(d?.actual??0)/1000,fv=Math.max(0,((f?.actual??0)-(d?.actual??0))/1000),mev=(d?.min??0)/1000;
         return {k,m,dv,fv,mev};
-    }).filter(r=>r&&r.dv+r.fv>0);
+    }).filter(r=>empty||r.dv+r.fv>0);
 }
 // The one way every screen writes a muscle's weekly sets: direct sets, then the
 // sets other lifts credit as "+n" when they come to half a set or more (Plan,

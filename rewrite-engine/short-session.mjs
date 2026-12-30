@@ -1,3 +1,4 @@
+import {withParts} from './muscle-parts.mjs';
 import {catalogDirectCredit} from './catalog-contract.mjs';
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 
@@ -28,7 +29,7 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
         ids.add(e.slotId);
         const fixed=protectedSlotIds.includes(e.slotId)||owned(e)||groupIds.has(e.slotId)||
             p.role.endsWith('_strength')||!!p.advancedTechnique||p.percentageProtocol||p.progressionMethod==='wave';
-        const focusMuscles=[...new Set(focus)].filter(m=>catalogDirectCredit(ex,m)===1000);
+        const focusMuscles=[...new Set(focus)].filter(m=>catalogDirectCredit(ex,m)===1000||catalogDirectCredit(withParts(ex),m)===1000);
         const focused=focusMuscles.length>0;
         rows.push({e,index:i,fixed:!!fixed,focused,focusMuscles,sets:fixed?e.sets:0,
             floor:Math.min(2,e.sets),priority:focused?2:p.role==='hypertrophy_compound'?1:0});

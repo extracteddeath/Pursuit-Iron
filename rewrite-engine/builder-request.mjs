@@ -162,7 +162,7 @@ export function builderProposalProblem(choices,review){
 
 const MUSCLE_LABEL={chest:'Chest',back:'Back',traps:'Traps',front_delts:'Front delts',lower_back:'Lower back',adductors:'Adductors',abductors:'Abductors',
     side_delts:'Side delts',rear_delts:'Rear delts',biceps:'Biceps',triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',
-    forearms:'Forearms',core:'Abs',neck:'Neck',lats:'Lats',upper_back:'Upper back'};
+    forearms:'Forearms',core:'Core',neck:'Neck',lats:'Lats',upper_back:'Upper back'};
 // Why the engine refused to build the program, in the athlete's words.
 // minutes is the draft's session cap: a short cap adds what to try.
 export function explainBuilderFailure(r,minutes=null){

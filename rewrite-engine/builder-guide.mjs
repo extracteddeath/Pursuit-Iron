@@ -7,12 +7,12 @@ import {previewDayMuscles} from './automatic-intent.mjs';
 import {BUILDER_SPLITS,builderDays,editBuilderTopology} from './browser-builder-choices.mjs';
 import {ADV_DEFAULTS,builderDraftEquipment,builderDraftExclusions,effectiveBuilderLifts} from './builder-request.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {CORE_PARTS,LABEL,withParts} from './muscle-parts.mjs';
 import {LIFTS,IMPORTANCE,defaultLift,fittingAnchors,placeLifts} from './main-lifts.mjs';
 
 const DAY={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',chest:'Chest',back_day:'Back',shoulders:'Shoulders',arms:'Arms',
     chest_back:'Chest + Back',shoulders_arms:'Shoulders + Arms',torso:'Torso',limbs:'Limbs',glute:'Glutes',core_day:'Core'};
-const MUSCLE={core:'Abs'};
-const muscleName=m=>MUSCLE[m]??m.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+const muscleName=m=>LABEL[m]??m;
 const exercise=id=>EXERCISES.find(e=>e.id===id);
 const named=split=>methodPolicyForSplit(split).mode==='pursuit_interpretation';
 export const builderDayLabel=intent=>DAY[intent]??String(intent).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
@@ -31,7 +31,7 @@ export function builderSplitChoices(draft){
     const S=draft.state,mus=S.mus??{},c=conditions(draft),{A,gear}=c;
     const available=EXERCISES.filter(e=>(A.barbellCap||!e.flags.barbell)&&c.eligible(e));
     const focus=Object.keys(mus).filter(k=>mus[k]===1);
-    const direct=new Set(available.flatMap(e=>Object.keys(e.muscles??{}).filter(m=>e.muscles[m].credit===1)));
+    const direct=new Set(available.flatMap(e=>[e,withParts(e)].flatMap(x=>Object.keys(x.muscles??{}).filter(m=>x.muscles[m].credit===1))));
     const missing=focus.filter(k=>!direct.has(k));
     const ranked=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(S.days)).map(k=>{
         const method=named(k),p=placeLifts(k,S.days,effectiveBuilderLifts({...draft,state:{...S,split:k}}));
@@ -42,7 +42,7 @@ export function builderSplitChoices(draft){
         const unavailable=lifts.find(a=>!available.some(e=>e.id===a.exerciseId));
         const groups=p.days.map(d=>previewDayMuscles(d.intent,k));
         const thin=groups.filter(g=>g.length&&g.filter(m=>direct.has(m)).length<2).length;
-        const hits=focus.reduce((sum,m)=>sum+Math.min(2,groups.filter(g=>g.includes(m)&&direct.has(m)).length),0);
+        const hits=focus.reduce((sum,m)=>sum+Math.min(2,groups.filter(g=>g.includes(CORE_PARTS.includes(m)?'core':m)&&direct.has(m)).length),0);
         const issue=!gear.size?'Select equipment':!available.length?'No eligible exercises':!seeded.length&&p.refused.length?'Reduce main lift frequency or change split':
             limit?'Day '+limit.id.slice(1)+' exceeds your barbell limit':unavailable?(exercise(unavailable.exerciseId)?.name??'Required lift')+' unavailable · check gym or exclusions':
             missing.length?'No direct option for '+missing.map(muscleName).join(', '):method&&S.kind===2?'Check Auto Coach compatibility':'';

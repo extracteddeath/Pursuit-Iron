@@ -1746,7 +1746,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');
             const {reviewObservedVolume}=await import('./observed-volume.mjs');
-            const evidence=reviewObservedVolume({workspace:w,planId,catalog,asOf,includeComparabilityDiagnostics:true});
+            const evidence=reviewObservedVolume({workspace:w,planId,catalog,asOf,includeComparabilityDiagnostics:true,includeMuscles:true});
             return {...evidence,workspaceRevision:w.revision};
         },
         async readVolumeExperiment({workspaceRevision,planId,catalog,asOf}={}){

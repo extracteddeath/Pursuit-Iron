@@ -95,7 +95,7 @@ function ImportIn({session,screen,code0,onBack,onImported}){
                 h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
                     h('label',{className:'nx-obtn',style:{cursor:'pointer',display:'inline-flex',alignItems:'center',height:40,padding:'0 16px',borderRadius:999,boxShadow:'inset 0 0 0 1px var(--ol)',fontWeight:700,fontSize:14}},
                         'Open file',h('input',{type:'file',accept:'.txt,text/plain',onChange:open,style:{display:'none'}})),
-                    c&&h('span',{style:{fontSize:13,color:kind?'var(--osv)':'var(--e)'}},kind==='week'?'One week · '+Math.ceil(c.length/1024)+' KB':kind==='cycle'?'Whole program · '+Math.ceil(c.length/1024)+' KB':
+                    c&&h('span',{style:{fontSize:13,color:kind?'var(--osv)':'var(--err)'}},kind==='week'?'One week · '+Math.ceil(c.length/1024)+' KB':kind==='cycle'?'Whole program · '+Math.ceil(c.length/1024)+' KB':
                         kind==='legacy'?'Old app code':c.length>8?'Not a program code':'')),
                 h(Overline,null,'Train at'),
                 gyms.length?h(Chips,{label:'Gym',value:gym,onChange:v=>{setGym(v);reset();},options:gyms.map(x=>({value:x.id,label:(x.label??'Gym')+' · '+(x.equipment?.length??0)+' items'}))}):

@@ -14,10 +14,10 @@ export const ANDROID_PALETTES={
     lime:['Lime',0xC8F73B,0x4C6E00,.22],ember:['Ember',0xFF8A3D,0xBA4908,.26],ice:['Ice',0x56D8F2,0x006780,.24],
     rose:['Rose',0xFF6D92,0xB52650,.25],forest:['Forest',0x9EE665,0x376B15,.21],graphite:['Graphite',0xD8DCE2,0x464B54,.04],
     amethyst:['Amethyst',0xB888FF,0x683BC4,.24],patrol:['Patrol',0x4D96FF,0x1254C2,.28],emerald:['Emerald',0x3DE8A4,0x067349,.22],
-    gold:['Gold',0xFFD340,0x8F6600,.28],light:['Mint',0x4ED9AE,0x0D6E55,.21],clay:['Clay',0xEB9268,0x9F4620,.25],
+    gold:['Gold',0xFFD340,0x866000,.28],light:['Mint',0x4ED9AE,0x0D6E55,.21],clay:['Clay',0xEB9268,0x9F4620,.25],
     stone:['Stone',0xCBCBD0,0x4B4D52,.05],slate:['Slate',0x6CA4FF,0x1853C2,.26],lilac:['Lilac',0xB084FF,0x682DD6,.24],
     sage:['Sage',0x68C98F,0x1B6B40,.20],ochre:['Ochre',0xE6AC4E,0x895205,.26],rosewater:['Rosewater',0xF27EA0,0xB02650,.26],
-    ocean:['Ocean',0x4DC6E0,0x06657B,.24],citrus:['Citrus',0xB8D43A,0x5A7200,.22],
+    ocean:['Ocean',0x4DC6E0,0x06657B,.24],citrus:['Citrus',0xB8D43A,0x567000,.22],
 };
 
 // --- colour maths (Compose semantics: sRGB floats, luminance, Oklab lerp) ---

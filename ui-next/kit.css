@@ -14,12 +14,12 @@
   /* A tint of the on-primary colour, for pills and tracks on a primary surface
      (the rest timer's -15/+15 and progress track, Undo on Review). It was used
      by the boards but never defined, so those showed no background. */
-  --veil2:color-mix(in srgb,var(--op) 18%,transparent);
+  --veil2:rgba(0,0,0,.18);
   font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   background:var(--s);color:var(--os);font-size:14px;line-height:20px;
   height:100%;display:flex;flex-direction:column;
 }
-.nx[data-mode="dark"]{--veil:rgba(0,0,0,.22)}
+.nx[data-mode="dark"]{--veil:rgba(0,0,0,.22);--veil2:color-mix(in srgb,var(--op) 18%,transparent)}
 .nx *,.nx *::before,.nx *::after{box-sizing:border-box}
 .nx *{scrollbar-width:none}.nx *::-webkit-scrollbar{display:none}
 :where(.nx) :where(button,a,input){font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform 350ms cubic-bezier(.3,1.6,.5,1)}
@@ -824,3 +824,8 @@
 .nx [class^="b-"] :is(.b-Search label,label.fld)>input:focus-visible{box-shadow:none}
 /* Rows of narrow controls side by side: they are tall enough as they are. */
 :is(.nx-chips,.bars)>button::before{content:none}
+
+/* Hint text in a field: the theme's own muted ink, readable in every theme. */
+.nx ::placeholder{color:var(--osv);opacity:.7}
+/* The TODAY tag reads as the other tags on this color do. */
+.nx-exrow .today{color:var(--opc)}

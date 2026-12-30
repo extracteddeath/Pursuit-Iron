@@ -281,8 +281,11 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                             exercises:s.exercises.filter(e=>ids.has(e.slotId))}))};
                     // Block-scoped protocols cannot be copied into a new
                     // block with stale identities. Require dedicated review.
+                    // A Builder amplifier (automatic source) is placed by this
+                    // construction's own policy, not copied as a stale protocol.
                     if(exact.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||
-                        e.prescription?.straightCurve||e.prescription?.strengthScheme||e.prescription?.advancedTechnique)))
+                        e.prescription?.straightCurve||e.prescription?.strengthScheme||
+                        e.prescription?.advancedTechnique&&e.prescription.techniqueContext?.source!=='automatic')))
                         return fail('PROTECTED_PROTOCOL_RENEWAL_REQUIRES_REVIEW',where,completed);
                     const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
                         excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},

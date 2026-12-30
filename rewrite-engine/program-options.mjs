@@ -66,13 +66,15 @@ function describe(plan,reference,blocked,priorityTransfer=false){
             for(const e of s.exercises){
                 const f=EXERCISE_MAP.get(e.exerciseId)?.fatigue;
                 // A Builder amplifier (an automatic technique on an isolation's
-                // last set) is counted as one more set of that lift: a drop set,
-                // myo-reps or lengthened partials extend the set, never more.
-                // Any other technique is still unmodeled.
+                // last set) is left out of this comparison: the technique policy
+                // caps it per day and per week the same way in every plan
+                // compared here, and which isolation carries it follows the
+                // week's roster, so it can move onto a lift a priority pass
+                // adds. Any other technique is still unmodeled.
                 const automatic=e.prescription?.techniqueContext?.source==='automatic';
                 if(e.prescription?.advancedTechnique&&!automatic||!f||axes.some(k=>!Number.isFinite(f[k])))
                     return fail('UNMODELED_WORKLOAD',n);
-                for(const k of axes)day[k]+=(e.sets+(e.prescription?.advancedTechnique?1:0))*f[k];
+                for(const k of axes)day[k]+=e.sets*f[k];
             }
             loads.push(day);
             for(const k of axes)stress[k]+=day[k];

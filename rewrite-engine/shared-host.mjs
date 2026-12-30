@@ -30,6 +30,7 @@ import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
 import {exerciseMuscles} from './exercise-groups.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
+import {takenNames} from './program-names.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
@@ -751,6 +752,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // let: a third-curl-day review fills in its two-day review below.
         let {searchPriorityDates=false,twoDayReview=null,ordinaryReview=null}=sess===opts?{}:opts;
         draft=withoutSwaps(draft);
+        // The saved programs' names: a suggested name is numbered past them, a typed one can't repeat one.
+        if(draft&&typeof draft==='object'&&!Array.isArray(draft.takenNames))draft={...draft,takenNames:takenNames(await session.read())};
         // Lifts the lifter banned stay out, except main lifts the draft names.
         const bans=bannedIds(await profileNow());
         if(bans.length&&draft&&typeof draft==='object'){

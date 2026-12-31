@@ -93,7 +93,8 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
     // from about 100 sets (near MEV for each muscle) upward; the program
     // audit's core rules hold.
     const weekly=weeks.map(x=>x.audit.workingSets);
-    assert.equal(weekly[0],99);assert.ok(weekly.every((n,i)=>!i||n>=weekly[i-1]),String(weekly));
+    // Dec 31: common lifts first (catalog-contract COMMON_LIFTS) start the block at 96.
+    assert.equal(weekly[0],96);assert.ok(weekly.every((n,i)=>!i||n>=weekly[i-1]),String(weekly));
     assert.deepEqual(coreViolations(saved,EXERCISES),[]);assert.equal(saved.preferences.split,'arnold');assert.equal(saved.preferences.days,6);
     const allowed={chest_back:['chest','back','traps'],shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],
         legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back']};

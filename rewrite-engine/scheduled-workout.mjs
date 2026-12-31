@@ -1039,7 +1039,10 @@ function startWorkout(workspace,request,shadow){
             const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
                 equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
             if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
-                temporaryRequest!==undefined||p.percentageProtocol||p.advancedTechnique||
+                temporaryRequest!==undefined||p.percentageProtocol||
+                // A planned amplifier (drop set, partials) starts like the lift: the
+                // lifter enters its loads. Only one they chose themselves waits.
+                p.advancedTechnique&&p.techniqueContext?.source!=='automatic'||
                 p.legacyLoadingConvention||manualTargets(p)||
                 !straightStrength&&!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
                 (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||

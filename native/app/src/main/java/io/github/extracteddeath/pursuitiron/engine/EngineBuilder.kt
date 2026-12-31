@@ -166,6 +166,7 @@ object EngineBuilder {
     val c = draft.constraints
     val blocks = blocks(draft)
     return BuilderRequest(
+      selectionSeed = draft.selectionSeed,
       // Blank: the engine suggests one from the plan, numbered past the saved names (Haiden, Dec 30).
       name = draft.name.trim().take(80),
       kind = if (draft.mode == ProgramMode.AutoCoach) BuilderRequest.Kind.AutoCoach else if (blocks != null) BuilderRequest.Kind.Cycle else BuilderRequest.Kind.Fixed,

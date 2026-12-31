@@ -64,7 +64,7 @@ test('Arnold exact six day high volume canonical candidate',()=>{
 test('Arnold durable six day builder and actual scheduled execution',async()=>{
     const intents=['chest_back','shoulders_arms','legs','chest_back','shoulders_arms','legs'];
     const equipment=[...ARNOLD_TEST_GYM],canonical=await fingerprint(EXERCISES);
-    const q={name:'Arnold Split — 6 day',operation:'create_program',preset:'guided',goal:'manual',experience:'advanced',volumeApproach:'high_volume',
+    const q={preferCommon:true,name:'Arnold Split — 6 day',operation:'create_program',preset:'guided',goal:'manual',experience:'advanced',volumeApproach:'high_volume',
         split:'arnold',count:6,minutes:90,barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',equipment,
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,liveAdjustmentEnabled:false,
         adaptiveRestEnabled:false,excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
@@ -236,7 +236,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             {dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'},
             {dayId:'d4',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
             {dayId:'d6',exerciseId:'back_squat',sets:3,role:'primary_strength'}];
-    const q={name:'Advanced Arnold powerbuilding rehearsal',operation:'create_cycle',preset:'guided',goal:'manual',
+    const q={preferCommon:true,name:'Advanced Arnold powerbuilding rehearsal',operation:'create_cycle',preset:'guided',goal:'manual',
         experience:'advanced',volumeApproach:'high_volume',split:'arnold',count:6,minutes:120,barbellCap:2,
         automaticPairing:'none',strengthStyle:'top_backoff',equipment:[...ARNOLD_TEST_GYM],
         musclePriorities:{chest:'high',biceps:'high',triceps:'specialization',traps:'high',forearms:'high'},
@@ -463,11 +463,12 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             assert.ok(result.rows.length>5&&result.rows.every(x=>x.delta===0));
             // Fork the simulated log and replay two weeks of actual misses.
             const alternate=structuredClone(w);
+            const direct=(id,key)=>EXERCISES.find(e=>e.id===id)?.muscles[key]?.role==='primary';
             for(const snapshot of alternate.finishedWorkouts.slice(-12)){
-                const ids=new Set(snapshot.rows.filter(x=>x.kind==='working'&&x.identity.exerciseId==='machine-shrug').map(x=>x.id));
+                const ids=new Set(snapshot.rows.filter(x=>x.kind==='working'&&direct(x.identity.exerciseId,'traps')).map(x=>x.id));
                 if(!ids.size)continue;
                 for(const event of snapshot.events)if(event.type==='complete'&&ids.has(event.rowId))
-                    Object.assign(event.actual,{reps:7,rir:0});
+                    Object.assign(event.actual,{reps:2,rir:0});
                 const replay=restoreWorkout(snapshot);
                 assert.equal(replay.status,'session_ready');
                 Object.assign(snapshot,replay.state);
@@ -502,7 +503,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 snap.issuance.workoutId=snap.workoutId='stable-'+index;
                 for(const e of snap.events){
                     e.at+=offset;e.workoutId=snap.workoutId;e.id=snap.workoutId+'-'+e.expectedRevision;
-                    if(e.actual&&e.rowId.includes('pec-deck'))e.actual.reps+=index;
+                    if(e.actual&&seed.rows.some(r=>r.id===e.rowId&&r.kind==='working'&&direct(r.identity.exerciseId,'chest')))e.actual.reps+=index;
                 }
                 const replay=restoreWorkout(snap);
                 assert.equal(replay.status,'session_ready',replay.reason);
@@ -545,7 +546,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 return calendar.status==='calendar_fit'?{calendar,draft}:calendar;
             });
             const proposed=await compare(rotation);
-            assert.equal(proposed.split,'spaced',JSON.stringify(proposed.attempts));
+            assert.equal(proposed.split,'spaced',JSON.stringify(proposed.attempts??proposed.reason));
             assert.deepEqual(proposed.summary.setsByDay,[3,2]);
             assert.deepEqual(proposed.source.weekIds,p.weeks.map(w=>w.id));
             assert.equal(proposed.alternatives[0].split,'close');

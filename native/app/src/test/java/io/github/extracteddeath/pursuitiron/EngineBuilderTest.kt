@@ -43,12 +43,25 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineBuilderTest {
+  @Test
+  fun selectionIsStableAcrossDraftEditsAndAbsentFromLegacyRequests() {
+    val draft = BuilderDraft(selectionSeed = 9381)
+    fun request(d: BuilderDraft) = EngineBuilder.request(d, ExperienceLevel.Intermediate)!!
+    assertEquals(9381, request(draft.copy(name = "Edited")).selectionSeed)
+    fun state(d: BuilderDraft) = request(d).toJson().getValue("state").jsonObject
+    assertEquals(JsonPrimitive(9381), state(draft)["selectionSeed"])
+    assertEquals(JsonPrimitive(9381), state(draft.onDays(setOf(1, 2, 4, 5, 6)))["selectionSeed"])
+    assertNull(state(BuilderDraft())["selectionSeed"])
+  }
+
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
 
   private fun templateDraft(id: String): BuilderDraft = ProgramCatalog.templates.first { it.id == id }.draft()

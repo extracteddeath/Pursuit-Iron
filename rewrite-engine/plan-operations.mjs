@@ -536,7 +536,26 @@ async function carryOwnLifts(workspace,request,review){
     return {...review,proposal,approvalFingerprint:await fingerprint(proposal)};
 }
 export async function reviewPlanOperation(workspace,request){
-    return carryOwnLifts(workspace,request,await reviewPlanOperationAll(workspace,request));
+    const reviewed=await carryOwnLifts(workspace,request,await reviewPlanOperationAll(workspace,request));
+    if(reviewed?.status!=='operation_review')return reviewed;
+    const p=reviewed.proposal,current=workspace.plans.find(x=>x.id===p.plan.id);
+    const proposal={...p,plan:reviewedDocument(current,p)};
+    return {...reviewed,proposal,approvalFingerprint:await fingerprint(proposal)};
+}
+function reviewedDocument(current,p){
+    return updates.has(p.operation)?withEdit(current,p.plan,{operation:p.operation,intent:editIntent(p)}).plan:
+        {...p.plan,source:sourceOf(p.plan,p.operation),edits:[]};
+}
+// A renewal records the fingerprint before its own edit was appended.
+function beforeRenewal(prior,operation){
+    const last=prior.edits?.at(-1);
+    if(last?.operation===operation&&last.revision===prior.revision+1){
+        prior.edits.pop();
+        if(!prior.edits.length&&prior.source?.upgradedFrom===prior.revision){
+            delete prior.edits;
+            delete prior.source;
+        }
+    }
 }
 async function reviewPlanOperationAll(workspace,request){
     // A Refresh or Restart the athlete reviews may lower some sets, but only
@@ -3225,6 +3244,7 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
     }
     if(!same(planWeekHistory(prior),prefix))return refuse('EXACT_FUTURE_INTENT_HISTORY_LAYOUT_REQUIRED');
     prior.calendar.entries=prior.calendar.entries.filter(e=>e.weekId!==last.id);
+    beforeRenewal(prior,'advance_future_intent');
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('FUTURE_INTENT_SOURCE_CHANGED');
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
@@ -3276,6 +3296,7 @@ async function reviewRenewedTopologyReconstruction(workspace,request,source,cata
     if(!same(planWeekHistory(prior),prefix)||(rolling&&d.sourceHistoryLayoutFingerprint!==await fingerprint(maintenanceHistoryLayout(prior))))
         return refuse('EXACT_TOPOLOGY_HISTORY_LAYOUT_REQUIRED');
     prior.calendar.entries=prior.calendar.entries.filter(x=>x.weekId!==last.id);
+    beforeRenewal(prior,'advance_future_topology');
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('TOPOLOGY_SOURCE_CHANGED');
     if(initial){
         const saved=await restoreSavedConstruction(prior,catalog),phase=saved.construction?.input?.phases?.[0];
@@ -6300,6 +6321,13 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        // Operation-specific reviewers compare the executable against the
+        // current document. The new history is checked independently below.
+        const executable={...p.plan};
+        for(const key of ['source','edits']){
+            if(current&&Object.hasOwn(current,key))executable[key]=current[key];
+            else delete executable[key];
+        }
         if(!preservesFutureExerciseIntent(current,p.plan,p.operation))
             return fail('SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
         if(p.plan.preferences?.exerciseIntents!==undefined){
@@ -6422,18 +6450,18 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(p.operation==='recalibrate_percentage'){
                 const reviewed=reviewPercentageRecalibration({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='percentage_recalibration_review'||!same(reviewed,p.transition.recalibration)||
-                    !same(p.plan,{...structuredClone(current),revision:current.revision+1,
+                    !same(executable,{...structuredClone(current),revision:current.revision+1,
                         percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]}))
                     return fail('PERCENTAGE_RECALIBRATION_REVIEW_CHANGED');
             }else if(p.operation==='renew_531_wave'){
                 if(!await exactNativeWaveConstraints(workspace,current,p.transition?.request))return fail('EXACT_SAVED_NATIVE_WAVE_CONSTRAINTS_REQUIRED');
                 const reviewed=review531WaveAppend(workspace,current,p.transition?.request);
-                if(reviewed.status!=='wave_append_review'||!same(reviewed.plan,p.plan)||
+                if(reviewed.status!=='wave_append_review'||!same(reviewed.plan,executable)||
                     !same(reviewed.reviews,p.transition.reviews)||!same(reviewed.appendedWeekIds,p.transition.appendedWeekIds))
                     return fail('WAVE_APPEND_REVIEW_CHANGED');
             }else if(p.operation==='rebind_percentage_equipment'){
                 const reviewed=reviewInitialPercentageEquipmentRebind({workspace,plan:current,request:p.transition?.request});
-                if(reviewed.status!=='percentage_equipment_rebind_review'||!same(reviewed,p.transition.equipmentRebind)||!same(reviewed.plan,p.plan))
+                if(reviewed.status!=='percentage_equipment_rebind_review'||!same(reviewed,p.transition.equipmentRebind)||!same(reviewed.plan,executable))
                     return fail('PERCENTAGE_EQUIPMENT_REBIND_REVIEW_CHANGED');
             }else if(p.operation==='configure_training_max'){
                 if(p.transition?.request?.action==='replace_stale'){
@@ -6451,7 +6479,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 }else{
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||
-                    !same(p.plan,{...structuredClone(current),revision:current.revision+1,
+                    !same(executable,{...structuredClone(current),revision:current.revision+1,
                         trainingMaxBases:[...structuredClone(current.trainingMaxBases??[]),...(reviewed.bases??[reviewed.basis])]}))
                     return fail('TRAINING_MAX_REVIEW_CHANGED');
                 }
@@ -6600,9 +6628,8 @@ export async function applyPlanOperation(workspace,review,approval){
             if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                 return fail('SHARED_IMPORT_REVIEW_CHANGED');
         }
-        // Every change to a saved plan goes on its one edit list (plan-document.mjs).
-        const kept=updates.has(p.operation)?withEdit(current,structuredClone(p.plan),{operation:p.operation,intent:editIntent(p)}).plan:
-            {...structuredClone(p.plan),source:sourceOf(p.plan,p.operation),edits:[]};
+        const kept=structuredClone(reviewedDocument(current,p));
+        if(!same(kept,p.plan))return fail('PLAN_EDIT_HISTORY_CHANGED');
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?kept:structuredClone(x)):
             [...structuredClone(workspace.plans),kept];
         const next={...structuredClone(workspace),revision:workspace.revision+1,plans};

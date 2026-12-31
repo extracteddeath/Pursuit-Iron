@@ -61,3 +61,22 @@ test('remove and move on a cycle keep every block, and refuse in plain words wha
     const again=await open(raw());
     assert.deepEqual(await shown(again.call),now);
 });
+
+test('a cycle edit follows the selected lift and leaves a replacement in the same slot alone',async()=>{
+    const {planLiftEdit}=await import('./plan-lift-edits.mjs');
+    const week=(id,exerciseId)=>({id,blockId:id,absoluteWeek:Number(id),status:'planned',sessions:[
+        {dayId:'a',exercises:[{slotId:'one',exerciseId},{slotId:'two',exerciseId:'second'}]},
+        {dayId:'b',exercises:[{slotId:'three',exerciseId:'third'}]}]});
+    const plan={weeks:[week('1','old'),week('2','chosen'),week('3','chosen')]};
+    const before=structuredClone(plan);
+    const edit={blockId:'2',weekId:'2',scope:'cycle',slotId:'one',exerciseId:'chosen',fromDay:'a'};
+    const apply=q=>planLiftEdit(plan,{...edit,...q},[],()=>({status:'pass'}));
+    for(const action of ['move','remove']){
+        const r=apply({action,dayId:'b'});
+        assert.deepEqual(r.weeks,[2,3]);assert.deepEqual(r.plan.weeks[0],before.weeks[0]);
+        assert.deepEqual(r.kept,[{week:1,why:'OTHER_LIFT'}]);
+        assert.equal(apply({action,dayId:'b',exerciseId:'old'}).reason,'LIFT_CHANGED');
+    }
+    assert.equal(apply({action:'move',dayId:'a',fromDay:'b',slotId:'three',exerciseId:'third'}).reason,'LAST_LIFT_OF_DAY');
+    assert.deepEqual(plan,before);
+});

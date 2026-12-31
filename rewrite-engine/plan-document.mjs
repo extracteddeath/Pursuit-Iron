@@ -63,11 +63,11 @@ function put(root,path,has,value){
     if(!path.length)throw Object.assign(Error('PLAN_EDIT_PATH_REQUIRED'),{code:'PLAN_EDIT_PATH_REQUIRED'});
     let at=root;
     for(const k of path.slice(0,-1)){
-        if(at===null||typeof at!=='object'||!(k in at))throw Object.assign(Error('PLAN_EDIT_PATH_MISSING'),{code:'PLAN_EDIT_PATH_MISSING'});
+        if(at===null||typeof at!=='object'||!Object.hasOwn(at,k))throw Object.assign(Error('PLAN_EDIT_PATH_MISSING'),{code:'PLAN_EDIT_PATH_MISSING'});
         at=at[k];
     }
     const k=path.at(-1);
-    if(has)at[k]=clone(value);
+    if(has)Object.defineProperty(at,k,{value:clone(value),enumerable:true,writable:true,configurable:true});
     else if(Array.isArray(at))throw Object.assign(Error('PLAN_EDIT_LIST_HOLE'),{code:'PLAN_EDIT_LIST_HOLE'});
     else delete at[k];
 }
@@ -110,7 +110,7 @@ export function documentOf(plan){
 }
 
 // Weeks a workout has been done in. No edit may change them.
-const trained=w=>w?.status==='completed';
+const trained=w=>w?.status==='completed'||w?.status==='issued';
 const weekIndex=s=>s.p[0]==='weeks'&&Number.isSafeInteger(s.p[1])?s.p[1]:null;
 
 // The plan next, with the change from current recorded as one edit. intent says
@@ -122,14 +122,21 @@ export function withEdit(current,next,{operation,intent=null,at=null}={}){
     const edit={n:from.edits.length+1,revision:next?.revision??null,operation:operation??null,
         ...(at?{at}:{}),...(intent!==null&&intent!==undefined?{intent:clone(intent)}:{}),steps};
     const touched=[...new Set(steps.map(weekIndex).filter(i=>i!==null))];
+    // Changing the list length records the entire array in one step.
+    if(steps.some(s=>s.p.length===1&&s.p[0]==='weeks')){
+        const length=Math.max(from.weeks?.length??0,next.weeks?.length??0);
+        for(let i=0;i<length;i++)if(!same(from.weeks?.[i],next.weeks?.[i]))touched.push(i);
+    }
     // A week the lifter trained stays as it was trained.
-    const lockedWeeks=touched.filter(i=>trained(from.weeks?.[i])&&next.weeks?.[i]?.id===from.weeks[i].id);
+    const lockedWeeks=touched.filter(i=>trained(from.weeks?.[i])&&!same(from.weeks[i],next.weeks?.find(w=>w.id===from.weeks[i].id)));
     return {plan:{...next,source:from.source,edits:steps.length?[...from.edits,edit]:from.edits},edit,touched,lockedWeeks};
 }
 
 // The plan as first built: every edit taken back, last first.
 export function firstPlan(plan){
     const doc=documentOf(plan);
+    if(doc.edits.some((e,i)=>e?.n!==i+1||!Array.isArray(e.steps)||!e.steps.length))
+        throw Error('PLAN_EDIT_ORDER_INVALID');
     let out=strip(doc);
     for(const e of [...doc.edits].reverse())out=replay(out,e.steps,'backward');
     return out;

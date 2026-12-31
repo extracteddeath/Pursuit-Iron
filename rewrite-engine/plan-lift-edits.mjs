@@ -10,7 +10,7 @@ import {movementOf} from './catalog-contract.mjs';
 const MAIN=new Set(['primary_strength','secondary_strength']);
 const no=(reason,detail=null)=>({status:'plan_lift_edit_refused',reason,...(detail?{detail}:{})});
 const findSlot=(w,slotId)=>{for(const d of w.sessions){const e=d.exercises.find(x=>x.slotId===slotId);if(e)return {day:d,exercise:e};}return null;};
-const inGroup=(day,slotId)=>(day.executionGroups??[]).some(g=>JSON.stringify(g).includes('"'+slotId+'"'));
+const inGroup=(day,slotId)=>(day.executionGroups??[]).some(g=>!Array.isArray(g.optionIds)||g.optionIds.includes(slotId));
 
 // q: {action:'remove'|'move', slotId, dayId (move: the day it goes to),
 // scope:'block'|'cycle', blockId (the block the lifter is in)}.
@@ -21,18 +21,26 @@ export function planLiftEdit(plan,q,catalog,audit){
         typeof q.blockId!=='string'||q.action==='move'&&typeof q.dayId!=='string')return no('INVALID_PLAN_LIFT_EDIT');
     const scope=q.scope??'block',defs=new Map(catalog.map(e=>[e.id,e]));
     const weeks=structuredClone(plan.weeks),changed=[],kept=[];
-    let exerciseId=null,fromDay=null;
+    const origin=weeks.find(w=>w.status==='planned'&&w.blockId===q.blockId&&
+        (q.weekId===undefined||w.id===q.weekId)&&findSlot(w,q.slotId));
+    const selected=origin&&findSlot(origin,q.slotId);
+    if(!selected||q.exerciseId!==undefined&&q.exerciseId!==selected.exercise.exerciseId||
+        q.fromDay!==undefined&&q.fromDay!==selected.day.dayId)return no('LIFT_CHANGED');
+    const exerciseId=selected.exercise.exerciseId,fromDay=selected.day.dayId;
+    if(q.action==='move'&&!origin.sessions.some(d=>d.dayId===q.dayId))return no('NO_SUCH_DAY');
     for(const [i,w] of weeks.entries()){
         if(w.status!=='planned'||scope==='block'&&w.blockId!==q.blockId)continue;
         const at=findSlot(w,q.slotId);
         if(!at){kept.push({week:w.absoluteWeek,why:'NOT_IN_WEEK'});continue;}
-        if(exerciseId===null){exerciseId=at.exercise.exerciseId;fromDay=at.day.dayId;}
+        // A swap may reuse the slot in another block. Never move or delete its replacement.
+        if(exerciseId!==at.exercise.exerciseId){kept.push({week:w.absoluteWeek,why:'OTHER_LIFT'});continue;}
         if(MAIN.has(at.exercise.prescription?.role))return no('MAIN_LIFT',{week:w.absoluteWeek});
         if(inGroup(at.day,q.slotId))return no('PAIRED_LIFT',{week:w.absoluteWeek});
         if(q.action==='move'){
             if(at.day.dayId===q.dayId){kept.push({week:w.absoluteWeek,why:'ALREADY_THERE'});continue;}
             const to=w.sessions.find(d=>d.dayId===q.dayId);
             if(!to){kept.push({week:w.absoluteWeek,why:'NO_SUCH_DAY'});continue;}
+            if(at.day.exercises.length===1)return no('LAST_LIFT_OF_DAY',{week:w.absoluteWeek});
             const ex=defs.get(at.exercise.exerciseId),family=ex?movementOf(ex):null;
             if(to.exercises.some(e=>e.exerciseId===at.exercise.exerciseId||family&&defs.get(e.exerciseId)&&movementOf(defs.get(e.exerciseId))===family))
                 return no('SAME_LIFT_ON_DAY',{week:w.absoluteWeek});

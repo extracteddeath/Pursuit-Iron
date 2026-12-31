@@ -2248,6 +2248,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(
                 showProgramSwitcherSheet = false,
                 builderDraft = BuilderDraft(
+                    selectionSeed = kotlin.random.Random.nextInt(Int.MAX_VALUE),
                     name = cleanName,
                     mode = mode,
                     split = s.activeProgram.split,
@@ -2337,6 +2338,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             s.copy(
                 showProgramSwitcherSheet = false,
                 builderDraft = BuilderDraft(
+                    selectionSeed = kotlin.random.Random.nextInt(Int.MAX_VALUE),
                     name = split.label, mode = ProgramMode.TrainingCycle, goal = s.userProfile.goal, constraints = s.activeProgram.constraints,
                 ).onDays(ProgramCatalog.defaultWeekdaysFor(days)).copy(split = split, splitPicked = true),
                 activeOverlay = ActiveOverlay.ProgramBuilder,
@@ -2349,7 +2351,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { s ->
             s.copy(
                 showProgramSwitcherSheet = false,
-                builderDraft = tpl.draft("${tpl.name} Copy"),
+                builderDraft = tpl.draft("${tpl.name} Copy").copy(selectionSeed = kotlin.random.Random.nextInt(Int.MAX_VALUE)),
                 activeOverlay = ActiveOverlay.ProgramBuilder,
             )
         }

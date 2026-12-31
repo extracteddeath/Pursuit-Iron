@@ -56,3 +56,18 @@ test('a plan whose recorded edits no longer fit is caught',()=>{
     doc.weeks[1].sessions[0].exercises[0].exerciseId='dip'; // changed outside the list
     assert.equal(documentHolds(doc),false);
 });
+
+test('an appended week cannot hide a changed completed or issued week',()=>{
+    const a=plan();
+    a.weeks[1].status='issued';
+    const b=structuredClone(a);
+    b.weeks.push(week('w4','planned','squat'));
+    assert.deepEqual(withEdit(a,b).lockedWeeks,[]);
+    b.weeks[0].sessions[0].exercises[0].sets++;
+    b.weeks[1].sessions[0].exercises[0].sets++;
+    const r=withEdit(a,b);
+    assert.deepEqual(r.lockedWeeks,[0,1]);
+    assert.ok(documentHolds(r.plan));
+    r.plan.edits[0].n=2;
+    assert.equal(documentHolds(r.plan),false);
+});

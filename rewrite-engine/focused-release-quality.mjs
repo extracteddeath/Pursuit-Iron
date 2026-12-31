@@ -46,9 +46,9 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
     {dayId:lower[0].id,exerciseId:'back_squat',sets:3,role:'primary_strength'},
     ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
     ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
-let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0,reviewedMatches=0,dispositionRegressions=0;
+let varied=0,unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0,reviewedMatches=0,dispositionRegressions=0;
 for(const minutes of durations){
-    const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
+    const choices={preferCommon:true,name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
         musclePriorities,equipment:[...MATRIX_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
         allowSupersets:false,includeWarmups:false,strengthStyle:'top_backoff',anchors,
         excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
@@ -87,7 +87,21 @@ for(const minutes of durations){
         'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])
         if(q.summary[k])issues.push({kind:k,count:q.summary[k]});
     if(prescriptions.summary.invalidRows)issues.push({kind:'invalidPrescriptions',count:prescriptions.summary.invalidRows});
+    const sequence=phases.flatMap(p=>Array(p.weeks).fill(p.phase));
+    if(weeks.length!==sequence.length||weeks.some((w,i)=>w.phase!==sequence[i]))
+        issues.push({kind:'blockSequence'});
     for(const [i,w] of r.proposal.weeks.entries()){
+        // Only the terminal peak primer can drop non-primary days.
+        const primer=w.phase==='peak'&&i===sequence.length-1&&w.sessions.length>0&&
+            w.sessions.every(d=>d.exercises.every(e=>e.prescription.role==='primary_strength'));
+        const plannedDays=days.filter(d=>!primer||w.sessions.some(s=>s.dayId===d.id));
+        if(w.audit.workingSets!==q.weeks[i].workingSets||w.sessions.length!==plannedDays.length||
+           w.sessions.some((d,j)=>d.dayId!==plannedDays[j].id)||
+           w.sessions.some(d=>d.executionGroups?.length))issues.push({kind:'rosterMismatch',week:i+1});
+        for(const t of w.audit.ledgers){
+            if(!Number.isFinite(t.actual)||t.actual<t.min||t.actual>t.max)
+                issues.push({kind:'outsideDoseLimits',target:t.id,week:i+1});
+        }
         if(w.audit.status!=='pass')issues.push({kind:'audit',week:i+1});
         for(const muscle of focused){
             const l=w.audit.ledgers.find(t=>t.id==='direct.'+muscle);
@@ -116,7 +130,20 @@ for(const minutes of durations){
     }
     violations+=issues.length;
     const prescriptionHash=createHash('sha256').update(JSON.stringify(r.proposal.weeks.map(w=>({phase:w.phase,sessions:w.sessions,constructionLimits:w.constructionLimits})))).digest('hex');
-    if(expected){if(!constrained&&expected===prescriptionHash)baselineMatches++;else baselineRegressions++;}
+    // The baseline identifies cases that must build without concessions.
+    // A different executable needs the same checks and exact replay of its
+    // own request. Never bless a new hash or turn a refusal into a pass.
+    if(expected){
+        if(constrained||issues.length)baselineRegressions++;
+        else if(expected===prescriptionHash)baselineMatches++;
+        else{
+            const replay=planAutomaticCycle({...structuredClone(pinnedInput),catalog:EXERCISES},{allowConstrainedReview:true});
+            if(replay.status!==r.status||replay.assumptions?.constrainedSessionReview||
+                hash(replay.proposal.weeks.map(w=>({phase:w.phase,sessions:w.sessions,constructionLimits:w.constructionLimits})))!==prescriptionHash)
+                baselineRegressions++;
+            else varied++;
+        }
+    }
     if(constrained){
         if(reviewed?.status==='constrained_review'&&reviewed.prescriptionHash===prescriptionHash&&
             reviewed.disclosedWeeksHash===hash(constrained.weeks)&&constrained.requiresExplicitApproval===true&&issues.length===0)reviewedMatches++;
@@ -161,9 +188,9 @@ if(split==='full_body'&&count===3){
     }
 }
 const strictPass=!(unresolved||violations||constrainedReviews||baselineRegressions);
-const reviewedPass=!(violations||baselineRegressions||dispositionRegressions)&&baselineMatches+reviewedMatches===durations.length;
-console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews,baselineMatches,baselineRegressions,reviewedMatches,dispositionRegressions,strictPass,reviewedPass}));
+const reviewedPass=!(violations||baselineRegressions||dispositionRegressions)&&baselineMatches+varied+reviewedMatches===durations.length;
+console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews,baselineMatches,varied,baselineRegressions,reviewedMatches,dispositionRegressions,strictPass,reviewedPass}));
 // Strict mode remains available and still fails every constrained or refused
-// configuration. The reviewed gate permits only exact, previously documented
-// outputs; this is not consent to generate or activate a constrained plan.
+// configuration. The reviewed gate permits only previously documented constrained/refused
+// outputs. This is not consent to generate or activate a constrained plan.
 if(!(reviewedRelease?reviewedPass:strictPass))process.exitCode=1;

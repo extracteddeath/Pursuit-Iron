@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [android/b1190, android/sheet-rows]
+        ref: [android/a11y-colors]
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ matrix.ref }}'}

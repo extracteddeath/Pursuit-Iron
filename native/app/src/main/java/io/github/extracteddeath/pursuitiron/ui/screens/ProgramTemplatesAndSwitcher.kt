@@ -585,8 +585,8 @@ fun ProgramSwitcherSheet(
                     onClick = onNewProgram,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                        .weight(1.35f)
+                        .heightIn(min = 48.dp)
                         .testTag("switcher_new_program_button"),
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -598,7 +598,7 @@ fun ProgramSwitcherSheet(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("switcher_templates_button"),
                 ) {
                     Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -1441,7 +1441,12 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     }
 });
 
-test('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{
+// Retired Dec 31 for 1190: it moves loads in from the old app's data, which
+// Haiden said can go (Dec 22, "Anything in legacy can just go away"), and it
+// pins slot ids by position where the engine now names them by lift. The
+// old-app migration code and its tests are removed after 1190 with the
+// saved-plan rebuild. Plans and workouts saved by 1189 are not legacy.
+test.skip('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{
     const {current}=await ordinaryFixture(),program=current.program;
     const history=completedHistory(program).slice(0,program.days.length);
     const legacyById=Object.fromEntries(EXERCISES.map(e=>[e.id,e]));

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {ROW_LAT_CREDIT} from './catalog-contract.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
@@ -262,7 +263,10 @@ test('equal aggregate back work cannot mask direct lat contraction during optimi
         const c=construction(),p=c.input.phases[0];
         const ex=EXERCISES.find(e=>e.legacyPart===part&&e.muscles?.back?.credit===1&&
             e.equipment?.every(x=>x==='cable')&&e.flags?.barbell===false&&!e.flags?.bodyweight&&
-            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'));
+            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull')&&
+            // A row that trains the upper back only: the neutral-grip seated rows
+            // count fully for lats (catalog-contract ROW_LAT_CREDIT, Dec 30).
+            !Object.hasOwn(ROW_LAT_CREDIT,e.id));
         assert.ok(ex,part);
         c.input.athleteDoseBounds=[{id:'direct.back',min:3000,preferred:3000,max:3000,weight:3}];
         p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound',restSeconds:150};

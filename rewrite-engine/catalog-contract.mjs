@@ -24,7 +24,7 @@ const covers=(ex,m)=>(ex.muscles?.[m]?.credit??0)>=(['biceps','triceps','glutes'
 // both): the neutral-grip seated cable row in full, the chest-supported machine
 // row at half, since its elbows-out path works the upper back more. A weekly
 // pulldown is still required; this only changes how the rows count.
-const ROW_LAT_CREDIT=Object.freeze({'seated-row':1,'close-cable-row':1,chest_supported_row:.5});
+export const ROW_LAT_CREDIT=Object.freeze({'seated-row':1,'close-cable-row':1,chest_supported_row:.5});
 export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
     if(region==='lats'&&Object.hasOwn(ROW_LAT_CREDIT,ex.id))return ROW_LAT_CREDIT[ex.id];

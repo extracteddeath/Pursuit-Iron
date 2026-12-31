@@ -1,3 +1,4 @@
+import {sourceOf,same} from './plan-document.mjs';
 import {validateWorkspace,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {reviewFinishedReceiptRepair,reviewScheduledPerformance,readFreestyleRoutines} from './scheduled-workout.mjs';
@@ -29,6 +30,13 @@ async function independentPlannedPrograms(w,catalog,source){
     if(w.selectedTrainingPlanId!==undefined&&!w.plans.some(p=>p.id===w.selectedTrainingPlanId))return false;
     for(const p of w.plans){
         const permitted=['id','revision','policyVersion','preferences','weeks','kind','calendar','constructionRecipe'];
+        // A newly generated program now carries its original source and
+        // an empty edit list. Keep rejecting edited, foreign or partial
+        // documents even when the visible program looks unchanged.
+        if(Object.hasOwn(p,'source')||Object.hasOwn(p,'edits')){
+            if(!Array.isArray(p.edits)||p.edits.length||!same(p.source,sourceOf(p,'create_program')))return false;
+            permitted.push('source','edits');
+        }
         if(Object.keys(p).some(k=>!permitted.includes(k))||p.kind!=='program'||
             p.weeks.some(week=>!['planned','issued','completed'].includes(week.status)||week.audit?.status!=='pass')||
             !p.calendar||p.calendar.entries.some(e=>!['planned','completed'].includes(e.status)||

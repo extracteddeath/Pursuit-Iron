@@ -803,9 +803,10 @@
 .nx[data-mode="dark"]{--sheet:var(--scl)}
 .nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--sheet)!important}
 :is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"])>*{--s:var(--row);--scl:var(--row);--sc:var(--row)}
-:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]) :is(.nx-grp>*,.nx-gr>*,.nx-wk,.nx-mini>div,.card,.nx-extra,[style*="background: var(--s)"],[style*="background: var(--scl)"],[style*="background: var(--sc)"])>*{--s:var(--sheet);--scl:var(--row-on);--sc:var(--row-on);--sch:var(--row-on);--schh:var(--row-top)}
+:is(.nx .nx-sheet,.nx [style*="border-radius: 28px 28px 0px 0px"]) :is(.nx-grp>*,.nx-gr>*,.nx-prev-list>*,.nx-prog,.nx-wk,.nx-mini>div,.card,.nx-extra,[style*="background: var(--s)"],[style*="background: var(--scl)"],[style*="background: var(--sc)"])>*{--s:var(--sheet);--scl:var(--row-on);--sc:var(--row-on);--sch:var(--row-on);--schh:var(--row-top)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){@media not (prefers-reduced-transparency:reduce){
   :root:not([data-blur="off"]) .nx-sheet,:root:not([data-blur="off"]) .nx [style*="border-radius: 28px 28px 0px 0px"]{background:var(--g-sheet)!important;border-radius:var(--g-corner) var(--g-corner) 0 0;-webkit-backdrop-filter:blur(var(--g-blur));backdrop-filter:blur(var(--g-blur))}
+  :root:not([data-blur="off"]) .nx-pacts{background:color-mix(in srgb,var(--sheet) 97%,#000)}
 }}
 @media (max-width:839.98px){
   .nx-nav .bar{box-shadow:0 6px 16px rgba(0,0,0,.18)}

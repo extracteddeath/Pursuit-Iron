@@ -181,6 +181,8 @@ export async function programEditorOf(session,{weekId=null}={}){
     const whyLocked=locked?'Finish your workout to change the program.':week.status==='completed'?'Week '+week.absoluteWeek+' is done, so its lifts stay as they are. Changes start with a later week.':
             week.status!=='planned'?'Week '+week.absoluteWeek+' is under way. Change week '+(week.absoluteWeek+1)+' and its days still to come take the change too.':null;
     return {status:'program_editor_ready',planId:plan.id,name:plan.preferences?.name??'Program',blocks,
+        canAppend:!locked&&!plan.continuous&&plan.constructionRecipe?.kind==='automatic'&&blocks.length<8&&plan.weeks.length<104&&
+            !plan.constructionRecipe.input.reviewedTopologyEdits&&!plan.customCatalogSnapshots,
         weeks:plan.weeks.map(w=>({id:w.id,week:w.absoluteWeek,blockId:w.blockId,phase:phaseTitle(w.phase),deload:w.phase==='recovery',status:w.status,
             next:w.id===next.id,sets:w.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)})),
         weekId:week.id,week:week.absoluteWeek,phase:phaseTitle(week.phase),
@@ -310,15 +312,16 @@ export async function mainLiftOptions(session,s,week,day,row){
 // the program, its strength blocks too, and this week's day when it is still
 // to be done. The other lifts stay as they are.
 async function changeProgramMainLift(session,x,exerciseId){
-    const r=await session.reviewReconstruction({workspaceRevision:x.s.workspaceRevision,operation:'refresh',mainLift:{dayId:x.day.dayId,from:x.row.exerciseId,to:exerciseId}});
+    const first=x.plan.weeks.find(w=>w.blockId===x.week.blockId&&w.status==='planned');
+    const r=await session.reviewReconstruction({workspaceRevision:x.s.workspaceRevision,operation:'refresh',fromWeekId:first.id,mainLift:{dayId:x.day.dayId,from:x.row.exerciseId,to:exerciseId}});
     if(r?.status!=='operation_review')return no(r?.reason??r?.status??'SWAP_REFUSED',r?.reason==='CONSTRUCTION_UNRESOLVED'?'the program can\'t be kept whole with that lift':limitWhy(r,x.plan));
     const done=await accept(session,r,{label:x.name+' → '+exerciseName(x.s,exerciseId),weeks:[],kept:[]});
     if(done.status!=='program_changed')return done;
-    const plan=(await session.read())?.view?.plan,later=plan.weeks.filter(w=>w.status==='planned'&&w.sessions.some(d=>d.dayId===x.day.dayId));
+    const plan=(await session.read())?.view?.plan,later=plan.weeks.filter(w=>w.absoluteWeek>=first.absoluteWeek&&w.status==='planned'&&w.sessions.some(d=>d.dayId===x.day.dayId));
     const has=w=>w.sessions.find(d=>d.dayId===x.day.dayId).exercises.some(e=>e.exerciseId===exerciseId);
     done.weeks=later.filter(has).map(w=>w.absoluteWeek);
     done.kept=later.filter(w=>!has(w)).map(w=>({week:w.absoluteWeek,why:'peak weeks keep '+x.name+', the lift they build to'}));
-    const w=plan?.weeks.find(q=>q.status==='issued'),d=w?.sessions.find(q=>q.dayId===x.day.dayId);
+    const w=plan?.weeks.find(q=>q.status==='issued'&&q.blockId===first.blockId),d=w?.sessions.find(q=>q.dayId===x.day.dayId);
     const row=d&&weekSwapDayOpen(plan,w,d.dayId)?mainLiftOnDay(sessionWithWeekSwap(plan,w,d,EXERCISES),x.row.slotId,x.row.exerciseId):null;
     if(!row||row.exerciseId===exerciseId)return done;
     const s=await session.read(),v=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_week_swaps',weekSwapEdit:{action:'set',weekId:w.id,dayId:d.dayId,slotId:row.slotId,exerciseId}});
@@ -498,4 +501,11 @@ export async function changeProgramLifts(session,{weekId,edit,label='Lifts chang
     }
     const q=await review(session,x,{kind:'edit_program_topology',topologyEdit:edit?.action==='add'?{...edit,sets}:edit});if(q.no)return q.no;
     return accept(session,q.r,{label,weeks:x.plan.weeks.filter(w=>w.blockId===x.week.blockId).map(w=>w.absoluteWeek),kept:[]});
+}
+
+export async function appendProgramBlock(session,{phase,weeks}){
+    const s=await session.read();
+    const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'append_block',block:{phase,weeks}});
+    if(r.status!=='operation_review')return no(r.reason??r.status,'This block does not fit the saved plan. Try another phase or length');
+    return accept(session,r,{label:'Added '+phaseTitle(phase),weeks:r.proposal.diff.map(d=>d.week),kept:[]});
 }

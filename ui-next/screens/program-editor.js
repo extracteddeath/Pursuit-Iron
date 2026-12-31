@@ -99,6 +99,18 @@ function Equipment({e,onCompare}){
 }
 
 // Sets, reps, effort and rest of one lift, changed together and saved once.
+function AppendBlockSheet({v,busy,onAdd,onClose}){
+    const [phase,setPhase]=useState('hypertrophy_accumulation'),limit=Math.min(12,104-v.weeks.length);
+    const [length,setLength]=useState(Math.min(4,limit)),weeks=phase==='recovery'?1:length;
+    const phases=[['hypertrophy_accumulation','Hypertrophy'],['strength_accumulation','Strength'],['peak','Peak'],['recovery','Deload']];
+    return h(Sheet,{title:v.blocks.length===1?'Turn program into a cycle':'Add a block',onClose:busy?()=>{}:onClose},
+        h('p',{className:'nx-ed-small'},'Your existing weeks stay as saved. The new block starts in week '+(v.weeks.length+1)+' with your current split and time limits.'),
+        h(Chips,{label:'Training phase',value:phase,onChange:id=>{if(!busy)setPhase(id);},
+            options:phases.filter(([id])=>id!=='recovery'||!v.weeks.at(-1).deload).map(([value,label])=>({value,label}))}),
+        h(Stepper,{label:'Weeks',value:weeks,lock:busy||phase==='recovery',onDn:weeks>1?()=>setLength(weeks-1):null,onUp:weeks<limit?()=>setLength(weeks+1):null}),
+        h(Button,{kind:'filled',full:true,disabled:busy,onClick:()=>onAdd({phase,weeks})},busy?'Building block…':'Add to draft'));
+}
+
 function TargetsSheet({r,v,busy,onSave,onSwap,onProgression,onReset,onClose}){
     const t=r.can.targets,[to,setTo]=useState({sets:r.sets,reps:[...r.reps],rir:r.rir,rest:r.restSeconds}),[scope,setScope]=useState('block');
     const put=o=>setTo({...to,...o}),step=(k,d,[lo,hi])=>({onDn:to[k]-d>=lo?()=>put({[k]:to[k]-d}):null,onUp:to[k]+d<=hi?()=>put({[k]:to[k]+d}):null});
@@ -248,8 +260,10 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             h(Overline,null,'More changes'),
             h(Grp,{label:'More changes'},[
                 item('Pair two lifts','Alternate their sets to save time',()=>{if(free)setSheet({kind:'pair'});},{'data-pair':''}),
+                v.canAppend&&item(v.blocks.length===1?'Turn program into a cycle':'Add a block','Keep existing weeks and build the next block',()=>{if(!busy)setSheet({kind:'append'});},{'data-append-block':''}),
                 v.moves&&item('Move or remove lifts','Changes that keep this block\'s volume',()=>{if(free)setSheet({kind:'topo'});},{'data-topo':''}),
                 onRewrite&&item('Change anything','Any lift, day or order, saved as a new version',onRewrite,{'data-rewrite':''})].filter(Boolean))),
+        sheet?.kind==='append'&&h(AppendBlockSheet,{v,busy,onClose:close,onAdd:q=>void run(()=>act('appendProgramBlock',q))}),
         sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>act('setProgramTargets',{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
             onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>act('resetProgramTargets',at(r)))}),
         sheet?.kind==='swap'&&h(SwapSheet,{session:ds,where:at(r),r,busy,onClose:close,onAnything:onRewrite??(()=>setSheet({kind:'own',replacing:r.name})),onPick:x=>run(()=>act('swapProgramLift',{...at(r),exerciseId:x.exerciseId}),true)}),

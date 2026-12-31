@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-UAGNP6AZ.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-KIJQE2U6.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-QRDMPVBP.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-UGU5DQNC.js"
   },
   "inputs": {
-    "files": 583,
-    "aggregate": "875ecaa969985607076d917479c0313aad7b6ecc50aeeef10ebc190d2ceba54c"
+    "files": 586,
+    "aggregate": "2f04123f1d138133a166278361b76cc5718da672e74d65f77c1d0581d2ca4a35"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -263,7 +263,9 @@
     "rewrite-engine/phase-policy.mjs",
     "rewrite-engine/plan-answer.mjs",
     "rewrite-engine/plan-comparison.mjs",
+    "rewrite-engine/plan-document.mjs",
     "rewrite-engine/plan-helper.mjs",
+    "rewrite-engine/plan-lift-edits.mjs",
     "rewrite-engine/plan-operations.mjs",
     "rewrite-engine/plan-transactions.mjs",
     "rewrite-engine/plan-weeks.mjs",
@@ -273,6 +275,7 @@
     "rewrite-engine/program-editor-host.mjs",
     "rewrite-engine/program-integrity.mjs",
     "rewrite-engine/program-library.mjs",
+    "rewrite-engine/program-names.mjs",
     "rewrite-engine/program-options.mjs",
     "rewrite-engine/program-scenario.mjs",
     "rewrite-engine/program-sharing.mjs",

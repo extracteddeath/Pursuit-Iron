@@ -10,7 +10,7 @@ import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlo
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
-import {catalogExerciseEligible,DAY_PATTERN_CREDITS,NOT_OFFERED,movementOf} from './catalog-contract.mjs';
+import {catalogExerciseEligible,DAY_PATTERN_CREDITS,NOT_OFFERED,movementOf,COMMON_BONUS} from './catalog-contract.mjs';
 import {SAME_LIFT} from './exercise-directory.mjs';
 import {reconstructPriorityBlock,reconstructPriorityCycle} from './construct-cycle.mjs';
 import {planCycle,compileCyclePolicy} from './phase-policy.mjs';
@@ -294,7 +294,7 @@ const visitSetup=(anchor,compound)=>anchor?405:compound?165:45;
 // aren't used here. automaticVisits gets these fields and no others.
 const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
     'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
-    'trapEmphasis','visitBalance','workloadPolicy','thirdCurlDay','pairedCurlTrial']);
+    'trapEmphasis','visitBalance','workloadPolicy','thirdCurlDay','pairedCurlTrial','variationsToo']);
 const keptVisits=memo(240);
 function phaseVisits(input,phase,options={}){
     if(options.personalPhaseSource||!Array.isArray(input.days)||input.days.some(d=>!d||typeof d!=='object'))return automaticVisits(input,phase,options);
@@ -674,7 +674,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+(input.variationsToo===true?0:COMMON_BONUS(ex.id))+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
             setupSeconds:Math.max(visitSetup(anchor,ex.flags.compound),restChoice?.setupSeconds??0),
             activeSeconds:stepUp?Math.max(70,activeSeconds):activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -876,7 +876,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
             const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
-            const retained=rows.filter(keep),kept=[...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length))];
+            // Common lifts first (catalog-contract COMMON_LIFTS): where a movement
+            // has one the gym allows, its variations stay out of the build and
+            // in the swap lists.
+            const common=input.variationsToo===true?[]:rows.filter(r=>COMMON_BONUS(r.exerciseId)>0&&!keep(r)),open=common.length?common:rows.filter(r=>!keep(r));
+            const retained=rows.filter(keep),kept=[...retained,...open.slice(0,Math.max(0,3-retained.length))];
             for(const r of rows)if(!kept.includes(r)&&input[extraCredit]?.some(m=>{
                 const ex=byId.get(r.exerciseId);
                 return ex&&!ex.flags.compound&&ex.muscles[m]?.credit===.25;
@@ -2374,7 +2378,16 @@ export function planAutomaticCycle(input,options={}){
         const key=planKey(input,options),kept=ahead.get(key);
         if(kept){keepAhead(key,kept);return structuredClone(kept);}
     }
-    const found=lightenWeeks(input,planWithWeeklyFloorGuard(input,options),options);
+    const build=x=>lightenWeeks(x,planWithWeeklyFloorGuard(x,options),options);
+    let found=build(input);
+    // Common lifts first: only where they leave a day short (a 40-minute
+    // six-day Full Body) do the variations come back, and only if they build
+    // a better plan.
+    const fit=r=>r?.status!=='cycle_constructed_for_review'?0:r.proposal?.assumptions?.constrainedSessionReview||r.assumptions?.constrainedSessionReview?1:2;
+    if(input&&typeof input==='object'&&input.variationsToo!==true&&fit(found)<2){
+        const wider=build({...input,variationsToo:true});
+        if(fit(wider)>fit(found)||!fit(wider)&&!fit(found))found=wider;
+    }
     const result=options.personalPhaseSource?found:withOwnLift(input,found,next=>lightenWeeks(next,planWithWeeklyFloorGuard(next,options),options),{last:true});
     // For a worker that rehearses a step: the page finds the whole plan (seedBuilds).
     if(watcher&&input&&!input[PLAIN_CORE_DAY])watcher(planKey(input,options),structuredClone(result));

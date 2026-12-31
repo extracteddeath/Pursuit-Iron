@@ -153,29 +153,32 @@ try{
     // Same actual finished source; no invented routine or copied history.
     const routine=await page.evaluate(async id=>{
         const {store,session}=globalThis.__dev;
+        // Mounted Recap also reads on this session after a save. Wait only
+        // for commands turned away before execution by the session lock.
+        const {settle}=await import('/ui-next/models/gym-fit.mjs');
         const initial=await store.read(),source=initial.finishedWorkouts.find(w=>w.workoutId===id);
         const request=()=>({workspaceRevision:initial.revision,action:'save',sourceWorkoutId:id,sourceRevision:source.revision,name:'Historical curl routine'});
-        const first=await session.reviewFreestyleRoutineChange(request());
+        const first=await settle(()=>session.reviewFreestyleRoutineChange(request()));
         if(first.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(first));
         const unchangedReview=JSON.stringify(await store.read())===JSON.stringify(initial);
-        const forged=await session.acceptFreestyleRoutineChange({review:{...first,routineCount:999},accepted:true});
-        await session.cancelFreestyleRoutineChange();
-        const cancelled=await session.acceptFreestyleRoutineChange({review:first,accepted:true});
+        const forged=await settle(()=>session.acceptFreestyleRoutineChange({review:{...first,routineCount:999},accepted:true}));
+        await settle(()=>session.cancelFreestyleRoutineChange());
+        const cancelled=await settle(()=>session.acceptFreestyleRoutineChange({review:first,accepted:true}));
         const unchangedRefusal=JSON.stringify(await store.read())===JSON.stringify(initial);
-        const review=await session.reviewFreestyleRoutineChange(request());
+        const review=await settle(()=>session.reviewFreestyleRoutineChange(request()));
         if(review.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(review));
-        const saved=await session.acceptFreestyleRoutineChange({review,accepted:true});
+        const saved=await settle(()=>session.acceptFreestyleRoutineChange({review,accepted:true}));
         if(saved.status!=='training_ready')throw Error(JSON.stringify(saved));
         const after=await store.read(),routine=review.event.routine;
-        const dashboard=await session.readFreestyleDashboard({workspaceRevision:after.revision});
+        const dashboard=await settle(()=>session.readFreestyleDashboard({workspaceRevision:after.revision}));
         const listed=dashboard.routines?.find(r=>r.routineId===routine.routineId);
-        const repeat=await session.reviewFreestyleStart({workspaceRevision:after.revision,routineId:routine.routineId});
-        await session.cancelFreestyleStart();
-        const remove=await session.reviewFreestyleRoutineChange({workspaceRevision:after.revision,action:'remove',routineId:routine.routineId,saveOperationId:routine.saveOperationId});
+        const repeat=await settle(()=>session.reviewFreestyleStart({workspaceRevision:after.revision,routineId:routine.routineId}));
+        await settle(()=>session.cancelFreestyleStart());
+        const remove=await settle(()=>session.reviewFreestyleRoutineChange({workspaceRevision:after.revision,action:'remove',routineId:routine.routineId,saveOperationId:routine.saveOperationId}));
         if(remove.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(remove));
-        const removed=await session.acceptFreestyleRoutineChange({review:remove,accepted:true});
+        const removed=await settle(()=>session.acceptFreestyleRoutineChange({review:remove,accepted:true}));
         if(removed.status!=='training_ready')throw Error(JSON.stringify(removed));
-        const final=await store.read(),last=await session.readFreestyleDashboard({workspaceRevision:final.revision});
+        const final=await store.read(),last=await settle(()=>session.readFreestyleDashboard({workspaceRevision:final.revision}));
         return {unchangedReview,unchangedRefusal,forged:forged.reason,cancelled:cancelled.reason,
             listed:!!listed,repeat:repeat.status,targets:routine.choices.flatMap(c=>c.targets),
             saveRevision:after.revision-initial.revision,removeRevision:final.revision-after.revision,

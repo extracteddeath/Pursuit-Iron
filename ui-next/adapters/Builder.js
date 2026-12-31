@@ -231,7 +231,7 @@ export class BuilderAdapter extends Adapter{
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
-        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
+        else{resetBuilderDraft();this.state={selectionSeed:crypto.getRandomValues(new Uint32Array(1))[0],step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
         this.alive=true;this.reviewGeneration=0;this.builds=planBuilds();
     }

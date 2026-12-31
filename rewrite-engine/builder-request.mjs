@@ -81,7 +81,7 @@ export function builderRequest(draft){
     const authored=S.kind===1&&draft.blocks?flattenBuilderBlocks(draft.blocks):null;
     const isNamed=named(S.split);
     const own=typeof draft.name==='string'?draft.name.trim().slice(0,80):'';
-    const base={name:own||builderSuggestedName(draft),operation:OPERATIONS[S.kind],
+    const base={...(S.selectionSeed!==undefined?{selectionSeed:S.selectionSeed}:{}),name:own||builderSuggestedName(draft),operation:OPERATIONS[S.kind],
         ...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,...(A.strengthBarbellCap!=null&&A.strengthBarbellCap>A.barbellCap?{strengthBarbellCap:A.strengthBarbellCap}:{}),gripPause:A.gripPause!==false,amplifiers:A.amplifiers!==false,lightWeeks:A.lightWeeks!==false,
         equipment:builderDraftEquipment(draft),

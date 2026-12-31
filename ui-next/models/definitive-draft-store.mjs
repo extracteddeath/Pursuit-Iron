@@ -30,6 +30,7 @@ export function copyDefinitiveIntent(d){
     // A draft from before abs, obliques and serratus were apart said "core".
     const {core,...parts}=record(d.state.mus)?d.state.mus:{};
     const mus=!record(d.state.mus)?d.state.mus:core===undefined?parts:{abs:core,...parts};
+    if(d.state.selectionSeed!==undefined&&!int(d.state.selectionSeed,0,0xffffffff))return null;
     if(!int(step,0,5)||!int(kind,0,2)||!int(goal,0,2)||!int(exp,0,2)||!int(days,2,6)||
         !int(len,20,240)||len%5!==0||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
         !record(mus)||!Object.entries(mus).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,0,2)))return null;
@@ -44,7 +45,7 @@ export function copyDefinitiveIntent(d){
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
-    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.quick===true?{quick:true}:{}),...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks,...(swaps.length?{liftSwaps:swaps}:{})}));
+    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,selectionSeed:d.state.selectionSeed,...(d.state.quick===true?{quick:true}:{}),...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks,...(swaps.length?{liftSwaps:swaps}:{})}));
 }
 export function openDefinitiveDraftStore({scope,storage,guard=()=>true}={}){
     const permitted=()=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&guard()===true;

@@ -12,7 +12,6 @@ import {readWeeklyVolume} from './weekly-volume.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {BODY_ART,BODY_SIZE} from './body-map-art.mjs';
 
-const r1=n=>Math.round(n*10)/10;
 const setsText=n=>`${n} ${n===1?'set':'sets'}`;
 export const MAP_LEVELS=Object.freeze({none:'No sets',low:'Under its range',ok:'In its range',high:'Over its range',some:'Trained'});
 // The week so far: each muscle against the program's sets for the days done.
@@ -32,7 +31,8 @@ function level(sets,range){
 }
 // One entry for a lift on a day, or for a lift over the week when where is null.
 function liftRow(l,where){
-    const counts=r1(l.sets*l.credit);
+    // Keep fractional credit until the weekly total is rounded.
+    const counts=Math.round(l.sets*l.credit*1000)/1000;
     return {exerciseId:l.exerciseId,name:l.name,sets:l.sets,counts,direct:l.direct,
         text:[where,setsText(l.sets),counts===l.sets?null:`counts as ${counts}`].filter(Boolean).join(' · ')};
 }

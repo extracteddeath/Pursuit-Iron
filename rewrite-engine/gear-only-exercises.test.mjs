@@ -38,7 +38,7 @@ test('a neck-priority program needs a neck harness before it uses one',{timeout:
         assert.equal(c.status,'transaction_committed',JSON.stringify(c).slice(0,300));
         return new Set((JSON.stringify(await call('read')).match(/"exerciseId":"[^"]+"/g)??[]).map(x=>x.slice(14,-1)));
     };
-    const without=await ids([...BASE,'leg_press']);
+    const without=await ids(BASE);
     for(const id of Object.keys(GEAR_ONLY_EXERCISES))assert.ok(!without.has(id),id+' chosen without its gear');
     const withHarness=await ids([...BASE,'leg_press','neckharness']);
     // Neck work is a small dose (about 3 sets a week), so the plan may pick a

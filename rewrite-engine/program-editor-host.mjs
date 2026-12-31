@@ -450,7 +450,7 @@ export async function programLiftMoves(session,where={}){
     const fits=(c,dayId)=>{const ex=EXERCISES.find(e=>e.id===c.exerciseId),gear=x.week.constructionLimits?.swapPolicy?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??p.equipment;
         return !ex||!Array.isArray(gear)||catalogExerciseEligible(ex,new Set(gear),p.allowBodyweight!==false,new Set(p.excludedExerciseIds??[]));};
     const defs=new Map(EXERCISES.map(e=>[e.id,e])),fam=id=>defs.get(id)?movementOf(defs.get(id)):null;
-    const grouped=d=>new Set((d.executionGroups??[]).flatMap(g=>JSON.stringify(g).match(/"[^"]+:[^"]+"/g)??[]).map(t=>t.slice(1,-1)));
+    const grouped=d=>new Set((d.executionGroups??[]).flatMap(g=>g.optionIds));
     // Remove or move, for every week still to come (plan-lift-edits.mjs): each
     // is checked when pressed, and refused in plain words if a week can't take it.
     // A program of one untouched block keeps the engine's own way (it also
@@ -467,9 +467,9 @@ export async function programLiftMoves(session,where={}){
     const days=x.week.sessions.map(d=>{const pairs=grouped(d),a=adds.get(d.dayId);
         return {dayId:d.dayId,label:label(d.dayId),
             lifts:d.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.prescription?.role)&&!pairs.has(e.slotId)).map(e=>({slotId:e.slotId,name:name(e.exerciseId),
-                remove:d.exercises.length>1?{label:name(e.exerciseId)+' removed',edit:{via:'plan',action:'remove',slotId:e.slotId,scope,blockId:x.week.blockId}}:null,
-                to:x.week.sessions.filter(o=>o.dayId!==d.dayId&&!o.exercises.some(y=>y.exerciseId===e.exerciseId||fam(y.exerciseId)&&fam(y.exerciseId)===fam(e.exerciseId)))
-                    .map(o=>({day:label(o.dayId),label:name(e.exerciseId)+' moved to '+label(o.dayId),edit:{via:'plan',action:'move',slotId:e.slotId,dayId:o.dayId,scope,blockId:x.week.blockId}}))}))
+                remove:d.exercises.length>1?{label:name(e.exerciseId)+' removed',edit:{via:'plan',action:'remove',slotId:e.slotId,exerciseId:e.exerciseId,fromDay:d.dayId,scope,blockId:x.week.blockId}}:null,
+                to:x.week.sessions.filter(o=>d.exercises.length>1&&fits(e,o.dayId)&&o.dayId!==d.dayId&&!o.exercises.some(y=>y.exerciseId===e.exerciseId||fam(y.exerciseId)&&fam(y.exerciseId)===fam(e.exerciseId)))
+                    .map(o=>({day:label(o.dayId),label:name(e.exerciseId)+' moved to '+label(o.dayId),edit:{via:'plan',action:'move',slotId:e.slotId,exerciseId:e.exerciseId,fromDay:d.dayId,dayId:o.dayId,scope,blockId:x.week.blockId}}))}))
                 .filter(q=>q.remove||q.to.length),
             add:a?.canAdd?(a.addCandidates??[]).filter(c=>fits(c,d.dayId)).map(c=>({exerciseId:c.exerciseId,name:name(c.exerciseId),sets:c.allowedSets,label:name(c.exerciseId)+' added to '+label(d.dayId),
                 edit:{action:'add',blockId:x.week.blockId,dayId:d.dayId,exerciseId:c.exerciseId,slotId:c.slotId}})):[]};});
@@ -484,11 +484,17 @@ const shortWhy=(d,plan)=>{const t=d?.short?.[0];if(!t)return null;const id=t.id.
 export async function changeProgramLifts(session,{weekId,edit,label='Lifts changed',sets}={}){
     const x=await dayAt(session,{weekId});if(x.refused)return no(x.refused);
     if(edit?.via==='plan'){
-        const {via,...liftEdit}=edit;
+        const {via,...requested}=edit;
+        const day=x.week.sessions.find(d=>d.exercises.some(e=>e.slotId===edit.slotId));
+        const row=day?.exercises.find(e=>e.slotId===edit.slotId);
+        if(!row||x.week.blockId!==edit.blockId||edit.exerciseId!==row.exerciseId||edit.fromDay!==day.dayId)
+            return no('LIFT_CHANGED','The lift or day has changed. Open the lift list again');
+        const liftEdit={...requested,weekId};
         const r=await session.reviewPlanSettings({workspaceRevision:x.s.workspaceRevision,kind:'edit_plan_lifts',liftEdit});
         if(r?.status!=='operation_review')return no(r?.reason??'REFUSED',r?.reason==='WEEK_CHECK_FAILED'?shortWhy(r.detail,x.plan):undefined);
         const d=r.proposal?.diff?.[0];
-        return accept(session,r,{label,weeks:d?.weeks??[],kept:[]});
+        const kept=(d?.kept??[]).map(k=>({...k,why:({NOT_IN_WEEK:'the lift is absent',OTHER_LIFT:'a different lift is planned',ALREADY_THERE:'already on that day',NO_SUCH_DAY:'that day is absent'})[k.why]??k.why}));
+        return accept(session,r,{label,weeks:d?.weeks??[],kept});
     }
     const q=await review(session,x,{kind:'edit_program_topology',topologyEdit:edit?.action==='add'?{...edit,sets}:edit});if(q.no)return q.no;
     return accept(session,q.r,{label,weeks:x.plan.weeks.filter(w=>w.blockId===x.week.blockId).map(w=>w.absoluteWeek),kept:[]});

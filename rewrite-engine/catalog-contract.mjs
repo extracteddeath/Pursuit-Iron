@@ -276,7 +276,7 @@ export function catalogWeekContract(input){
             .map(([key,credit])=>[key,credit*technique.extraFatigueSetUnits])):{};
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
-            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
+            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,...(v.selectionRank!==undefined?{selectionRank:v.selectionRank}:{}),setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
             ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>covers(ex,m))?{covers:day.coverMuscles.filter(m=>covers(ex,m))}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,

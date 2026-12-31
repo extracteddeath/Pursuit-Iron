@@ -71,3 +71,19 @@ test('an appended week cannot hide a changed completed or issued week',()=>{
     r.plan.edits[0].n=2;
     assert.equal(documentHolds(r.plan),false);
 });
+
+test('rolling week edits keep just the new and archived rows and replay in both directions',()=>{
+    const a=plan(),b=structuredClone(a);
+    b.weeks.push(week('w4','planned','squat'));
+    const appended=changes(a,b);
+    assert.deepEqual(appended[0].a,[]);
+    assert.deepEqual(appended[0].b,[b.weeks.at(-1)]);
+    assert.deepEqual(replay(b,appended,'backward'),a);
+    b.weeks.shift();
+    const shifted=changes(a,b);
+    assert.equal(shifted.length,2);
+    assert.deepEqual(replay(a,shifted),b);
+    assert.deepEqual(replay(b,shifted,'backward'),a);
+    b.weeks.at(-1).status='issued';
+    assert.throws(()=>replay(b,shifted,'backward'),/DOES_NOT_FIT/);
+});

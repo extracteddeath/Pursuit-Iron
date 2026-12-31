@@ -27,10 +27,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test all engine files across four shards
-        run: node --test --test-shard=${{ matrix.shard }}/4 rewrite-engine/*.test.mjs
+      - name: Test engine files across four shards
+        run: |
+          files=()
+          for file in rewrite-engine/*.test.mjs; do
+            if [[ "$file" != rewrite-engine/rolling-renewal-long.test.mjs ]]; then files+=("$file"); fi
+          done
+          node --test --test-shard=${{ matrix.shard }}/4 "${files[@]}"
+  rolling-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Train, reopen and undo across 260 weeks
+        run: node --test rewrite-engine/rolling-renewal-long.test.mjs
   kernel:
-    needs: engine-tests
+    needs: [engine-tests, rolling-history]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

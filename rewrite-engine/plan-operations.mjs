@@ -4004,6 +4004,11 @@ async function reviewPlanLiftsOperation(workspace,request,source){
     const r=planLiftEdit(source,request.liftEdit,request.catalog,w=>auditFixedSwapWeek(w,request.catalog));
     if(r.status!=='plan_lift_edit_ready')return fail(r.reason,r.detail??null);
     const next=structuredClone(r.plan);next.revision=source.revision+1;
+    if(source.constructionRecipe){
+        const saved=await restoreSavedConstruction(source,request.catalog);
+        if(saved.status!=='saved_construction_ready')return saved;
+        next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
+    }
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PLAN_LIFT_EDIT_RESULT');
     return envelopeReview(workspace,request,source,next,[{kind:'plan_lift',action:request.liftEdit.action,slotId:request.liftEdit.slotId,
         exerciseId:r.exerciseId,fromDay:r.fromDay,dayId:request.liftEdit.dayId??null,weeks:r.weeks,kept:r.kept}],r.weekIds,
@@ -5568,6 +5573,17 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 constructionInput.retentionWeeks=source.weeks.map((w,i)=>i>=first?withMainLifts(w,changes):null);
             }else constructionInput.retentionWeeks=source.weeks;
         }
+        // The generator has no visit for a manual relocation or deletion.
+        // Use the edited week as the actual predecessor for the next week.
+        const heldLiftWeeks=new Set();
+        if(!coverage&&['refresh','optimize'].includes(op)&&source?.edits?.some(e=>e.operation==='edit_plan_lifts')){
+            for(const e of source.edits)if(e.operation==='edit_plan_lifts'){
+                for(const id of e.intent?.weekIds??[])heldLiftWeeks.add(id);
+                if(!e.intent?.weekIds)for(const step of e.steps)if(step.p[0]==='weeks'&&source.weeks[step.p[1]])
+                    heldLiftWeeks.add(source.weeks[step.p[1]].id);
+            }
+            constructionInput.lockedWeeks=source.weeks.map((w,i)=>heldLiftWeeks.has(w.id)?w:constructionInput.lockedWeeks?.[i]??null);
+        }
         if(op==='advance_continuous'){
             const exit=source.weeks.at(-1),first=constructionInput.phases?.[0];
             if(exit.phase==='recovery'){
@@ -6086,6 +6102,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     workingSets:w.audit.workingSets,savedSeconds:w.audit.days.reduce((n,d)=>n+(d.savedSeconds??0),0)});
             }
             const old=source?.weeks[i];
+            if(heldLiftWeeks.has(old?.id)){
+                if(!w.historicalSource||!same(executable(old),executable(w)))return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id});
+                w=structuredClone(old);
+            }
             if(personalPrescriptionRetention&&old){
                 const paired=retainExactPersonalMethodSequence(old,w,constructionInput.catalog);
                 if(!paired)return fail('EXACT_PERSONAL_METHOD_SEQUENCE_RETENTION_REQUIRED',{weekId:old.id});
@@ -6301,6 +6321,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
 // edit so a later rebuild of weeks to come can make the same choice again.
 // Whole construction inputs (they hold the catalog) are left out.
 function editIntent(p){
+    if(p.operation==='edit_plan_lifts')return {liftEdit:structuredClone(p.transition.liftEditRequest.liftEdit),
+        weekIds:structuredClone(p.scopeWeekIds)};
     // The enclosing review checks workspace revision and consent. A later
     // replay runs at a different workspace revision with the same choices.
     if(p.operation==='advance_future_topology'||p.operation==='advance_future_intent'){

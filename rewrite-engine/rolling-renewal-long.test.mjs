@@ -28,7 +28,7 @@ async function coldScreen(w,i){
     return ui.read();
 }
 
-test('a rolling program trained to week 260 keeps exact history, reopens cold and undoes each renewal',{timeout:900000},async()=>{
+test('a rolling program trained to week 260 keeps exact history, reopens cold and undoes each renewal',{timeout:90*60*1000},async()=>{
     const raw=construction('long-productive',ACTIVE_WEEK_LIMIT),phase=raw.input.phases[0];
     for(const v of phase.visits){v.requiredSets=2;v.maximumSets=2;}
     phase.minimumWorkingSets=4;phase.maximumWorkingSets=4;

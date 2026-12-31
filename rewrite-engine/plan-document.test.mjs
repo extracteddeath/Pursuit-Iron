@@ -56,3 +56,34 @@ test('a plan whose recorded edits no longer fit is caught',()=>{
     doc.weeks[1].sessions[0].exercises[0].exerciseId='dip'; // changed outside the list
     assert.equal(documentHolds(doc),false);
 });
+
+test('an appended week cannot hide a changed completed or issued week',()=>{
+    const a=plan();
+    a.weeks[1].status='issued';
+    const b=structuredClone(a);
+    b.weeks.push(week('w4','planned','squat'));
+    assert.deepEqual(withEdit(a,b).lockedWeeks,[]);
+    b.weeks[0].sessions[0].exercises[0].sets++;
+    b.weeks[1].sessions[0].exercises[0].sets++;
+    const r=withEdit(a,b);
+    assert.deepEqual(r.lockedWeeks,[0,1]);
+    assert.ok(documentHolds(r.plan));
+    r.plan.edits[0].n=2;
+    assert.equal(documentHolds(r.plan),false);
+});
+
+test('rolling week edits keep just the new and archived rows and replay in both directions',()=>{
+    const a=plan(),b=structuredClone(a);
+    b.weeks.push(week('w4','planned','squat'));
+    const appended=changes(a,b);
+    assert.deepEqual(appended[0].a,[]);
+    assert.deepEqual(appended[0].b,[b.weeks.at(-1)]);
+    assert.deepEqual(replay(b,appended,'backward'),a);
+    b.weeks.shift();
+    const shifted=changes(a,b);
+    assert.equal(shifted.length,2);
+    assert.deepEqual(replay(a,shifted),b);
+    assert.deepEqual(replay(b,shifted,'backward'),a);
+    b.weeks.at(-1).status='issued';
+    assert.throws(()=>replay(b,shifted,'backward'),/DOES_NOT_FIT/);
+});

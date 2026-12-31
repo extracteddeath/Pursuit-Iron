@@ -274,6 +274,14 @@ const CURL_TURN=15;
 // The oblique lift a focus adds is a chop where the gym has a cable: it works
 // the serratus too, and it is what Haiden trains.
 const CHOPS=['cable-woodchop','woodchopper'],CHOP_FIRST=60;
+// One draw per new draft. Resolve ties consistently across weeks and cold replay.
+// Replay recipes from before common-first selection with their original pool.
+const preferCommon=input=>(input.selectionSeed!==undefined||input.preferCommon===true)&&input.variationsToo!==true;
+function selectionRank(seed,slot){
+    let rank=seed;
+    for(const c of slot)rank=Math.imul(rank^c.charCodeAt(0),16777619);
+    return rank>>>0;
+}
 function quality(ex){
     const n=v=>Number.isFinite(v)?v:0;
     return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
@@ -292,7 +300,7 @@ const visitSetup=(anchor,compound)=>anchor?405:compound?165:45;
 // What the visits of a phase depend on. The builder tries one day size after
 // another, and those tries share their visits: the days' set and lift limits
 // aren't used here. automaticVisits gets these fields and no others.
-const VISIT_FIELDS=Object.freeze(['allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
+const VISIT_FIELDS=Object.freeze(['selectionSeed','preferCommon','allocation','allowBodyweight','allowTricepsOnLower','athlete','carryPairPredecessor','curlMix','droppedSecondLifts','ownLift',
     'equipment','excludedExerciseIds','personalExerciseChoices','progressionMethod','progressionOverrides','split','strengthExposureMode','strengthStyle',
     'trapEmphasis','visitBalance','workloadPolicy','thirdCurlDay','pairedCurlTrial','variationsToo']);
 const keptVisits=memo(240);
@@ -502,7 +510,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         // A Y-raise is a side-delt raise (catalog-contract MOVEMENT_AS): it takes
         // a lateral raise's place on the day, never an overhead press's.
-        return movementOf(ex);
+        // Unversioned recipes used the old catalog family. Replaying an
+        // approved 1189 round must not move the Y-raise or its neighbors.
+        return input.selectionSeed===undefined&&input.preferCommon!==true?ex.movementFamily:movementOf(ex);
     };
     // Three competition-lift days leave only one dedicated upper pressing
     // day. Spread small shoulder accessories across the lower-focused days
@@ -674,7 +684,8 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+(input.variationsToo===true?0:COMMON_BONUS(ex.id))+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
+            ...(input.selectionSeed!==undefined&&!anchor?{selectionRank:selectionRank(input.selectionSeed,slotId)}:{}),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:Math.min(10000,quality(ex)+(!preferCommon(input)?0:COMMON_BONUS(ex.id))+bonus(input.allocation,ex.id)+(input.trapEmphasis&&input.trapEmphasis===shrugKind(ex.id)?50:0)+curlTurn(ex,day)+(ownParts.includes('obliques')&&CHOPS.includes(ex.id)?CHOP_FIRST:0)),
             setupSeconds:Math.max(visitSetup(anchor,ex.flags.compound),restChoice?.setupSeconds??0),
             activeSeconds:stepUp?Math.max(70,activeSeconds):activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -876,13 +887,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         const shortlisted=new Set();
         for(const rows of groups.values()){
-            rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
+            rows.sort((a,b)=>b.preference-a.preference||(a.selectionRank??0)-(b.selectionRank??0)||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
             const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
             // Common lifts first (catalog-contract COMMON_LIFTS): where a movement
             // has one the gym allows, its variations stay out of the build and
             // in the swap lists.
-            const common=input.variationsToo===true?[]:rows.filter(r=>COMMON_BONUS(r.exerciseId)>0&&!keep(r)),open=common.length?common:rows.filter(r=>!keep(r));
+            const common=!preferCommon(input)?[]:rows.filter(r=>COMMON_BONUS(r.exerciseId)>0&&!keep(r)),open=common.length?common:rows.filter(r=>!keep(r));
             const retained=rows.filter(keep),kept=[...retained,...open.slice(0,Math.max(0,3-retained.length))];
             for(const r of rows)if(!kept.includes(r)&&input[extraCredit]?.some(m=>{
                 const ex=byId.get(r.exerciseId);
@@ -2396,7 +2407,7 @@ export function planAutomaticCycle(input,options={}){
     };
     const fit=r=>r?.status!=='cycle_constructed_for_review'?0:r.proposal?.assumptions?.constrainedSessionReview||r.assumptions?.constrainedSessionReview?1:
         input.visitBalance==='session_budget_v1'&&!options.personalPhaseSource?(n=>n?1.5-Math.min(n,100)/1000:2)(faults(r)):2;
-    if(input&&typeof input==='object'&&input.variationsToo!==true&&fit(found)<2){
+    if(input&&typeof input==='object'&&preferCommon(input)&&fit(found)<2){
         const wider=build({...input,variationsToo:true});
         if(fit(wider)>fit(found)||!fit(wider)&&!fit(found))found=wider;
     }

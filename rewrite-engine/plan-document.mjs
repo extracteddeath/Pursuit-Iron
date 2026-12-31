@@ -48,6 +48,20 @@ export function changes(a,b,path=[],out=[]){
         }
         return out;
     }
+    // Renewals append weeks, calendar entries and archives. Store just the
+    // new tail. At the active window limit a week leaves as another arrives.
+    if(Array.isArray(a)&&Array.isArray(b)&&a.length){
+        if(b.length>a.length&&a.every((v,i)=>same(v,b[i]))){
+            out.push({p:path,offset:a.length,a:[],b:clone(b.slice(a.length))});
+            return out;
+        }
+        if(path.length===1&&path[0]==='weeks'&&a.length===b.length&&a.length>1&&
+            a[0].id!==b[0].id&&a.slice(1).every((v,i)=>same(v,b[i]))){
+            out.push({p:path,offset:0,tail:a.length-1,a:[clone(a[0])],b:[]},
+                {p:path,offset:a.length-1,a:[],b:[clone(b.at(-1))]});
+            return out;
+        }
+    }
     if(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length){
         for(let i=0;i<a.length;i++)changes(a[i],b[i],[...path,i],out);
         return out;
@@ -63,11 +77,11 @@ function put(root,path,has,value){
     if(!path.length)throw Object.assign(Error('PLAN_EDIT_PATH_REQUIRED'),{code:'PLAN_EDIT_PATH_REQUIRED'});
     let at=root;
     for(const k of path.slice(0,-1)){
-        if(at===null||typeof at!=='object'||!(k in at))throw Object.assign(Error('PLAN_EDIT_PATH_MISSING'),{code:'PLAN_EDIT_PATH_MISSING'});
+        if(at===null||typeof at!=='object'||!Object.hasOwn(at,k))throw Object.assign(Error('PLAN_EDIT_PATH_MISSING'),{code:'PLAN_EDIT_PATH_MISSING'});
         at=at[k];
     }
     const k=path.at(-1);
-    if(has)at[k]=clone(value);
+    if(has)Object.defineProperty(at,k,{value:clone(value),enumerable:true,writable:true,configurable:true});
     else if(Array.isArray(at))throw Object.assign(Error('PLAN_EDIT_LIST_HOLE'),{code:'PLAN_EDIT_LIST_HOLE'});
     else delete at[k];
 }
@@ -79,6 +93,15 @@ export function replay(plan,steps,direction='forward'){
         let at=out;
         for(const k of s.p.slice(0,-1))at=at?.[k];
         const now=at?.[s.p.at(-1)];
+        if(Object.hasOwn(s,'offset')){
+            const tail=s.tail??0;
+            if(!Array.isArray(now)||!Number.isSafeInteger(s.offset)||s.offset<0||!Number.isSafeInteger(tail)||tail<0||
+                !Array.isArray(s.a)||!Array.isArray(s.b)||now.length!==s.offset+s[from].length+tail||
+                !same(now.slice(s.offset,s.offset+s[from].length),s[from]))
+                throw Object.assign(Error('PLAN_EDIT_DOES_NOT_FIT'),{code:'PLAN_EDIT_DOES_NOT_FIT',path:s.p});
+            put(out,s.p,true,[...now.slice(0,s.offset),...s[to],...now.slice(s.offset+s[from].length)]);
+            continue;
+        }
         if(!same(now,s[from]))throw Object.assign(Error('PLAN_EDIT_DOES_NOT_FIT'),{code:'PLAN_EDIT_DOES_NOT_FIT',path:s.p});
         put(out,s.p,to in s,s[to]);
     }
@@ -88,7 +111,7 @@ export function replay(plan,steps,direction='forward'){
 const KINDS=Object.freeze({create_program:'generated',create_cycle:'generated',create_continuous:'auto_coach',
     duplicate:'copy',import_shared_week:'shared',import_shared_cycle:'shared',restart_archived:'restart'});
 export const sourceKind=(plan,operation)=>plan?.preferences?.handWritten===true||plan?.constructionRecipe?.kind==='explicit'?'hand_written':
-    KINDS[operation]??(plan?.continuous?'auto_coach':'generated');
+    KINDS[operation]??(plan?.sharedImport?'shared':plan?.continuous?'auto_coach':'generated');
 
 // The source of a plan just made: how it was made and the generator's input
 // (none for a hand-written program), never the weeks, which the plan holds.
@@ -110,7 +133,7 @@ export function documentOf(plan){
 }
 
 // Weeks a workout has been done in. No edit may change them.
-const trained=w=>w?.status==='completed';
+const trained=w=>w?.status==='completed'||w?.status==='issued';
 const weekIndex=s=>s.p[0]==='weeks'&&Number.isSafeInteger(s.p[1])?s.p[1]:null;
 
 // The plan next, with the change from current recorded as one edit. intent says
@@ -122,14 +145,21 @@ export function withEdit(current,next,{operation,intent=null,at=null}={}){
     const edit={n:from.edits.length+1,revision:next?.revision??null,operation:operation??null,
         ...(at?{at}:{}),...(intent!==null&&intent!==undefined?{intent:clone(intent)}:{}),steps};
     const touched=[...new Set(steps.map(weekIndex).filter(i=>i!==null))];
+    // A list edit can change several week positions.
+    if(steps.some(s=>s.p.length===1&&s.p[0]==='weeks')){
+        const length=Math.max(from.weeks?.length??0,next.weeks?.length??0);
+        for(let i=0;i<length;i++)if(!same(from.weeks?.[i],next.weeks?.[i]))touched.push(i);
+    }
     // A week the lifter trained stays as it was trained.
-    const lockedWeeks=touched.filter(i=>trained(from.weeks?.[i])&&next.weeks?.[i]?.id===from.weeks[i].id);
+    const lockedWeeks=touched.filter(i=>trained(from.weeks?.[i])&&!same(from.weeks[i],next.weeks?.find(w=>w.id===from.weeks[i].id)));
     return {plan:{...next,source:from.source,edits:steps.length?[...from.edits,edit]:from.edits},edit,touched,lockedWeeks};
 }
 
 // The plan as first built: every edit taken back, last first.
 export function firstPlan(plan){
     const doc=documentOf(plan);
+    if(doc.edits.some((e,i)=>e?.n!==i+1||!Array.isArray(e.steps)||!e.steps.length))
+        throw Error('PLAN_EDIT_ORDER_INVALID');
     let out=strip(doc);
     for(const e of [...doc.edits].reverse())out=replay(out,e.steps,'backward');
     return out;

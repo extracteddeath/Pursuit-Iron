@@ -1,7 +1,7 @@
 import {reallocateWeek} from './weekly-reallocation.mjs';
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
 import {constructWeek,auditConstructedWeek,visitFloorActive} from './construct-week.mjs';
-import {memo,nameOf} from './pure-memo.mjs';
+import {memo,nameOf,digest} from './pure-memo.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
@@ -147,7 +147,10 @@ export function sharedCycle(input,options={}){
     if(!Array.isArray(input?.catalog))return buildCycle(input,options);
     const {catalog,...rest}=input;
     // A block's weeks mostly share one list of visits, by far the longest part.
-    const asked={...rest,blocks:rest.blocks?.map?.(b=>({...b,weeks:b?.weeks?.map?.(w=>({...w,visits:nameOf(w?.visits)}))}))};
+    // Visits may be edited in place between calls. Reuse their text only within one request.
+    const visits=new Map();
+    const key=v=>{if(!visits.has(v))visits.set(v,digest(JSON.stringify(v)??"none"));return visits.get(v);};
+    const asked={...rest,blocks:rest.blocks?.map?.(b=>({...b,weeks:b?.weeks?.map?.(w=>({...w,visits:key(w?.visits)}))}))};
     return keptCycles(JSON.stringify([asked,options,visitFloorActive()])+nameOf(catalog),()=>buildCycle(input,options));
 }
 export const constructCycle=(input,options={})=>structuredClone(sharedCycle(input,options));

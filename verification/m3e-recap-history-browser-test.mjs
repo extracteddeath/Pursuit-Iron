@@ -602,7 +602,7 @@ try{
                 projectionReason:b.clockProjection?.reason,afterStatus:afterAck.status,afterReason:afterAck.reason,
                 ackMatches:final.restAlertAcknowledgedId===beforeDue.restAlert.id,afterDue:!!afterAck.restAlert}));
         b.unmount();
-        globalThis.__keyboardLogger={session:cold,store,before:final,advance:()=>{elapsedMs+=1000;}};
+        globalThis.__keyboardLogger={currentClock:()=>({timebaseId,wallMs:wall+elapsedMs+wallDrift,elapsedMs}),session:cold,store,before:final,advance:()=>{elapsedMs+=1000;}};
         return {oneEvent:calls===1,duplicate:duplicate.status,busyNotSuccess,
             performed:after.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,
             firstRevisionDelta:after.revision-initial.revision,clockRefused:clockBefore.status!=='workout_clock_ready',
@@ -994,7 +994,7 @@ try{
             const store={read:async()=>{reads++;return structuredClone(w);},compareAndSwap:async()=>{writes++;throw Error('Read-only mount');}};
             const controller=createBrowserTrainingController(store);
             const session=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),today:()=> '2026-12-15',
-                clock:()=>({timebaseId:'sparse-cold',wallMs:active.lastEventAt+1000,elapsedMs:0})});
+                clock:k.currentClock});
             const screen=await session.read(),before=JSON.stringify(w),counts={logger:0,history:0,performance:0},durations=[];
             let last=null;
             const traced={...session,readLoggerHistory:async q=>{counts.logger++;const t=performance.now();last=await session.readLoggerHistory(q);durations.push(performance.now()-t);return last;},

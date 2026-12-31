@@ -69,8 +69,8 @@ test('create uses exact reviewed executable bytes and leaves source workspace un
     const applied=await accept(w,r);
     assert.equal(applied.status,'operation_applied_for_persistence');
     // The saved plan is the reviewed plan with its edit list started (plan-document.mjs).
-    const {source,edits,...stored}=applied.workspace.plans[0];
-    assert.deepEqual(stored,r.proposal.plan);
+    const {source,edits}=applied.workspace.plans[0];
+    assert.deepEqual(applied.workspace.plans[0],r.proposal.plan);
     assert.equal(source.kind,'generated');assert.deepEqual(edits,[]);
     assert.deepEqual(applied.workspace.history,w.history);
     assert.deepEqual(applied.workspace.activeWorkout,w.activeWorkout);

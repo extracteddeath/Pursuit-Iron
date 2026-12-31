@@ -6611,3 +6611,19 @@ test('actual standalone finished workout removal preflight mounts all five expor
     }
 });
 
+
+test('standalone removal refuses partial, mismatched and edited plan documents',async()=>{
+    const {runStandaloneRemovalJourney}=await import('./test-fixtures/standalone-removal.mjs');
+    const {reviewFinishedWorkoutRemovalPreflight}=await import('./finished-workout-removal.mjs');
+    const f=await runStandaloneRemovalJourney('fresh_planned',{stopAt:'removal_boundary'});
+    const w=f.workspace,x=w.finishedWorkouts.find(x=>x.workoutId===f.targetWorkoutId);
+    const args={workspaceRevision:w.revision,workoutId:x.workoutId,workoutRevision:x.revision,asOf:f.clock.wallMs};
+    const review=state=>reviewFinishedWorkoutRemovalPreflight(state,EXERCISES,args);
+    assert.equal((await review(w)).status,'finished_workout_removal_preflight_ready');
+    for(const alter of [p=>delete p.source,p=>delete p.edits,p=>p.source.kind='copy',
+        p=>p.edits.push({operation:'recorded',steps:[]})]){
+        const changed=structuredClone(w);
+        alter(changed.plans[0]);
+        assert.equal((await review(changed)).reason,'REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
+    }
+});

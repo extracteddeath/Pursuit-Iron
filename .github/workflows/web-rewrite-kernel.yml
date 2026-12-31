@@ -15,18 +15,29 @@ on:
 permissions:
   contents: read
 jobs:
-  kernel:
+  engine-tests:
     runs-on: ubuntu-latest
-    # The actual 491-test suite, benchmark and disposable package verifier
-    # all finished in the previous run, but cleanup crossed the 5m job cap.
-    # B1113: the suite is now 855 tests and was still passing at the 12m cap.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test all engine files across four shards
+        run: node --test --test-shard=${{ matrix.shard }}/4 rewrite-engine/*.test.mjs
+  kernel:
+    needs: engine-tests
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test rewrite-engine/*.test.mjs
       - name: Repeatable isolated engine benchmark
         run: node rewrite-engine/benchmark.mjs
       - name: Rehearse offline release packaging with actual rewrite entry imports

@@ -1,4 +1,5 @@
 import {recoveryClock,fitCalendar} from './timed-calendar.mjs';
+import {reviewExerciseCredit} from './muscle-credit-review.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
 import {adaptiveWeek,muscleDecision} from './observed-volume.mjs';
 import test from 'node:test';
@@ -528,13 +529,20 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             const review=async({state:{split}})=>{
                 const second=split==='close'?1:2;
                 const lift=(exerciseId,sets,slotId=exerciseId)=>({exerciseId,sets,slotId});
-                const days=[[lift('machine-shrug',split==='arnold'?5:3),lift('db-bench',4)],
-                    [lift('chest_supported_row',5),lift('neutral_pulldown',6)],
-                    [lift('pec-deck',split==='loss'?2:3)]];
-                if(split!=='arnold')days[second].push(lift('machine-shrug',2,'extra'));
+                // Retain every non-trap lift the simulated lifter actually
+                // performed. Only redistribute the direct trap work.
+                const days=[[],[],[]];
+                const total=rotation.rows.find(x=>x.target===stalled.target).history.at(-1);
+                for(const e of p.weeks[0].sessions[0].exercises){
+                    const credit=reviewExerciseCredit(e.exerciseId).proposed;
+                    if(credit.traps===1)continue;
+                    days[credit.chest===1?(days[0].length?2:0):1].push(lift(e.exerciseId,e.sets,e.slotId));
+                }
+                days[0].push(lift('machine-shrug',split==='arnold'?total:Math.ceil(total/2)));
+                if(split!=='arnold')days[second].push(lift('machine-shrug',Math.floor(total/2),'extra'));
                 const sessions=days.map((exercises,i)=>({dayId:'d'+i,exercises}));
                 const audit={days:sessions.map(s=>({dayId:s.dayId,seconds:3600})),
-                    ledgers:[{id:'direct.traps',min:5000}]};
+                    ledgers:[{id:'direct.traps',min:total*1000}]};
                 const plan={preferences:{split,minutes:75},weeks:p.weeks.map(()=>({sessions,audit}))};
                 return {status:'operation_review',screen:{workspaceRevision:repeat.revision},proposal:{plan}};
             };
@@ -547,7 +555,8 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             });
             const proposed=await compare(rotation);
             assert.equal(proposed.split,'spaced',JSON.stringify(proposed.attempts??proposed.reason));
-            assert.deepEqual(proposed.summary.setsByDay,[3,2]);
+            const dose=rotation.rows.find(x=>x.target===stalled.target).history.at(-1);
+            assert.deepEqual(proposed.summary.setsByDay,[Math.ceil(dose/2),Math.floor(dose/2)]);
             assert.deepEqual(proposed.source.weekIds,p.weeks.map(w=>w.id));
             assert.equal(proposed.alternatives[0].split,'close');
             assert.ok(proposed.calendar.timeline[0].gaps.some(g=>g.source==='logged'&&g.muscle==='traps'));

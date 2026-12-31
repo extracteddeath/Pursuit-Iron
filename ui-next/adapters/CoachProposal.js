@@ -12,7 +12,7 @@
 import {plainReason} from '../models/plain-reason.mjs';
 import {Adapter} from '../board.js';
 import {exerciseName,phaseTitle} from '../models/today.mjs';
-import {draftMuscles,focusNames} from '../../rewrite-engine/coach-view.mjs';
+import {draftMuscles,focusNames,recoverySingles} from '../../rewrite-engine/coach-view.mjs';
 
 const words=plainReason;
 const PERM={volume:'sets',deload:'a deload',exercises:'exercise choice',phase:'phase',split:'split',frequency:'days per week'};
@@ -142,6 +142,7 @@ export class CoachProposalAdapter extends Adapter{
             reconOn:!S.recon&&!!this.priorDecline()&&S.s===0,reconT:this.priorDecline()?'You declined a draft on '+d(this.priorDecline().recordedAt)+'. This one is freshly made.':'',
             reconGo:()=>void this.draft(this.priorDecline().operationId),
             changes:diff?[
+                ...recoverySingles(scr,newWeeks).map(v=>({k:'If approved',v})),
                 ...(t?.phaseSelection&&t.phaseSelection.fromPhase!==t.phaseSelection.nextPhase?[{k:'Phase',v:phaseTitle(t.phaseSelection.fromPhase)+' → '+phaseTitle(t.phaseSelection.nextPhase)}]:[]),
                 {k:'Weekly sets',v:diff.previousSets+' → '+diff.proposedSets},
                 {k:'Exercises',v:[diff.added?.length?diff.added.length+' added':'',diff.removed?.length?diff.removed.length+' removed':'',diff.changed?.length?diff.changed.length+' adjusted':''].filter(Boolean).join(', ')||'unchanged'},

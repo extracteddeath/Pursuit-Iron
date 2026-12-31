@@ -2651,8 +2651,13 @@ test('ordinary renewed high-volume library disposition retains actual history an
         assert.equal(w.selectedTrainingPlanId,selected);
         assert.deepEqual(w.finishedWorkouts,actuals);assert.deepEqual(w.coachingReceipts,receipts);
         const p=w.plans.find(x=>x.id===sourceId);
-        const {revision,libraryDisposition,...rest}=p;
-        const {revision:originalRevision,...original}=source;
+        const {documentHolds,documentOf}=await import('./plan-document.mjs');
+        assert.ok(documentHolds(p));
+        assert.deepEqual(p,r.proposal.plan);
+        const {revision,libraryDisposition,edits,...rest}=p;
+        const {revision:originalRevision,edits:initialEdits,...original}=documentOf(source);
+        assert.deepEqual(edits.slice(0,initialEdits.length),initialEdits);
+        assert.ok(edits.slice(initialEdits.length).every(e=>e.operation==='manage_library_disposition'));
         assert.deepEqual(rest,original);
         return p;
     };
@@ -2967,4 +2972,32 @@ test('discomfort in the block is reviewed after a missed week too, as after clea
     const flag=r=>r.observed.exercises?.find(e=>e.identity.slotId===r.slot)?.flag;
     assert.equal(flag(clean),'review_discomfort');
     assert.equal(flag(skipped),'review_discomfort');
+});
+
+test('two-set recovery offers a single accessory set only through an exact approved review',async()=>{
+    const small=(id,weeks)=>{
+        const c=construction(id,weeks),p=c.input.phases[0];
+        p.minimumWorkingSets=p.maximumWorkingSets=4;
+        for(const v of p.visits)v.requiredSets=2;
+        for(const b of c.input.athleteDoseBounds)b.preferred=2000;
+        return c;
+    };
+    const w=await start('auto_coach',small('first',2)),before=structuredClone(w);
+    const r=await reviewPlanOperation(w,req(w,'review_recovery_week',{construction:small('next',1)}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,450));
+    assert.equal(r.mayAutoApply,false);
+    const next=r.proposal.plan.weeks.at(-1);
+    assert.equal(next.audit.status,'pass');
+    assert.deepEqual(next.sessions[0].exercises.map(e=>e.sets).sort(),[1,2]);
+    assert.equal(next.sessions[0].exercises.find(e=>e.sets===1).prescription.role,'hypertrophy_isolation');
+    const {draftView}=await import('./coach-view.mjs');
+    const view=draftView({view:{plan:w.plans[0]}},r);
+    assert.ok(view.changed.some(x=>x.includes('1 set for recovery')));
+    assert.equal((await applyPlanOperation(w,r,{accepted:false,fingerprint:r.approvalFingerprint})).reason,'EXACT_APPROVAL_REQUIRED');
+    assert.equal((await applyPlanOperation(w,r,{accepted:true,fingerprint:'wrong'})).reason,'EXACT_APPROVAL_REQUIRED');
+    assert.deepEqual(w,before);
+    const applied=await accept(w,r);
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,180));
+    assert.deepEqual(applied.workspace.plans[0].weeks.at(-1),next);
+    assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,-1),before.plans[0].weeks);
 });

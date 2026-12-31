@@ -510,7 +510,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         // A Y-raise is a side-delt raise (catalog-contract MOVEMENT_AS): it takes
         // a lateral raise's place on the day, never an overhead press's.
-        return movementOf(ex);
+        // Unversioned recipes used the old catalog family. Replaying an
+        // approved 1189 round must not move the Y-raise or its neighbors.
+        return input.selectionSeed===undefined&&input.preferCommon!==true?ex.movementFamily:movementOf(ex);
     };
     // Three competition-lift days leave only one dedicated upper pressing
     // day. Spread small shoulder accessories across the lower-focused days

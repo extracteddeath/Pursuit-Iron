@@ -12,3 +12,7 @@ with ROOT pointing at that checkout and node make-other-fixtures.mjs.
 They cover Auto Coach, one fixed program and a hand-written program.
 Build 1189 stored hand-written programs as shared imports without a separate
 authorship flag. Preserve that distinction when opening existing saves.
+
+Run node rewrite-engine/fixtures/plan-1189/verify-new-cycles.mjs from the
+repository root for six fresh 10/5/3 ULPPL drafts. The exercise list can
+vary across drafts. Each must pass strict review within 90 minutes.

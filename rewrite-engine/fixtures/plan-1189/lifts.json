@@ -1,0 +1,6 @@
+{
+  "bench": {"on":true,"imp":"priority","n":1,"first":0,"variant":0},
+  "squat": {"on":true,"imp":"normal","n":1,"first":0,"variant":0},
+  "deadlift": {"on":true,"imp":"normal","n":1,"first":0,"variant":0},
+  "ohp": {"on":true,"imp":"normal","n":1,"first":0,"variant":0}
+}

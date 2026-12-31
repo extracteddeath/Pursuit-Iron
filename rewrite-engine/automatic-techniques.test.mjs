@@ -78,7 +78,9 @@ test('four and five straight sets may receive extensions without losing required
 });
 
 test('open suspension prevents automatic amplification without sacrificing required straight work',()=>{
-    const r=fixture(),normal=get(r),w=r.blocks[0].weeks[0];
+    // A fresh input: construct-cycle keeps built cycles by their visit lists
+    // and expects an input not to change after it is built.
+    const normal=get(fixture()),r=fixture(),w=r.blocks[0].weeks[0];
     w.visits[0].amplifierSuspended=true;
     const suspended=get(r);
     assert.equal(suspended.techniqueEvidence.added.length,0);

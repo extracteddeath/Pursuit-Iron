@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'rewrite-engine/**'
+      - 'verification/m3e-recap-history-browser-test.mjs'
       - '.github/workflows/web-rewrite-kernel.yml'
       - 'modules/main.js'
       - 'scripts/module-graph.mjs'
@@ -15,18 +16,44 @@ on:
 permissions:
   contents: read
 jobs:
-  kernel:
+  engine-tests:
     runs-on: ubuntu-latest
-    # The actual 491-test suite, benchmark and disposable package verifier
-    # all finished in the previous run, but cleanup crossed the 5m job cap.
-    # B1113: the suite is now 855 tests and was still passing at the 12m cap.
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test engine files across four shards
+        run: |
+          files=()
+          for file in rewrite-engine/*.test.mjs; do
+            if [[ "$file" != rewrite-engine/rolling-renewal-long.test.mjs ]]; then files+=("$file"); fi
+          done
+          node --test --test-shard=${{ matrix.shard }}/4 "${files[@]}"
+  rolling-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Train, reopen and undo across 260 weeks
+        run: node --test rewrite-engine/rolling-renewal-long.test.mjs
+  kernel:
+    needs: [engine-tests, rolling-history]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test rewrite-engine/*.test.mjs
       - name: Repeatable isolated engine benchmark
         run: node rewrite-engine/benchmark.mjs
       - name: Rehearse offline release packaging with actual rewrite entry imports
@@ -37,6 +64,7 @@ jobs:
           trap 'git worktree remove --force "$scratch"' EXIT
           (
             cd "$scratch"
+            npm ci --ignore-scripts
             # Finalize the actual guarded candidate entry in a disposable
             # worktree. No injected imports and no release identity writes
             # in the source checkout.
@@ -91,6 +119,20 @@ jobs:
           node-version: '22'
       - name: Paired common-intent comparison
         run: timeout 480s node rewrite-engine/paired-benchmark.mjs ${{ matrix.minutes }}
+  saved-plan-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Verify mounted program edits, workouts and history
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node verification/m3e-recap-history-browser-test.mjs
   migration-browser:
     runs-on: ubuntu-latest
     # B1125: the original app and its upgrade journey are gone, so only the

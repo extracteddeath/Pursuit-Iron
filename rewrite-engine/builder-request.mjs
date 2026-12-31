@@ -16,6 +16,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {placeLifts,defaultLifts,fittingAnchors,LIFTS} from './main-lifts.mjs';
 import {GEAR_PRESETS,gearExclusions} from './gym-gear.mjs';
+import {suggestedName,freeName,nameTaken} from './program-names.mjs';
 
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
 export const ADV_DEFAULTS=Object.freeze({spreadSessions:true,forearmsOnLower:true,blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
@@ -29,7 +30,10 @@ export const EQUIPMENT_PRESETS=Object.freeze({
 });
 export const BUILDER_GOAL_PHASE=Object.freeze(['hypertrophy_accumulation','strength_accumulation','mixed_accumulation']);
 // The goal's preset cycle (cycle kind) when no blocks were edited.
-export const BUILDER_CYCLES=Object.freeze([[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4],['peak',2]]]);
+// A peak runs three weeks: heavy singles to triples, a lighter second week,
+// then the primer and test week (Haiden's SekuFit plan, Dec 24; Dec 30: "It
+// also gave me a 2 week peak cycle instead of 3").
+export const BUILDER_CYCLES=Object.freeze([[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',3]],[['hypertrophy_accumulation',5],['strength_accumulation',4],['peak',3]]]);
 // Named methods run one hypertrophy block of their own length.
 // How a template opens. Most fit the usual hypertrophy cycle; these methods
 // can't be built as one, so they open as the program they are.
@@ -62,6 +66,12 @@ export function builderMusclePriorities(mus,lifts){
         if(lifts?.[lift]?.on&&lifts[lift].imp==='priority'&&!Object.hasOwn(out,m))out[m]='high';
     return out;
 }
+// The name the builder suggests for a draft: split, days and focus muscles,
+// numbered when draft.takenNames (the saved programs' names) has it.
+export function builderSuggestedName(draft){
+    const S=draft.state,focus=Object.entries(builderMusclePriorities(S.mus,effectiveBuilderLifts(draft))).filter(([,v])=>v==='high').map(([m])=>m);
+    return freeName(suggestedName({split:S.split,days:S.days,focus}),draft.takenNames??[]);
+}
 export function builderRequest(draft){
     const S=draft.state,A=advanced(draft);
     const rotate=S.kind===2&&S.goal>0&&A.rotate===true;
@@ -71,7 +81,7 @@ export function builderRequest(draft){
     const authored=S.kind===1&&draft.blocks?flattenBuilderBlocks(draft.blocks):null;
     const isNamed=named(S.split);
     const own=typeof draft.name==='string'?draft.name.trim().slice(0,80):'';
-    const base={name:own||publicSplitName(S.split)+' · '+S.days+' days',operation:OPERATIONS[S.kind],
+    const base={...(S.selectionSeed!==undefined?{selectionSeed:S.selectionSeed}:{}),name:own||builderSuggestedName(draft),operation:OPERATIONS[S.kind],
         ...(S.kind===2?{preset:'auto_coach',goal:rotate?(S.goal===2?'powerbuilding':'strength'):S.goal===0?'hypertrophy':'manual'}:{}),
         experience:EXPERIENCE[S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,...(A.strengthBarbellCap!=null&&A.strengthBarbellCap>A.barbellCap?{strengthBarbellCap:A.strengthBarbellCap}:{}),gripPause:A.gripPause!==false,amplifiers:A.amplifiers!==false,lightWeeks:A.lightWeeks!==false,
         equipment:builderDraftEquipment(draft),
@@ -138,6 +148,8 @@ export function reviewBuilderRequest(draft){
         const bad=placeLifts(S.split,S.days,effectiveBuilderLifts(draft)).refused[0];
         if(bad)return refused('MAIN_LIFT_UNPLACED',LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Main lifts or change the split.');
     }
+    if(typeof draft.name==='string'&&nameTaken(draft.name,draft.takenNames??[]))
+        return refused('PROGRAM_NAME_TAKEN','You already have a program called '+draft.name.trim()+'. Pick another name.');
     const choices=builderRequest(draft),n=normalizeBuilderChoices(choices);
     if(n.reason==='REQUIRED_LIFT_EXCLUDED'){
         const id=choices.anchors.find(a=>choices.excludedExerciseIds.includes(a.exerciseId))?.exerciseId;

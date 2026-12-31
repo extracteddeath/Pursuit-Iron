@@ -58,12 +58,19 @@ export function draftView(screen,result,reconsiders=null){
         return {status:'draft_unavailable',reason:result?.detail?.reason??result?.reason??result?.status??'NO_DRAFT'};
     const diff=p.diff?.[0],t=p.transition,known=new Set(plan.weeks.map(w=>w.id));
     const added=(p.plan?.weeks??[]).filter(w=>!known.has(w.id)),exit=plan.weeks.at(-1);
+    const singles=recoverySingles(screen,added);
     return {status:'draft_ready',fingerprint:review.approvalFingerprint,reconsiders,block:new Set(plan.weeks.map(w=>w.blockId)).size+1,
         phase:phaseTitle(added[0]?.phase??t?.phaseSelection?.nextPhase??exit?.phase),fromPhase:phaseTitle(exit?.phase),
         weeks:added.length,days:added[0]?.sessions?.length??null,reason:result.assessment?.reason??null,
         // Why the draft stays in this phase, when the engine says.
         phaseReason:result.decisionContext?.phaseSelection?.reason??null,
         setsBefore:diff?.previousSets??null,setsAfter:diff?.proposedSets??null,
-        added:names(screen,diff?.added),removed:names(screen,diff?.removed),changed:names(screen,diff?.changed),
+        added:names(screen,diff?.added),removed:names(screen,diff?.removed),changed:[...singles,...names(screen,diff?.changed)],
         muscles:draftMuscles(screen,p.plan)};
+}
+
+export function recoverySingles(screen,added){
+    return added.filter(w=>w.phase==='recovery').flatMap(w=>w.sessions.flatMap(d=>
+        d.exercises.filter(e=>e.sets===1&&e.prescription.role==='hypertrophy_isolation').map(e=>
+            exerciseName(screen,e.exerciseId)+' · 1 set for recovery')));
 }

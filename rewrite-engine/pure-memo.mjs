@@ -5,7 +5,7 @@
 const names=new WeakMap(),texts=new Map();
 // Four 32-bit sums over the text, and its length: the same name for the same
 // value in the page and in its worker.
-function digest(text){
+export function digest(text){
     let a=0x9e3779b9,b=0x85ebca6b,c=0xc2b2ae35,d=0x27d4eb2f;
     for(let i=0;i<text.length;i++){
         const x=text.charCodeAt(i);

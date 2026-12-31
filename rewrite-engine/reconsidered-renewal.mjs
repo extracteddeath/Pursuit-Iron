@@ -2,6 +2,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {withEdit} from './plan-document.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {candidateFingerprint,readCoachingReconsiderationSeed} from './plan-transactions.mjs';
 
@@ -37,6 +38,13 @@ export async function reviewReconsideredRenewal(workspace,{workspaceRevision,pla
             if(week[k].asOf!==asOf)return hold('CURRENT_COACHING_CANDIDATE_CHANGED');
             week[k].asOf=seed.asOf;
         }
+    }
+    // The new decision is also recorded in the appended edit. Derive
+    // those steps from the normalized weeks. Preserve all earlier edits.
+    const last=normalized.edits?.at(-1);
+    if(last?.operation==='advance_continuous'&&last.revision===normalized.revision){
+        const rebuilt=withEdit(plan,normalized,{operation:last.operation,intent:last.intent});
+        last.steps=rebuilt.edit.steps;
     }
     if(await fingerprint(normalized)!==await fingerprint(replay.review.proposal.plan))
         return hold('CURRENT_COACHING_CANDIDATE_CHANGED');

@@ -13,7 +13,7 @@ import {Adapter} from '../board.js';
 import {ORDER,LABEL} from '../../rewrite-engine/muscle-parts.mjs';
 import {normalizeBuilderChoices,editBuilderTopology,BUILDER_SPLITS,BUILDER_MUSCLES} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
-import {exerciseName,doseText} from '../models/today.mjs';
+import {exerciseName,doseText,liftDetail} from '../models/today.mjs';
 import {equipSummary,GymChecklist,saveGearGym,gymEquipment,gymChoice,draftEditableGear} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
@@ -25,6 +25,8 @@ import {Sheet} from '../kit.js';
 import {bannedIds,withBans,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from '../../rewrite-engine/lift-bans-host.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
 import {planBuilds} from '../models/plan-builds.mjs';
+import {takenNames} from '../../rewrite-engine/program-names.mjs';
+import {builderSuggestedName} from '../../rewrite-engine/builder-request.mjs';
 
 // What can be a focus: the engine's own muscles in the order every breakdown
 // lists them, with abs, obliques and serratus apart. Back is one choice, for
@@ -56,6 +58,17 @@ export const builderCycleDefaults=()=>cycleDefaults(builderDraft);
 
 const volumeNames={minimalist:'Lower',balanced:'Balanced',high_volume:'Higher'};
 const rowStyle={display:'grid',gap:6,padding:14,borderRadius:18,background:'var(--scl)',fontSize:15,color:'var(--os)',textAlign:'left'};
+// The program's name, first on the review step (Haiden, Dec 30): the builder
+// suggests one from the plan, numbered when it's taken, and a name another
+// program has can't be saved.
+function nameField(a){
+    const suggested=builderSuggestedName({...builderDraft,state:a.state,takenNames:takenNames(a.screen)});
+    const typed=typeof builderDraft.name==='string'?builderDraft.name:null,taken=typed!==null&&takenNames(a.screen).some(n=>n.trim().toLowerCase()===typed.trim().toLowerCase());
+    return h('label',{style:{...rowStyle,gap:8},'data-builder-name':''},h('strong',{style:{fontSize:17}},'Name'),
+        h('input',{className:'nx-fld',value:typed??suggested,maxLength:80,'aria-label':'Program name',
+            onChange:e=>{builderDraft.name=e.target.value;a.edit({});},onBlur:()=>{if(builderDraft.name!==undefined&&!builderDraft.name.trim())delete builderDraft.name;a.edit({});void a.review();}}),
+        taken&&h('small',{role:'alert',style:{color:'var(--e)'}},'You already have a program called '+typed.trim()+'. Pick another name.'));
+}
 function options(label,current,choices,pick){
  return h('div',{role:'group','aria-label':label,style:{display:'flex',gap:6,flexWrap:'wrap'}},choices.map(([key,t])=>
    h('button',{key:String(key),'aria-pressed':current===key,onClick:()=>pick(key),style:{flex:'1 0 auto',minHeight:48,padding:'0 10px',fontSize:14,fontWeight:650,
@@ -126,7 +139,7 @@ export function WeekReview({plan,screen,priorities,constrained,onLift=null,swapp
  h('span',{style:{display:'block',marginLeft:18,color:'var(--osv)'}},s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets'+(secs?' · '+Math.ceil(secs/60)+' min':''))),
  ...s.exercises.map((e,j)=>{
   const id=e.exerciseId??e.identity?.exerciseId,at=onLift&&first?.exercises.find(x=>x.exerciseId===id),name=exerciseName(screen,id);
-  const body=[h('span',{key:'n'},name,swapped?.has(id)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('strong',{key:'d',style:{textAlign:'right',minWidth:78}},doseText(e))];
+  const body=[h('span',{key:'n'},name,swapped?.has(id)&&h('small',{style:{display:'block',color:'var(--p)'}},'Your swap')),h('strong',{key:'d',style:{textAlign:'right',minWidth:78}},liftDetail(e))];
   return at?h('button',{key:j,'data-builder-lift':at.slotId,'data-builder-day':s.dayId,onClick:()=>onLift({dayId:s.dayId,slotId:at.slotId,exerciseId:id,name}),
     style:{...line,width:'100%',borderTop:'1px solid var(--ov)',padding:'6px 0',background:'none',color:'var(--os)',textAlign:'left',fontSize:14}},...body):
    h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},...body);
@@ -218,7 +231,7 @@ export class BuilderAdapter extends Adapter{
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
-        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
+        else{resetBuilderDraft();this.state={selectionSeed:crypto.getRandomValues(new Uint32Array(1))[0],step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
         this.alive=true;this.reviewGeneration=0;this.builds=planBuilds();
     }
@@ -270,10 +283,10 @@ export class BuilderAdapter extends Adapter{
         this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();this.setState({...u,review:null});}
     // The shared engine's request for this draft (rewrite-engine/builder-request.mjs),
     // so the Android builder builds exactly the same program from the same choices.
-    choices(){return builderRequest({...builderDraft,state:this.state});}
+    choices(){return builderRequest({...builderDraft,state:this.state,takenNames:takenNames(this.screen)});}
     // The draft as it is reviewed: banned lifts left out (main lifts named here stay).
     draftWithBans(bans){
-        let d=withoutSwaps({...builderDraft,state:this.state});
+        let d=withoutSwaps({...builderDraft,state:this.state,takenNames:takenNames(this.screen)});
         if(!bans.length)return d;
         const first=reviewBuilderRequest(d);
         if(first.status!=='builder_request_ready')return d;
@@ -380,7 +393,7 @@ export class BuilderAdapter extends Adapter{
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:S.shown??rv.proposal.plan,screen:this.screen,priorities:S.mus,
                 onLift:p=>void this.openLift(p),swapped:new Set((S.swapResults??[]).filter(r=>r.kept).map(r=>r.exerciseId)),
                 constrained:rv.proposal.transition?.constrainedSessionReview??(rv.proposal.transition?.coverageSharePermille?{coverageSharePermille:rv.proposal.transition.coverageSharePermille}:null)}):null,
-            overview:step===5?h("div",{style:{display:"grid",gap:8}},openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),S.note&&h('div',{role:'status',style:rowStyle},S.note),overview(rv?.proposal?.plan),rv&&liftsCard(this,S.swapResults??[])):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
+            overview:step===5?h("div",{style:{display:"grid",gap:8}},nameField(this),openWorkout&&h('div',{role:'status','data-builder-open-workout':'',style:{...rowStyle,background:'var(--tc, var(--sch))'}},h('strong',null,'Workout in progress'),h('small',null,OPEN_WORKOUT)),rulesSummary(this),S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation'&&h(Timeline,{blocks:builderDraft.blocks??builderCycleDefaults(),choose:i=>this.ctx.go('CycleEditor',{block:String(i)})}),preview&&h('div',{role:'status',style:rowStyle},preview),S.note&&h('div',{role:'status',style:rowStyle},S.note),overview(rv?.proposal?.plan),rv&&liftsCard(this,S.swapResults??[])):null,nextLabel:this.returning?'Return to review':S.quick&&step===2?'Review program':'Next',
             jump:n=>{this.returning=true;this.edit({step:n});},
             links:step===5?h('div',{style:{display:'grid',gap:6}},...[[0,['Fixed program','Cycle','Auto Coach'][S.kind]],[1,['Hypertrophy','Strength','Powerbuilding'][S.goal]+' · '+['New','Intermediate','Advanced'][S.exp]],[3,publicSplitName(S.split)],[4,Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>(v===1?'+ ':'− ')+LABEL[k]).join(', ')||'Muscle priorities']].map(([n,t])=>h('button',{key:n,onClick:()=>{this.returning=true;this.edit({step:n})},style:{display:'flex',gap:10,justifyContent:'space-between',background:'var(--scl)',padding:13,borderRadius:16,color:'var(--os)',textAlign:'left',fontSize:15}},t,h('span',{style:{color:'var(--p)'}},'Edit')))):null,
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,

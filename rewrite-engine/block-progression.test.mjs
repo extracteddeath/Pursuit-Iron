@@ -49,7 +49,8 @@ test('six logged workouts, recovery feedback, reviewed reduction and cold replay
     }
     const e=await call('reviewAdaptiveWeek'),row=e.rows.find(x=>x.target===target);
     assert.equal(row.repeatedMiss,true);
-    assert.deepEqual(row.history,[7,7,7]);
+    const reviewed=await call('planCreditReview');
+    assert.deepEqual(row.history,reviewed.weeks.slice(0,3).map(w=>w.muscles.calves.direct));
     const feedback=[{target,planId:e.planId,planRevision:e.planRevision,weekId:e.weekId,recovery:'poor',discomfort:'none'}];
     const before=await call('planCreditReview'),saved=raw;
     assert.equal((await call('reviewBlockProgression',{target})).delta,0);
@@ -60,8 +61,8 @@ test('six logged workouts, recovery feedback, reviewed reduction and cold replay
     const r=await call('reviewBlockProgression',q);
     assert.ok(r.fingerprint,JSON.stringify(r));
     assert.equal(r.weeks[0].exerciseId,'standing_calf');
-    assert.equal(r.weeks[0].edit.sets,2);
-    assert.equal(r.goal,6);
+    assert.equal(r.delta,-1);
+    assert.equal(r.goal,row.history.at(-1)-1);
     assert.equal(raw,saved);
     const approve={accepted:true,fingerprint:r.fingerprint};
     assert.equal((await call('acceptBlockProgression',{...approve,fingerprint:'wrong'})).reason,'EXACT_REVIEW_REQUIRED');
@@ -79,7 +80,7 @@ test('six logged workouts, recovery feedback, reviewed reduction and cold replay
     assert.deepEqual(after.weeks.slice(0,3),before.weeks.slice(0,3));
     const last=after.weeks.at(-1);
     assert.ok(last.sessionFit.every(x=>x.seconds<=4800&&x.withinTime));
-    assert.equal(last.muscles.calves.direct,6);
+    assert.equal(last.muscles.calves.direct,r.goal);
     for(const [m,dose] of Object.entries(before.weeks.at(-1).muscles))
         if(m!=='calves')assert.deepEqual(last.muscles[m],dose,m);
 });

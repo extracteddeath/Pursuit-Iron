@@ -43,7 +43,7 @@ export class ProgramLibraryAdapter extends Adapter{
         const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
             return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,publicSplitName(p.split)??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
                 bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
-                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Change anything',()=>this.ctx.go('HandProgram',{edit:'1'})),act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[]),manage]};});
+                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[...(s.view?.plan?.constructionRecipe?[]:[act('Change anything',()=>this.ctx.go('HandProgram',{edit:'1'}))]),act('Share code',()=>this.share()),act('Duplicate',()=>void this.duplicate())]:[]),manage]};});
         const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
             acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
         const c=S.code;

@@ -119,9 +119,12 @@ test('a second swap on the same day reaches this week, and a program saved witho
     for(const x of w.exercises)for(const t of x.sets.filter(t=>t.kind==='working'))w=await call('logSet',{rowId:t.rowId,load:50,reps:t.target.reps??8,rir:2});
     assert.equal((await call('finishWorkout',{})).status,'workout_finished');
     const ed=await call('programEditor'),at=slotId=>({weekId:ed.weekId,dayId:'d2',slotId});
-    assert.ok(ed.days.find(d=>d.dayId==='d2').rows.some(r=>r.exerciseId==='hack-calf'),'the plan holds Hack Squat Calf Raise on day 2');
+    // Day 2's last two lifts (Hack Squat Calf Raise and Machine Crunch on 1180;
+    // Dec 30: the lifts there now vary with abs on two days), the last first.
+    const rows=ed.days.find(d=>d.dayId==='d2').rows,[A,B]=rows.slice(-2).map(r=>r.slotId),ia=rows.length-2,ib=rows.length-1;
+    assert.ok(rows.length>=4&&A&&B);
     const to={};
-    for(const slot of ['d2:machine-crunch','d2:hack-calf']){
+    for(const slot of [B,A]){
         const o=await call('programSwapOptions',at(slot));to[slot]=o.options[0].exerciseId;
         const r=await call('swapProgramLift',{...at(slot),exerciseId:to[slot]});
         assert.equal(r.status,'program_changed',r.why);assert.deepEqual(r.kept,[],JSON.stringify(r.kept));
@@ -133,14 +136,14 @@ test('a second swap on the same day reaches this week, and a program saved witho
         return {ids,t,p};
     };
     let v=await both();
-    assert.equal(v.ids[4],to['d2:hack-calf']);assert.equal(v.ids[5],to['d2:machine-crunch']);
-    assert.equal(v.t[4],name(to['d2:hack-calf']));assert.equal(v.p[4],name(to['d2:hack-calf']));
+    assert.equal(v.ids[ia],to[A]);assert.equal(v.ids[ib],to[B]);
+    assert.equal(v.t[ia],name(to[A]));assert.equal(v.p[ia],name(to[A]));
     // As a program was saved before this build: the second swap kept out of this week.
     const old=structuredClone((await decodeWorkspace(raw)).workspace);delete old.plans[0].weekEdits;
     call=await start((await encodeWorkspace(old)).raw);
     v=await both();
-    assert.equal(v.ids[4],to['d2:hack-calf'],'this week takes the swap the next week holds: '+v.ids.join(' '));
-    assert.equal(v.t[4],name(to['d2:hack-calf']));assert.equal(v.p[4],name(to['d2:hack-calf']));
+    assert.equal(v.ids[ia],to[A],'this week takes the swap the next week holds: '+v.ids.join(' '));
+    assert.equal(v.t[ia],name(to[A]));assert.equal(v.p[ia],name(to[A]));
     w=await call('startWorkout',{});
     assert.deepEqual(w.exercises.map(x=>x.exerciseId),v.ids);
     for(const x of w.exercises)for(const t of x.sets.filter(t=>t.kind==='working'))w=await call('logSet',{rowId:t.rowId,load:50,reps:t.target.reps??8,rir:2});

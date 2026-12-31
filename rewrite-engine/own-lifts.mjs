@@ -99,8 +99,22 @@ export function sessionWithOwnLifts(plan,week,session,catalog){
 // (see the top of this file); this is only a view, so 4 sets of a crunch added
 // by hand show under Abs like any other lift (Haiden, Dec 27). A lift counts
 // in the weeks it joins, at that week's sets, as sessionWithOwnLifts issues it.
+// Each lift's sets counted as the catalog credits them, for a week without an audit.
+function liftLedgers(week,catalog){
+    const out=new Map(),byId=new Map(catalog.map(e=>[e.id,e]));
+    for(const s of week?.sessions??[])for(const e of s.exercises??[]){
+        const ex=byId.get(e.exerciseId);if(!ex||!Number.isFinite(e.sets))continue;
+        for(const id of new Set([...Object.keys(ex.muscles??{}).flatMap(m=>['direct.'+m,'fractional.'+m]),'direct.lats','direct.upper_back','region.lats','region.upper_back'])){
+            const d=catalogLedgerContribution(ex,id)*e.sets;if(!d)continue;
+            const t=out.get(id)??{id,actual:0,min:0};out.set(id,{...t,actual:t.actual+d});
+        }
+    }
+    return [...out.values()];
+}
 export function weekLedgersWithOwnLifts(plan,week,catalog){
-    const base=week?.audit?.ledgers??[];
+    // A program written by hand has no audit: its ledgers come from its lifts
+    // (Haiden, Dec 30: Change anything showed 0 sets for every muscle).
+    const base=week?.audit?.ledgers??(catalog?liftLedgers(week,catalog):[]);
     const lifts=(plan?.ownLifts??[]).filter(l=>week&&week.absoluteWeek>=l.fromWeek);
     if(!lifts.length||!catalog)return base;
     const out=new Map(base.map(l=>[l.id,{...l}]));

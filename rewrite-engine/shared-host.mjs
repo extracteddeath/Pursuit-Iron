@@ -1,3 +1,4 @@
+import {withRecordedEdits} from './plan-document.mjs';
 import {blockProgressionHost} from './block-progression.mjs';
 import {programOptions,priorityInspection,flexiblePrioritySafe,flexibleWorkloadDelta} from './program-options.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
@@ -24,12 +25,13 @@ import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst,eachLiftOnce} from './lift-machines.mjs';
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
-import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
+import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,appendProgramBlock,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
 import {exerciseMuscles} from './exercise-groups.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
+import {takenNames} from './program-names.mjs';
 import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
@@ -83,7 +85,7 @@ import {trainingTerms} from './training-terms.mjs';
 import {backupList,copyDue} from './auto-backup-plan.mjs';
 import {todaySwapOptions,swapTodayLift} from './today-swap-host.mjs';
 import {readMuscleMap} from './muscle-map-view.mjs';
-import {methodKey,todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
+import {methodKey,todayModel,sessionTitle,exerciseName,doseText,liftDetail} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -107,7 +109,7 @@ export function todayView(screen,readiness=null){
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
             minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,done:e?.status==='completed',next:s.dayId===nextDay,
             date:e?.completedOn??e?.date??null,
-            preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};
+            preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:liftDetail(x)}))};
     });
     const name=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??plan.preferences?.name??'Program';
     const active=v.activeWorkout?(v.activeWorkout.rows??[]).filter(r=>r.kind==='working'):null;
@@ -154,6 +156,7 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             fail('INVALID_WORKSPACE_CAS');
         if(!current||current.workspace.revision!==expected.revision||current.fingerprint!==expected.fingerprint)return false;
         if(restoring&&(current.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        if(!restoring)next=withRecordedEdits(current.workspace,next);
         await reviewWorkspaceReplacement(current.workspace,next,restoring);
         const replacement=await encodeWorkspace(next);
         current=replacement;onCommit(replacement.raw);
@@ -751,6 +754,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // let: a third-curl-day review fills in its two-day review below.
         let {searchPriorityDates=false,twoDayReview=null,ordinaryReview=null}=sess===opts?{}:opts;
         draft=withoutSwaps(draft);
+        // The saved programs' names: a suggested name is numbered past them, a typed one can't repeat one.
+        if(draft&&typeof draft==='object'&&!Array.isArray(draft.takenNames))draft={...draft,takenNames:takenNames(await session.read())};
         // Lifts the lifter banned stay out, except main lifts the draft names.
         const bans=bannedIds(await profileNow());
         if(bans.length&&draft&&typeof draft==='object'){
@@ -862,7 +867,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const useDraft=q=>q?.draft===true||q?.draft!==false&&editorDraft.open;
     const ed=q=>useDraft(q)&&editorDraft.open?editorDraft.session():session;
     const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
-    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,setMuscleSets};
+    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,appendProgramBlock,changeProgramLifts,setMuscleSets};
     const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
     // Read-only reviews of the same choices at the same workspace revision are
     // the same program, so the preview and its cycle review build it once.
@@ -1544,6 +1549,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         pairProgramLifts:q=>edit('pairProgramLifts',q),
         unpairProgramLifts:q=>edit('unpairProgramLifts',q),
         programLiftMoves:q=>programLiftMoves(ed(q),bare(q)??{}),
+        appendProgramBlock:q=>edit('appendProgramBlock',q),
         changeProgramLifts:q=>edit('changeProgramLifts',q),
         // The week by muscle: new sets for the lifts behind one, and what they'd come to first.
         setMuscleSets:q=>edit('setMuscleSets',q),

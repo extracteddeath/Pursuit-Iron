@@ -1,3 +1,4 @@
+import {assertReviewParity} from './assert-review-parity.mjs';
 import test from 'node:test';
 import {roleRestSeconds} from './prescription-policy.mjs';
 import assert from 'node:assert/strict';
@@ -62,7 +63,7 @@ test('exact direct lat targets review Optimize and Refresh equivalently, preserv
         assert.equal((await applyPlanOperation(w,forged,approve(forged))).reason,'CONSTRUCTION_REVIEW_CHANGED');
         reviews.push(r);
     }
-    assert.deepEqual(reviews[0].proposal.plan,reviews[1].proposal.plan);
+    assertReviewParity(reviews[0].proposal.plan,reviews[1].proposal.plan);
     let saved=structuredClone(w),writes=0;
     const store={read:async()=>JSON.parse(JSON.stringify(saved)),compareAndSwap:async(expected,next)=>{
         if(saved.revision!==expected.revision||await fingerprint(saved)!==expected.fingerprint)return false;
@@ -166,7 +167,7 @@ test('derived 18-week high-volume lat review retains strength, recovery, peak an
             assert.deepEqual(anchors(week),anchors(old));
         }
     }
-    assert.deepEqual(optimized.proposal.plan,refreshed.proposal.plan);
+    assertReviewParity(optimized.proposal.plan,refreshed.proposal.plan);
     const impossible={...q,reviewedDirectLatTargets:q.reviewedDirectLatTargets.map(t=>({...t,targetSets:t.targetSets+1}))};
     assert.equal((await reviewPlanOperation(w,impossible)).reason,'DIRECT_LAT_EXISTING_VISIT_CAPACITY_REQUIRED');
     const incomplete={...q,scopeWeekIds:q.scopeWeekIds.slice(1),reviewedDirectLatTargets:q.reviewedDirectLatTargets.slice(1)};

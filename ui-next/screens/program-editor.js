@@ -79,7 +79,7 @@ function Rows({rows,busy,onOpen,onSwap,onProgression,onMore,onMove}){
                         h('span',{className:'l'},h('span',{className:'n'},r.name,r.mainLift&&h('i',null,'Main lift'),r.own&&h('i',null,'Yours'),r.banned&&h('i',{'data-banned':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Banned'),r.notInGym&&h('i',{'data-not-in-gym':'',style:{background:'var(--ec)',color:'var(--oec)'}},'Not in your gym')),
                             h('span',{className:'m'},[r.muscle,r.kind].filter(Boolean).join(' · '),last&&h(Fragment,null,' · last ',h('b',null,last))),
                             r.once&&h('span',{className:'m','data-once':''},'Your next workout has ',h('b',null,r.once),' instead')),
-                        h('span',{className:'r'},h('span',{className:'dose num'},r.sets+' × '+range(r.reps)),h('span',{className:'e num'},'RIR '+r.rir+' · '+fmt(r.restSeconds)))),
+                        h('span',{className:'r'},h('span',{className:'dose num'},r.sets+' × '+range(r.reps)),h('span',{className:'e num'},(r.effort??'RIR '+r.rir)+' · '+fmt(r.restSeconds)+(r.amplifier?' · '+r.amplifier:'')))),
                     h('div',{className:'acts'},
                         r.progression?h('button',{type:'button',className:'prog',disabled:busy,'data-progression':r.slotId,'aria-label':'Progression for '+r.name+': '+r.progression.label,onClick:()=>onProgression(r)},
                             h(Icon,{name:'trend',size:16}),(r.progression.chosenBy==='you'?'Set by you':'Auto')+' · '+r.progression.label):h('span',{className:'prog'},'Added by you'),
@@ -99,6 +99,18 @@ function Equipment({e,onCompare}){
 }
 
 // Sets, reps, effort and rest of one lift, changed together and saved once.
+function AppendBlockSheet({v,busy,onAdd,onClose}){
+    const [phase,setPhase]=useState('hypertrophy_accumulation'),limit=Math.min(12,104-v.weeks.length);
+    const [length,setLength]=useState(Math.min(4,limit)),weeks=phase==='recovery'?1:length;
+    const phases=[['hypertrophy_accumulation','Hypertrophy'],['strength_accumulation','Strength'],['peak','Peak'],['recovery','Deload']];
+    return h(Sheet,{title:v.blocks.length===1?'Turn program into a cycle':'Add a block',onClose:busy?()=>{}:onClose},
+        h('p',{className:'nx-ed-small'},'Your existing weeks stay as saved. The new block starts in week '+(v.weeks.length+1)+' with your current split and time limits.'),
+        h(Chips,{label:'Training phase',value:phase,onChange:id=>{if(!busy)setPhase(id);},
+            options:phases.filter(([id])=>id!=='recovery'||!v.weeks.at(-1).deload).map(([value,label])=>({value,label}))}),
+        h(Stepper,{label:'Weeks',value:weeks,lock:busy||phase==='recovery',onDn:weeks>1?()=>setLength(weeks-1):null,onUp:weeks<limit?()=>setLength(weeks+1):null}),
+        h(Button,{kind:'filled',full:true,disabled:busy,onClick:()=>onAdd({phase,weeks})},busy?'Building block…':'Add to draft'));
+}
+
 function TargetsSheet({r,v,busy,onSave,onSwap,onProgression,onReset,onClose}){
     const t=r.can.targets,[to,setTo]=useState({sets:r.sets,reps:[...r.reps],rir:r.rir,rest:r.restSeconds}),[scope,setScope]=useState('block');
     const put=o=>setTo({...to,...o}),step=(k,d,[lo,hi])=>({onDn:to[k]-d>=lo?()=>put({[k]:to[k]-d}):null,onUp:to[k]+d<=hi?()=>put({[k]:to[k]+d}):null});
@@ -170,7 +182,12 @@ function ReviewSheet({draft,count,leaving,busy,onSave,onDiscard,onClose}){
 const keptText=k=>(k.length===1?'Week ':'Weeks ')+[...new Set(k.map(x=>x.week))].join(', ')+(k.length===1?' stays':' stay')+' as planned: '+k[0].why+'.';
 const cap=t=>t?t.charAt(0).toUpperCase()+t.slice(1):t;
 
-export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite,onLift}){
+export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewrite:rewrite,onLift}){
+    // Haiden, Dec 30 ("Hide it for now"): Change anything rewrites a program as
+    // one hand-written week, so a generated program (its blocks, ramp, light
+    // weeks and amplifiers) doesn't offer it. Any other lift is added as the
+    // lifter's own beside the planned one, which can then be left out.
+    const onRewrite=screen.view?.plan?.constructionRecipe?null:rewrite;
     const session=useMemo(()=>patient(host),[host]);
     const draft=useMemo(()=>createEditorDraft(session),[session]);
     const plan=screen.view?.plan;
@@ -243,11 +260,13 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
             h(Overline,null,'More changes'),
             h(Grp,{label:'More changes'},[
                 item('Pair two lifts','Alternate their sets to save time',()=>{if(free)setSheet({kind:'pair'});},{'data-pair':''}),
+                v.canAppend&&item(v.blocks.length===1?'Turn program into a cycle':'Add a block','Keep existing weeks and build the next block',()=>{if(!busy)setSheet({kind:'append'});},{'data-append-block':''}),
                 v.moves&&item('Move or remove lifts','Changes that keep this block\'s volume',()=>{if(free)setSheet({kind:'topo'});},{'data-topo':''}),
                 onRewrite&&item('Change anything','Any lift, day or order, saved as a new version',onRewrite,{'data-rewrite':''})].filter(Boolean))),
+        sheet?.kind==='append'&&h(AppendBlockSheet,{v,busy,onClose:close,onAdd:q=>void run(()=>act('appendProgramBlock',q))}),
         sheet?.kind==='targets'&&h(TargetsSheet,{key:r.slotId,r,v,busy,onClose:close,onSave:q=>void run(()=>act('setProgramTargets',{...at(r),...q})),onSwap:()=>setSheet({kind:'swap',r}),
             onProgression:()=>setSheet({kind:'progression',r}),onReset:()=>void run(()=>act('resetProgramTargets',at(r)))}),
-        sheet?.kind==='swap'&&h(SwapSheet,{session:ds,where:at(r),r,busy,onClose:close,onAnything:onRewrite,onPick:x=>run(()=>act('swapProgramLift',{...at(r),exerciseId:x.exerciseId}),true)}),
+        sheet?.kind==='swap'&&h(SwapSheet,{session:ds,where:at(r),r,busy,onClose:close,onAnything:onRewrite??(()=>setSheet({kind:'own',replacing:r.name})),onPick:x=>run(()=>act('swapProgramLift',{...at(r),exerciseId:x.exerciseId}),true)}),
         sheet?.kind==='progression'&&h(ProgressionSheet,{session,screen,dayId:day.dayId,exerciseId:r.exerciseId,current:r.progression.method,inWorkout:!!screen.view?.activeWorkout,onClose:close,onApplied:()=>void onRefresh?.(),toast:t=>setSaid({text:t})}),
         sheet?.kind==='more'&&h(Sheet,{title:r.name,onClose:close},h(Grp,{label:'Options'},[
             !r.own&&item('Sets, reps, effort and rest',r.sets+' × '+range(r.reps)+' · RIR '+r.rir+' · '+fmt(r.restSeconds),()=>setSheet({kind:'targets',r})),
@@ -265,7 +284,7 @@ export function ProgramEditorScreen({session:host,screen,onBack,onRefresh,onRewr
                 v.moves?item('Move to another day or remove',null,()=>setSheet({kind:'topo'})):onRewrite&&item('Move to another day or remove','In Change anything, saved as a new version',onRewrite)].filter(Boolean))),
         sheet?.kind==='muscle'&&v.muscles.some(m=>m.key===sheet.key)&&h(MuscleSheet,{key:v.weekId+sheet.key,act,v,muscle:v.muscles.find(m=>m.key===sheet.key),busy,onClose:close,onRun:runSets,
             onPick:key=>setSheet({kind:'muscle',key}),onAdd:(d,m)=>setSheet({kind:'own',day:d,muscle:{key:m.key,label:m.label}})}),
-        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
+        sheet?.kind==='own'&&h(OwnLiftSheet,{session:ds,act,screen,dayId:(sheet.day??day).dayId,dayName:(sheet.day??day).label,muscle:sheet.muscle??null,replacing:sheet.replacing??null,canMove:!!v.moves,onClose:close,onSaved:label=>{setSheet(null);setCount(draft.count);setRev(n=>n+1);setSaid({text:label+' · not saved yet',undo:'draft'});}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session:ds,act,weekId:v.weekId,busy,onClose:close,onAnything:onRewrite,onRun:f=>void run(f)}),
         sheet?.kind==='gyms'&&h(GymCompareSheet,{session:ds,screen,plan,weekId:v.weekId,dayId:day.dayId,dayName:day.label,onClose:close}),
         sheet?.kind==='pair'&&h(PairSheet,{session:ds,act,where,v,first:sheet.first,busy,onClose:close,onRun:f=>void run(f)}),

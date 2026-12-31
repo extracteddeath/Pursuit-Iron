@@ -38,6 +38,8 @@ function copyChoices(choices){
         !Array.isArray(choices.excludedExerciseIds)||!choices.excludedExerciseIds.every(isId))return null;
     // Optional v1 extension: old drafts are read exactly as before. New
     // scheduling fields are intent only, never a persisted calendar/proposal.
+    if(choices.selectionSeed!==undefined&&(!Number.isSafeInteger(choices.selectionSeed)||choices.selectionSeed<0||choices.selectionSeed>0xffffffff))return null;
+    if(choices.preferCommon!==undefined&&typeof choices.preferCommon!=="boolean")return null;
     if(choices.maximumAccessorySets!==undefined&&(!Number.isSafeInteger(choices.maximumAccessorySets)||choices.maximumAccessorySets<2||choices.maximumAccessorySets>8))return null;
     if(choices.directSessionCaps!==undefined&&!validDirectSessionCaps(choices.directSessionCaps))return null;
     if(choices.allocation!==undefined&&!validAllocation(choices.allocation))return null;
@@ -51,6 +53,8 @@ function copyChoices(choices){
     if(choices.personalExerciseIds!==undefined&&(!Array.isArray(choices.personalExerciseIds)||choices.personalExerciseIds.length>30||
         choices.personalExerciseIds.some(id=>!isId(id)||!id.startsWith('custom:'))||new Set(choices.personalExerciseIds).size!==choices.personalExerciseIds.length))return null;
     return {name:choices.name,count:choices.count,minutes:choices.minutes,barbellCap:choices.barbellCap,
+        ...(choices.selectionSeed!==undefined?{selectionSeed:choices.selectionSeed}:{}),
+        ...(choices.preferCommon!==undefined?{preferCommon:choices.preferCommon}:{}),
         ...(choices.maximumAccessorySets!==undefined?{maximumAccessorySets:choices.maximumAccessorySets}:{}),
         ...(choices.directSessionCaps!==undefined?{directSessionCaps:{...choices.directSessionCaps}}:{}),
         ...(choices.allocation?{allocation:structuredClone(choices.allocation)}:{}),

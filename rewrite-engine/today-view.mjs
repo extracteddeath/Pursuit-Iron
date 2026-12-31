@@ -23,6 +23,18 @@ export function exerciseName(screen,id){
     return own?.entry?.name??own?.name??displayName(EXERCISES.find(e=>e.id===id))??words(id);
 }
 export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.prescription.reps[0]===e.prescription.reps[1]?e.prescription.reps[0]:e.prescription.reps.join('–')):'reviewed');
+// A lift's line wherever a plan is shown (Plan, Today, preview, editor, creation):
+// sets × reps, the effort and any amplifier, so every screen says the same
+// (Haiden, Dec 30: "The plan tab isn't showing amplifiers, RIR").
+export const AMPLIFIER_NAMES=Object.freeze({drop_set:'Drop set',myo_reps:'Myo-reps',rest_pause:'Rest-pause',lengthened_partials:'Lengthened partials'});
+// A peak's speed sets and its test-week primers are set by load, not by
+// effort: Haiden's SekuFit plan gives 65-70% of 1RM for speed work and 70-75%
+// for the primers, far from failure. Their RIR (9 or 10) only tells the load
+// table how light to go, so the lifter reads the percentage.
+export const effortText=p=>!p?null:p.speedPrimer?'65–70% 1RM, fast':p.straightCurve?.stage==='taper'&&p.rir>=8?'70–75% 1RM':
+    Number.isFinite(p.rir)?'RIR '+p.rir:null;
+export const liftDetail=e=>[doseText(e),effortText(e?.prescription),
+    AMPLIFIER_NAMES[e?.prescription?.advancedTechnique?.type]??null].filter(Boolean).join(' · ');
 
 export const METHODS={double:'Double progression',linear:'Linear',percentage:'Percentage',wave:'Wave loading',ladder:'Rep ladder',dynamic:'Dynamic double progression',top_set:'Top set + back-off',
     straight_curve:'Strength curve',e1rm:'e1RM autoregulation'};
@@ -229,6 +241,6 @@ export function todayModel(screen,readiness=null,outlook=undefined){
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:(reviewCount===1?'1 lift':reviewCount+' lifts')+' without a weight yet.',
             d:'Pick it during the workout: a weight you can lift for the target reps with the RIR shown. Next time builds from it.'}:null),
         primary:'Start workout',outlook:audited,outlookView:outlookView(audited),todayPlan:todayPlanView(screen),weekQueue:weekQueue(screen),
-        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,swap:swappable.has(e.slotId),main:mainLift(e),swapped:swappedFrom(screen,e),exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),dose:liftDetail(e),
             tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'weight set in workout':null].filter(Boolean).join(' · ')})),...restFields};
 }

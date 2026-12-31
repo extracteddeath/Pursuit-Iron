@@ -322,7 +322,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,ownLiftEdit,weekSwapEdit,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,block,liftEdit,ownLiftEdit,weekSwapEdit,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -356,6 +356,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'remove_planned_deload',catalog:EXERCISES,deload:structuredClone(deload)};
             }else if(kind==='configure_phase_strategy'){
                 request={...request,operation:'configure_phase_strategy',asOf:clock().wallMs,phaseStrategy:structuredClone(phaseStrategy)};
+            }else if(kind==='append_block'){
+                request={...request,operation:'append_block',catalog:EXERCISES,block:structuredClone(block)};
+            }else if(kind==='edit_plan_lifts'){
+                const catalog=planCustomCatalog(p,EXERCISES);
+                if(!catalog||!liftEdit||typeof liftEdit!=='object')return refuse('INVALID_PLAN_LIFT_EDIT');
+                request={...request,operation:'edit_plan_lifts',catalog,liftEdit:structuredClone(liftEdit)};
             }else if(kind==='edit_own_lifts'){
                 request={...request,operation:'edit_own_lifts',ownLiftEdit:structuredClone(ownLiftEdit)};
             }else if(kind==='edit_week_swaps'){
@@ -818,7 +824,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             // come; every other lift of those weeks stays (plan-operations.mjs).
             if(mainLift!==undefined){
                 if(operation!=='refresh'||p.continuous||saved.construction.kind!=='automatic')return refuse('MAIN_LIFT_CHANGE_UNSUPPORTED');
-                const blocks=new Set(p.weeks.filter(w=>w.status==='planned').map(w=>w.blockId));let changed=0;
+                const blocks=new Set(p.weeks.filter((w,i)=>i>=fromIndex&&w.status==='planned').map(w=>w.blockId));let changed=0;
                 for(const phase of saved.construction.input.phases)if(blocks.has(phase.id)&&phase.anchors?.length){
                     // A peak builds to and tests the lift itself, so its heavy day keeps it.
                     if(phase.phase==='peak'&&phase.anchors.some(a=>a.dayId===mainLift.dayId&&a.exerciseId===mainLift.from&&a.role==='primary_strength'))continue;

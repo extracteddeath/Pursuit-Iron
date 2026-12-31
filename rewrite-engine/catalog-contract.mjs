@@ -24,7 +24,7 @@ const covers=(ex,m)=>(ex.muscles?.[m]?.credit??0)>=(['biceps','triceps','glutes'
 // both): the neutral-grip seated cable row in full, the chest-supported machine
 // row at half, since its elbows-out path works the upper back more. A weekly
 // pulldown is still required; this only changes how the rows count.
-const ROW_LAT_CREDIT=Object.freeze({'seated-row':1,'close-cable-row':1,chest_supported_row:.5});
+export const ROW_LAT_CREDIT=Object.freeze({'seated-row':1,'close-cable-row':1,chest_supported_row:.5});
 export function regionalCredit(ex,region){
     const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
     if(region==='lats'&&Object.hasOwn(ROW_LAT_CREDIT,ex.id))return ROW_LAT_CREDIT[ex.id];
@@ -125,6 +125,46 @@ export const DISPLAY_NAMES=Object.freeze({
     // Haiden, Dec 30: the serratus and obliques lift he does is a high-to-low chop.
     'cable-woodchop':'High-to-Low Cable Chop'});
 export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
+// Catalog lifts that aren't real exercises. Their data stays (saved plans
+// fingerprint the catalog), and a saved plan that has one still runs, but no
+// new plan picks one and no swap offers one.
+// Haiden, Dec 30: "Bent-over DB Pullover isn't a real exercise".
+// Dec 30, the same for Cable Face Shrug ("not sure what that is and can't find online").
+// Lifts the catalog files under another movement than the one they train:
+// a Y-raise is a side-delt raise, not an overhead press. Their data stays;
+// picks and swaps read the movement here (Haiden, Dec 30: a Push day had a
+// cable Y-raise in its press slot, then lateral raises, and no shoulder press).
+export const MOVEMENT_AS=Object.freeze({'cable-y-raise':'lateral_raise','prone-y-raise':'lateral_raise'});
+export const movementOf=ex=>MOVEMENT_AS[ex?.id]??ex?.movementFamily;
+// The lifts most people train, per muscle, best first (Haiden, Dec 30: "Yes,
+// common lifts first", from his SekuFit plan and the lifts he swapped to).
+// Builds pick them before the variations when the gym and the day allow; the
+// variations stay in every swap list. COMMON_BONUS is added to a lift's
+// preference, so a listed lift outranks an unlisted one of its movement.
+export const COMMON_LIFTS=Object.freeze({
+    lats:['wide-pulldown','lat-pulldown','pullup','assisted-pullup','one-arm-pulldown','cable-pullover'],
+    upper_back:['chest_supported_row','barbell_row','seated-row','one_arm_db_row'],
+    chest:['barbell_bench','low-inc-bb-bench','machine_press','incline_db_press','cable_fly','pec-deck'],
+    overhead_press:['machine_ohp','barbell_ohp','seated-db-press'],
+    side_delts:['cable_lateral_raise','db_lateral_raise','machine-lat-raise'],
+    rear_delts:['rear_delt_fly','rear-fly','face-pull'],
+    traps:['smith-shrug','bb-shrug','db-shrug'],
+    biceps:['ez-cable-curl','inc-curl','preacher_curl','db_curl'],
+    brachialis:['hammer','reverse-curl'],
+    triceps:['overhead_cable_triceps','pushdown','lying-db-ext'],
+    quads:['back_squat','hack_squat','leg_press','leg_extension','walking-lunge'],
+    hamstrings:['conventional_deadlift','rdl','db_rdl','seated_leg_curl','lying-curl'],
+    glutes:['machine-hip-thrust','hip-thrust','hip-abduction','adduction-machine'],
+    calves:['seated-calf','standing_calf','leg-press-calf'],
+    core:['machine-crunch','cable_crunch','hanging-raise','cable-woodchop'],
+    forearms:['wrist-curl','reverse-wrist-curl'],
+    neck:['neck-extension'],
+    tibialis:['tibialis-raise'],
+    lower_back:['back-ext-45']});
+const COMMON_RANK=new Map();
+for(const ids of Object.values(COMMON_LIFTS))ids.forEach((id,i)=>{if(!COMMON_RANK.has(id))COMMON_RANK.set(id,100-4*i);});
+export const COMMON_BONUS=id=>COMMON_RANK.get(id)??0;
+export const NOT_OFFERED=Object.freeze(new Set(['bent-db-pullover','cable-face-shrug']));
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
@@ -236,7 +276,7 @@ export function catalogWeekContract(input){
             .map(([key,credit])=>[key,credit*technique.extraFatigueSetUnits])):{};
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
-            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
+            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,...(v.selectionRank!==undefined?{selectionRank:v.selectionRank}:{}),setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
             ...(v.balanceOnly?{balanceOnly:true}:{}),...(v.awayFromHome?{awayFromHome:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>covers(ex,m))?{covers:day.coverMuscles.filter(m=>covers(ex,m))}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,

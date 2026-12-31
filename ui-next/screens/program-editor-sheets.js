@@ -60,14 +60,14 @@ export function TopologySheet({session,act,weekId,busy,onRun,onAnything,onClose}
     const go=(c,n)=>onRun(()=>act('changeProgramLifts',{weekId,edit:c.edit,label:c.label,sets:n}));
     const day=o?.days.find(d=>d.dayId===to),rows=(day?.add??[]).filter(x=>x.name.toLowerCase().includes(q.toLowerCase().trim()));
     return h(Sheet,{title:'Move or remove lifts',onClose},
-        !o?h('p',{className:'nx-ed-small'},'Checking what fits this block… this can take a few seconds.'):o.why?h(Fragment,null,h(Note,null,o.why),h(OutlineButton,{onClick:onAnything},'Change anything')):
+        !o?h('p',{className:'nx-ed-small'},'Checking what fits this block… this can take a few seconds.'):o.why?h(Fragment,null,h(Note,null,o.why),onAnything&&h(OutlineButton,{onClick:onAnything},'Change anything')):
         day?h(Fragment,null,h(OutlineButton,{onClick:()=>{setTo(null);setPick(null);}},'Back'),
             h('input',{className:'nx-fld',type:'search',placeholder:'Search',value:q,onChange:e=>setQ(e.target.value),'aria-label':'Search lifts'}),
             h(Overline,null,'Add to '+day.label),h(Grp,{label:'Add to '+day.label},rows.map(c=>h(Li,{key:c.exerciseId,role:'button',tabIndex:0,style:{cursor:'pointer'},'data-topo-cand':c.exerciseId,title:c.name,sub:c.sets.join(', ')+(c.sets.length===1&&c.sets[0]===1?' set':' sets'),
                 trail:pick===c?h('b',{style:{color:'var(--p)'}},'✓'):null,onClick:()=>{setPick(c);setSets(c.sets[0]);}}))),
             pick&&pick.sets.length>1&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:pick.sets.map(n=>({value:n,label:n+' sets'}))}),
             h(Button,{kind:'filled',full:true,disabled:!pick||busy,'data-topo-do-add':'',style:{flex:'none',minHeight:52},onClick:()=>go(pick,sets)},pick?'Add '+pick.name+' · '+sets+' sets':'Pick a lift')):
-        h(Fragment,null,h('p',{className:'nx-ed-small'},'For every week of this block. Only changes that keep its volume and time are shown.'),
+        h(Fragment,null,h('p',{className:'nx-ed-small'},o.note??'For every week of this block. Only changes that keep its volume and time are shown.'),
             o.days.filter(d=>d.lifts.length||d.add.length).map(d=>h(Fragment,{key:d.dayId},h(Overline,null,d.label),h(Grp,{label:d.label},[
                 ...d.lifts.map(x=>h(Li,{key:x.slotId,title:x.name,'data-topo-slot':x.slotId,sub:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}},
                     ...x.to.map(y=>h(OutlineButton,{key:y.label,disabled:busy,onClick:()=>go(y)},'To '+y.day)),x.remove&&h(OutlineButton,{key:'rm',disabled:busy,'data-topo-rm':'',onClick:()=>go(x.remove)},'Remove'))})),
@@ -83,7 +83,7 @@ const ownWhy={OWN_LIFT_ALREADY_ADDED:'It\'s already added to this day.',LIFT_ALR
     OWN_LIFT_EXERCISE_NOT_ALLOWED:'A lift you made without a catalog lift under it, or from a barbell or bodyweight lift, is added in a workout instead.',OWN_LIFT_NOT_IN_GYM:'Your gym doesn\'t have the equipment for it.',
     OWN_LIFT_LIMIT_REACHED:'This program already has 64 of your own lifts.',PROGRAM_FINISHED:'Every week of this program is done.',ACTIVE_WORKOUT_LOCK:'Finish or discard the workout in progress first.'};
 // muscle: {key,label} to start with the lifts that train it (from the week by muscle).
-export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClose,onSaved}){
+export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,replacing=null,canMove=false,onClose,onSaved}){
     const [own,setOwn]=useState(null),[opts,setOpts]=useState(null),[query,setQuery]=useState(''),[pick,setPick]=useState(null),[sets,setSets]=useState(3);
     const [rv,setRv]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[only,setOnly]=useState(muscle?.key??null);
     useEffect(()=>{let live=true;(async()=>{const [a,b]=await Promise.all([ownLiftsOf(session),ownLiftOptionsOf(session,{dayId})]);if(live){setOwn(a);setOpts(b);}})();return ()=>{live=false;};},[]);
@@ -99,6 +99,8 @@ export function OwnLiftSheet({session,act,screen,dayId,dayName,muscle=null,onClo
     const first=weeks[0];
     return h(Sheet,{title:'Your own lifts · '+dayName,onClose},
         !own||!opts?h('p',{style:{color:'var(--osv)'}},'Reading this program…'):h(Fragment,null,
+            replacing&&h(Note,null,canMove?'Pick any lift to do in place of '+replacing+'. Then leave '+replacing+' out under More changes, Move or remove lifts.':
+                'Pick any lift to do in place of '+replacing+'. '+replacing+' stays in this cycle for now. To have it swapped for the closest lift in every block, ban it.'),
             h('div',{style:{fontSize:13,color:'var(--osv)'}},'Lifts you add join this day\'s workout from the next week not yet done, after the program\'s lifts. They keep through Refresh, Optimize and Restart. A deload week takes half the sets.'),
             err&&h(Note,{tone:'ec'},err),
             lifts.length>0&&h(Grp,{label:'Added to this day'},lifts.map(l=>h(Li,{key:l.slotId,'data-own-row':l.slotId,title:l.name,

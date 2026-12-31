@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "4ef11e28be852e21a523b61a3a7e6cf9368d1b69",
+  "sourceCommit": "1720bdfe553c7affbd79396479f32089783691b9",
   "description": "Exact expected constrained review or actionable refusal, not acceptance of a generated plan. Any changed output or disclosure requires re-review.",
   "exceptions": {
     "full_body:3:40": {
@@ -9,28 +9,28 @@
     },
     "full_body:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "c7e2ffe83ecce8e361cdedd381c53c688ab52e881582d03a0d7531a23b9bbe78",
-      "disclosedWeeksHash": "7ccb7ec2a21245496e851f4e0411ef971d2777a83d5c676becb4e7c5d349dafe"
+      "prescriptionHash": "e6d2b904757ec4198a9affe276565cdc42c8dff186d86d31a426aa718de83cc1",
+      "disclosedWeeksHash": "f3e75921edf6f66e49512995d0a5a175b15fd616735acda3cc80326502352281"
     },
     "full_body:5:40": {
       "status": "constrained_review",
-      "prescriptionHash": "96d0cb0023970b94cb1c9f13bb8f01729f9a704004930c16cdaa9e2d5c540ca7",
-      "disclosedWeeksHash": "d516a785b6a3f03b785e134db3fa056843cec95e297810bb56449784326a7fc0"
+      "prescriptionHash": "46c2e107af08b490a4940f74f7996cec4d12c5278447179b2aaeae40cde51c1d",
+      "disclosedWeeksHash": "2e6fd5a3f9a80986fee50cdcf46805dbe7710b2457c71714562db0a473e98e35"
     },
     "full_body:6:40": {
       "status": "constrained_review",
-      "prescriptionHash": "cceee31aa1333eb374b3e65ae7cad34f72ca04bedf2d34c55c47a03cc9fe99a0",
+      "prescriptionHash": "7c9e9cd8e64026c229f58457f54c3f6a97fbdaf4d97d6dd5608932602b52696e",
       "disclosedWeeksHash": "347a207e19499327c29e841768df67daba2fab93b20cc2f95e792cf07e74dfa3"
     },
     "upper_lower:3:40": {
       "status": "constrained_review",
-      "prescriptionHash": "fd619594a2c95c2a55ba761ea8b45bfec56fa7078a489fc549efffb34966e66f",
-      "disclosedWeeksHash": "f79d1662f7d50c50b3127512b9660adea2ccf6f5aee0f074c20b59908499a34e"
+      "prescriptionHash": "9ef8a4295d8299b077d232335556f459b211cb9fa06a54532b845e1ab2c2910a",
+      "disclosedWeeksHash": "2fd0a915a4cf46623335f8698aaa0f56d1a2d9177afeb2b2b22c5869bd47f0e3"
     },
     "upper_lower:4:40": {
       "status": "constrained_review",
-      "prescriptionHash": "ca8f2e3f6017c3eef97d1b4fdb9ecaa0823735048685a7c0f16d8ced21feb219",
-      "disclosedWeeksHash": "787a54200a2eca00cc026b49cacc0c88c3dc64cc1b22a3bdcb8c7a760188fd95"
+      "prescriptionHash": "7fa4d07e2f2d56587a60ee9c826e9712d523a335c1397873304111dcbe03d318",
+      "disclosedWeeksHash": "c859962790b214ddf370696910bdaab5447fbe149368261ea5372baab609bd15"
     }
   },
   "sourceWorkflow": "local re-freeze for build 1129: focus volume on long days (owner-requested)"

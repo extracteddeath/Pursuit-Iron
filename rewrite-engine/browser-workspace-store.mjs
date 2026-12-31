@@ -1,3 +1,4 @@
+import {withRecordedEdits} from './plan-document.mjs';
 import {fingerprint,canonical} from './plan-operations.mjs';
 import {copyWorkspace,keepWorkspace,normalizeWorkspace,shareWorkspace} from './history-sharing.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
@@ -116,6 +117,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         // must carry the exact original archive and migration receipt.
         // Only the separately reviewed restore operation may replace a
         // complete workspace. No per-set re-generation of archived plans.
+        if(!restoring)next=withRecordedEdits(prior.workspace,next);
         await reviewWorkspaceReplacement(prior.workspace,next,restoring);
         const replacement=await encode(next);
         const committed=await transaction('readwrite',(actual,store,finish)=>{

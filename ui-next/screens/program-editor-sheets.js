@@ -67,7 +67,7 @@ export function TopologySheet({session,act,weekId,busy,onRun,onAnything,onClose}
                 trail:pick===c?h('b',{style:{color:'var(--p)'}},'✓'):null,onClick:()=>{setPick(c);setSets(c.sets[0]);}}))),
             pick&&pick.sets.length>1&&h(Chips,{label:'Sets',value:sets,onChange:setSets,options:pick.sets.map(n=>({value:n,label:n+' sets'}))}),
             h(Button,{kind:'filled',full:true,disabled:!pick||busy,'data-topo-do-add':'',style:{flex:'none',minHeight:52},onClick:()=>go(pick,sets)},pick?'Add '+pick.name+' · '+sets+' sets':'Pick a lift')):
-        h(Fragment,null,h('p',{className:'nx-ed-small'},'For every week of this block. Only changes that keep its volume and time are shown.'),
+        h(Fragment,null,h('p',{className:'nx-ed-small'},o.note??'For every week of this block. Only changes that keep its volume and time are shown.'),
             o.days.filter(d=>d.lifts.length||d.add.length).map(d=>h(Fragment,{key:d.dayId},h(Overline,null,d.label),h(Grp,{label:d.label},[
                 ...d.lifts.map(x=>h(Li,{key:x.slotId,title:x.name,'data-topo-slot':x.slotId,sub:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:8}},
                     ...x.to.map(y=>h(OutlineButton,{key:y.label,disabled:busy,onClick:()=>go(y)},'To '+y.day)),x.remove&&h(OutlineButton,{key:'rm',disabled:busy,'data-topo-rm':'',onClick:()=>go(x.remove)},'Remove'))})),

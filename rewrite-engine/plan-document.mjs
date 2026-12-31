@@ -159,7 +159,8 @@ export function withRecordedEdits(prior,next){
         const was=before.get(p.id);
         if(was===p)return p;
         if(!was){if(hasDocument(p))return p;changed=true;return {...p,source:sourceOf(p,null),edits:[]};}
-        if(hasDocument(p)&&hasDocument(was)&&!same(p.edits,was.edits))return p;
+        // The writer made its own entry (a plan operation, an undo, a plan's first edit).
+        if(hasDocument(p)&&(!hasDocument(was)||!same(p.edits,was.edits)))return p;
         const from=documentOf(was);
         if(same(strip(p),strip(was))){
             if(hasDocument(p))return p;

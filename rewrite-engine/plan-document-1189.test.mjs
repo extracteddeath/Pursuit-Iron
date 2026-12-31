@@ -55,8 +55,7 @@ test('a trained 1189 save takes swaps 1189 refused, on one edit list, and reopen
 
     const after=planOf(now());
     assert.equal(after.source.upgradedFrom,before.revision);
-    assert.deepEqual(after.edits.map(e=>e.operation).filter(o=>o!=='recorded'),after.edits.filter(e=>e.operation!=='recorded').map(()=>'swap_exercise'));
-    assert.ok(after.edits.length>=2);
+    assert.deepEqual(after.edits.map(e=>e.operation),['swap_exercise','swap_exercise']);
     assert.ok(documentHolds(after));
     // Taking every edit back gives the plan as 1189 saved it.
     const {revision,...as1189}=before;

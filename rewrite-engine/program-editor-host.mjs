@@ -18,7 +18,7 @@ import {weekMuscles} from './editor-muscles.mjs';
 import {LABEL,ORDER,muscleDose} from './muscle-parts.mjs';
 import {primaryRegions} from './exercise-groups.mjs';
 import {GEAR_GROUPS,gearAllows,gymGear} from './gym-gear.mjs';
-import {exerciseName,sessionTitle,phaseTitle,methodKey,AMPLIFIER_NAMES} from './today-view.mjs';
+import {exerciseName,sessionTitle,phaseTitle,methodKey,AMPLIFIER_NAMES,effortText} from './today-view.mjs';
 import {catalogExerciseEligible,displayName} from './catalog-contract.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
@@ -132,7 +132,7 @@ function rowView({screen,plan,week,day,e,i,catalog,locked,last}){
         p.role==='hypertrophy_isolation'&&!!b&&!plan.customCatalogSnapshots&&!!e.userOwned&&!!e.reviewedPrescription);
     return {slotId:e.slotId,exerciseId:e.exerciseId,name:exerciseName(screen,e.exerciseId),n:i+1,pair,mainLift:isMain,
         muscle:mainMuscle(ex),kind:ex?.flags?.compound?'compound':'isolation',last:last.get(e.exerciseId)??null,bodyweight:!!ex?.flags?.bodyweight,
-        sets:e.sets,reps:[...p.reps],rir:p.rir,restSeconds:p.restSeconds,amplifier:AMPLIFIER_NAMES[p.advancedTechnique?.type]??null,
+        sets:e.sets,reps:[...p.reps],rir:p.rir,restSeconds:p.restSeconds,amplifier:AMPLIFIER_NAMES[p.advancedTechnique?.type]??null,effort:effortText(p),
         progression:{method:key,label:scheme?'Percentage':METHOD_SHORT[key]??cap(words(key)),chosenBy:p.progressionSelection?.source==='manual'?'you':'program'},
         yours:!!(e.reviewedPrescription||e.userOwned),own:false,
         can:{targets:b?{sets:b.sets,reps:b.reps,rir:b.rir,effortOnly:!!b.effortOnly}:null,

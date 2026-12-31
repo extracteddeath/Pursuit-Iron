@@ -551,7 +551,7 @@ private fun LiftRow(
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("${r.sets} × ${r.repsText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("RIR ${r.rir} · ${clock(r.restSeconds)}" + (r.amplifier?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${r.effort ?: "RIR ${r.rir}"} · ${clock(r.restSeconds)}" + (r.amplifier?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

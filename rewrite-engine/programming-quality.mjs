@@ -7,9 +7,14 @@ const ratio=(a,b)=>b?Math.round(1000*a/b)/1000:null;
 const unique=xs=>[...new Set(xs)].sort();
 const backRegions=['lats','upper_back'];
 // Independently recompute the regional contribution from each executed row.
+// Haiden's pick (Dec 30): the neutral-grip seated cable rows credit lats in
+// full and the chest-supported machine row at half. Written out again here so
+// this check stays independent of catalog-contract's copy.
+const ROW_LATS={'seated-row':1,'close-cable-row':1,chest_supported_row:.5};
 function regionCredit(ex,region){
     if(!ex)return 0;
     const f=ex.movementFamily,p=ex.legacyPart;
+    if(region==='lats'&&Object.hasOwn(ROW_LATS,ex.id))return ROW_LATS[ex.id];
     if(region==='lats'){
         if(p==='upper_back')return .4;
         if(p==='lats'||f==='vertical_pull'||f==='shoulder_extension')return 1;

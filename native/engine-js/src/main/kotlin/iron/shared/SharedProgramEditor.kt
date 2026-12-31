@@ -71,6 +71,8 @@ data class EditorLift(
   val once: String? = null,
   /** The amplifier on its last set this week (Drop set, Myo-reps, ...), as the engine names it. */
   val amplifier: String? = null,
+  /** How hard, in words: "RIR 2", or a percentage of 1RM for a peak's speed and primer sets. */
+  val effort: String? = null,
 ) {
   val repsText: String get() = if (reps.first() == reps.last()) "${reps.first()}" else "${reps.first()}–${reps.last()}"
 }

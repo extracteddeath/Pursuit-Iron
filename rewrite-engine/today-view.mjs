@@ -27,7 +27,13 @@ export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.p
 // sets × reps, the effort and any amplifier, so every screen says the same
 // (Haiden, Dec 30: "The plan tab isn't showing amplifiers, RIR").
 export const AMPLIFIER_NAMES=Object.freeze({drop_set:'Drop set',myo_reps:'Myo-reps',rest_pause:'Rest-pause',lengthened_partials:'Lengthened partials'});
-export const liftDetail=e=>[doseText(e),Number.isFinite(e?.prescription?.rir)?'RIR '+e.prescription.rir:null,
+// A peak's speed sets and its test-week primers are set by load, not by
+// effort: Haiden's SekuFit plan gives 65-70% of 1RM for speed work and 70-75%
+// for the primers, far from failure. Their RIR (9 or 10) only tells the load
+// table how light to go, so the lifter reads the percentage.
+export const effortText=p=>!p?null:p.speedPrimer?'65–70% 1RM, fast':p.straightCurve?.stage==='taper'&&p.rir>=8?'70–75% 1RM':
+    Number.isFinite(p.rir)?'RIR '+p.rir:null;
+export const liftDetail=e=>[doseText(e),effortText(e?.prescription),
     AMPLIFIER_NAMES[e?.prescription?.advancedTechnique?.type]??null].filter(Boolean).join(' · ');
 
 export const METHODS={double:'Double progression',linear:'Linear',percentage:'Percentage',wave:'Wave loading',ladder:'Rep ladder',dynamic:'Dynamic double progression',top_set:'Top set + back-off',

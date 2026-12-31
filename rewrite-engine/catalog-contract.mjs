@@ -136,6 +136,34 @@ export const displayName=ex=>ex?(DISPLAY_NAMES[ex.id]??ex.name):undefined;
 // cable Y-raise in its press slot, then lateral raises, and no shoulder press).
 export const MOVEMENT_AS=Object.freeze({'cable-y-raise':'lateral_raise','prone-y-raise':'lateral_raise'});
 export const movementOf=ex=>MOVEMENT_AS[ex?.id]??ex?.movementFamily;
+// The lifts most people train, per muscle, best first (Haiden, Dec 30: "Yes,
+// common lifts first", from his SekuFit plan and the lifts he swapped to).
+// Builds pick them before the variations when the gym and the day allow; the
+// variations stay in every swap list. COMMON_BONUS is added to a lift's
+// preference, so a listed lift outranks an unlisted one of its movement.
+export const COMMON_LIFTS=Object.freeze({
+    lats:['wide-pulldown','lat-pulldown','pullup','assisted-pullup','one-arm-pulldown','cable-pullover'],
+    upper_back:['chest_supported_row','barbell_row','seated-row','one_arm_db_row'],
+    chest:['barbell_bench','low-inc-bb-bench','machine_press','incline_db_press','cable_fly','pec-deck'],
+    overhead_press:['machine_ohp','barbell_ohp','seated-db-press'],
+    side_delts:['cable_lateral_raise','db_lateral_raise','machine-lat-raise'],
+    rear_delts:['rear_delt_fly','rear-fly','face-pull'],
+    traps:['smith-shrug','bb-shrug','db-shrug'],
+    biceps:['ez-cable-curl','inc-curl','preacher_curl','db_curl'],
+    brachialis:['hammer','reverse-curl'],
+    triceps:['overhead_cable_triceps','pushdown','lying-db-ext'],
+    quads:['back_squat','hack_squat','leg_press','leg_extension','walking-lunge'],
+    hamstrings:['conventional_deadlift','rdl','db_rdl','seated_leg_curl','lying-curl'],
+    glutes:['machine-hip-thrust','hip-thrust','hip-abduction','adduction-machine'],
+    calves:['seated-calf','standing_calf','leg-press-calf'],
+    core:['machine-crunch','cable_crunch','hanging-raise','cable-woodchop'],
+    forearms:['wrist-curl','reverse-wrist-curl'],
+    neck:['neck-extension'],
+    tibialis:['tibialis-raise'],
+    lower_back:['back-ext-45']});
+const COMMON_RANK=new Map();
+for(const ids of Object.values(COMMON_LIFTS))ids.forEach((id,i)=>{if(!COMMON_RANK.has(id))COMMON_RANK.set(id,100-4*i);});
+export const COMMON_BONUS=id=>COMMON_RANK.get(id)??0;
 export const NOT_OFFERED=Object.freeze(new Set(['bent-db-pullover','cable-face-shrug']));
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(Object.hasOwn(GEAR_ONLY_EXERCISES,ex?.id)&&!GEAR_ONLY_EXERCISES[ex.id].some(k=>equipment.has(k)))return false;

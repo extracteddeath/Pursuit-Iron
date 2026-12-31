@@ -2383,7 +2383,16 @@ export function planAutomaticCycle(input,options={}){
     // Common lifts first: only where they leave a day short (a 40-minute
     // six-day Full Body) do the variations come back, and only if they build
     // a better plan.
-    const fit=r=>r?.status!=='cycle_constructed_for_review'?0:r.proposal?.assumptions?.constrainedSessionReview||r.assumptions?.constrainedSessionReview?1:2;
+    // A plan the program audit faults (a focus under its weekly target) counts
+    // as short too: the variations may fill it.
+    const faults=r=>{
+        if(!Array.isArray(input?.days)||!input.catalog)return 0;
+        const preferences={...input.athlete,split:input.split,equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
+            allowBodyweight:input.allowBodyweight,...(input.gripPause?{gripPause:input.gripPause}:{})};
+        return auditProgram({...r.proposal,preferences},input.catalog,{limits:input.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds}))}).violations.length;
+    };
+    const fit=r=>r?.status!=='cycle_constructed_for_review'?0:r.proposal?.assumptions?.constrainedSessionReview||r.assumptions?.constrainedSessionReview?1:
+        input.visitBalance==='session_budget_v1'&&!options.personalPhaseSource?(n=>n?1.5-Math.min(n,100)/1000:2)(faults(r)):2;
     if(input&&typeof input==='object'&&input.variationsToo!==true&&fit(found)<2){
         const wider=build({...input,variationsToo:true});
         if(fit(wider)>fit(found)||!fit(wider)&&!fit(found))found=wider;

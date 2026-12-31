@@ -1,5 +1,5 @@
 import {planLiftEdit} from './plan-lift-edits.mjs';
-import {withEdit,sourceOf} from './plan-document.mjs';
+import {withEdit,sourceOf,replay,hasDocument,same as sameFields} from './plan-document.mjs';
 import {nameTaken} from './program-names.mjs';
 import {changeableMainLift,mainLiftVersions} from './main-lift-versions.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
@@ -203,6 +203,37 @@ async function captureConstructionRecipe(plan,construction,verifiedCatalog=null)
         catalogFingerprint,preferencesFingerprint:await fingerprint(plan.preferences),
         executionFingerprint:await fingerprint(plan.weeks.map(executable)),inputFingerprint:await fingerprint(input),input};
 }
+// Early 1190 move/remove edits updated weeks without updating the recipe.
+// Only accept the stale execution digest when the original weeks match it
+// and each recorded delta is exactly reproducible by the audited editor.
+async function verifiedLegacyLiftEdits(plan,catalog){
+    if(!hasDocument(plan)||plan.continuous)return false;
+    let weeks=plan.weeks;
+    for(let i=plan.edits.length-1;i>=0;i--){
+        const edit=plan.edits[i];
+        if(edit.operation!=='edit_plan_lifts'||edit.n!==i+1||edit.intent||!edit.steps?.length||
+            !edit.steps.every(s=>s.p[0]==='weeks'&&Number.isSafeInteger(s.p[1])&&
+                s.p.slice(2).every(k=>Number.isSafeInteger(k)||typeof k==='string'&&!['__proto__','prototype','constructor'].includes(k))))return false;
+        const prior=replay({weeks},edit.steps,'backward').weeks;
+        const index=prior.findIndex((w,j)=>!sameFields(w.sessions,weeks[j].sessions));
+        if(index<0)return false;
+        const w=prior[index],after=weeks[index];
+        const from=w.sessions.find(d=>d.exercises.length===after.sessions.find(x=>x.dayId===d.dayId)?.exercises.length+1);
+        if(!from)return false;
+        const remaining=after.sessions.find(d=>d.dayId===from.dayId).exercises;
+        const lift=from.exercises.find(e=>!remaining.some(x=>x.slotId===e.slotId));
+        const to=after.sessions.find(d=>d.exercises.some(x=>x.slotId===lift.slotId));
+        const q={action:to?'move':'remove',slotId:lift.slotId,exerciseId:lift.exerciseId,
+            weekId:w.id,fromDay:from.dayId,dayId:to?.dayId,blockId:w.blockId};
+        if(!['block','cycle'].some(scope=>{
+            const r=planLiftEdit({weeks:prior},{...q,scope},catalog,x=>auditFixedSwapWeek(x,catalog));
+            return r.status==='plan_lift_edit_ready'&&sameFields(r.plan.weeks,weeks);
+        }))return false;
+        weeks=prior;
+        if(await fingerprint(weeks.map(executable))===plan.constructionRecipe.executionFingerprint)return true;
+    }
+    return false;
+}
 export async function restoreSavedConstruction(plan,catalog){
     try{
         if(plan?.customCatalogSnapshots!==undefined&&!validPlannedCustomRows(plan))
@@ -212,13 +243,16 @@ export async function restoreSavedConstruction(plan,catalog){
             return fail('SAVED_CONSTRUCTION_REVIEW_REQUIRED');
         if(!Array.isArray(catalog)||!catalog.length||r.policyVersion!==plan.policyVersion||
             r.preferencesFingerprint!==await fingerprint(plan.preferences)||
-            r.inputFingerprint!==await fingerprint(r.input)||
-            r.executionFingerprint!==await fingerprint(plan.weeks.map(executable)))
+            r.inputFingerprint!==await fingerprint(r.input))
             return fail('SAVED_CONSTRUCTION_STALE');
         const resolved=plan.customCatalogSnapshots!==undefined?
             await resolveSavedCustomCatalogRevision(plan,catalog,r.catalogFingerprint,fingerprint):
             await resolveExactCatalogRevision(catalog,r.catalogFingerprint,fingerprint);
         if(!resolved)return fail('SAVED_CONSTRUCTION_STALE');
+        if(r.executionFingerprint!==await fingerprint(plan.weeks.map(executable))){
+            try{if(!await verifiedLegacyLiftEdits(plan,resolved))return fail('SAVED_CONSTRUCTION_STALE');}
+            catch{return fail('SAVED_CONSTRUCTION_STALE');}
+        }
         catalog=resolved;
         return {status:'saved_construction_ready',construction:{kind:r.kind,
             preferences:structuredClone(plan.preferences),input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};

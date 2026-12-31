@@ -70,3 +70,24 @@ test('a trained 1189 save takes swaps 1189 refused, on one edit list, and reopen
     assert.deepEqual(await shown(again.call),await shown(call));
     assert.ok(documentHolds(planOf(again.raw())));
 });
+
+test('1189 hand-written, single and Auto Coach plans retain every displayed week across upgrade',async()=>{
+    const {createHash}=await import('node:crypto');
+    const {documentOf}=await import('./plan-document.mjs');
+    const fixtures=JSON.parse(readFileSync(new URL('./fixtures/plan-1189/other-saves.json',import.meta.url),'utf8'));
+    for(const name of ['hand','single','coach']){
+        const f=fixtures[name],raw=JSON.parse(gunzipSync(Buffer.from(f.save,'base64')).toString());
+        const before=planOf(raw),doc=documentOf(before);
+        assert.equal(doc.source.kind,{hand:'shared',single:'generated',coach:'auto_coach'}[name]);
+        assert.equal(doc.source.upgradedFrom,before.revision);
+        assert.deepEqual(doc.weeks,before.weeks);
+        assert.ok(documentHolds(doc));
+        const {call}=await open(raw);
+        const shown=(await call('planWeeks')).weeks;
+        assert.equal(shown.length,f.weeks);
+        // Build 1190 adds the RIR to preview labels. Compare every slot,
+        // exercise, set and rep range, with full saved prescriptions above.
+        const rows=shown.map(w=>w.days.map(d=>d.preview.map(x=>[x.slotId,x.exerciseId,x.dose.split(' · RIR ')[0]])));
+        assert.equal(createHash('sha256').update(JSON.stringify(rows)).digest('hex'),f.display,name);
+    }
+});

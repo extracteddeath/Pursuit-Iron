@@ -252,20 +252,16 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             const rounds=Math.max(...members.map(r=>r.sets));
             for(const r of members)r.sets=rounds;
         }
-        // The usual two-set floor remains the first recovery candidate.
-        // A strength block with many short visits can exceed the existing
-        // 75% cap even after halving every visit. Reduce only the minimum
-        // number of independently reviewed ordinary, unpaired strength
-        // exposures to one set, never an accessory or a protected row.
-        // The explicit recovery template must permit that floor; normal
-        // productive and peak prescriptions retain their existing minima.
-        if(exit.phase==='strength_accumulation'&&rows.reduce((n,r)=>n+r.sets,0)*100>original*75){
+        // If every visit is already at two, a recovery proposal may
+        // reduce an unpaired accessory. The athlete must accept the exact
+        // review. Never reduce a strength exposure to a single.
+        if(!previewTemporaryAccessoryOmission&&rows.every(r=>r.e.sets===2)&&
+            ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(exit.phase)){
             const paired=new Set(pairs.flatMap(p=>p.optionIds));
-            const eligible=rows.filter(r=>r.strength&&!r.locked&&!r.technique&&!r.e.prescription.advancedTechnique&&
-                r.e.prescription.loadingMode==='external_load'&&r.v.minimumVisitSets===1&&r.sets===2&&
-                r.signal>0&&!paired.has(r.e.slotId))
-                .sort((a,b)=>(a.e.prescription.role==='primary_strength'?1:0)-(b.e.prescription.role==='primary_strength'?1:0)||
-                    b.signal-a.signal||order(a.v.id,b.v.id));
+            const eligible=rows.filter(r=>!r.strength&&!r.locked&&!r.technique&&!r.e.prescription.advancedTechnique&&
+                r.e.prescription.role==='hypertrophy_isolation'&&!r.e.exerciseId.startsWith('custom:')&&
+                !catalog.get(r.e.exerciseId).flags.bodyweight&&(r.e.prescription.loadingMode??'external_load')==='external_load'&&r.signal>0&&!paired.has(r.e.slotId))
+                .sort((a,b)=>b.signal-a.signal||order(a.v.id,b.v.id));
             for(const candidate of eligible){
                 if(rows.reduce((n,r)=>n+r.sets,0)*100<=original*75)break;
                 candidate.sets=1;

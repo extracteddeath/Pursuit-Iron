@@ -6301,6 +6301,12 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
 // edit so a later rebuild of weeks to come can make the same choice again.
 // Whole construction inputs (they hold the catalog) are left out.
 function editIntent(p){
+    // The enclosing review checks workspace revision and consent. A later
+    // replay runs at a different workspace revision with the same choices.
+    if(p.operation==='advance_future_topology'||p.operation==='advance_future_intent'){
+        const q=p.transition.futureTopologyRequest??p.transition.futureIntentBoundaryRequest;
+        return {blockId:q.blockId,asOf:q.asOf,...(q.futureTopology?{futureTopology:q.futureTopology}:{})};
+    }
     const out={};
     for(const [k,v] of Object.entries(p.transition??{})){
         if(/construction|catalog/i.test(k)||v===undefined)continue;
@@ -6485,7 +6491,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 }
             }else if(calendarUpdates.has(p.operation)){
                 const {calendar:oldCalendar,revision:oldRevision,...oldPlan}=current;
-                const {calendar:newCalendar,revision:newRevision,...newPlan}=p.plan;
+                const {calendar:newCalendar,revision:newRevision,...newPlan}=executable;
                 const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});
                 const {calendar:ignoredCalendar,revision:ignoredRevision,...expectedPlan}=reconciled;
                 if(!same(expectedPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');

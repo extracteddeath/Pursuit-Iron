@@ -88,7 +88,7 @@ export function replay(plan,steps,direction='forward'){
 const KINDS=Object.freeze({create_program:'generated',create_cycle:'generated',create_continuous:'auto_coach',
     duplicate:'copy',import_shared_week:'shared',import_shared_cycle:'shared',restart_archived:'restart'});
 export const sourceKind=(plan,operation)=>plan?.preferences?.handWritten===true||plan?.constructionRecipe?.kind==='explicit'?'hand_written':
-    KINDS[operation]??(plan?.continuous?'auto_coach':'generated');
+    KINDS[operation]??(plan?.sharedImport?'shared':plan?.continuous?'auto_coach':'generated');
 
 // The source of a plan just made: how it was made and the generator's input
 // (none for a hand-written program), never the weeks, which the plan holds.

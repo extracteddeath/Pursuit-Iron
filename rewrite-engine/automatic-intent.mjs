@@ -809,7 +809,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const optional=[];
     const twinOf=new Map();
     for(const [alias,main] of Object.entries(SAME_LIFT))if(byId.has(alias)&&byId.has(main)){twinOf.set(alias,main);twinOf.set(main,alias);}
-    const sameLiftHidden=ex=>{const twin=byId.get(twinOf.get(ex.id));if(!twin)return false;
+    // Only when its twin can be offered on the day: a 2-day dumbbell plan's
+    // garage gym leaves out Rear Delt Fly, and hiding its twin Dumbbell
+    // Rear-Delt Raise too left rear delts with no lift and the plan unbuilt.
+    const sameLiftHidden=(ex,day)=>{const twin=byId.get(twinOf.get(ex.id));if(!twin||!usable(twin,day))return false;
         const a=quality(ex),b=quality(twin);return Object.hasOwn(SAME_LIFT,ex.id)?b>=a:b>a;};
     const tricepsHomes=days.filter(d=>INTENT[dayIntent(input,d)]?.includes('triceps')).length;
     for(const day of days){
@@ -820,7 +823,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             // back to back on one day).
             // The better-ranked name stays (the tie goes to the directory's
             // preferred one), so the merge changes no other choice.
-            if(sameLiftHidden(ex))continue;
+            if(sameLiftHidden(ex,day))continue;
             // A row already placed on this day (a peak's speed primer) is not
             // offered again: one id per day and lift (Android walk, Dec 30: a
             // second Pull-day bench failed the 40-60 min home-gym ULPPL's peak,

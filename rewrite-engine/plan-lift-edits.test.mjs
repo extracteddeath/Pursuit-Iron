@@ -60,6 +60,45 @@ test('remove and move on a cycle keep every block, and refuse in plain words wha
     // Closing and opening again shows the same weeks.
     const again=await open(raw());
     assert.deepEqual(await shown(again.call),now);
+    const again2=await open(again.raw());
+    const where={weekId:ed.weekId,dayId:to.edit.dayId,slotId:mv.slotId};
+    const {options}=await again2.call('programSwapOptions',where);
+    const exerciseId=options[0].exerciseId;
+    const swap=await again2.call('swapProgramLift',{...where,exerciseId});
+    assert.equal(swap.status,'program_changed',JSON.stringify(swap));
+    const p0=planOf(again2.raw());
+    assert.ok(documentHolds(p0));
+    assert.ok(swap.weeks.length);
+    for(const n of swap.weeks)assert.equal(p0.weeks[n-1].sessions.find(d=>d.dayId===where.dayId)
+        .exercises.find(e=>e.slotId===mv.slotId).exerciseId,exerciseId);
+    const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    assert.equal((await restoreSavedConstruction(p0,EXERCISES)).status,'saved_construction_ready');
+    const corrupt=structuredClone(p0);
+    corrupt.weeks[1].sessions[0].exercises[0].sets++;
+    assert.equal((await restoreSavedConstruction(corrupt,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const {createMemoryWorkspaceStore}=await import('./shared-host.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+
+    for(const operation of ['optimize','refresh']){
+        let savedReview;
+        const db=await createMemoryWorkspaceStore(again2.raw(),r=>{savedReview=r;});
+        const sc=createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>'2026-12-29',
+            clock:()=>({timebaseId:'swap-check',wallMs:Date.parse('2026-12-29T18:00:00Z'),elapsedMs:100}),newId:randomUUID});
+        const s=await sc.read();
+        const r=await sc.reviewReconstruction({workspaceRevision:s.workspaceRevision,operation});
+        assert.equal(r.status,'operation_review',r.reason);
+        const accepted=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        assert.equal(accepted.status,'transaction_committed',accepted.reason);
+        const reopened=planOf((await open(savedReview)).raw());
+        assert.ok(documentHolds(reopened));
+        assert.equal(reopened.weeks.length,18);
+        assert.deepEqual(reopened.weeks[0],before.weeks[0]);
+        for(const n of new Set([...one.weeks,...two.weeks]))
+            assert.deepEqual(reopened.weeks[n-1].sessions,p0.weeks[n-1].sessions);
+    }
+
 });
 
 test('a cycle edit follows the selected lift and leaves a replacement in the same slot alone',async()=>{

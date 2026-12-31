@@ -22,15 +22,25 @@ test(split+' '+days+' days: every week with five or more curl sets has both kind
         assert.ok(sets>0&&sets<of,'week '+w.week+': '+sets+' of '+of+' curl sets are brachialis curls');
     }
 });
-// The mix never costs another muscle its range (Dec 28 sweep: before the
-// review, this plan's shoulders fell from 12 to 11 sets, below 12, in weeks
-// 2 to 5 and 7 to 9; weeks 1 and 6 hold 11 with or without it).
-test('full body 2 days, dumbbells, 60 minutes: shoulders keep 12 sets where they had them',{timeout:900000},async()=>{
-    const call=await engine(),D={state:{kind:1,goal:0,exp:1,split:'full_body',days:2,len:60,mus:{}},adv:{equipment:'dumbbell'}};
-    const first=await call('cycleReviewFromDraft',{draft:D});
-    for(const w of first.weeks){
-        const r=w.index===0?first:await call('cycleReviewFromDraft',{draft:D,week:w.index});
-        const sets=r.muscles.filter(m=>/_delts$/.test(m.key)).reduce((n,m)=>n+m.sets,0);
-        if(![1,6].includes(w.week))assert.ok(sets>=12,'week '+w.week+': shoulders '+sets);
+// Compare with this same draft without the curl pass. A fixed week number
+// cannot establish how many shoulder sets fit the generated roster.
+test('full body 2 days, dumbbells, 60 minutes: curl variety preserves shoulder work across the cycle',async()=>{
+    const {reviewBuilderRequest}=await import('./builder-request.mjs');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {weekDose}=await import('./program-audit.mjs');
+    const draft={state:{kind:1,goal:0,exp:1,split:'full_body',days:2,len:60,mus:{}},adv:{equipment:'dumbbell'}};
+    const {normalized}=reviewBuilderRequest(draft),input={...normalized.input,catalog:EXERCISES};
+    assert.equal(input.curlMix,'review');
+    const ref=planAutomaticCycle({...input,curlMix:undefined}),mixed=planAutomaticCycle(input);
+    for(const r of [ref,mixed])assert.equal(r.status,'cycle_constructed_for_review');
+    const volume=w=>{const d=weekDose(w,EXERCISES);return ['front_delts','side_delts','rear_delts'].reduce((n,k)=>n+(d[k]?.sets??0),0);};
+    assert.equal(mixed.proposal.weeks.length,ref.proposal.weeks.length);
+    for(const [i,w] of mixed.proposal.weeks.entries()){
+        const baseline=volume(ref.proposal.weeks[i]);
+        assert.ok(baseline>0);
+        assert.ok(volume(w)>=baseline,'week '+(i+1)+' lost shoulder work');
+        assert.equal(w.audit.status,'pass');
+        assert.ok(w.audit.days.every(d=>d.seconds<=3600));
     }
 });

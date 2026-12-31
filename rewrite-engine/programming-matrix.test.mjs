@@ -1,3 +1,4 @@
+import {assertReviewParity} from './assert-review-parity.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -458,7 +459,7 @@ test('focused 18-week cycle creation and operation parity with immutable prefix 
         const done=await accept(historical,r);assert.equal(done.status,'operation_applied_for_persistence');
         assert.deepEqual(done.workspace.history,historical.history);
     }
-    assert.deepEqual(optimize.proposal.plan,refresh.proposal.plan);
+    assertReviewParity(optimize.proposal.plan,refresh.proposal.plan);
     assert.deepEqual(historical,snapshot);
 });
 

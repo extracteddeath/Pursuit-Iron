@@ -48,6 +48,20 @@ export function changes(a,b,path=[],out=[]){
         }
         return out;
     }
+    // Renewals append weeks, calendar entries and archives. Store just the
+    // new tail. At the active window limit a week leaves as another arrives.
+    if(Array.isArray(a)&&Array.isArray(b)&&a.length){
+        if(b.length>a.length&&a.every((v,i)=>same(v,b[i]))){
+            out.push({p:path,offset:a.length,a:[],b:clone(b.slice(a.length))});
+            return out;
+        }
+        if(path.length===1&&path[0]==='weeks'&&a.length===b.length&&a.length>1&&
+            a[0].id!==b[0].id&&a.slice(1).every((v,i)=>same(v,b[i]))){
+            out.push({p:path,offset:0,tail:a.length-1,a:[clone(a[0])],b:[]},
+                {p:path,offset:a.length-1,a:[],b:[clone(b.at(-1))]});
+            return out;
+        }
+    }
     if(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length){
         for(let i=0;i<a.length;i++)changes(a[i],b[i],[...path,i],out);
         return out;
@@ -79,6 +93,15 @@ export function replay(plan,steps,direction='forward'){
         let at=out;
         for(const k of s.p.slice(0,-1))at=at?.[k];
         const now=at?.[s.p.at(-1)];
+        if(Object.hasOwn(s,'offset')){
+            const tail=s.tail??0;
+            if(!Array.isArray(now)||!Number.isSafeInteger(s.offset)||s.offset<0||!Number.isSafeInteger(tail)||tail<0||
+                !Array.isArray(s.a)||!Array.isArray(s.b)||now.length!==s.offset+s[from].length+tail||
+                !same(now.slice(s.offset,s.offset+s[from].length),s[from]))
+                throw Object.assign(Error('PLAN_EDIT_DOES_NOT_FIT'),{code:'PLAN_EDIT_DOES_NOT_FIT',path:s.p});
+            put(out,s.p,true,[...now.slice(0,s.offset),...s[to],...now.slice(s.offset+s[from].length)]);
+            continue;
+        }
         if(!same(now,s[from]))throw Object.assign(Error('PLAN_EDIT_DOES_NOT_FIT'),{code:'PLAN_EDIT_DOES_NOT_FIT',path:s.p});
         put(out,s.p,to in s,s[to]);
     }
@@ -122,7 +145,7 @@ export function withEdit(current,next,{operation,intent=null,at=null}={}){
     const edit={n:from.edits.length+1,revision:next?.revision??null,operation:operation??null,
         ...(at?{at}:{}),...(intent!==null&&intent!==undefined?{intent:clone(intent)}:{}),steps};
     const touched=[...new Set(steps.map(weekIndex).filter(i=>i!==null))];
-    // Changing the list length records the entire array in one step.
+    // A list edit can change several week positions.
     if(steps.some(s=>s.p.length===1&&s.p[0]==='weeks')){
         const length=Math.max(from.weeks?.length??0,next.weeks?.length??0);
         for(let i=0;i<length;i++)if(!same(from.weeks?.[i],next.weeks?.[i]))touched.push(i);

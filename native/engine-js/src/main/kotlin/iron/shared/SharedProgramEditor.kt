@@ -158,7 +158,7 @@ data class LiftToAdd(val exerciseId: String, val name: String, val sets: List<In
 data class MoveDay(val dayId: String, val label: String, val lifts: List<MovableLift> = emptyList(), val add: List<LiftToAdd> = emptyList())
 
 @Serializable
-data class LiftMoves(val why: String? = null, val days: List<MoveDay> = emptyList())
+data class LiftMoves(val why: String? = null, val note: String? = null, val days: List<MoveDay> = emptyList())
 
 private fun number(x: Double) = if (x == Math.floor(x)) x.toLong().toString() else x.toString()
 

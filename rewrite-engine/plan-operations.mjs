@@ -1,3 +1,5 @@
+import {planLiftEdit} from './plan-lift-edits.mjs';
+import {withEdit,sourceOf} from './plan-document.mjs';
 import {nameTaken} from './program-names.mjs';
 import {changeableMainLift,mainLiftVersions} from './main-lift-versions.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
@@ -120,11 +122,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['edit_own_lifts','edit_week_swaps','create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['edit_plan_lifts','edit_own_lifts','edit_week_swaps','create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set(['edit_own_lifts','edit_week_swaps',...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set(['edit_plan_lifts','edit_own_lifts','edit_week_swaps',...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 // Display-name changes are metadata, but the historical recipe hash
@@ -3970,6 +3972,22 @@ async function reviewLibraryDisposition(workspace,request,source){
 
 // The lifter's own lifts (own-lifts.mjs). Only plan.ownLifts changes: the
 // engine's weeks, audits and recipe stay exactly as they are.
+// Remove a lift, or move it to another day, in the weeks to come of one block
+// or the whole cycle (plan-lift-edits.mjs). The weeks change as they stand,
+// each checked again on its own; nothing is rebuilt from the recipe.
+async function reviewPlanLiftsOperation(workspace,request,source){
+    if(Object.keys(request).sort().join(',')!=='catalog,expectedPlanRevision,expectedWorkspaceRevision,liftEdit,operation,sourcePlanId,targetPolicyVersion')
+        return fail('EXACT_PLAN_LIFT_EDIT_SCOPE_REQUIRED');
+    if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+    if(request.targetPolicyVersion!==source.policyVersion||!Array.isArray(request.catalog)||!request.catalog.length)return fail('EXACT_PLAN_LIFT_EDIT_SCOPE_REQUIRED');
+    const r=planLiftEdit(source,request.liftEdit,request.catalog,w=>auditFixedSwapWeek(w,request.catalog));
+    if(r.status!=='plan_lift_edit_ready')return fail(r.reason,r.detail??null);
+    const next=structuredClone(r.plan);next.revision=source.revision+1;
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PLAN_LIFT_EDIT_RESULT');
+    return envelopeReview(workspace,request,source,next,[{kind:'plan_lift',action:request.liftEdit.action,slotId:request.liftEdit.slotId,
+        exerciseId:r.exerciseId,fromDay:r.fromDay,dayId:request.liftEdit.dayId??null,weeks:r.weeks,kept:r.kept}],r.weekIds,
+        {liftEditRequest:structuredClone(request)});
+}
 async function reviewOwnLiftsOperation(workspace,request,source){
     if(Object.keys(request).sort().join(',')!=='expectedPlanRevision,expectedWorkspaceRevision,operation,ownLiftEdit,sourcePlanId,targetPolicyVersion')
         return fail('EXACT_OWN_LIFT_SCOPE_REQUIRED');
@@ -4640,6 +4658,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+        if(op==='edit_plan_lifts')return reviewPlanLiftsOperation(workspace,request,source);
         if(op==='edit_own_lifts')return reviewOwnLiftsOperation(workspace,request,source);
         if(op==='edit_week_swaps')return reviewWeekSwapsOperation(workspace,request,source);
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
@@ -6257,6 +6276,18 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
 
 // Return the next workspace value only. An adapter must use a real
 // compare-and-swap transaction; this function never writes storage.
+// What the lifter asked for, in the request's own small fields: kept with the
+// edit so a later rebuild of weeks to come can make the same choice again.
+// Whole construction inputs (they hold the catalog) are left out.
+function editIntent(p){
+    const out={};
+    for(const [k,v] of Object.entries(p.transition??{})){
+        if(/construction|catalog/i.test(k)||v===undefined)continue;
+        const text=JSON.stringify(v);
+        if(text!==undefined&&text.length<=4000&&!text.includes('"catalog"'))out[k]=v;
+    }
+    return Object.keys(out).length?out:null;
+}
 export async function applyPlanOperation(workspace,review,approval){
     try{
         if(!validateWorkspace(workspace)||review?.status!=='operation_review'||
@@ -6336,6 +6367,9 @@ export async function applyPlanOperation(workspace,review,approval){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.libraryDispositionRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('LIBRARY_DISPOSITION_REVIEW_CHANGED');
+            }else if(p.operation==='edit_plan_lifts'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.liftEditRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PLAN_LIFT_EDIT_REVIEW_CHANGED');
             }else if(p.operation==='edit_own_lifts'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.ownLiftRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('OWN_LIFT_REVIEW_CHANGED');
@@ -6566,8 +6600,11 @@ export async function applyPlanOperation(workspace,review,approval){
             if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                 return fail('SHARED_IMPORT_REVIEW_CHANGED');
         }
-        const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
-            [...structuredClone(workspace.plans),structuredClone(p.plan)];
+        // Every change to a saved plan goes on its one edit list (plan-document.mjs).
+        const kept=updates.has(p.operation)?withEdit(current,structuredClone(p.plan),{operation:p.operation,intent:editIntent(p)}).plan:
+            {...structuredClone(p.plan),source:sourceOf(p.plan,p.operation),edits:[]};
+        const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?kept:structuredClone(x)):
+            [...structuredClone(workspace.plans),kept];
         const next={...structuredClone(workspace),revision:workspace.revision+1,plans};
         if(!validateWorkspace(next))return fail('INVALID_RESULT_WORKSPACE');
         return {status:'operation_applied_for_persistence',workspace:next,appliedFingerprint:review.approvalFingerprint};

@@ -1,3 +1,4 @@
+import {withRecordedEdits} from './plan-document.mjs';
 import {blockProgressionHost} from './block-progression.mjs';
 import {programOptions,priorityInspection,flexiblePrioritySafe,flexibleWorkloadDelta} from './program-options.mjs';
 import {frequencyOptions} from './frequency-review.mjs';
@@ -155,6 +156,7 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             fail('INVALID_WORKSPACE_CAS');
         if(!current||current.workspace.revision!==expected.revision||current.fingerprint!==expected.fingerprint)return false;
         if(restoring&&(current.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        if(!restoring)next=withRecordedEdits(current.workspace,next);
         await reviewWorkspaceReplacement(current.workspace,next,restoring);
         const replacement=await encodeWorkspace(next);
         current=replacement;onCommit(replacement.raw);

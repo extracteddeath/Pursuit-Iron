@@ -772,7 +772,7 @@ private fun MovesSheet(busy: Boolean, load: suspend () -> LiftMoves, onAnything:
                 }
             }
             else -> {
-                Quiet("For every week of this block. Only changes that keep its volume and time are shown.")
+                Quiet(o.note ?: "For every week of this block. Only changes that keep its volume and time are shown.")
                 o.days.filter { it.lifts.isNotEmpty() || it.add.isNotEmpty() }.forEach { d ->
                     Text(d.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                     d.lifts.forEach { l ->

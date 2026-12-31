@@ -19,7 +19,7 @@
 //
 // Each saved change is an ordinary operation with its own history entry, so
 // a saved program is exactly what the same changes made one by one would give.
-import {swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,
+import {swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,appendProgramBlock,changeProgramLifts,
     programEditorOf} from './program-editor-host.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
 import {saveOwnLiftOf,catalogOf} from './own-lifts-host.mjs';
@@ -27,7 +27,7 @@ import {banLiftOf} from './lift-bans-host.mjs';
 import {planWeeks} from './plan-weeks.mjs';
 
 export const EDITOR_DRAFT_STEPS=Object.freeze({swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,
-    unpairProgramLifts,changeProgramLifts,setMuscleSets,saveOwnLift:saveOwnLiftOf,banLift:banLiftOf});
+    unpairProgramLifts,appendProgramBlock,changeProgramLifts,setMuscleSets,saveOwnLift:saveOwnLiftOf,banLift:banLiftOf});
 // Not a training limit: the most changes one draft holds.
 export const EDITOR_DRAFT_LIMIT=40;
 const CHANGED=new Set(['program_changed','own_lift_saved','lift_banned','lift_unbanned']);
@@ -54,7 +54,7 @@ const liftNames=d=>(d.preview??[]).map(x=>x.name);
 export function draftEffect(before,after){
     const out=[];
     for(const a of after){
-        const b=before.find(w=>w.id===a.id);if(!b)continue;
+        const b=before.find(w=>w.id===a.id)??{muscles:[],days:a.days.map(d=>({dayId:d.dayId,sets:0,minutes:0}))};
         const muscles=a.muscles.map(m=>{const o=b.muscles.find(x=>x.id===m.id);return {id:m.id,name:m.name,before:o?total(o):0,after:total(m)};})
             .filter(m=>m.before!==m.after);
         const days=a.days.map(d=>{const o=b.days.find(x=>x.dayId===d.dayId);if(!o)return null;

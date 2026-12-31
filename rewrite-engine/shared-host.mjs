@@ -25,7 +25,7 @@ import {setCardBar,setCardRir,setCardE1rm} from './logger-set-card.mjs';
 import {withCustomMovements} from './custom-lift.mjs';
 import {keepMachines,liftMachinesOf,saveLiftMachine,useLiftMachine,removeLiftMachine,usedMachineFirst,eachLiftOnce} from './lift-machines.mjs';
 import {liftGoalOf,saveLiftGoal,liftGoalsOf} from './lift-goal.mjs';
-import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,changeProgramLifts} from './program-editor-host.mjs';
+import {programEditorOf,setProgramTargets,moveProgramLift,programSwapOptions,swapProgramLift,resetProgramTargets,programPairOptions,pairProgramLifts,unpairProgramLifts,programLiftMoves,appendProgramBlock,changeProgramLifts} from './program-editor-host.mjs';
 import {readHistoryFile,importHistoryFile,importedWorkouts} from './history-file.mjs';
 import {catalogExerciseEligible,DISPLAY_NAMES} from './catalog-contract.mjs';
 import {exerciseMuscles} from './exercise-groups.mjs';
@@ -867,7 +867,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const useDraft=q=>q?.draft===true||q?.draft!==false&&editorDraft.open;
     const ed=q=>useDraft(q)&&editorDraft.open?editorDraft.session():session;
     const bare=q=>{if(!q||typeof q!=='object')return q;const {draft,...x}=q;return x;};
-    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,changeProgramLifts,setMuscleSets};
+    const EDITS={swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,appendProgramBlock,changeProgramLifts,setMuscleSets};
     const edit=(method,q,f=EDITS[method])=>useDraft(q)?editorDraft.apply(method,bare(q)):f(session,bare(q)??{});
     // Read-only reviews of the same choices at the same workspace revision are
     // the same program, so the preview and its cycle review build it once.
@@ -1549,6 +1549,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         pairProgramLifts:q=>edit('pairProgramLifts',q),
         unpairProgramLifts:q=>edit('unpairProgramLifts',q),
         programLiftMoves:q=>programLiftMoves(ed(q),bare(q)??{}),
+        appendProgramBlock:q=>edit('appendProgramBlock',q),
         changeProgramLifts:q=>edit('changeProgramLifts',q),
         // The week by muscle: new sets for the lifts behind one, and what they'd come to first.
         setMuscleSets:q=>edit('setMuscleSets',q),

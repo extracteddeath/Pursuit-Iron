@@ -74,6 +74,17 @@ test('remove and move on a cycle keep every block, and refuse in plain words wha
     const {restoreSavedConstruction}=await import('./plan-operations.mjs');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     assert.equal((await restoreSavedConstruction(p0,EXERCISES)).status,'saved_construction_ready');
+    // Recreate the original 1190 writer's two week-only deltas.
+    const old=structuredClone(after);
+    old.constructionRecipe=structuredClone(before.constructionRecipe);
+    for(const edit of old.edits){
+        delete edit.intent;
+        edit.steps=edit.steps.filter(step=>step.p[0]==='weeks');
+    }
+    assert.ok(documentHolds(old));
+    assert.equal((await restoreSavedConstruction(old,EXERCISES)).status,'saved_construction_ready');
+    old.weeks[1].sessions[0].exercises[0].sets++;
+    assert.equal((await restoreSavedConstruction(old,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
     const corrupt=structuredClone(p0);
     corrupt.weeks[1].sessions[0].exercises[0].sets++;
     assert.equal((await restoreSavedConstruction(corrupt,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');

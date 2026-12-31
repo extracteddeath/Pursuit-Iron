@@ -1,0 +1,8 @@
+Saves made by the build 1189 engine (main at c270037c9), for the saved-plan rebuild (plan-document.mjs).
+Haiden's 90-minute SekuFit-style ULPPL (10/5/3 weeks), his lifts and creation swaps, made with make-fixtures.mjs:
+
+- c0-created: just created.
+- c4-own: then a block swap (Machine Lateral Raise), a ban with swap (Cable Triceps Extension), and Neck Extension added on day 5.
+- c6-trained: then the first workout trained. On 1189 the week-7 swap of a lift with an amplifier and a swap after training were refused, so they are not in it.
+
+ROOT=<checkout at 1189> LIFTS="$(cat lifts.json)" OUT=. node make-fixtures.mjs

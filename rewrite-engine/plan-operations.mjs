@@ -1,3 +1,4 @@
+import {withEdit,sourceOf} from './plan-document.mjs';
 import {nameTaken} from './program-names.mjs';
 import {changeableMainLift,mainLiftVersions} from './main-lift-versions.mjs';
 import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
@@ -6257,6 +6258,18 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
 
 // Return the next workspace value only. An adapter must use a real
 // compare-and-swap transaction; this function never writes storage.
+// What the lifter asked for, in the request's own small fields: kept with the
+// edit so a later rebuild of weeks to come can make the same choice again.
+// Whole construction inputs (they hold the catalog) are left out.
+function editIntent(p){
+    const out={};
+    for(const [k,v] of Object.entries(p.transition??{})){
+        if(/construction|catalog/i.test(k)||v===undefined)continue;
+        const text=JSON.stringify(v);
+        if(text!==undefined&&text.length<=4000&&!text.includes('"catalog"'))out[k]=v;
+    }
+    return Object.keys(out).length?out:null;
+}
 export async function applyPlanOperation(workspace,review,approval){
     try{
         if(!validateWorkspace(workspace)||review?.status!=='operation_review'||
@@ -6566,8 +6579,11 @@ export async function applyPlanOperation(workspace,review,approval){
             if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                 return fail('SHARED_IMPORT_REVIEW_CHANGED');
         }
-        const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
-            [...structuredClone(workspace.plans),structuredClone(p.plan)];
+        // Every change to a saved plan goes on its one edit list (plan-document.mjs).
+        const kept=updates.has(p.operation)?withEdit(current,structuredClone(p.plan),{operation:p.operation,intent:editIntent(p)}).plan:
+            {...structuredClone(p.plan),source:sourceOf(p.plan,p.operation),edits:[]};
+        const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?kept:structuredClone(x)):
+            [...structuredClone(workspace.plans),kept];
         const next={...structuredClone(workspace),revision:workspace.revision+1,plans};
         if(!validateWorkspace(next))return fail('INVALID_RESULT_WORKSPACE');
         return {status:'operation_applied_for_persistence',workspace:next,appliedFingerprint:review.approvalFingerprint};

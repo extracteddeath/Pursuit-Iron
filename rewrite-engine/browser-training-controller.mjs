@@ -100,6 +100,11 @@ function straightReviewSlot(w,active){
     return review.status==='manual_amplifier_hold_review'?slotId:null;
 }
 // Display-only exact stock; never substitute history or another physical scope.
+function registeredConvention(stock){
+    if(stock?.inventory.kind==='barbell')return 'barbell_total';
+    if(stock?.id==='rack:dumbbell')return 'dumbbell_per_hand';
+    return stock?.inventory.convention??null;
+}
 function actualEntryStock(w,active){
     if(!active)return null;
     const registry=readGymRegistry(w),bySlotId=Object.create(null);
@@ -633,7 +638,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const setupGyms=setupRegistry.status==='gym_registry_ready'?setupRegistry.registry.gyms:[];
         const registeredExerciseSetups=setupGyms.filter(g=>g.active).flatMap(g=>g.movements.flatMap(m=>
             m.variants.filter(v=>v.active).map(v=>({exerciseId:m.exerciseId,gymId:g.id,gymLabel:g.label,
-                equipmentInstanceId:v.id,equipmentLabel:v.label,attachments:[...v.attachments],
+                equipmentInstanceId:v.id,equipmentLabel:v.label,loadingConvention:registeredConvention(g.stocks.find(stock=>stock.id===v.stockId)),attachments:[...v.attachments],
                 defaultAttachmentId:v.defaultAttachmentId,isDefault:g.id===setupRegistry.registry.defaultGymId&&v.id===m.defaultId,
                 ...registeredSetupMetadata(v)}))));
         const activeEquipmentLabels=Object.fromEntries((w.activeWorkout?.rows??[]).map(row=>[row.id,
@@ -672,6 +677,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // A controller over an in-memory copy of the workspace as it is now:
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).
+        async builderStage(){
+            const stage=await store.builderStage();
+            return {controller:createBrowserTrainingController(stage.store),commit:stage.commit};
+        },
         async scratchController(){
             let w=await store.read();
             return createBrowserTrainingController({read:async()=>structuredClone(w),

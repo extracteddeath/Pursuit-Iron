@@ -213,7 +213,7 @@ function liftsCard(a,results){
  const pick=a.state.pick;
  return h('section',{style:{display:'grid',gap:8},'data-builder-lifts':''},
   ...results.map((r,i)=>h('div',{key:'s'+i,style:{...rowStyle,gridTemplateColumns:'1fr auto',alignItems:'center'},'data-builder-swap':String(i)},
-   h('small',{style:{color:r.kept?'var(--os)':'var(--er, #b3261e)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??'a lift')+' can\'t be kept. '+(r.why??'')),
+   h('small',{style:{color:r.kept?'var(--os)':'var(--er, #b3261e)'}},r.kept?'You swapped '+r.from+' for '+r.to+'.':'Your swap of '+(r.from??r.slotId.replace(r.dayId+':',''))+' → '+(r.to??r.exerciseId)+' on '+r.dayId+' can\'t be kept. '+(r.why??'')),
    h('button',{style:{color:'var(--p)',background:'none',fontSize:14},onClick:()=>a.unswap(i)},r.kept?'Undo':'Remove'))),
   pick&&h(Sheet,{title:pick.name,label:'Swap or ban '+pick.name,onClose:()=>a.setState({pick:null,options:null})},
    h('div',{style:{display:'grid',gap:6,padding:'0 4px 16px'}},
@@ -230,7 +230,7 @@ export class BuilderAdapter extends Adapter{
         const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=2&&d<=6)??4:4;
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
-        if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
+        if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,closing:false,pick:null,shown:null,swapResults:[],note:'',review:null,msg:''};
         else{resetBuilderDraft();this.state={selectionSeed:crypto.getRandomValues(new Uint32Array(1))[0],step:0,kind:1,goal:0,...TEMPLATE_START[split],exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
         this.alive=true;this.reviewGeneration=0;this.builds=planBuilds();
@@ -267,7 +267,7 @@ export class BuilderAdapter extends Adapter{
             await this.gymsLoaded;
             if(this.alive&&!this.gyms.length&&!this.gymsUnread){
                 const g=await saveGearGym(this.session,{gear:draftEditableGear(),label:'My gym'}).catch(()=>null);
-                if(g){this.gyms=[g];builderDraft.equip=gymChoice(g);await this.ctx.refresh?.();}
+                if(g&&this.alive){this.gyms=[g];builderDraft.equip=gymChoice(g);await this.ctx.refresh?.();}
             }
             return this.alive;
         }finally{this.leaving=false;}
@@ -293,19 +293,21 @@ export class BuilderAdapter extends Adapter{
         return {...d,adv:{...(d.adv??{}),excludedExerciseIds:withBans(d.adv?.excludedExerciseIds??[],bans,(first.choices.anchors??[]).map(x=>x.exerciseId))}};
     }
     // A copy of the program with the swaps made, on a scratch session.
-    async scratchBuild(n,q){
-        const sc=await this.session.scratch(),s=await sc.read();
+    async scratchBuild(n,q,revision=this.screen.workspaceRevision){
+        const stage=await this.session.builderStage(),sc=stage.session,s=await sc.read();
+        if(s.workspaceRevision!==revision)return null;
         const r=await sc.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
         if(r?.status!=='operation_review')return null;
         const a=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
         if(a?.status!=='transaction_committed')return null;
         const results=await applyLiftSwaps(sc,liftSwapsOf(builderDraft));
-        return {sc,results,plan:(await sc.read()).view?.plan??null};
+        return {sc,commit:stage.commit,results,plan:(await sc.read()).view?.plan??null};
     }
     async review(){
         if(!this.alive)return;const generation=++this.reviewGeneration;
         this.scratchCopy=null;
+        this.setState({review:'pending',swapResults:[]});
         const prof=await this.session.readProfileDashboard({workspaceRevision:this.screen.workspaceRevision}).catch(()=>null);
         this.bans=bannedIds(prof?.status==='profile_dashboard_ready'?prof.profile:null);
         if(!this.alive||generation!==this.reviewGeneration)return;
@@ -327,13 +329,17 @@ export class BuilderAdapter extends Adapter{
         const copy=swaps.length?await this.scratchBuild(n,q).catch(()=>null):null;
         if(!this.alive||generation!==this.reviewGeneration)return;
         this.scratchCopy=copy;
-        this.setState({review:r,shown:copy?.plan??r.proposal.plan,swapResults:copy?.results??[]});
+        this.setState({review:r,shown:copy?.plan??r.proposal.plan,swapResults:copy?.results??swaps.map(q=>({...q,kept:false,why:"Review unavailable. Remove this swap or retry the review."}))});
     }
     // The review step's lifts: what can take one's place, a swap, a ban.
     async openLift(pick){
         this.setState({pick,options:null});
         const generation=this.reviewGeneration;
-        if(!this.scratchCopy&&this.built)this.scratchCopy=await this.scratchBuild(this.built.n,this.built.q).catch(()=>null);
+        if(!this.scratchCopy&&this.built){
+            const copy=await this.scratchBuild(this.built.n,this.built.q).catch(()=>null);
+            if(!this.alive||generation!==this.reviewGeneration||this.state.pick!==pick)return;
+            this.scratchCopy=copy;
+        }
         const o=this.scratchCopy?await creationSwapOptionsOn(this.scratchCopy.sc,{dayId:pick.dayId,slotId:pick.slotId},this.bans??[]).catch(()=>null):null;
         if(!this.alive||generation!==this.reviewGeneration||this.state.pick!==pick)return;
         this.setState({options:o?.status==='swap_options_ready'?o.options:[],optionsWhy:o?.why??null});
@@ -341,7 +347,7 @@ export class BuilderAdapter extends Adapter{
     // A swap is made on the copy already built, not by building the whole
     // cycle again (Haiden, Dec 28: every swap reloaded everything).
     async swapTo(pick,exerciseId){
-        const q={dayId:pick.dayId,slotId:pick.slotId,exerciseId};
+        const q={dayId:pick.dayId,slotId:pick.slotId,sourceExerciseId:pick.exerciseId,exerciseId};
         builderDraft.liftSwaps=[...liftSwapsOf(builderDraft),q];
         this.setState({pick:null,options:null});
         const copy=this.scratchCopy,generation=this.reviewGeneration;
@@ -349,7 +355,7 @@ export class BuilderAdapter extends Adapter{
         this.setState({note:'Swapping '+pick.name+'…'});
         const done=await this.run(()=>applyLiftSwaps(copy.sc,[q]),{refresh:false}).catch(()=>null);
         if(!this.alive||generation!==this.reviewGeneration||this.scratchCopy!==copy)return;
-        if(!done){void this.review();return;}
+        if(!Array.isArray(done)){void this.review();return;}
         copy.results=[...copy.results,...done];
         this.setState({note:'',shown:(await copy.sc.read()).view?.plan??this.state.shown,swapResults:copy.results});
     }
@@ -367,13 +373,26 @@ export class BuilderAdapter extends Adapter{
         this.setState({note:pick.name+' is banned. This program and new ones leave it out.'});
         void this.review();
     }
+    swapsReady(){
+        const swaps=liftSwapsOf(builderDraft),results=this.state.swapResults??[];
+        return swaps.length===results.length&&swaps.every((q,i)=>results[i].kept&&
+            ['dayId','slotId','exerciseId'].every(key=>q[key]===results[i][key]));
+    }
+    leaveDraft(discard){
+        if(this.busy)return;
+        this.alive=false;
+        this.reviewGeneration++;
+        this.session.invalidatePlanSettingsReview?.();
+        if(discard)resetBuilderDraft();
+        this.ctx.go('Plan');
+    }
     async create(){
-        const rv=this.state.review;if(!rv||rv==='pending')return;
-        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        const rv=this.state.review;if(!this.alive||this.busy||!rv||rv==='pending'||!this.swapsReady())return;
+        const copy=this.scratchCopy;
+        if(liftSwapsOf(builderDraft).length&&!copy)return;
+        const r=liftSwapsOf(builderDraft).length?await this.run(async()=>({status:await copy.commit()?'transaction_committed':'review_stale'})):
+            await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
         if(!['transaction_committed','transaction_already_applied'].includes(r?.status)){this.setState({review:null,msg:'Not created · '+words(r?.reason??r?.status)});return;}
-        // The swaps picked on the review step, made in the new program.
-        const swaps=liftSwapsOf(builderDraft);
-        if(swaps.length&&r.status==='transaction_committed')await this.run(()=>applyLiftSwaps(this.session,swaps)).catch(()=>null);
         if(!this.alive)return;
         resetBuilderDraft();
         this.ctx.go('Plan');
@@ -388,6 +407,10 @@ export class BuilderAdapter extends Adapter{
         const weeks=this.choices().phases.reduce((n,p)=>n+p.weeks,0);
         const ranked=[2,3,4].includes(step)?rankSplits(S):[];
         return {
+            closeBuilder:()=>{if(!this.busy)this.setState({closing:true});},
+            closeChoice:S.closing?h(Sheet,{title:'Close new program?',label:'Close new program',onClose:()=>this.setState({closing:false})},
+                h('button',{style:rowStyle,onClick:()=>{this.setState({closing:false});this.leaveDraft(false);}},'Keep draft'),
+                h('button',{style:rowStyle,onClick:()=>this.leaveDraft(true)},'Discard draft')):null,
             start:step===0?startOptions(this):null,fit:[2,3,4].includes(step)?suggestion(this,ranked):null,
             step,mainLifts:[1,3,5].includes(step)?mainLiftsCard(this,builderLiftChoices({...builderDraft,state:S})):null,
             weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:S.shown??rv.proposal.plan,screen:this.screen,priorities:S.mus,
@@ -418,7 +441,7 @@ export class BuilderAdapter extends Adapter{
                     tap:()=>set({mus:{...S.mus,[k]:(v+1)%3}})};}),
             sum:[{v:S.days+'×',l:'per week'},{v:S.exact?S.len+' min':duration(S.len).split(' min')[0]+' min',l:S.exact?'hard cap':'cap '+S.len+' min'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.filter(p=>p.phase!=='recovery').length)}:{v:'Ongoing',l:'blocks you approve'}],
             focusCount:Object.values(S.mus).filter(v=>v===1).length,
-            preview:'',create:()=>void this.create(),createOff:!rv||this.busy||openWorkout,createOp:rv&&!this.busy&&!openWorkout?'1':'.5'
+            preview:'',create:()=>void this.create(),createOff:!rv||!this.swapsReady()||this.busy||openWorkout,createOp:rv&&!this.busy&&!openWorkout?'1':'.5'
         };
     }
 }

@@ -298,13 +298,21 @@ export class WorkoutAdapter extends Adapter{
             const loads=(stock?.loads??[]).map(x=>x/100);
             const steps=loads.slice(1).map((x,i)=>+(x-loads[i]).toFixed(2)).filter(x=>x>0);
             const step=steps.length?Math.min(...steps):5;
-            const bar=!!stock?.plateInventory||!!cat?.flags?.barbell;
-            const db=(cat?.equipment??[]).includes('dumbbell')&&!bar;
+            const equipmentRow=rows.find(r=>r.id===this.state.sel?.rowId)??rows.find(r=>r.kind==='working'&&r.status==='pending')??rows.find(r=>r.status==='pending')??rows.at(-1);
+            const pending=rows.find(r=>r.kind==='working'&&r.status==='pending');
+            const warmupMatches=!pending||['gymId','equipmentInstanceId','attachmentId'].every(k=>equipmentRow.identity[k]===pending.identity[k]);
+            const labels=this.screen.activeEquipmentLabels?.[equipmentRow.id];
+            const binding=equipmentRow.identity;
+            const setup=this.screen.registeredExerciseSetups?.find(v=>v.gymId===binding.gymId&&v.exerciseId===binding.exerciseId&&
+                v.equipmentInstanceId===binding.equipmentInstanceId&&v.attachments.includes(binding.attachmentId));
+            const gear=setup?.equipmentLabel??labels?.equipmentLabel;
+            const bar=setup?.loadingConvention==='barbell_total';
+            const db=setup?.loadingConvention==='dumbbell_per_hand';
             const pc=iss?.progressionContext;
             const method=iss?.strengthScheme?(iss.strengthScheme.kind==='top_backoff'?'top_set':'straight_curve'):pc?.straightCurve?'straight_curve':pc?.method??null;
             const range=Array.isArray(pc?.reps)?pc.reps:null;
             const group=groups.find(g=>g.optionIds?.includes?.(slotId));
-            return {slotId,exerciseId,idx,rows,iss,cat,stock,loads,step,bar,db,method,range,group,
+            return {slotId,exerciseId,idx,rows,iss,cat,stock,loads,step,bar,db,gear,warmupMatches,method,range,group,
                 n:custom?.name??cat?.name??words(exerciseId),unit:rows[0].target?.unit??'lb',
                 barWeight:stock?.plateInventory?.barWeight??null,plateInv:stock?.plateInventory??null,
                 rest:rows.find(r=>r.kind==='working')?.target?.restSeconds??120,prev};
@@ -650,7 +658,7 @@ export class WorkoutAdapter extends Adapter{
                 return {n:workoutNavLabel(e.n),ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
-            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null&&this.wv.actualEntryStock?.gymBar?.unit!==unit?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight??this.wv.actualEntryStock.gymBar.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
+            headSub:[ex.bar?(ex.barWeight==null&&this.wv.actualEntryStock?.gymBar?.unit!==unit?'Barbell '+num(standardBarInventory(unit).barWeight)+' '+unit+' · standard plates':'Barbell '+num(ex.barWeight??this.wv.actualEntryStock.gymBar.barWeight)+' '+unit):(ex.gear??words((ex.cat?.equipment??[])[0]??''))].filter(Boolean).join(' · ')||title,
             coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&onward),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
             openPin:()=>this.openNotes(ex),
@@ -970,7 +978,7 @@ export class WorkoutAdapter extends Adapter{
                 rv=again;r=await this.run(()=>this.session.acceptWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             }
             if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,review:null,err:'Not switched · '+plainReason(r?.reason)}});return;}
-            this.setState({sheet:null,swap:null});this.snack(rv.status==='equipment_switch_undo_review'?'Back on the previous setup':'Switched for today. History stays separate per setup.');return;
+            this.setState({sheet:null,swap:null,sel:null});this.snack(rv.status==='equipment_switch_undo_review'?'Back on the previous setup':'Switched for today. History stays separate per setup.');return;
         }
         if(this.state.swap.mode==='add'){
             let r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
@@ -1046,7 +1054,7 @@ export class WorkoutAdapter extends Adapter{
     // added here, set up on that lift's equipment in this gym, then added (shared
     // engine: rewrite-engine/custom-lift.mjs).
     customVals(w){
-        const c=this.state.custom,bases=[...new Map((w.options??[]).filter(o=>!o.exerciseId.startsWith('custom:')).map(o=>[o.exerciseId,{v:o.exerciseId,n:o.name}])).values()];
+        const c=this.state.custom,bases=[...new Map((w.mode==='add'?w.options??[]:[]).filter(o=>typeof o.exerciseId==='string'&&!o.exerciseId.startsWith('custom:')).map(o=>[o.exerciseId,{v:o.exerciseId,n:o.name}])).values()];
         const set=o=>this.setState({custom:{...this.state.custom,...o}});
         return {customCan:w.mode==='add'&&!w.loading&&bases.length>0,customOn:!!c,customName:c?.name??'',customBase:c?.base??'',customBases:bases,
             customHint:'Your own name for a lift. It moves and loads like the lift it’s based on and keeps its own history.',
@@ -1141,7 +1149,7 @@ export class WorkoutAdapter extends Adapter{
                 return [{v:ex.range?span(ex.range):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
             records,...trend,hist,histEmpty:!sess.length,
             infoMus:(ex.cat?exerciseMuscles(ex.cat):[]).map(v=>({t:v.label,fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
-            infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
+            infoCues:[],equipTxt:ex.gear??(ex.cat?.equipment??[]).map(words).join(' · '),
             ...(()=>{const h=st.hurt??{},rv=st.hurtRv;
                 const regs=this.hurtRegions(ex);
                 const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
@@ -1275,19 +1283,19 @@ export class WorkoutAdapter extends Adapter{
         const load=t0?.load!=null?' × '+num(t0.load)+' '+unit:'';
         const rx=w.length+' × '+reps+load+(rirs.length?' @ '+(lo===hi?lo:lo+'–'+hi)+' RIR':'');
         // Warm-up calculator: engine presets on this exercise's own stock.
-        const stock=warmupStock(ex);
+        const stock=ex.warmupMatches?warmupStock(ex):null;
         let warm=null;
         if(stock&&w.length){
             const loads=stock.inventory.loads;
             const first=w.find(r=>r.status==='pending')??w[0];
             const lastTop=M?.history?.[0]?Math.max(...M.history[0].sets.map(r=>r.load)):null;
-            const guess=[first?.target?.load??first?.issuedTarget?.load,Number(this.draft(w[0]).w),lastTop].find(x=>Number.isFinite(x)&&x>0&&loads.includes(x));
+            const guess=[first?.target?.load??first?.issuedTarget?.load,Number(this.draft(first).w),lastTop].find(x=>Number.isFinite(x)&&x>0&&loads.includes(x));
             const cur=I.w??guess??null;
             const idx=cur==null?-1:loads.indexOf(cur);
             const rv=cur==null?null:reviewWarmupPreset({preset:I.preset,target:cur,...stock});
             const NAME={empty_bar:'Empty bar',ramp:'Ramp set',primer:'Primer set'};
             warm={w:cur==null?'—':num(cur)+' '+unit,
-                gear:ex.bar&&stock.emptyBar!=null?'Barbell · '+num(stock.emptyBar)+' '+unit+' bar':ex.db?'Dumbbells · per hand':'Your loads at this gym',
+                gear:ex.bar&&stock.emptyBar!=null?'Barbell · '+num(stock.emptyBar)+' '+unit+' bar':ex.db?'Dumbbells · per hand':ex.gear??'Your loads at this gym',
                 down:cur==null?null:idx>0?()=>set({w:loads[idx-1]}):null,
                 up:cur==null?()=>set({w:loads[Math.min(loads.length-1,Math.floor(loads.length/4))]}):idx<loads.length-1?()=>set({w:loads[idx+1]}):null,
                 presets:[['minimal','Minimal'],['express','Express'],['standard','Standard'],['heavy_ramp','Heavy ramp']].map(([k,t])=>({t,on:I.preset===k,go:()=>set({preset:k})})),
@@ -1310,7 +1318,7 @@ export class WorkoutAdapter extends Adapter{
         const tl=(x,l,u)=>({v:x?num(Math.round(x.v*10)/10)+(u?' '+u:''):'—',l,s:x?DT(x.at):''});
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
         const custom=this.screen.personalExerciseLibrary?.find?.(x=>x.entry?.id===ex.exerciseId)?.entry;
-        return {extras:h(LiftExtras,{adapter:this,exerciseId:ex.exerciseId}),title:ex.n,sub:[d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
+        return {extras:h(LiftExtras,{adapter:this,exerciseId:ex.exerciseId}),title:ex.n,sub:[ex.gear??d?.labels?.equipmentLabel,d?.labels?.gymLabel].filter(Boolean).join(' · ')||V?.equipTxt||'',close,
             tab:I.tab,tabs:[['overview','Overview'],['charts','Charts'],['history','History'],['about','About']].map(([k,t])=>({t,on:I.tab===k,go:()=>set({tab:k})})),
             loading:d?.status==='loading'&&I.tab!=='overview'&&I.tab!=='about',err:d?.status==='failed'?'History unavailable right now. Close and open this sheet to try again.':'',
             unit,n0,big,rx,rest:fmt(ex.rest),

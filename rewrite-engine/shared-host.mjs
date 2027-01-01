@@ -858,7 +858,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // that day; one that no longer fits (the choices changed) is listed as not
     // kept, with why. A scratch copy of the workspace previews them; Create
     // makes them for real.
-    const scratch=async()=>sessionOn(await createMemoryWorkspaceStore(current,()=>{}));
+
     // The program editor's draft (editor-draft.mjs): calls with draft:true go
     // to its copy while one is open.
     const editorDraft=createEditorDraft(session);
@@ -889,7 +889,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     // the copy together.
     let keptScratch=null,queue=Promise.resolve();
     const one=f=>{const run=queue.then(f,f);queue=run.catch(()=>{});return run;};
-    const sameSwap=(a,b)=>a.dayId===b.dayId&&a.slotId===b.slotId&&a.exerciseId===b.exerciseId;
+    const sameSwap=(a,b)=>a.dayId===b.dayId&&a.slotId===b.slotId&&a.exerciseId===b.exerciseId&&a.sourceExerciseId===b.sourceExerciseId;
     const scratchPlan=async(x,review)=>{
         const want=liftSwapsOf(x),key=(review===reviewDraft?'draft:':'choices:')+JSON.stringify(withoutSwaps(x)),rev=(await session.read())?.workspaceRevision;
         if(keptScratch&&keptScratch.key===key&&keptScratch.rev===rev&&keptScratch.swaps.length<=want.length&&keptScratch.swaps.every((q,i)=>sameSwap(q,want[i]))){
@@ -898,12 +898,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             return {sc:keptScratch.sc,swaps:keptScratch.results};
         }
         keptScratch=null;
-        const sc=await scratch(),r=await review(withoutSwaps(x),sc);
+        const base=current,copy=await createMemoryWorkspaceStore(base,()=>{}),sc=sessionOn(copy),r=await review(withoutSwaps(x),sc);
         if(r?.status!=='operation_review')return {r};
         const a=await sc.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
         if(a?.status!=='transaction_committed')return {r:a};
         const results=await applyLiftSwaps(sc,want);
-        keptScratch={key,rev,sc,swaps:want,results};
+        keptScratch={key,rev,sc,base,copy,accepted:a,swaps:want,results};
         return {sc,swaps:results};
     };
     // The reviewed program with the swaps picked so far made in it, so the
@@ -911,6 +911,17 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const withSwapsIn=(x,r,review)=>!liftSwapsOf(x).length||r?.status!=='operation_review'?r:one(async()=>{
         const {sc}=await scratchPlan(x,review),plan=sc?(await sc.read())?.view?.plan:null;
         return plan?{...r,proposal:{...r.proposal,plan}}:r;
+    });
+    const createWithSwaps=(x,review)=>one(async()=>{
+        const {sc,swaps,r}=await scratchPlan(x,review);
+        if(!sc)return r;
+        if(swaps.some(q=>!q.kept))return {status:'plan_not_created',reason:'SWAP_REVIEW_REQUIRED',liftSwaps:swaps};
+        const screen=await sc.read(),{base,copy,accepted}=keptScratch;
+        const quality=programQuality(screen.view.plan);
+        if(!await store.adopt(base,copy))return {status:'plan_not_created',reason:'WORKSPACE_CHANGED'};
+        await selectPlan(session,screen.selectedPlanId);
+        keptScratch=null;
+        return {...accepted,screen:await session.read(),quality,liftSwaps:swaps};
     });
     const previewWithSwaps=(x,review)=>one(async()=>{
         const {sc,swaps,r}=await scratchPlan(x,review);
@@ -1697,12 +1708,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // builder does: the same request, the same checks of the reviewed
         // program (equipment, time cap) and the same words when it can't.
         createPlanFromDraft:async draft=>{
+            if(liftSwapsOf(draft).length)return createWithSwaps(draft,reviewDraft);
             const r=await reviewDraft(withoutSwaps(draft));
             if(r?.status!=='operation_review')return r;
             const quality=programQuality(r.proposal.plan);
-            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(draft);
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
             if(a?.status!=='transaction_committed')return a;
-            return swaps.length?{...a,quality,liftSwaps:await applyLiftSwaps(session,swaps)}:{...a,quality};
+            return {...a,quality};
         },
         // What can take a lift's place in the program this draft builds.
         creationSwapOptions:({draft,dayId,slotId}={})=>creationSwapOptions(draft,reviewDraft,{dayId,slotId}),
@@ -2075,12 +2087,13 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
         createPlanFromChoices:async choices=>{
+            if(liftSwapsOf(choices).length)return createWithSwaps(choices,reviewChoices);
             const r=await reviewChoices(withoutSwaps(choices));
             if(r?.status!=='operation_review')return r;
             const quality=programQuality(r.proposal.plan);
-            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}),swaps=liftSwapsOf(choices);
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
             if(a?.status!=='transaction_committed')return a;
-            return swaps.length?{...a,quality,liftSwaps:await applyLiftSwaps(session,swaps)}:{...a,quality};
+            return {...a,quality};
         },
         // What can take a lift's place in the program these choices build.
         creationSwapOptionsFromChoices:({choices,dayId,slotId}={})=>creationSwapOptions(choices,reviewChoices,{dayId,slotId}),

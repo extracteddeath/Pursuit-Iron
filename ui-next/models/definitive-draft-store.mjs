@@ -12,7 +12,7 @@ const enumOf=(...values)=>v=>values.includes(v);
 const bool=v=>typeof v==='boolean';
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=160&&!/[\x00-\x1f]/.test(v);
 const distinct=(a,check,max)=>Array.isArray(a)&&a.length<=max&&new Set(a).size===a.length&&a.every(check);
-const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:enumOf('straight_curve','top_backoff'),peakBlock:enumOf('straight_curve','top_backoff'),intenseBlock:enumOf('straight_curve','top_backoff'),blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist','balanced','high_volume'),
+const ADV={strengthBarbellCap:v=>v===null||int(v,0,12),gripPause:bool,amplifiers:bool,lightWeeks:bool,spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:enumOf('straight_curve','top_backoff'),peakBlock:enumOf('straight_curve','top_backoff'),intenseBlock:enumOf('straight_curve','top_backoff'),blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist','balanced','high_volume'),
     barbellCap:v=>int(v,0,12),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
@@ -25,7 +25,7 @@ export function copyDefinitiveIntent(d){
     if(!keys(d,['state','adv','lifts','equip','blocks','liftSwaps'])||!record(d.state))return null;
     // Lifts swapped on the review step (Dec 27): made when the program is built.
     const swaps=d.liftSwaps??[];
-    if(!Array.isArray(swaps)||swaps.length>32||!swaps.every(q=>keys(q,['dayId','slotId','exerciseId'])&&id(q.dayId)&&id(q.slotId)&&id(q.exerciseId)))return null;
+    if(!Array.isArray(swaps)||swaps.length>32||!swaps.every(q=>keys(q,['dayId','slotId','exerciseId','sourceExerciseId'])&&(q.sourceExerciseId===undefined||id(q.sourceExerciseId))&&id(q.dayId)&&id(q.slotId)&&id(q.exerciseId)))return null;
     const {step,kind,goal,exp,days,len,split}=d.state;
     // A draft from before abs, obliques and serratus were apart said "core".
     const {core,...parts}=record(d.state.mus)?d.state.mus:{};
@@ -35,7 +35,7 @@ export function copyDefinitiveIntent(d){
         !int(len,20,240)||len%5!==0||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
         !record(mus)||!Object.entries(mus).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,0,2)))return null;
     if(!keys(d.adv,Object.keys(ADV))||!Object.entries(d.adv).every(([k,v])=>ADV[k](v)))return null;
-    if(d.lifts!==null&&(!keys(d.lifts,LIFTS.map(l=>l.key))||!Object.entries(d.lifts).every(([k,v])=>keys(v,['on','imp','n','variant'])&&
+    if(d.lifts!==null&&(!keys(d.lifts,LIFTS.map(l=>l.key))||!Object.entries(d.lifts).every(([k,v])=>keys(v,['on','imp','n','variant','first'])&&(v.first===undefined||int(v.first,0,LIFTS.find(l=>l.key===k).extra.length-1))&&
         bool(v.on)&&['priority','normal','maintain'].includes(v.imp)&&int(v.n,1,3)&&int(v.variant,0,LIFTS.find(l=>l.key===k).extra.length-1))))return null;
     if(d.equip!==null&&(!keys(d.equip,['source','key','label','list','gear'])||!['gym','custom'].includes(d.equip.source)||
         !id(d.equip.key)||!id(d.equip.label)||!distinct(d.equip.list,x=>BUILDER_EQUIPMENT.includes(x),BUILDER_EQUIPMENT.length)||

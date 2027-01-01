@@ -279,6 +279,8 @@ export const browserShards = Object.freeze({
     // the release graph yet; iron-functional-completion runs these.
     'definitive-ui': Object.freeze([
         'm3e-builder-intent-browser-test.mjs',
+        'b1190-workout-gear-browser-test.mjs',
+        'b1190-scheduled-switch-browser-test.mjs',
         'm3e-data-board-csv-browser-test.mjs',
         'm3e-recap-history-browser-test.mjs',
         'b1124-way-back-and-update-browser-test.mjs',

@@ -133,6 +133,30 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     }
     return {
         close,
+        // Stage ordinary engine writes under their normal replacement rules.
+        // Publish exactly the reviewed bytes in one revision-checked IDB write.
+        async builderStage(){
+            const base=await decode(await readRaw());
+            let staged=base;
+            return {store:{
+                read:async()=>copyWorkspace(staged.workspace),
+                async compareAndSwap(expected,next){
+                    if(expected.revision!==staged.workspace.revision||expected.fingerprint!==staged.fingerprint||
+                        next.revision!==expected.revision+1)return false;
+                    next=withRecordedEdits(staged.workspace,next);
+                    await reviewWorkspaceReplacement(staged.workspace,next);
+                    staged=await encode(next);
+                    return true;
+                }
+            },commit:async()=>{
+                const reviewed=staged;
+                if(reviewed===base)return false;
+                return transaction('readwrite',(raw,store,finish)=>{
+                    if(raw!==base.raw){finish(false);return;}
+                    store.put(reviewed.raw,KEY);finish(true);
+                });
+            }};
+        },
         // Engine-owned primitive for a future reviewed update coordinator.
         // Caller must persist its random token in the verified update journal
         // BEFORE acquisition. Not wired to any UI or service worker yet.

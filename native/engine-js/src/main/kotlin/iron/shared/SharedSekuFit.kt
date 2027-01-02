@@ -22,7 +22,15 @@ data class CycleLog(
 data class CycleDay(val week: Int, val day: Int, val date: String, val label: String, val logs: List<CycleLog>)
 
 @Serializable
+data class PeakTarget(
+    val value: Double, val source: String, val estimated: Boolean = false,
+    val week16: Double, val week17: Double, val primer: Double,
+    val opener: Double, val second: Double, val third: Double,
+)
+
+@Serializable
 data class CycleView(
+    val targets: Map<String, PeakTarget> = emptyMap(),
     val revision: Long, val stage: String, val locked: Boolean,
     val week: Int = 1, val day: Int = 0, val unit: String = "lb",
     val max: Map<String, Double> = emptyMap(), val label: String = "", val phase: String = "",

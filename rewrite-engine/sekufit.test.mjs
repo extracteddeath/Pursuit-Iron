@@ -122,3 +122,56 @@ test('drop loads must decrease, extensions never replace the working set',()=>{
     assert.equal(s.active.logs.at(-1).load,100);
     assert.equal(s.active.logs.at(-1).extension.load,10);
 });
+
+test('peak uses the latest matching completed strength session and holds through taper, primer and test',async()=>{
+    const {peakTargets}=await import('./sekufit.mjs');
+    const id='barbell_bench',log={id,load:200,reps:3,mode:'wave',rir:2};
+    const cycle={...createCycle({step:2.5}),week:16,day:1,history:[
+        {week:13,logs:[{...log,load:250}]},
+        {week:15,logs:[log,{...log,skip:true,load:500},{...log,load:400,reps:0},{...log,id:'paused_bench',load:350}]}
+    ]};
+    const t=peakTargets(cycle,id);
+    assert.deepEqual([t.value,t.week16,t.week17,t.primer,t.opener,t.second,t.third],[220,197.5,210,160,197.5,212.5,222.5]);
+    assert.equal(peakTargets(cycle,'barbell_ohp'),null);
+    assert.equal(nextSet(advance(cycle,{type:'start'},date)).load,t.week16);
+    cycle.history.push({week:16,logs:[{...log,mode:'peak',load:400}]});
+    assert.equal(peakTargets(cycle,id).value,220);
+    assert.equal(nextSet(advance({...cycle,week:17},{type:'start'},date)).load,t.week17);
+    cycle.config.max[id]=225;
+    assert.equal(peakTargets(cycle,id).value,225);
+});
+
+test('build 1192 open workout gains prior-workout estimates on read without resetting the cursor or writing',async()=>{
+    const {peakTargets,cycleCommand}=await import('./sekufit.mjs');
+    const {decodeWorkspace}=await import('./shared-host.mjs');
+    const fixture=gunzipSync(readFileSync(new URL('./fixtures/plan-1189/c6-trained.json.gz',import.meta.url))).toString();
+    const original=(await decodeWorkspace(fixture)).workspace;
+    const active=advance(createCycle({unit:'kg'}),{type:'start'},date);
+    const workspace={...original,sekuFit:active};
+    const {cycle}=await cycleCommand({read:async()=>workspace},{type:'read'},date);
+    assert.equal(peakTargets(cycle,'barbell_bench').value,27.22);
+    assert.equal(nextSet(cycle).id,'low-inc-bb-bench');
+    assert.equal(nextSet(cycle).load,null);
+    assert.deepEqual(cycle.active,active.active);
+    assert.equal(workspace.sekuFit.priorMax,undefined);
+});
+
+test('a full cycle with no entered maxes issues all four peak lifts and test attempts from completed sets',()=>{
+    let s=createCycle({step:2.5}),attempts=0,count=0;
+    while(s.week<=18){
+        const today=s.week===18&&s.day===1?'2027-01-04':date;
+        s=advance(s,{type:'start',single:true,recovered:s.week<=10?priorities(s.day):[]},today);
+        let r;
+        while((r=nextSet(s))){
+            if(['peak','speed','test','primer'].includes(r.mode)){
+                assert.ok(r.load>0,r.id+' '+r.mode);
+                if(r.mode==='test')attempts++;
+            }
+            s=advance(s,record(r),today);
+            count++;
+        }
+        s=advance(s,{type:'finish'},today);
+    }
+    assert.deepEqual([s.history.length,count,attempts],[87,1707,12]);
+    assert.deepEqual(s.config.max,{});
+});

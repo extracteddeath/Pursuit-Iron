@@ -22,6 +22,11 @@ const stream=r=>JSON.stringify([r.planId??null,slotScope(r),r.progressionContext
     r.plannedWorkingSets,r.observedRest??null,r.observedTechnique??null]);
 const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown||s.recordIneligible===true;
 const cents=n=>Number.isFinite(n)&&n>=0&&n<=100000&&Math.abs(n*100-Math.round(n*100))<1e-6?Math.round(n*100):null;
+export function repMax(load,reps){
+    const l=cents(load);
+    if(!(l>0)||!integer(reps,1,10))return null;
+    return (reps===1?l:Math.round(l*(30+reps)/30))/100;
+}
 const metrics=sets=>{
     const m={heaviestLoad:0,totalLoadVolume:0,highestSetVolume:0,totalReps:0,estimated1RM:0,workingSets:sets.length};
     const byLoad={},byReps={};
@@ -31,7 +36,7 @@ const metrics=sets=>{
         m.totalLoadVolume+=v;m.highestSetVolume=Math.max(m.highestSetVolume,v);m.totalReps+=s.reps;
         // Epley on actual performed reps, no RIR inflation; a single is
         // actual load and high-rep extrapolation is not a strength record.
-        if(s.reps<=10&&l>0)m.estimated1RM=Math.max(m.estimated1RM,s.reps===1?l:Math.round(l*(30+s.reps)/30));
+        if(s.reps<=10&&l>0)m.estimated1RM=Math.max(m.estimated1RM,Math.round(repMax(s.load,s.reps)*100));
         byLoad[l]=Math.max(byLoad[l]??0,s.reps);
         byReps[s.reps]=Math.max(byReps[s.reps]??0,l);
     }

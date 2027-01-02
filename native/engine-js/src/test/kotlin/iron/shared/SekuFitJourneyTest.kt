@@ -58,14 +58,14 @@ class SekuFitJourneyTest {
                 if (i == 0) act("create") {
                     putJsonObject("config") {
                         put("unit", "lb")
-                        putJsonObject("max") {
-                            put("barbell_bench", 225); put("back_squat", 315)
-                            put("conventional_deadlift", 405); put("barbell_ohp", 135)
-                        }
                     }
                 }
                 assertEquals(week, v.week)
                 assertEquals(day, v.day)
+                if (week >= 16) {
+                    assertEquals(4, v.targets.size)
+                    check(v.targets.values.all { it.source.startsWith("Week ") && it.week16 > 0 })
+                }
                 assertEquals(0, v.waitDays)
                 act("start") {
                     putJsonArray("recovered") { v.priorities.forEach { add(it) } }
@@ -76,6 +76,7 @@ class SekuFitJourneyTest {
                 repeat(v.total) { index ->
                     assertEquals(index, v.logged)
                     val row = requireNotNull(v.set)
+                    if (week >= 16 && (row.pct != null || row.mode == "test")) checkNotNull(row.load)
                     val weight = row.load ?: 50.0
                     act("log") {
                         put("load", weight); put("reps", row.hi); put("rir", row.rir.firstOrNull() ?: 0)

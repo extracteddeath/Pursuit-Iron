@@ -52,7 +52,7 @@ for(const taper of [false,true])test('Android shared bundle: manual authoring an
     }
     await act('read');
     assert.equal(view.stage,'template');
-    await act('create',{config:{unit:'kg',step:2.5,max:{barbell_bench:225,back_squat:315,conventional_deadlift:405,barbell_ohp:135}}});
+    await act('create',{config:{unit:'kg',step:2.5,max:taper?{}:{barbell_bench:225,back_squat:315,conventional_deadlift:405,barbell_ohp:135}}});
     let count=0;
     for(let i=0;i<87;i++){
         const {week,day}=view;
@@ -74,6 +74,13 @@ for(const taper of [false,true])test('Android shared bundle: manual authoring an
                 const r=nextSet(cycle);
                 assert.deepEqual(view.set,{...JSON.parse(JSON.stringify(r)),name:view.set.name});
                 assert.ok(view.set.name);
+                if(week>=16&&(r.pct||r.mode==='test')){
+                    assert.ok(r.load>0);
+                    const target=view.targets[r.id];
+                    assert.match(target.source,taper?/^Week /:/^Manual max$/);
+                    if(r.mode==='test')assert.equal(r.load,[target.opener,target.second,target.third][r.n-1]);
+                    if(r.mode==='primer')assert.equal(r.load,target.primer);
+                }
                 const log={reps:r.hi,rir:r.rir[0]??0,load:r.load??50,speed:true,extension:{reps:4,load:25}};
                 await act('log',log);
                 if(!count){await act('undo');assert.equal(view.logged,0);await act('log',log);}

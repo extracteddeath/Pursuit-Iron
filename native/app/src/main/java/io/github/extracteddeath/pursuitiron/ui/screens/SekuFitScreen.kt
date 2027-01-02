@@ -32,7 +32,8 @@ private typealias SendCycle = (String, JsonObject) -> Unit
 private val emptyArgs = buildJsonObject {}
 
 @Composable
-internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, close: () -> Unit) {
+internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, initialPeak: Boolean = false, close: () -> Unit) {
+    var peak by rememberSaveable { mutableStateOf(initialPeak) }
     val scope = rememberCoroutineScope()
     var current by remember { mutableStateOf<CycleView?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -75,9 +76,25 @@ internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, close: () 
                 }
                 current?.let { v ->
                     val history = v.stage == "history"
-                    if (v.stage != "template") TextButton(onClick = {
-                        send("read", buildJsonObject { put("history", !history) })
-                    }) { Text(if (history) "Back to cycle" else "Workout history") }
+                    if (v.stage != "template" && !history && v.stage != "complete" && peak) {
+                        AlertDialog(
+                            onDismissRequest = { peak = false },
+                            confirmButton = { TextButton(onClick = { peak = false }) { Text("Back to workout") } },
+                            text = {
+                                Column(Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PeakResults(v)
+                                    if (!v.locked && v.stage == "preview") CycleSetup(v, send)
+                                }
+                            }
+                        )
+                    }
+                    if (v.stage != "template") Row {
+                        if (!history && v.stage != "complete") TextButton(onClick = { peak = true }) { Text("Peak loads") }
+                        TextButton(onClick = {
+                            send("read", buildJsonObject { put("history", !history) })
+                        }) { Text(if (history) "Back to cycle" else "Workout history") }
+                    }
                     if (v.locked && !history) Text("Finish your open workout before training here.")
                     else key(v.stage, v.revision) {
                         when (v.stage) {
@@ -144,7 +161,7 @@ private fun CycleSetup(v: CycleView, send: SendCycle) {
         }
         NumberEntry("Load increment ($unit)", step) { step = it }
     }
-    Text("Current maxes ($unit) · optional")
+    Text("Optional max overrides ($unit) · leave blank to use completed workouts")
     mainLifts.forEach { (id, name) -> NumberEntry(name, maxes[id].orEmpty()) { maxes[id] = it } }
     if (create) mapOf("fly" to "Incline cable fly instead of pec deck", "rdl" to "Romanian deadlift instead of deadlift",
         "rope" to "Rope pushdown", "standing" to "Standing calf raise on Legs").forEach { (id, name) ->
@@ -165,7 +182,6 @@ private fun CycleSetup(v: CycleView, send: SendCycle) {
 private fun CyclePreview(v: CycleView, send: SendCycle) {
     val picks = remember { mutableStateMapOf<String, Set<String>>() }
     var fatigue by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
     fun choices() = buildJsonObject {
         put("fatigue", fatigue)
         picks.forEach { (group, ids) -> putJsonArray(group) { ids.forEach { add(it) } } }
@@ -211,11 +227,7 @@ private fun CyclePreview(v: CycleView, send: SendCycle) {
         } else Button(onClick = { send("start", choices()) }, modifier = Modifier.fillMaxWidth().testTag("sekufit_start")) { Text("Start workout") }
     }
     if (v.optional) OutlinedButton(onClick = { send("rest", emptyArgs) }) { Text("Take a full rest day") }
-    TextButton(onClick = { editing = !editing }) { Text("Peak · PR tracker and current maxes") }
-    if (editing) {
-        PeakResults(v)
-        CycleSetup(v, send)
-    }
+
 }
 
 private fun CycleRow.title() = (if (pair.isEmpty()) "" else "SS-$pair · ") + name
@@ -235,11 +247,6 @@ private fun RestTime(until: Long) {
 @Composable
 private fun CycleLogger(v: CycleView, send: SendCycle) {
     Text("Week ${v.week} · ${v.label} · ${v.logged}/${v.total} logged")
-    if (v.week == 18 && v.day == 1) {
-        var show by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { show = !show }) { Text("PR tracker") }
-        if (show) PeakResults(v)
-    }
     val row = v.set
     if (row == null) {
         Button(onClick = { send("finish", emptyArgs) }) { Text("Finish workout") }
@@ -296,12 +303,19 @@ private fun PeakResults(v: CycleView) {
         val rows = v.attempts.filter { it.id == id }
         val best = rows.filter { it.reps == 1 }.mapNotNull { it.load }.maxOrNull()
         Text(name, style = MaterialTheme.typography.titleMedium)
+        val target = v.targets[id]
+        if (target == null) {
+            Text("No qualifying completed sets yet. Log this lift or enter a max between workouts.")
+        } else {
+            val label = if (target.estimated) "Estimated max" else "Max"
+            Text("$label ${target.value} ${v.unit} · ${target.source}")
+            Text("Week 16 · ${target.week16}   Week 17 · ${target.week17}   Primer · ${target.primer}")
+            Text("Test · ${target.opener} / ${target.second} / ${target.third} ${v.unit}")
+        }
         val previous = v.max[id]
-        Text(when {
+        if (rows.isNotEmpty()) Text(when {
             best != null -> "$best ${v.unit}" + if (previous != null && best > previous) " · New PR" else ""
-            rows.isNotEmpty() -> "No successful attempt"
-            previous != null -> "Current max $previous ${v.unit}"
-            else -> "No attempts yet"
+            else -> "No successful attempt"
         })
         if (rows.isNotEmpty()) Text(rows.joinToString(" · ") { it.result(v.unit) })
     }

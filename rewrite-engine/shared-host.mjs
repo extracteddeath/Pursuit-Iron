@@ -1,6 +1,6 @@
 import {guidance} from './hand-guidance.mjs';
 import {gearAllows,gymGear} from './gym-gear.mjs';
-import {nextSet,restDays,emphasis,priorities,prescription,catalog as cycleCatalog,title as cycleTitle} from './sekufit.mjs';
+import {peakTargets,mains,nextSet,restDays,emphasis,priorities,prescription,catalog as cycleCatalog,title as cycleTitle} from './sekufit.mjs';
 import {withRecordedEdits} from './plan-document.mjs';
 import {blockProgressionHost} from './block-progression.mjs';
 import {programOptions,priorityInspection,flexiblePrioritySafe,flexibleWorkloadDelta} from './program-options.mjs';
@@ -1696,7 +1696,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const base={...result,title:cycleTitle};
             if(!c)return {...base,stage:'template'};
             const {week,day,active,config}=c,name=id=>cycleCatalog.get(id)?.name??id;
-            const summary={...base,week,day,unit:config.unit,max:config.max};
+            const summary={...base,week,day,unit:config.unit,max:config.max,
+                targets:Object.fromEntries(mains.map(id=>[id,peakTargets(c,id)]).filter(([,t])=>t))};
             if(request.history){
                 return {...summary,stage:'history',history:c.history.map(h=>({...h,logs:h.logs.map(l=>({...l,name:name(l.id)}))}))};
             }

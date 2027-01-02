@@ -420,12 +420,13 @@ fun ProgramSwitcherSheet(
     flags: Map<String, String> = emptyMap(),
 ) {
     var cycle by remember { mutableStateOf<iron.shared.CycleView?>(null) }
+    var openPeak by rememberSaveable { mutableStateOf(false) }
     var training by rememberSaveable { mutableStateOf(false) }
     if (training) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { training = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) { SekuFitScreen(cycleAction) { training = false } }
+        ) { SekuFitScreen(cycleAction, initialPeak = openPeak) { training = false } }
         return
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -482,7 +483,7 @@ fun ProgramSwitcherSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 cycle?.takeUnless { it.stage == "template" }?.let { v ->
-                    FilledTonalButton(onClick = { training = true }, modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(onClick = { openPeak = false; training = true }, modifier = Modifier.fillMaxWidth()) {
                         val status = when (v.stage) {
                             "complete" -> "18 weeks complete"
                             "logging", "finish" -> "Resume · Week ${v.week}"
@@ -490,6 +491,7 @@ fun ProgramSwitcherSheet(
                         }
                         Text("SekuFit Advanced · $status")
                     }
+                    TextButton(onClick = { openPeak = true; training = true }) { Text("Peak loads") }
                 }
                 uiState.savedPrograms.forEachIndexed { idx, prog ->
                     val isActive = prog.id == uiState.activeProgramId

@@ -66,6 +66,9 @@ def run():
     use('#plan_program_switcher_card')
     need(press(r'SekuFit Advanced · Resume', wait=30), 'saved cycle in program switcher')
     shot('resumed-from-library')
+    use('Peak loads')
+    expect('peak during workout', 'PR tracker', 'Squat')
+    use('Back to workout')
     expect('program switcher resume', '0/30 logged', 'Set 1 of 3')
 
 

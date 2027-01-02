@@ -678,6 +678,21 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).
         async builderStage(){
+            // A minimal store can publish one reviewed revision only.
+            // Multi-write drafts require the store's atomic stage.
+            if(!store.builderStage){
+                const base=await store.read();
+                let staged=base,guard=null;
+                const controller=createBrowserTrainingController({
+                    read:async()=>structuredClone(staged),
+                    async compareAndSwap(expected,next){
+                        if(expected.revision!==staged.revision||expected.fingerprint!==await fingerprint(staged)||
+                            next.revision!==staged.revision+1)return false;
+                        guard??=structuredClone(expected);staged=structuredClone(next);return true;
+                    }
+                });
+                return {controller,commit:async()=>staged.revision===base.revision+1&&store.compareAndSwap(guard,staged)};
+            }
             const stage=await store.builderStage();
             return {controller:createBrowserTrainingController(stage.store),commit:stage.commit};
         },

@@ -25,6 +25,8 @@ import iron.shared.protectLift
 import iron.shared.reportInjury
 import iron.shared.resolveInjury
 import iron.shared.handLift
+import iron.shared.handGuidance
+import iron.shared.sekuFit
 import iron.shared.handProgramDraft
 import iron.shared.removePlan
 import iron.shared.reviewHandProgram
@@ -2183,7 +2185,30 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun addHandLift(day: Int, exerciseId: String) = withHandLift(exerciseId) { info -> updateHandDraft { it.addLift(day, info.lift) } }
+    suspend fun cycleAction(request: kotlinx.serialization.json.JsonObject) =
+        withContext(Dispatchers.Default) { engine().sekuFit(request) }
+
+    suspend fun guideHand(draft: iron.shared.HandDraft, day: Int) =
+        withContext(Dispatchers.Default) { engine().handGuidance(draft, day) }
+
+    private val handAddLock = kotlinx.coroutines.sync.Mutex()
+
+    fun addHandLift(day: Int, exerciseId: String) {
+        viewModelScope.launch {
+            handAddLock.withLock {
+                val draft = _uiState.value.handDraft ?: return@withLock
+                val lift = runCatching {
+                    withContext(Dispatchers.Default) {
+                        if (draft.guided) engine().handGuidance(draft, day, exerciseId).lift
+                        else engine().handLift(exerciseId, draft.goal)?.lift
+                    }
+                }.getOrNull()
+                if (lift == null || draft != _uiState.value.handDraft || _hand.value.busy) {
+                    postNotice("Could not add this lift. Check your draft and try again.")
+                } else updateHandDraft { it.addLift(day, lift) }
+            }
+        }
+    }
 
     /** The new lift keeps the sets, effort and rest, and the reps and method it can also use. */
     fun swapHandLift(day: Int, at: Int, exerciseId: String) = withHandLift(exerciseId) { info ->
@@ -2224,7 +2249,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             // A new version takes its old one's place on the phone; the engine archives that one.
-            val old = draft.replaces?.let { plan -> state.enginePlans.entries.find { it.value == plan }?.key }
+            val old = draft.replaces?.takeIf { saved.archived }?.let { plan -> state.enginePlans.entries.find { it.value == plan }?.key }
             val program = io.github.extracteddeath.pursuitiron.model.HandPrograms.program(draft, asked!!.first, old ?: "hand_${System.currentTimeMillis()}")
             lastEngineChange = null
             _uiState.update { s ->

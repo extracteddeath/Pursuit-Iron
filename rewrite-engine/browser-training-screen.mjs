@@ -84,9 +84,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     }
     return Object.freeze({
         read:()=>exclusive(read),
+        cycleCommand:(request={type:'read'})=>exclusive(()=>controller.cycleCommand(structuredClone(request),today())),
         // A session over a scratch copy of the workspace (scratchController),
         // with this session's clock: what it changes is never saved.
         scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),
+        async builderStage(){
+            const stage=await controller.builderStage();
+            const stagedSession=createTrainingScreenSession(stage.controller,{clock,today,newId});
+            return {session:stagedSession,commit:async()=>{
+                const id=(await stagedSession.read()).selectedPlanId;
+                if(!id||!await stage.commit())return false;
+                selected=id;planReview=null;preview=null;lastCommit=null;
+                return true;
+            }};
+        },
         warmHistory:pause=>controller.warmHistory(pause),
         // The saved workspace, for a worker that rehearses a step on a copy of it.
         rehearsalSource:async()=>({workspace:await controller.rehearsalSource(),today:today()}),

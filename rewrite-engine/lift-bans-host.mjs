@@ -151,6 +151,7 @@ export async function applyLiftSwaps(sess,swaps){
             const day=plan.weeks.find(w=>w.id===weekId)?.sessions.find(d=>d.dayId===q.dayId);
             const row=original===null?day?.exercises.find(e=>e.slotId===q.slotId):day?.exercises.find(e=>e.exerciseId===original);
             if(!row){if(original===null){why='The program no longer has that lift on that day.';break;}continue;}
+            if(original===null&&q.sourceExerciseId&&q.sourceExerciseId!==row.exerciseId){why='The original lift changed on this day.';break;}
             if(original===null){original=row.exerciseId;from=exerciseName(s,row.exerciseId);}
             if(row.exerciseId===q.exerciseId){made++;continue;}
             const sw=await swapProgramLift(sess,{weekId,dayId:q.dayId,slotId:row.slotId,exerciseId:q.exerciseId});
@@ -158,7 +159,7 @@ export async function applyLiftSwaps(sess,swaps){
             made++;s=await sess.read();plan=s?.view?.plan??plan;
         }
         out.push({dayId:q.dayId,slotId:q.slotId,exerciseId:q.exerciseId,from,to:original===null?null:exerciseName(s,q.exerciseId),
-            kept:made>0,why:made>0?null:why??'The engine couldn\'t make this swap.'});
+            kept:made>0&&!why,why:made>0&&!why?null:why??'The engine couldn\'t make this swap.'});
     }
     return out;
 }

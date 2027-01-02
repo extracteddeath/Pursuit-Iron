@@ -67,7 +67,12 @@ test('a swap picked while creating a program shows in the preview, is kept on Cr
     const o2=await call('creationSwapOptions',{draft:ULPPL,dayId:day.dayId,slotId:row.slotId});
     assert.ok(!o2.options.some(x=>x.exerciseId===banned));
     const pick=o2.options[0];
-    const draft={...ULPPL,liftSwaps:[{dayId:day.dayId,slotId:row.slotId,exerciseId:pick.exerciseId},{dayId:day.dayId,slotId:'d1:not_a_lift',exerciseId:pick.exerciseId}]};
+    const edits=[{dayId:day.dayId,slotId:row.slotId,exerciseId:pick.exerciseId},{dayId:day.dayId,slotId:'d1:not_a_lift',exerciseId:pick.exerciseId}];
+    const partial=await call('createPlanFromDraft',{...ULPPL,liftSwaps:edits});
+    assert.equal(partial.reason,'SWAP_REVIEW_REQUIRED');
+    assert.match(partial.liftSwaps[0].why,/source audit mismatch/i);
+    assert.equal((await call('read')).view?.plan??null,null);
+    const draft={...ULPPL,blocks:Array.from({length:2},()=>({phase:'hypertrophy_accumulation',weeks:3,deload:false})),liftSwaps:edits};
     const shown=await call('previewPlanFromDraft',draft);
     assert.equal(shown.status,'plan_preview_ready');
     assert.deepEqual(shown.liftSwaps.map(x=>x.kept),[true,false]);
@@ -77,9 +82,12 @@ test('a swap picked while creating a program shows in the preview, is kept on Cr
     assert.ok(!shown.weeks[0].days[0].preview.some(x=>x.exerciseId==='chest_supported_row'));
     // Nothing was saved by the preview.
     assert.equal((await call('read')).view?.plan??null,null);
-    const made=await call('createPlanFromDraft',draft);
+    const blocked=await call('createPlanFromDraft',draft);
+    assert.equal(blocked.reason,'SWAP_REVIEW_REQUIRED');
+    assert.equal((await call('read')).view?.plan??null,null);
+    const made=await call('createPlanFromDraft',{...draft,liftSwaps:draft.liftSwaps.slice(0,1)});
     assert.equal(made.status,'transaction_committed');
-    assert.deepEqual(made.liftSwaps.map(x=>x.kept),[true,false]);
+    assert.deepEqual(made.liftSwaps.map(x=>x.kept),[true]);
     const saved=await call('planWeeks');
     assert.deepEqual(saved.weeks.map(w=>w.days.map(d=>d.preview.map(x=>x.exerciseId))),shown.weeks.map(w=>w.days.map(d=>d.preview.map(x=>x.exerciseId))),'Create makes the program the preview showed');
 });

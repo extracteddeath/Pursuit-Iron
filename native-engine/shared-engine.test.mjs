@@ -163,9 +163,7 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.ok(ids.includes('lats')&&ids.includes('upper_back')&&!ids.includes('back'),ids.join());
     // Every muscle the plan trains directly has a row.
     const trained=plan.weeks[0].audit.ledgers.filter(l=>l.id.startsWith('direct.')&&l.actual>0&&l.id!=='direct.back').map(l=>l.id.slice(7));
-    // Core shows as its parts, abs, obliques and serratus (Haiden, Dec 30).
-    const shown=k=>w.weeks[0].muscles.some(m=>m.id===k||k==='core'&&['abs','obliques','serratus'].includes(m.id));
-    assert.deepEqual(trained.filter(k=>!shown(k)),[]);
+    assert.deepEqual(trained.filter(k=>!w.weeks[0].muscles.some(m=>m.id===k)),[]);
     console.log('PLAN_WEEKS',JSON.stringify(cur.muscles.map(m=>m.name+' '+m.direct+'+'+m.credited+'/'+m.minimum)));
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });

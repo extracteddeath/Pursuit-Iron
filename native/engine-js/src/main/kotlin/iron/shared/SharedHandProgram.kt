@@ -37,6 +37,8 @@ data class HandDraft(
   val simplified: Boolean = false,
   /** The saved program's own custom lifts, which can't be written here. */
   val leftOut: List<String> = emptyList(),
+  val guided: Boolean = false, val experience: String = "intermediate",
+  val copyOnly: Boolean = false, val sourceRevision: Long? = null,
 ) {
   val started: Boolean get() = name.isNotBlank() || days.any { it.lifts.isNotEmpty() }
 
@@ -93,6 +95,7 @@ data class HandDaySum(val sets: Int, val minutes: Int)
 
 @Serializable
 data class HandReview(
+  val muscles: List<MuscleBand> = emptyList(),
   val ready: Boolean = false, val problems: List<HandProblem> = emptyList(), val days: List<HandDaySum> = emptyList(),
   /** For each day, whether each lift could alternate with the next. */
   val supersets: List<List<Boolean>> = emptyList(),
@@ -149,3 +152,20 @@ suspend fun SharedEngine.removePlan(planId: String): String? {
 /** Brings back the program [removePlan] just deleted. */
 suspend fun SharedEngine.undoRemovePlan(planId: String): Boolean =
   hand("undoRemovePlan", buildJsonObject { put("planId", planId) }).s("status") == "plan_restored"
+
+@Serializable
+data class MuscleBand(val name: String, val direct: Double, val assisted: Double,
+                      val gap: Int = 0, val excess: Int = 0, val range: DoseRange? = null)
+@Serializable
+data class DoseRange(val min: Double, val max: Double)
+@Serializable
+data class HandSuggestion(val muscle: MuscleBand, val row: HandLift)
+@Serializable
+data class HandGuide(val bands: List<MuscleBand>, val suggestions: List<HandSuggestion>, val lift: HandLift? = null)
+
+suspend fun SharedEngine.handGuidance(draft: HandDraft, day: Int, exerciseId: String? = null): HandGuide =
+  handJson.decodeFromJsonElement(hand("handGuidance", buildJsonObject {
+    put("draft", handJson.encodeToJsonElement(draft))
+    put("day", day)
+    if (exerciseId != null) put("exerciseId", exerciseId)
+  }))

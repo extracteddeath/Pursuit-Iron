@@ -100,6 +100,11 @@ function straightReviewSlot(w,active){
     return review.status==='manual_amplifier_hold_review'?slotId:null;
 }
 // Display-only exact stock; never substitute history or another physical scope.
+function registeredConvention(stock){
+    if(stock?.inventory.kind==='barbell')return 'barbell_total';
+    if(stock?.id==='rack:dumbbell')return 'dumbbell_per_hand';
+    return stock?.inventory.convention??null;
+}
 function actualEntryStock(w,active){
     if(!active)return null;
     const registry=readGymRegistry(w),bySlotId=Object.create(null);
@@ -591,6 +596,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     async function readTrainingScreen({planId,today}={}){
         clockView=null;
         const w=await readSaved();
+        const cycle=w.sekuFit?{sekuFit:{week:w.sekuFit.week,day:w.sekuFit.day,active:!!w.sekuFit.active,
+            sessions:w.sekuFit.history.filter(h=>h.logs.some(l=>!l.skip)).map(h=>({
+                week:h.week,day:h.day,label:h.label,date:h.date,finishedAt:h.finishedAt,sets:h.logs.filter(l=>!l.skip).length,
+                exercises:[...new Set(h.logs.filter(l=>!l.skip).map(l=>l.id))]}))}}:{};
         const activeId=w.activeWorkout?.issuance?.planId;
         if(w.activeWorkout?.issuance?.effortEvidencePolicy===undefined&&w.activeWorkout?.events?.some(e=>e.actual?.rirSource==='prefilled')){
             const replay=restoreWorkout(w.activeWorkout);
@@ -633,7 +642,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const setupGyms=setupRegistry.status==='gym_registry_ready'?setupRegistry.registry.gyms:[];
         const registeredExerciseSetups=setupGyms.filter(g=>g.active).flatMap(g=>g.movements.flatMap(m=>
             m.variants.filter(v=>v.active).map(v=>({exerciseId:m.exerciseId,gymId:g.id,gymLabel:g.label,
-                equipmentInstanceId:v.id,equipmentLabel:v.label,attachments:[...v.attachments],
+                equipmentInstanceId:v.id,equipmentLabel:v.label,loadingConvention:registeredConvention(g.stocks.find(stock=>stock.id===v.stockId)),attachments:[...v.attachments],
                 defaultAttachmentId:v.defaultAttachmentId,isDefault:g.id===setupRegistry.registry.defaultGymId&&v.id===m.defaultId,
                 ...registeredSetupMetadata(v)}))));
         const activeEquipmentLabels=Object.fromEntries((w.activeWorkout?.rows??[]).map(row=>[row.id,
@@ -646,12 +655,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const library=visiblePlans.map(libraryEntry),archivedLibrary=w.plans.filter(p=>p.libraryDisposition==='archived').map(libraryEntry);
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {...cycle,status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
+        return {...cycle,status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -662,6 +671,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        cycleCommand:async(request,today)=>(await import('./sekufit.mjs')).cycleCommand(store,request,today),
         async rehearsalSource(){return store.read();},
         // History, records and strength replay every finished workout, once each
         // time the app is opened. Done here one at a time, with pause() between,
@@ -672,6 +682,25 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // A controller over an in-memory copy of the workspace as it is now:
         // a program can be built and changed there to show what it would be,
         // and nothing reaches the saved workspace (lift swaps while creating).
+        async builderStage(){
+            // A minimal store can publish one reviewed revision only.
+            // Multi-write drafts require the store's atomic stage.
+            if(!store.builderStage){
+                const base=await store.read();
+                let staged=base,guard=null;
+                const controller=createBrowserTrainingController({
+                    read:async()=>structuredClone(staged),
+                    async compareAndSwap(expected,next){
+                        if(expected.revision!==staged.revision||expected.fingerprint!==await fingerprint(staged)||
+                            next.revision!==staged.revision+1)return false;
+                        guard??=structuredClone(expected);staged=structuredClone(next);return true;
+                    }
+                });
+                return {controller,commit:async()=>staged.revision===base.revision+1&&store.compareAndSwap(guard,staged)};
+            }
+            const stage=await store.builderStage();
+            return {controller:createBrowserTrainingController(stage.store),commit:stage.commit};
+        },
         async scratchController(){
             let w=await store.read();
             return createBrowserTrainingController({read:async()=>structuredClone(w),

@@ -608,6 +608,7 @@ fun PursuitIronRoot(
                     )
 
                     ActiveOverlay.HandProgram -> HandProgramScreen(
+                        guide = viewModel::guideHand,
                         // Saving clears the draft while this screen is still leaving.
                         draft = uiState.handDraft ?: remember { HandDraft() },
                         state = viewModel.hand.collectAsStateWithLifecycle().value,
@@ -642,6 +643,7 @@ fun PursuitIronRoot(
                     )
 
                     ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(
+                        cycleAction = viewModel::cycleAction,
                         uiState = uiState,
                         onBack = viewModel::closeOverlay,
                         onSelectFilter = viewModel::setTemplateFilter,

@@ -115,6 +115,7 @@ fun HandProgramScreen(
     workoutOpen: Boolean,
     onBack: () -> Unit,
     onChange: ((HandDraft) -> HandDraft) -> Unit,
+    guide: suspend (HandDraft, Int) -> iron.shared.HandGuide,
     onAdd: (day: Int, exerciseId: String) -> Unit,
     onSwap: (day: Int, at: Int, exerciseId: String) -> Unit,
     onKeepGoing: () -> Unit,
@@ -126,6 +127,16 @@ fun HandProgramScreen(
     var sheet by remember { mutableStateOf<HandSheet?>(null) }
     val i = picked.coerceIn(0, draft.days.lastIndex)
     val day = draft.days[i]
+    var guidance by remember(draft, i) { mutableStateOf<iron.shared.HandGuide?>(null) }
+    var unavailable by remember(draft, i) { mutableStateOf(false) }
+    LaunchedEffect(draft, i) {
+        if (draft.guided) {
+            kotlinx.coroutines.delay(200)
+            guidance = runCatching { guide(draft, i) }.getOrNull()
+            unavailable = guidance == null
+        }
+    }
+    var showBalance by rememberSaveable { mutableStateOf(false) }
     val edit = draft.replaces != null
     val problems = state.review.problems.filter { it.day == i && it.lift != null }
     Scaffold(
@@ -177,7 +188,7 @@ fun HandProgramScreen(
                 }
                 if (edit) item {
                     Notice {
-                        Text("Saving makes a new version that starts at week 1, with every week the same. Your last weights carry over, and your workouts stay in history." +
+                        Text((if (draft.copyOnly) "This makes a repeating copy. The original cycle and history stay in your library." else "Saving makes a new version that starts at week 1, with every week the same. Your last weights carry over, and your workouts stay in history.") +
                             (if (draft.simplified) " Percentages and top sets become plain sets and reps." else "") +
                             (if (draft.leftOut.isNotEmpty()) " ${count(draft.leftOut.size, "exercise")} of your own can't be written here and ${if (draft.leftOut.size == 1) "is" else "are"} left out." else ""),
                             style = MaterialTheme.typography.bodyMedium)
@@ -208,6 +219,40 @@ fun HandProgramScreen(
                             SelectablePill(d.label.trim().ifEmpty { "Day ${k + 1}" } + if (flag) " !" else "", k == i, { picked = k }, "hand_day_$k")
                         }
                         if (draft.days.size < MAX_DAYS) OutlinedButton(onClick = { picked = draft.days.size; onChange { it.addDay() } }, modifier = Modifier.testTag("hand_add_day")) { Text("+ Day") }
+                    }
+                }
+                item {
+                    SwitchRow("Guide my exercise choices", "Set reps, sets and progression for new lifts only.", draft.guided, "hand_guided") { on ->
+                        onChange { it.copy(guided = on) }
+                    }
+                }
+                if (draft.guided) item {
+                    Column {
+                        Text("Training experience")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("novice", "intermediate", "advanced").forEach { level ->
+                                SelectablePill(level.replaceFirstChar { it.uppercase() }, draft.experience == level,
+                                    { onChange { it.copy(experience = level) } }, "hand_$level")
+                            }
+                        }
+                        if (unavailable) Text("Suggestions unavailable. You can still edit your program.")
+                        guidance?.suggestions?.forEach { suggestion ->
+                            val row = suggestion.row
+                            OutlinedButton(onClick = { onAdd(i, row.exerciseId) }, enabled = !state.busy) {
+                                Text("+ " + nameOf(row.exerciseId) + " · " + suggestion.muscle.name +
+                                    " · " + row.sets + " × " + row.reps.joinToString("–") + " · " + row.method)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Column {
+                        TextButton(onClick = { showBalance = !showBalance }) { Text("Weekly muscle balance") }
+                        if (showBalance) (guidance?.bands ?: state.review.muscles).forEach { m ->
+                            val range = m.range?.let { " · target ${kotlin.math.ceil(it.min).toInt()}–${it.max.toInt()}" }.orEmpty()
+                            val status = if (m.excess > 0) " · above range" else if (m.gap > 0) " · low direct work" else ""
+                            Text("${m.name} · ${m.direct} direct + ${m.assisted} assisted$range$status")
+                        }
                     }
                 }
                 item { DayName(day.label, i, draft.days.size, onChange) { picked = it } }

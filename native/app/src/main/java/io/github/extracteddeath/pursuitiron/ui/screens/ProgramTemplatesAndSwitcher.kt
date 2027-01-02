@@ -101,6 +101,7 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProgramTemplatesScreen(
+    cycleAction: suspend (kotlinx.serialization.json.JsonObject) -> iron.shared.CycleView,
     uiState: PursuitUiState,
     onBack: () -> Unit,
     onSelectFilter: (TrainingGoal?) -> Unit,
@@ -110,6 +111,12 @@ fun ProgramTemplatesScreen(
     onCreateFromScratch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var cycleOpen by rememberSaveable { mutableStateOf(false) }
+    if (cycleOpen) {
+        androidx.activity.compose.BackHandler { cycleOpen = false }
+        SekuFitScreen(cycleAction) { cycleOpen = false }
+        return
+    }
     val templates = ProgramCatalog.templates.filter {
         uiState.templateFilterGoal == null || it.goal == uiState.templateFilterGoal
     }
@@ -160,6 +167,11 @@ fun ProgramTemplatesScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                item {
+                    FilledTonalButton(onClick = { cycleOpen = true }, modifier = Modifier.fillMaxWidth().testTag("sekufit_open")) {
+                        Text("SekuFit Advanced · 18 weeks")
+                    }
+                }
                 item {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

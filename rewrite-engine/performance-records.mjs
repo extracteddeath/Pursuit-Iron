@@ -174,8 +174,11 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4,includeSt
         if(!g.sets.length)continue;
         if(includeRecency===true)latestVerifiedByScope.set(g.scope,Math.max(g.completedAt,latestVerifiedByScope.get(g.scope)??0));
         const prev=records.get(g.scope)??{},m=metrics(g.sets);
-        if(includeStrengthEvidence===true&&m.estimated1RM>0)strengthEvidence.push({scope:g.scope,workoutId:g.workoutId,
-            completedAt:g.completedAt,estimated1RM:m.estimated1RM});
+        if(includeStrengthEvidence===true&&m.estimated1RM>0){
+            const best=g.sets.find(s=>Math.round(repMax(s.load,s.reps)*100)===m.estimated1RM);
+            strengthEvidence.push({scope:g.scope,workoutId:g.workoutId,completedAt:g.completedAt,
+                estimated1RM:m.estimated1RM,load:best.load,reps:best.reps});
+        }
         const next={...prev};
         for(const [metric,value] of Object.entries(m)){
             if(value<=0)continue;

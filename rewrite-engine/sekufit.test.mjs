@@ -146,6 +146,8 @@ test('build 1192 open workout gains prior-workout estimates on read without rese
     const {decodeWorkspace}=await import('./shared-host.mjs');
     const fixture=gunzipSync(readFileSync(new URL('./fixtures/plan-1189/c6-trained.json.gz',import.meta.url))).toString();
     const original=(await decodeWorkspace(fixture)).workspace;
+    const setup=await cycleCommand({read:async()=>original},{type:'read'},date);
+    assert.match(setup.recent.barbell_bench.source,/lb × /);
     const active=advance(createCycle({unit:'kg'}),{type:'start'},date);
     const workspace={...original,sekuFit:active};
     const {cycle}=await cycleCommand({read:async()=>workspace},{type:'read'},date);
@@ -154,6 +156,22 @@ test('build 1192 open workout gains prior-workout estimates on read without rese
     assert.equal(nextSet(cycle).load,null);
     assert.deepEqual(cycle.active,active.active);
     assert.equal(workspace.sekuFit.priorMax,undefined);
+    const read=(finishedWorkouts,day=date,extra={})=>cycleCommand({read:async()=>({
+        ...workspace,finishedWorkouts,sekuFit:{...active,priorMax:{},...extra}
+    })},{type:'read'},day);
+    const refreshed=await read(original.finishedWorkouts);
+    assert.equal(peakTargets(refreshed.cycle,'barbell_bench').value,27.22);
+    assert.deepEqual(refreshed.cycle.active,active.active);
+    assert.match(refreshed.missing.back_squat,/exact lift/);
+    assert.match((await read(original.finishedWorkouts,'2027-03-01')).missing.barbell_bench,/42 days/);
+    const stale={...original.finishedWorkouts[0],workoutId:'unverified',status:'invalid'};
+    const mixed=await read([stale,...original.finishedWorkouts]);
+    assert.equal(peakTargets(mixed.cycle,'barbell_bench').value,27.22);
+    const duplicate=await read([...original.finishedWorkouts,...original.finishedWorkouts]);
+    assert.equal(peakTargets(duplicate.cycle,'barbell_bench'),null);
+    assert.match(duplicate.missing.barbell_bench,/verify/);
+    const locked=await read(original.finishedWorkouts,date,{week:16});
+    assert.deepEqual(locked.cycle.priorMax,{});
 });
 
 test('a full cycle with no entered maxes issues all four peak lifts and test attempts from completed sets',()=>{
@@ -174,4 +192,17 @@ test('a full cycle with no entered maxes issues all four peak lifts and test att
     }
     assert.deepEqual([s.history.length,count,attempts],[87,1707,12]);
     assert.deepEqual(s.config.max,{});
+});
+
+test('optional maxes before training, skip, edit during Week 1 without resetting the set and lock strength loads',async()=>{
+    const {peakTargets,cycleCommand}=await import('./sekufit.mjs');
+    const empty=await cycleCommand({read:async()=>({revision:1,finishedWorkouts:[]})},{type:'read'},date);
+    assert.deepEqual(empty.recent,{});
+    const active=advance(createCycle(),{type:'start'},date);
+    const updated=advance(active,{type:'maxes',max:{barbell_bench:185}},date);
+    assert.equal(peakTargets(updated,'barbell_bench').value,185);
+    assert.equal(peakTargets(updated,'back_squat'),null);
+    assert.deepEqual(updated.active,active.active);
+    assert.equal(peakTargets(advance(updated,{type:'maxes',max:{}},date),'barbell_bench'),null);
+    assert.throws(()=>advance({...active,week:11},{type:'maxes',max:{}},date),/between/);
 });

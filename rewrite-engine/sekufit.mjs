@@ -107,21 +107,41 @@ export function peakTargets(s,id){
         opener:target(90),second:target(97),third:round((Math.floor(basis.value/step)+1)*step)};
 }
 
-function priorMax(workouts,unit,today){
+function priorMax(workouts,unit,today,missing){
     const cutoff=dateNum(today),recent=(workouts??[]).filter(w=>{
         const day=Math.floor(w.finishedAt/86400000);
         return day<=cutoff&&day>=cutoff-42&&w.rows?.some(r=>mains.includes(r.identity?.exerciseId));
     });
     const result={};
-    if(!recent.length)return result;
-    const performance=reviewFinishedPerformance(recent,{includeStrengthEvidence:true});
-    for(const e of performance.strengthEvidence??[]){
-        const [id,,,,from]=JSON.parse(e.scope);
-        if(!mains.includes(id)||!['kg','lb'].includes(from))continue;
-        const value=round(e.estimated1RM/100*(from===unit?1:from==='lb'?0.45359237:1/0.45359237));
-        const last=result[id];
-        if(value>0&&value<=5000&&(!last||e.completedAt>last.at))
-            result[id]={value,at:e.completedAt,estimated:true,source:'Workout · '+new Date(e.completedAt).toISOString().slice(0,10)};
+    // Verify each workout independently, as the History screen does. Never
+    // turn ambiguous IDs or a failed replay into evidence for any lift.
+    const seen=new Set(),duplicates=new Set(),unverified=new Set();
+    for(const w of workouts??[]){
+        if(seen.has(w.workoutId))duplicates.add(w.workoutId);
+        seen.add(w.workoutId);
+    }
+    for(const w of recent){
+        const performance=duplicates.has(w.workoutId)?null:reviewFinishedPerformance([w],{includeStrengthEvidence:true});
+        if(!performance?.strengthEvidence){
+            for(const row of w.rows)unverified.add(row.identity?.exerciseId);
+            continue;
+        }
+        for(const e of performance.strengthEvidence){
+            const [id,,,,from]=JSON.parse(e.scope);
+            if(!mains.includes(id)||!['kg','lb'].includes(from))continue;
+            const value=round(e.estimated1RM/100*(from===unit?1:from==='lb'?0.45359237:1/0.45359237));
+            const last=result[id];
+            if(value>0&&value<=5000&&(!last||e.completedAt>last.at))
+                result[id]={value,at:e.completedAt,estimated:e.reps!==1,source:new Date(e.completedAt).toISOString().slice(0,10)+' · '+e.load+' '+from+' × '+e.reps};
+        }
+    }
+    for(const id of mains){
+        if(result[id])continue;
+        const matches=w=>w.rows?.some(r=>r.identity?.exerciseId===id&&r.kind==='working'&&r.status==='performed');
+        missing[id]=unverified.has(id)?'Could not verify a matching workout. Check its entry in History.':
+            recent.some(matches)?'No eligible working set with a positive load and 1–10 reps.':
+            workouts?.some(matches)?'No matching working set within the last 42 days.':
+            'No completed working set for this exact lift in regular workouts.';
     }
     return result;
 }
@@ -160,7 +180,7 @@ export function advance(state,action,today,now=Date.now()){
     const s=structuredClone(state),a=s.active;
     ok(Number.isInteger(dateNum(today)),'Date required');
     if(action.type==='maxes'){
-        ok(!a&&s.week<=18,'Update maxes between sessions.');
+        ok((!a||s.week<=10)&&s.week<=18,'Update maxes between strength or peak sessions.');
         s.config=createCycle({...s.config,max:action.max}).config;
         return s;
     }
@@ -217,15 +237,17 @@ export function createCycle({unit='lb',step=unit==='kg'?2.5:5,max={},steps={},al
 // carry the exact in-flight set and the athlete's original plans together.
 export async function cycleCommand(store,request,today){
     const w=await store.read(),cycle=w.sekuFit??null;
-    const view=(s,revision)=>({status:'cycle_ready',cycle:s,revision,today,locked:!!w.activeWorkout});
+    const missing={},workoutCount=w.finishedWorkouts?.length??0;
+    const view=(s,revision)=>({status:'cycle_ready',cycle:s,revision,today,locked:!!w.activeWorkout,missing,workoutCount,
+        recent:s?.priorMax??(!s?priorMax(w.finishedWorkouts,'lb',today,missing):{})});
     if(cycle&&cycle.version!==1)throw Error('Unsupported saved cycle. Update the app.');
     // Enrich old saves in memory too. Reading the Peak tab never writes a workout.
     const hydrate=c=>{
         if(!c)return c;
         // Refresh the fallback between workouts, then keep the peak reference
         // fixed through the taper. Never change an issued load on a cold resume.
-        if(c.priorMax&&(c.active||c.week>16||c.week===16&&c.day>0))return c;
-        return {...c,priorMax:priorMax(w.finishedWorkouts,c.config.unit,today)};
+        if(c.priorMax&&((c.active&&(c.week>=11||request.type!=='read'))||c.week>16||c.week===16&&c.day>0))return c;
+        return {...c,priorMax:priorMax(w.finishedWorkouts,c.config.unit,today,missing)};
     };
     if(request.type==='read')return view(hydrate(cycle),w.revision);
     ok(w.revision===request.revision,'Workspace changed. Reload the cycle.');

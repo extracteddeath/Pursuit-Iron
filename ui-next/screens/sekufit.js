@@ -8,7 +8,7 @@ const input=(label,key,value,required=false,step='any')=>h('label',{key,style:{d
 const check=(text,key,value='yes')=>h('label',{key:key+value,style:{display:'flex',gap:12,alignItems:'center',minHeight:46}},
     h('input',{type:'checkbox',name:key,value}),text);
 const form=(send,fn,...content)=>h('form',{style:{display:'grid',gap:12},onSubmit:e=>{
-    e.preventDefault();void send(fn(new FormData(e.currentTarget)));
+    e.preventDefault();void send(fn(new FormData(e.currentTarget),e.nativeEvent.submitter?.value));
 }},...content);
 const submit=text=>h(Button,{kind:'filled',full:true,type:'submit'},text);
 const button=(text,action)=>h(OutlineButton,{type:'button',onClick:action},text);
@@ -17,19 +17,25 @@ const methods={double:'Double progression',dynamic:'Dynamic double',wave:'Streng
     single:'Overwarm single',backoff:'Back-off',primer:'Primer',speed:'Speed',test:'Test'};
 const number=(f,k)=>f.get(k)?Number(f.get(k)):null;
 const values=(f,keys)=>Object.fromEntries(keys.filter(k=>f.get(k)).map(k=>[k,Number(f.get(k))]));
-function Setup({send}){
-    return form(send,f=>({type:'create',config:{unit:f.get('unit'),step:+f.get('step'),max:values(f,mains),
+function Weights({recent,max={}}){
+    return h('div',{style:{display:'grid',gap:12}},
+        h(Overline,null,'Starting weights · optional'),
+        h('div',null,'Enter any known one-rep maxes. Leave the rest blank to use recent lifts or estimate from completed sets as you train.'),
+        mains.map(id=>h('div',{key:id},input(name(id),id,max[id]),
+            recent[id]&&h('small',null,'Recent lift · '+recent[id].source))));
+}
+function Setup({send,recent}){
+    return form(send,(f,choice)=>({type:'create',config:{unit:f.get('unit'),step:+f.get('step'),max:choice==='auto'?{}:values(f,mains),
         alternate:Object.fromEntries(f.getAll('alternate').map(x=>[x,true]))}}),
         h(Note,{title:'18 weeks · 5 days per week'},'Weeks 1–10 build size, with deloads in weeks 5 and 10. Weeks 11–15 build strength. Weeks 16–18 taper into testing. Your current program stays saved. Open this cycle from Programs → Yours.'),
         h('label',null,'Load unit ',h('select',{name:'unit'},h('option',null,'lb'),h('option',null,'kg'))),
         input('Smallest load increase','step',2.5,true),
-        h(Overline,null,'Current 1RM · optional'),
-        h('div',null,'Leave blank to estimate from completed lifts. A manual max overrides the estimate.'),
-        mains.map(id=>input(name(id),id)),
+        h(Weights,{recent}),
         h('details',null,h('summary',null,'Exercise options for weeks 1–10'),
             check('Incline cable fly instead of pec deck','alternate','fly'),check('Romanian deadlift instead of deadlift','alternate','rdl'),
             check('Rope instead of straight-bar pushdown','alternate','rope'),check('Standing calf raise on Legs','alternate','standing')),
-        submit('Save SekuFit Advanced'));
+        submit('Save SekuFit Advanced'),
+        h(OutlineButton,{type:'submit',value:'auto'},'Skip maxes · estimate as I train'));
 }
 function Day({cycle:s,send,today}){
     const {week:w,day:d}=s;
@@ -88,19 +94,23 @@ function Workout({cycle:s,send}){
             amp==='drop'&&input('Reduced load','drop'),input('Additional reps','more',null,false,1),check('Skip extension','skip')),
         submit('Log set'),['single','test'].includes(mode)&&button('Skip attempt',()=>send({type:'log',skip:true})),undo);
 }
-function Peak({cycle:s,send}){
+function Peak({cycle:s,send,missing,workoutCount,train}){
     const tests=s.history.find(x=>x.week===18&&x.day===1)??(s.week===18&&s.day===1?s.active:null);
     const {unit,max}=s.config;
     return h('div',null,
+        !tests&&(!s.active||s.week<=10)&&s.week<=18&&form(send,f=>({type:'maxes',max:values(f,mains)}),
+            h(Weights,{recent:s.priorMax??{},max}),
+            submit('Update percentage targets'),
+            button(Object.keys(max).length?'Continue training':'Skip maxes · estimate as I train',train)),
         h(Note,{title:'Peak loads · '+unit},
-            'Based on completed sets for each exact lift. Manual maxes take priority. Uses the latest eligible SekuFit session before peak, or prior workouts from the last 42 days. Sets over 10 reps are excluded.'),
+            'Manual maxes take priority. Automatic estimates use completed sets of 1–10 reps for the exact lift, or regular workouts from the last 42 days. Regular workouts on this profile · '+workoutCount+'.'),
         mains.map(id=>{
             const t=peakTargets(s,id);
             return h(Note,{key:id,title:name(id)},t?h('div',null,
                 h('div',null,t.source+' · '+(t.estimated?'Estimated 1RM ':t.source==='Manual max'?'':'Single ')+t.value+' '+unit),
                 h('div',null,'Week 16 · '+t.week16+' '+unit+'   /   Week 17 · '+t.week17+' '+unit),
                 h('div',null,'Primer · '+t.primer+' '+unit+'   /   Test · '+[t.opener,t.second,t.third].join(' → ')+' '+unit)):
-                'No qualifying set yet. Complete this lift or enter a max between workouts.');
+                missing[id]??'No qualifying set before this session. Enter a max between workouts.');
         }),
         (tests||s.week>18)&&h(Note,{title:'Peak · PR tracker'},mains.map(id=>{
             const results=tests?.logs.filter(l=>l.id===id)??[];
@@ -108,9 +118,7 @@ function Peak({cycle:s,send}){
             return h('p',{key:id},name(id)+' · '+(best?best+' '+unit+(best>max[id]?' · New PR':''):'No successful attempt'),
                 h('br'),results.map(l=>l.skip?'Skipped':l.load+' '+unit+(l.reps?' ✓':' missed')).join(' · '));
         })),
-        h('p',null,'Week 16 · 90% doubles or triples. Week 17 · 95% openers. Week 18 · Primer, 2–3 full days off, then test.'),
-        !tests&&!s.active&&s.week<=18&&form(send,f=>({type:'maxes',max:values(f,mains)}),
-            h(Overline,null,'Manual overrides · '+unit),h('div',null,'Clear a field to use completed workouts.'),mains.map(id=>input(name(id),id,max[id])),submit('Update percentage targets')));
+        h('p',null,'Week 16 · 90% doubles or triples. Week 17 · 95% openers. Week 18 · Primer, 2–3 full days off, then test.'));
 }
 function History({cycle:s,selected}){
     return h('details',{open:selected?true:undefined},h('summary',null,'SekuFit history · '+s.history.filter(x=>x.logs.length).length),
@@ -151,13 +159,13 @@ export function SekuFitScreen({session,onBack,history,initialTab}){
     useEffect(()=>{
         const scroller=root.current?.querySelector('.nx-scroll');
         if(scroller)scroller.scrollTop=0;
-    },[view?.revision,error]);
+    },[view?.revision,error,tab]);
     return h('div',{ref:root,className:'nx-screen','data-sekufit':''},
         h(DetailBar,{title,sub:s?s.week>18?'Cycle complete':'Week '+s.week+' · Day '+(s.day+1):'Template',onBack}),
         h(Scroll,null,error&&h(Note,{tone:'ec',title:'Check this step'},error,button('Reload',()=>send({type:'read'}))),
             history?null:view?.locked?h(Note,null,'Finish your current workout before training here.'):view&&h('fieldset',{disabled:busy,style:{border:0,minWidth:0,padding:0,margin:0}},
                 s&&s.week<=18&&h(Segmented,{label:'Cycle',options:[{label:'Train',value:'train'},{label:'Peak',value:'peak'}],value:tab,onChange:setTab}),
-                !s?h(Setup,{send}):h('div',{hidden:tab!=='train'},s.week<=18&&h(s.active?Workout:Day,{key:view.revision,cycle:s,send,today:view.today})),
-                s&&tab==='peak'&&h(Peak,{cycle:s,send})),
+                !s?h(Setup,{send,recent:view.recent}):h('div',{hidden:tab!=='train'},s.week<=18&&h(s.active?Workout:Day,{key:s.active?[s.week,s.day,s.active.logs.length].join('-'):view.revision,cycle:s,send,today:view.today})),
+                s&&tab==='peak'&&h(Peak,{cycle:s,send,missing:view.missing,workoutCount:view.workoutCount,train:()=>setTab('train')})),
             s&&h(History,{cycle:s,selected:history})));
 }

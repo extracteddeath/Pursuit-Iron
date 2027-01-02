@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1193-rb7505792afbf2a42",
-  "uiMilestone": "Build 1193 · SekuFit peak targets from completed workouts and direct access to peak loads"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1194-r73c488d442f420a1",
+  "uiMilestone": "Build 1194 · Optional SekuFit starting maxes, recent lifts and automatic estimates from training"
 }

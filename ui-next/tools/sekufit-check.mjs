@@ -36,6 +36,7 @@ try{
         assert.equal(route,'SekuFit');
         ctx.screen.sekuFit={week:3,day:1,active:true};
         route=null;
+        assert.equal(adapter.renderVals().tpl[0].href,'SekuFit.dc.html?tab=peak');
         const saved=adapter.renderVals().mine[0];
         assert.equal(saved.acts[0].t,'Resume');
         saved.acts[0].go();

@@ -57,24 +57,37 @@ export async function exerciseApp({report,mode='cycle',shot=async()=>{}}){
         return;
     }
     if(mode==='peak'&&cycle){
-        await tap(/^Peak loads$/);
+        await tap(/^Templates$/);
+        await tap(/SekuFit Advanced/);
+        await until(()=>button(/^Skip maxes/),'saved weight options');
+        assert(!button(/^Log set$/),'template opened workout');
+        await tap(/^Skip maxes/);
+        await until(()=>button(/^Log set$/),'skip with open workout');
+        fill('[name=load]',71);
+        await tap(/^Peak$/);
+        fill('input[name="barbell_bench"]',225);
+        await tap(/^Update percentage targets$/);
         await until(()=>text().includes('Week 16 · 202.5 lb'),'peak estimate');
         assert(!button(/^Log set$/),'active logger took over');
         await tap(/^Train$/);
         await until(()=>button(/^Log set$/),'resume workout');
-        fill('[name=load]',71);
+        assert(find('[name=load]').value==='71','lost draft after updating max');
         await tap(/^Peak$/);
         await until(()=>text().includes('Week 17 · 215 lb'),'peak targets');
         await tap(/^Train$/);
         assert(find('[name=load]').value==='71','lost unsaved set');
-        await report('PASS peak deep link, active workout and tab switch');
+        await report('PASS template weights, skip, edit during active workout and tab switch');
         return;
     }
     if(!cycle){
         await tap(/^Templates$/);await snap('template');await tap(/SekuFit Advanced/);
         await until(()=>find('input[name="step"]'),'setup');await snap('setup');
         for(const [k,v] of Object.entries({barbell_bench:225,back_squat:315,conventional_deadlift:405,barbell_ohp:135}))fill('input[name="'+k+'"]',v);
-        await tap(/^Save SekuFit/);
+        if(mode==='peak'||mode==='taper'){
+            await tap(/^Skip maxes/);
+            await until(()=>button(/^Start workout$/),'skip to training');
+            assert(!Object.keys((await dev.store.read()).sekuFit.config.max).length,'skip saved maxes');
+        }else await tap(/^Save SekuFit/);
     }else await tap(cycle.active?/^Resume$/:/^Open$/);
     await until(()=>find('[data-sekufit] fieldset'),'cycle');
     if(mode==='peak'){

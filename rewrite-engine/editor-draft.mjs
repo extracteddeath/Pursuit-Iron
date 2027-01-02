@@ -78,6 +78,8 @@ export function groupedEffect(effect,underWay=null){
 }
 export function createEditorDraft(session){
     let copy=null,steps=[],base=null,saving=false,stage=null,expected=null;
+    const clear=()=>{copy=stage=base=expected=null;steps=[];};
+    const pending=status=>({status,reason:'EDITOR_SAVE_PENDING',why:'Wait for Save to finish.'});
     const origin=async sc=>{
         const s=await sc.read();
         return {revision:s.workspaceRevision,id:s.selectedPlanId};
@@ -97,12 +99,15 @@ export function createEditorDraft(session){
         get count(){return steps.length;},
         session:()=>copy,
         async start(){
-            stage=await session.builderStage();copy=stage.session;base=expected=await origin(copy);
+            if(saving)return pending('editor_draft_unavailable');
+            const next=await session.builderStage(),before=await origin(next.session);
+            if(saving)return pending('editor_draft_unavailable');
+            stage=next;copy=stage.session;base=expected=before;
             steps=[];return {status:'editor_draft_open',changes:0};
         },
-        discard(){copy=null;steps=[];return {status:'editor_draft_discarded'};},
+        discard(){if(saving)return pending('editor_draft_unavailable');clear();return {status:'editor_draft_discarded'};},
         async apply(method,args){
-            if(saving)return {status:'program_not_changed',reason:'EDITOR_SAVE_PENDING',why:'Wait for Save to finish.'};
+            if(saving)return pending('program_not_changed');
             const f=EDITOR_DRAFT_STEPS[method];
             if(!copy||!f)return {status:'program_not_changed',reason:'EDITOR_DRAFT_REQUIRED',why:'Open the editor again.'};
             if(steps.length>=EDITOR_DRAFT_LIMIT)return {status:'program_not_changed',reason:'EDITOR_DRAFT_FULL',why:'Save or undo a change first: one review holds up to '+EDITOR_DRAFT_LIMIT+' changes.'};
@@ -115,19 +120,25 @@ export function createEditorDraft(session){
             return {...r,operationId:null,draft:true,changes:steps.length};
         },
         async undo(){
+            if(saving)return pending('plan_change_not_undone');
             if(!copy||!steps.length)return {status:'plan_change_not_undone',reason:'NOTHING_TO_UNDO'};
             const keep=steps.slice(0,-1).map(x=>({...x})),{sc,failed,before,next}=await fresh(keep);
             if(failed)return {status:'plan_change_not_undone',reason:'DRAFT_REBUILD_REFUSED'};
-            stage=next;base=before;copy=sc;expected=await origin(sc);steps=keep;return {status:'plan_change_undone',changes:steps.length};
+            const after=await origin(sc);
+            if(saving||!copy)return {status:'plan_change_not_undone',reason:'EDITOR_DRAFT_CONFLICT'};
+            stage=next;base=before;copy=sc;expected=after;steps=keep;return {status:'plan_change_undone',changes:steps.length};
         },
         // The copy made again from the saved program as it is now, with the
         // draft's changes; for a change made outside the draft (a progression).
         async rebase(){
+            if(saving)return pending('editor_draft_unavailable');
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
             const list=steps.map(x=>({...x}));
             const {sc,failed,before,next}=await fresh(list);
             if(failed)return {status:'editor_draft_conflict',failed:failed.label};
-            stage=next;base=before;copy=sc;expected=await origin(sc);steps=list;return {status:'editor_draft_open',changes:steps.length};
+            const after=await origin(sc);
+            if(saving||!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_CONFLICT'};
+            stage=next;base=before;copy=sc;expected=after;steps=list;return {status:'editor_draft_open',changes:steps.length};
         },
         async review(){
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
@@ -140,17 +151,20 @@ export function createEditorDraft(session){
             if(!steps.length){api.discard();return {status:'program_not_changed',reason:'NOTHING_TO_CHANGE',why:'Nothing was changed.'};}
             const conflict={status:'program_not_changed',reason:'EDITOR_DRAFT_CONFLICT',
                 why:'The saved program or draft changed. Review the changes again. Nothing was saved.'};
-            if(saving)return conflict;
+            if(saving)return pending('program_not_changed');
             saving=true;
             try{
                 // Replaying here would issue new operation IDs, making later
                 // approval fingerprints differ from the ones just reviewed.
-                const pending=stage,n=steps.length;
+                const reviewed=stage,n=steps.length;
                 if(!same(base,await origin(session))||!same(expected,await origin(copy))||
-                    pending!==stage||steps.length!==n||!await pending.commit())return conflict;
+                    reviewed!==stage||steps.length!==n||!await reviewed.commit())return conflict;
                 const label=n===1?steps[0].label:n+' changes saved',last=steps.at(-1);
-                api.discard();
+                clear();
                 return {status:'program_changed',label,changes:n,operationId:n===1?last.operationId??null:null,weeks:[],kept:[]};
+            }catch{
+                return {status:'program_not_changed',reason:'EDITOR_SAVE_FAILED',
+                    why:'Could not confirm the save. Your draft is still open. Check device storage and try again.'};
             }finally{saving=false;}
         }
     };

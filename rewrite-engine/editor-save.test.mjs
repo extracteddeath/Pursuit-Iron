@@ -12,9 +12,9 @@ import {programEditorOf,programSwapOptions} from './program-editor-host.mjs';
 import {handDraftFromPlan,handLiftDefaults,saveHandProgram,reviewHandProgram} from './hand-program.mjs';
 
 const saved=()=>gunzipSync(readFileSync(new URL('./fixtures/plan-1189/c6-trained.json.gz',import.meta.url))).toString();
-async function setup(){
+async function setup(raw=saved()){
     const writes=[];
-    const store=await createMemoryWorkspaceStore(saved(),raw=>writes.push(raw));
+    const store=await createMemoryWorkspaceStore(raw,raw=>writes.push(raw));
     const session=createTrainingScreenSession(createBrowserTrainingController(store),{newId:randomUUID,today:()=>'2026-12-29',
         clock:()=>({wallMs:Date.parse('2026-12-29T18:00:00Z'),elapsedMs:100,timebaseId:'draft'})});
     return {session,store,writes};
@@ -27,6 +27,7 @@ for(const conflict of [true,false])test('two edits to an 18-week trained cycle '
         const s=await stage();
         return {...s,commit:async()=>{
             attempts++;
+            if(!conflict&&attempts===1)throw new Error('Storage unavailable');
             if(conflict){
                 const {fingerprint}=await import('./plan-operations.mjs');
                 const expected={revision:before.revision,fingerprint:await fingerprint(before)};
@@ -51,8 +52,18 @@ for(const conflict of [true,false])test('two edits to an 18-week trained cycle '
     assert.equal((await draft.review()).changes.length,2);
     const preview=(await draft.session().read()).view.plan;
     assert.equal(writes.length,0);
+    if(!conflict){
+        const failed=draft.save();
+        assert.equal(draft.discard().reason,'EDITOR_SAVE_PENDING');
+        assert.equal((await draft.undo()).reason,'EDITOR_SAVE_PENDING');
+        assert.equal((await draft.rebase()).reason,'EDITOR_SAVE_PENDING');
+        assert.equal((await draft.save()).reason,'EDITOR_SAVE_PENDING');
+        assert.equal((await failed).reason,'EDITOR_SAVE_FAILED');
+        assert.equal(writes.length,0);
+        assert.equal(draft.count,2);
+    }
     const result=await draft.save();
-    assert.equal(attempts,1);
+    assert.equal(attempts,conflict?1:2);
     if(conflict){
         assert.equal(result.reason,'EDITOR_DRAFT_CONFLICT');
         assert.equal(writes.length,1);
@@ -62,10 +73,28 @@ for(const conflict of [true,false])test('two edits to an 18-week trained cycle '
     }else{
         assert.equal(result.status,'program_changed',JSON.stringify(result));
         assert.equal(writes.length,1);
-        const reopened=await (await createMemoryWorkspaceStore(writes[0],()=>{})).read();
+        const cold=await setup(writes[0]),reopened=await cold.store.read();
         assert.deepEqual(reopened.plans[0],preview);
         assert.deepEqual(reopened.finishedWorkouts,before.finishedWorkouts);
         assert.equal(reopened.plans[0].weeks.length,18);
+        // The saved swap must still be editable after a cold start.
+        const next=createEditorDraft(cold.session);
+        await next.start();
+        const options=await programSwapOptions(next.session(),where(fly));
+        const back=options.options.find(x=>x.exerciseId===fly.exerciseId)??options.options[0];
+        assert.ok(back&&back.exerciseId!==pick.exerciseId);
+        const again=await next.apply('swapProgramLift',{...where(fly),exerciseId:back.exerciseId});
+        assert.equal(again.status,'program_changed',again.reason);
+        const committed=await next.save();
+        assert.equal(committed.status,'program_changed',committed.reason);
+        assert.ok(committed.operationId);
+        const check=await setup(cold.writes[0]),editor=await programEditorOf(check.session,{});
+        const day=editor.days.find(d=>d.dayId===fly.dayId);
+        assert.equal(day.rows.find(r=>r.slotId===fly.slotId).exerciseId,back.exerciseId);
+        assert.equal(editor.days.flatMap(d=>d.rows).find(r=>r.slotId===other.slotId).restSeconds,other.restSeconds+15);
+        const final=await check.store.read();
+        assert.equal(final.plans[0].weeks.length,18);
+        assert.deepEqual(final.finishedWorkouts,before.finishedWorkouts);
     }
 });
 test('hand copy cannot archive a generated cycle or overwrite a different program',async()=>{

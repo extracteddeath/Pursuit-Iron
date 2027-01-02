@@ -1,6 +1,6 @@
 import {createElement as h,useState,useEffect,useRef} from 'react';
 import {Scroll,DetailBar,Note,Button,OutlineButton,Overline,Segmented} from '../kit.js';
-import {title,mains,catalog,nextSet,prescription,priorities,emphasis,available,restDays} from '../../rewrite-engine/sekufit.mjs';
+import {title,mains,catalog,nextSet,peakTargets,prescription,priorities,emphasis,available,restDays} from '../../rewrite-engine/sekufit.mjs';
 
 const name=id=>catalog.get(id).name;
 const input=(label,key,value,required=false,step='any')=>h('label',{key,style:{display:'grid',gap:6}},label,
@@ -24,7 +24,7 @@ function Setup({send}){
         h('label',null,'Load unit ',h('select',{name:'unit'},h('option',null,'lb'),h('option',null,'kg'))),
         input('Smallest load increase','step',2.5,true),
         h(Overline,null,'Current 1RM · optional'),
-        h('div',null,'Enter recent maxes for percentage targets or choose your loads as you train.'),
+        h('div',null,'Leave blank to estimate from completed lifts. A manual max overrides the estimate.'),
         mains.map(id=>input(name(id),id)),
         h('details',null,h('summary',null,'Exercise options for weeks 1–10'),
             check('Incline cable fly instead of pec deck','alternate','fly'),check('Romanian deadlift instead of deadlift','alternate','rdl'),
@@ -92,7 +92,17 @@ function Peak({cycle:s,send}){
     const tests=s.history.find(x=>x.week===18&&x.day===1)??(s.week===18&&s.day===1?s.active:null);
     const {unit,max}=s.config;
     return h('div',null,
-        h(Note,{title:'Peak · PR tracker'},mains.map(id=>{
+        h(Note,{title:'Peak loads · '+unit},
+            'Based on completed sets for each exact lift. Manual maxes take priority. Uses the latest eligible SekuFit session before peak, or prior workouts from the last 42 days. Sets over 10 reps are excluded.'),
+        mains.map(id=>{
+            const t=peakTargets(s,id);
+            return h(Note,{key:id,title:name(id)},t?h('div',null,
+                h('div',null,t.source+' · '+(t.estimated?'Estimated 1RM ':t.source==='Manual max'?'':'Single ')+t.value+' '+unit),
+                h('div',null,'Week 16 · '+t.week16+' '+unit+'   /   Week 17 · '+t.week17+' '+unit),
+                h('div',null,'Primer · '+t.primer+' '+unit+'   /   Test · '+[t.opener,t.second,t.third].join(' → ')+' '+unit)):
+                'No qualifying set yet. Complete this lift or enter a max between workouts.');
+        }),
+        (tests||s.week>18)&&h(Note,{title:'Peak · PR tracker'},mains.map(id=>{
             const results=tests?.logs.filter(l=>l.id===id)??[];
             const best=Math.max(0,...results.filter(l=>l.reps===1).map(l=>l.load));
             return h('p',{key:id},name(id)+' · '+(best?best+' '+unit+(best>max[id]?' · New PR':''):'No successful attempt'),
@@ -100,16 +110,16 @@ function Peak({cycle:s,send}){
         })),
         h('p',null,'Week 16 · 90% doubles or triples. Week 17 · 95% openers. Week 18 · Primer, 2–3 full days off, then test.'),
         !tests&&!s.active&&s.week<=18&&form(send,f=>({type:'maxes',max:values(f,mains)}),
-            h(Overline,null,'Current maxes · '+unit),mains.map(id=>input(name(id),id,max[id])),submit('Update percentage targets')));
+            h(Overline,null,'Manual overrides · '+unit),h('div',null,'Clear a field to use completed workouts.'),mains.map(id=>input(name(id),id,max[id])),submit('Update percentage targets')));
 }
 function History({cycle:s,selected}){
-    return h('details',{open:selected?true:undefined},h('summary',null,'Workout history · '+s.history.length),
+    return h('details',{open:selected?true:undefined},h('summary',null,'SekuFit history · '+s.history.filter(x=>x.logs.length).length),
         s.history.filter(x=>!selected||selected===x.week+'-'+x.day).reverse().map(x=>h('details',{key:x.week+'-'+x.day,open:selected?true:undefined},h('summary',null,x.date+' · '+x.label),
             x.logs.map((l,i)=>h('p',{key:i},name(l.id)+' · '+(l.skip?'Skipped':l.load+' '+s.config.unit+' × '+l.reps+' · RIR '+l.rir)+
                 (l.extension?' · '+l.amp+' '+(l.extension.skip?'skipped':l.extension.load+' × '+l.extension.reps):''))))));
 }
-export function SekuFitScreen({session,onBack,history}){
-    const [tab,setTab]=useState('train');
+export function SekuFitScreen({session,onBack,history,initialTab}){
+    const [tab,setTab]=useState(initialTab==='peak'?'peak':'train');
     const [view,setView]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),lock=useRef(false);
     async function send(action){
         if(lock.current)return;
@@ -123,7 +133,7 @@ export function SekuFitScreen({session,onBack,history}){
             if(r.status==='cycle_ready'){
                 setView(r);
                 if(r.cycle?.week>18)setTab('peak');
-                else if(request.type==='maxes')setTab('train');
+                else if(request.type==='maxes')setTab('peak');
             }else setError(r.reason||'Could not save.');
         }catch{setError('Could not confirm the save. Reload to check your last set.');}
         finally{lock.current=false;setBusy(false);}

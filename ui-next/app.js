@@ -167,8 +167,8 @@ export function NextApp({session:engine,initial,initialRoute}){
     let body,chrome=false;
     // First run: no saved program at all → onboarding instead of Today.
     const firstRun=screen?.status==='training_screen_selection_required'&&!(screen.library?.length)&&!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout;
-    if(route==='Main'&&screen?.sekuFit&&(firstRun||screen.sekuFit.active)&&!screen.selectionLocked)
-        body=h(SekuFitScreen,{session,onBack:()=>go('ProgramLibrary')});
+    if(route==='Main'&&screen?.sekuFit&&firstRun&&!screen.selectionLocked)
+        body=h(BoardView,{key:'ProgramLibrary',name:wide&&TABLET.ProgramLibrary?'ProgramLibraryTablet':'ProgramLibrary',Adapter:ADAPTERS.ProgramLibrary,ctx});
     else if(route==='Main'&&firstRun)body=h(BoardView,{key:'Onboarding',name:wide?'OnboardingTablet':'Onboarding',Adapter:ADAPTERS.Onboarding,ctx});
     else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,starting:startBusy,onStart:m=>quickStart(m),onResume:()=>go('Workout'),
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart'),onRefresh:refresh,toast:setSnack,
@@ -182,7 +182,7 @@ export function NextApp({session:engine,initial,initialRoute}){
         onStarted:async()=>{await refresh();go('Workout');}});
     else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
     else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh,onRewrite:()=>go('HandProgram',{edit:'1'}),onLift:id=>go('LiftDetail',{exerciseId:id})});
-    else if(route==='SekuFit')body=h(SekuFitScreen,{session,history:params.history,onBack:()=>go('back')});
+    else if(route==='SekuFit')body=h(SekuFitScreen,{session,history:params.history,initialTab:params.tab,onBack:()=>{void refresh();go('back');}});
     else if(route==='HandProgram')body=h(HandProgramScreen,{key:params.edit?'edit':'new',session,screen,params,onBack:()=>go('back'),
         onSaved:async name=>{await refresh();go('Plan');setSnack(name+' is saved and is now your program.');}});
     else if(route==='BuilderEquipment')body=h(BuilderEquipmentScreen,{session,screen,onBack:()=>go('Builder',{resume:1})});

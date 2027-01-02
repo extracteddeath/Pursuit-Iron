@@ -33,7 +33,7 @@ export async function exerciseApp({report,mode='cycle',shot=async()=>{}}){
         e.dispatchEvent(new Event('input',{bubbles:true}));
     };
     const snap=async n=>{await wait(280);await shot(n);};
-    const route=mode==='manual'?'HandProgram':'ProgramLibrary';
+    const route=mode==='peak'&&cycle?'Main':mode==='manual'?'HandProgram':'ProgramLibrary';
     createRoot(find('#root')).render(h(NextApp,{session:dev.session,initial:dev.screen,initialRoute:route}));
     if(mode==='manual'){
         await until(()=>find('[data-hand-name]'),'creator');
@@ -56,6 +56,20 @@ export async function exerciseApp({report,mode='cycle',shot=async()=>{}}){
         await report('PASS manual '+ex.map(x=>[x.exerciseId,x.sets,x.prescription.progressionMethod].join(' ')));
         return;
     }
+    if(mode==='peak'&&cycle){
+        await tap(/^Peak loads$/);
+        await until(()=>text().includes('Week 16 · 202.5 lb'),'peak estimate');
+        assert(!button(/^Log set$/),'active logger took over');
+        await tap(/^Train$/);
+        await until(()=>button(/^Log set$/),'resume workout');
+        fill('[name=load]',71);
+        await tap(/^Peak$/);
+        await until(()=>text().includes('Week 17 · 215 lb'),'peak targets');
+        await tap(/^Train$/);
+        assert(find('[name=load]').value==='71','lost unsaved set');
+        await report('PASS peak deep link, active workout and tab switch');
+        return;
+    }
     if(!cycle){
         await tap(/^Templates$/);await snap('template');await tap(/SekuFit Advanced/);
         await until(()=>find('input[name="step"]'),'setup');await snap('setup');
@@ -63,6 +77,11 @@ export async function exerciseApp({report,mode='cycle',shot=async()=>{}}){
         await tap(/^Save SekuFit/);
     }else await tap(cycle.active?/^Resume$/:/^Open$/);
     await until(()=>find('[data-sekufit] fieldset'),'cycle');
+    if(mode==='peak'){
+        await tap(/^Start workout$/);
+        await until(()=>button(/^Log set$/),'open logger');
+        location.reload();return;
+    }
     const start=cycle?.history.length??0;
     const limited=mode==='taper';
     const total=limited?1701:1707;

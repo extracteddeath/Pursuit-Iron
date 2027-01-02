@@ -1,4 +1,5 @@
 // A fixed, versioned prescription. Store decisions and results, never regenerate the cycle.
+import {reviewFinishedPerformance,repMax} from './performance-records.mjs';
 import {days} from './sekufit-rows.mjs';
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 
@@ -77,10 +78,59 @@ const safe=(x,upper)=>Number.isFinite(x)&&x>=0&&x<=upper;
 const ok=(v,msg)=>{if(!v)throw Error(msg);};
 const dateNum=date=>Date.parse(date+'T00:00:00Z')/86400000;
 export const restDays=(s,date)=>dateNum(date)-dateNum(s.history.at(-1)?.date)-1;
+// The same Epley calculation as Progress. Keep a measured single distinct
+// from an estimate. Use one completed exposure per lift, never a variant.
+export function peakBasis(s,id){
+    if(s.config.max[id])return {value:s.config.max[id],source:'Manual max'};
+    for(let i=s.history.length-1;i>=0;i--){
+        const h=s.history[i];
+        if(h.week>15||deload(h.week))continue;
+        let best=null;
+        for(const l of h.logs){
+            if(l.id!==id||l.skip||!['dynamic','wave','single'].includes(l.mode)||
+                !(l.load>0)||!Number.isInteger(l.reps)||l.reps<1||l.reps>10)continue;
+            const value=repMax(l.load,l.reps);
+            if(value>0&&value<=5000&&(!best||value>best.value))
+                best={value,source:'Week '+h.week+' · '+l.load+' × '+l.reps,estimated:l.reps!==1};
+        }
+        if(best)return best;
+    }
+    return s.priorMax?.[id]??null;
+}
+
+export function peakTargets(s,id){
+    const basis=peakBasis(s,id);
+    if(!basis)return null;
+    const step=s.config.steps[id]??s.config.step;
+    const target=pct=>round(Math.round(basis.value*pct/100/step)*step);
+    return {...basis,week16:target(90),week17:target(95),primer:target(id==='conventional_deadlift'?70:72.5),
+        opener:target(90),second:target(97),third:round((Math.floor(basis.value/step)+1)*step)};
+}
+
+function priorMax(workouts,unit,today){
+    const cutoff=dateNum(today),recent=(workouts??[]).filter(w=>{
+        const day=Math.floor(w.finishedAt/86400000);
+        return day<=cutoff&&day>=cutoff-42&&w.rows?.some(r=>mains.includes(r.identity?.exerciseId));
+    });
+    const result={};
+    if(!recent.length)return result;
+    const performance=reviewFinishedPerformance(recent,{includeStrengthEvidence:true});
+    for(const e of performance.strengthEvidence??[]){
+        const [id,,,,from]=JSON.parse(e.scope);
+        if(!mains.includes(id)||!['kg','lb'].includes(from))continue;
+        const value=round(e.estimated1RM/100*(from===unit?1:from==='lb'?0.45359237:1/0.45359237));
+        const last=result[id];
+        if(value>0&&value<=5000&&(!last||e.completedAt>last.at))
+            result[id]={value,at:e.completedAt,estimated:true,source:'Workout · '+new Date(e.completedAt).toISOString().slice(0,10)};
+    }
+    return result;
+}
+
 export function nextSet(s){
     const a=s.active,row=a?.out[a.logs.length];
     if(!row)return null;
-    const {id,mode,pct,n,hi}=row,{max,unit,step}=s.config;
+    const {id,mode,pct,n,hi}=row,{unit,step}=s.config;
+    const basis=mains.includes(id)&&(pct||mode==='test')?peakBasis(s,id):null;
     const increment=s.config.steps?.[id]??step;
     const toStep=x=>round(Math.round(x/increment)*increment);
     const prior=s.history.findLast(h=>h.day===s.day&&h.logs.some(l=>l.id===id&&l.mode===mode)&&!deload(h.week));
@@ -90,7 +140,7 @@ export function nextSet(s){
     if(mode==='backoff'){
         const main=a.logs.findLast(l=>l.mode==='wave'&&l.reps>0);
         if(main)load=toStep(main.load*pct/100);
-    }else if(pct&&max[id])load=toStep(max[id]*pct/100);
+    }else if(pct&&basis)load=toStep(basis.value*pct/100);
     if(mode==='wave'&&last){
         const lower=id===mains[0]||id===mains[2],factor=unit==='kg'?1/2.20462:1;
         const jump=Math.ceil((lower?5:2.5)*factor/increment-0.0001)*increment;
@@ -103,7 +153,7 @@ export function nextSet(s){
         load=round((mode==='double'?prev[0]:last).load+(increase?increment:0));
     }
     if(mode==='double')load=a.logs.find(l=>l.id===id)?.load??load;
-    if(mode==='test'&&n===3&&max[id])load=round(Math.floor(max[id]/increment+1)*increment);
+    if(mode==='test'&&n===3&&basis)load=peakTargets(s,id).third;
     return {...row,load};
 }
 export function advance(state,action,today,now=Date.now()){
@@ -169,16 +219,24 @@ export async function cycleCommand(store,request,today){
     const w=await store.read(),cycle=w.sekuFit??null;
     const view=(s,revision)=>({status:'cycle_ready',cycle:s,revision,today,locked:!!w.activeWorkout});
     if(cycle&&cycle.version!==1)throw Error('Unsupported saved cycle. Update the app.');
-    if(request.type==='read')return view(cycle,w.revision);
+    // Enrich old saves in memory too. Reading the Peak tab never writes a workout.
+    const hydrate=c=>{
+        if(!c)return c;
+        // Refresh the fallback between workouts, then keep the peak reference
+        // fixed through the taper. Never change an issued load on a cold resume.
+        if(c.priorMax&&(c.active||c.week>16||c.week===16&&c.day>0))return c;
+        return {...c,priorMax:priorMax(w.finishedWorkouts,c.config.unit,today)};
+    };
+    if(request.type==='read')return view(hydrate(cycle),w.revision);
     ok(w.revision===request.revision,'Workspace changed. Reload the cycle.');
     ok(!w.activeWorkout,'Finish the current workout first.');
     let next;
     if(request.type==='create'){
         ok(!cycle,'A cycle is already saved.');
-        next=createCycle(request.config);
+        next=hydrate(createCycle(request.config));
     }else{
         ok(cycle,'Save the template first.');
-        next=advance(cycle,request,today);
+        next=advance(hydrate(cycle),request,today);
     }
     const {fingerprint}=await import('./plan-operations.mjs');
     const updated={...w,revision:w.revision+1,sekuFit:next};

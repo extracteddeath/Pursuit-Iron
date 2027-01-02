@@ -49,7 +49,7 @@ export class ProgramLibraryAdapter extends Adapter{
             acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
         if(s.sekuFit)plans.unshift({n:'SekuFit Advanced',tag:s.sekuFit.week>18?'FINISHED':'SAVED',
             d:s.sekuFit.week>18?'18 weeks complete':'Week '+s.sekuFit.week+' · Day '+(s.sekuFit.day+1),
-            bg:'var(--pc)',fg:'var(--opc)',acts:[act(s.sekuFit.active?'Resume':'Open',()=>this.ctx.go('SekuFit'))]});
+            bg:'var(--pc)',fg:'var(--opc)',acts:[act(s.sekuFit.active?'Resume':'Open',()=>this.ctx.go('SekuFit')),act('Peak loads',()=>this.ctx.go('SekuFit',{tab:'peak'}))]});
         const c=S.code;
         return {
             tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,

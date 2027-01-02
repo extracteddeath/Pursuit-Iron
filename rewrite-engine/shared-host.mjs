@@ -1693,7 +1693,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         sekuFit:async(request={type:'read'})=>{
             const {cycle:c,...result}=await session.cycleCommand(request);
             if(result.status!=='cycle_ready')return result;
-            const base={...result,title:cycleTitle};
+            const base={...result,title:cycleTitle,recent:Object.fromEntries(Object.entries(result.recent??{}).map(([id,t])=>[id,t.source]))};
             if(!c)return {...base,stage:'template'};
             const {week,day,active,config}=c,name=id=>cycleCatalog.get(id)?.name??id;
             const summary={...base,week,day,unit:config.unit,max:config.max,

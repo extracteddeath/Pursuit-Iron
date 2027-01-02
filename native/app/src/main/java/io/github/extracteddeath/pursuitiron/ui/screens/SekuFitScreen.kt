@@ -51,6 +51,7 @@ internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, initialPea
             scope.launch {
                 try {
                     current = action(request)
+                    if (current?.stage == "template" || type == "create") peak = false
                     if ("choices" !in payload) scroll.scrollTo(0)
                 } catch (e: Exception) {
                     error = e.message ?: "Could not confirm the save. Reload before retrying."
@@ -83,8 +84,13 @@ internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, initialPea
                             text = {
                                 Column(Modifier.verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (!v.locked && (v.stage == "preview" || v.week <= 10)) {
+                                        CycleSetup(v, send)
+                                        if (v.max.isEmpty()) TextButton(onClick = { peak = false }) {
+                                            Text("Skip maxes · estimate as I train")
+                                        }
+                                    }
                                     PeakResults(v)
-                                    if (!v.locked && v.stage == "preview") CycleSetup(v, send)
                                 }
                             }
                         )
@@ -96,7 +102,7 @@ internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, initialPea
                         }) { Text(if (history) "Back to cycle" else "Workout history") }
                     }
                     if (v.locked && !history) Text("Finish your open workout before training here.")
-                    else key(v.stage, v.revision) {
+                    else key(v.stage, if (v.stage == "logging") v.logged.toLong() else v.revision) {
                         when (v.stage) {
                             "template" -> {
                                 Text("18 weeks · Hypertrophy, strength and peak", style = MaterialTheme.typography.headlineSmall)
@@ -161,21 +167,31 @@ private fun CycleSetup(v: CycleView, send: SendCycle) {
         }
         NumberEntry("Load increment ($unit)", step) { step = it }
     }
-    Text("Optional max overrides ($unit) · leave blank to use completed workouts")
-    mainLifts.forEach { (id, name) -> NumberEntry(name, maxes[id].orEmpty()) { maxes[id] = it } }
+    Text("Starting weights ($unit) · optional")
+    Text("Enter known one-rep maxes. Leave the rest blank to use recent lifts or estimate from completed sets as you train.")
+    mainLifts.forEach { (id, name) ->
+        NumberEntry(name, maxes[id].orEmpty()) { maxes[id] = it }
+        v.recent[id]?.let { Text("Recent lift · $it") }
+    }
     if (create) mapOf("fly" to "Incline cable fly instead of pec deck", "rdl" to "Romanian deadlift instead of deadlift",
         "rope" to "Rope pushdown", "standing" to "Standing calf raise on Legs").forEach { (id, name) ->
         Option(name, alternatives[id] == true) { alternatives[id] = it }
     }
-    Button(onClick = {
-        val targets = buildJsonObject { maxes.forEach { (id, text) -> if (text.isNotBlank()) put(id, text.number()) } }
+    fun save(skip: Boolean) {
+        val targets = if (skip) emptyArgs else buildJsonObject { maxes.forEach { (id, text) -> if (text.isNotBlank()) put(id, text.number()) } }
         if (create) send("create", buildJsonObject {
             putJsonObject("config") {
                 put("max", targets); put("step", step.number()); put("unit", unit)
                 putJsonObject("alternate") { alternatives.forEach { (id, on) -> put(id, on) } }
             }
         }) else send("maxes", buildJsonObject { put("max", targets) })
-    }, modifier = Modifier.fillMaxWidth()) { Text(if (create) "Save SekuFit Advanced" else "Update percentage targets") }
+    }
+    Button(onClick = { save(false) }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (create) "Save SekuFit Advanced" else "Update percentage targets")
+    }
+    if (create) OutlinedButton(onClick = { save(true) }, modifier = Modifier.fillMaxWidth()) {
+        Text("Skip maxes · estimate as I train")
+    }
 }
 
 @Composable
@@ -305,7 +321,7 @@ private fun PeakResults(v: CycleView) {
         Text(name, style = MaterialTheme.typography.titleMedium)
         val target = v.targets[id]
         if (target == null) {
-            Text("No qualifying completed sets yet. Log this lift or enter a max between workouts.")
+            Text(v.missing[id] ?: "No qualifying completed sets yet. Log this lift or enter a max between workouts.")
         } else {
             val label = if (target.estimated) "Estimated max" else "Max"
             Text("$label ${target.value} ${v.unit} · ${target.source}")

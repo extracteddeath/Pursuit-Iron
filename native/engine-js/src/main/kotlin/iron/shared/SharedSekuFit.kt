@@ -30,6 +30,8 @@ data class PeakTarget(
 
 @Serializable
 data class CycleView(
+    val recent: Map<String, String> = emptyMap(),
+    val missing: Map<String, String> = emptyMap(),
     val targets: Map<String, PeakTarget> = emptyMap(),
     val revision: Long, val stage: String, val locked: Boolean,
     val week: Int = 1, val day: Int = 0, val unit: String = "lb",

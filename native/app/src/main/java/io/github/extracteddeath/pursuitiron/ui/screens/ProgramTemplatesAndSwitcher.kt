@@ -114,7 +114,7 @@ fun ProgramTemplatesScreen(
     var cycleOpen by rememberSaveable { mutableStateOf(false) }
     if (cycleOpen) {
         androidx.activity.compose.BackHandler { cycleOpen = false }
-        SekuFitScreen(cycleAction) { cycleOpen = false }
+        SekuFitScreen(cycleAction, initialPeak = true) { cycleOpen = false }
         return
     }
     val templates = ProgramCatalog.templates.filter {

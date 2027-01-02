@@ -10,7 +10,7 @@ def open_cycle():
     use(TABS['today'])
     use('#no_program_templates', 4)
     use('#sekufit_open')
-    need(find('Workout history', wait=45) or find('Save SekuFit Advanced', scroll=8), 'cycle screen')
+    need(find('Workout history|Back to workout', wait=45) or find('Save SekuFit Advanced', scroll=8), 'cycle screen')
 
 
 def input_number(label, value):
@@ -24,7 +24,7 @@ def run():
     launch()
     use('#onboarding_skip_button')
     open_cycle()
-    use('Save SekuFit Advanced', 5)
+    use('Skip maxes', 8)
     shot('preview')
     use('#sekufit_start', 7)
     shot('logging')
@@ -35,11 +35,13 @@ def run():
     expect('logged', '1/30 logged')
     shell('am', 'force-stop', APP)
     launch()
-    if not find('Workout history', wait=2):
+    if not find('Workout history|Back to workout', wait=2):
         if find('#sekufit_open', wait=2):
             use('#sekufit_open')
         else:
             open_cycle()
+    if find('Back to workout', wait=25):
+        use('Back to workout')
     shot('reopened')
     expect('resumed', '1/30 logged', 'Set 2 of 3')
     use('Undo last set', 5)
@@ -67,7 +69,7 @@ def run():
     need(press(r'SekuFit Advanced · Resume', wait=30), 'saved cycle in program switcher')
     shot('resumed-from-library')
     use('Peak loads')
-    expect('peak during workout', 'PR tracker', 'Squat')
+    expect('peak during workout', 'Starting weights', 'Squat')
     use('Back to workout')
     expect('program switcher resume', '0/30 logged', 'Set 1 of 3')
 

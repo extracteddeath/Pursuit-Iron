@@ -1705,6 +1705,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 const set=nextSet(c);
                 return {...summary,stage:set?'logging':'finish',label:active.label,logged:active.logs.length,
                     total:active.out.length,restUntil:active.restUntil??0,
+                    attempts:week===18&&day===1?active.logs.map(l=>({...l,name:name(l.id)})):[],
                     set:set?{...set,name:cycleCatalog.get(set.id).name}:null};
             }
             const preview=prescription(week,day,{...request.choices,alternate:config.alternate});

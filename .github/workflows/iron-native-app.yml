@@ -31,7 +31,7 @@ on:
       walk:
         description: 'What the walk covers: the whole app, or photos, widget, reminder, RPE, notes and the muscle map, or the rest timer, goals, machines, import, sharing and the workout note, or Edit program, or a swap from Today, sets by muscle, terms, automatic copies and the bar and sheets, or the next-lift button in a workout'
         type: choice
-        options: [device_check, feature_check, extras_check, editor_check, additions_check, bar_check, about_check, old_webview_check]
+        options: [device_check, sekufit_check, feature_check, extras_check, editor_check, additions_check, bar_check, about_check, old_webview_check]
         default: device_check
       lint:
         description: "Only run Android's own checker over the app: calls that older Android versions lack, missing permissions and the like"
@@ -183,7 +183,7 @@ jobs:
           exit $code
   # The real app on an emulator: a screenshot per step (native/tools/device_check.py, feature_check.py, extras_check.py, editor_check.py, additions_check.py).
   device:
-    if: ${{ inputs.device && !inputs.app_file && !inputs.lint }}
+    if: ${{ (inputs.device || (github.event_name == 'push' && contains(github.event.head_commit.message, '[sekufit-device]'))) && !inputs.app_file && !inputs.lint }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -219,7 +219,7 @@ jobs:
         env:
           # avdmanager and the emulator otherwise look in different folders.
           ANDROID_AVD_HOME: ${{ github.workspace }}/avd
-          API: ${{ inputs.android }}
+          API: ${{ inputs.android || '35' }}
         run: |
           set -euo pipefail
           mkdir -p "$ANDROID_AVD_HOME"; trap 'echo EMULATOR_LOG; tail -40 emulator.log || true' ERR
@@ -237,7 +237,7 @@ jobs:
           for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $s 0; done
           adb shell dumpsys webviewupdate | grep -i current || true
           adb install -r walk-apk/*.apk
-          mkdir -p shots; python3 native/tools/${{ inputs.walk }}.py shots
+          mkdir -p shots; python3 native/tools/${{ inputs.walk || 'sekufit_check' }}.py shots
       - if: always()
         run: mkdir -p shots; timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d > shots/logcat.txt || true
       # Small copies in the log, for a reviewer who can't reach the artifact store.

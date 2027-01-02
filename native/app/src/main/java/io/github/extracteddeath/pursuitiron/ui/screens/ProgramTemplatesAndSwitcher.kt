@@ -402,6 +402,7 @@ private fun TemplateCard(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProgramSwitcherSheet(
+    cycleAction: suspend (kotlinx.serialization.json.JsonObject) -> iron.shared.CycleView,
     uiState: PursuitUiState,
     onSwitchProgram: (String) -> Unit,
     onNewProgram: () -> Unit,
@@ -418,6 +419,18 @@ fun ProgramSwitcherSheet(
     /** The engine's note on each program's banned lifts and lifts the gym can't do, by engine plan id. */
     flags: Map<String, String> = emptyMap(),
 ) {
+    var cycle by remember { mutableStateOf<iron.shared.CycleView?>(null) }
+    var training by rememberSaveable { mutableStateOf(false) }
+    if (training) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { training = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) { SekuFitScreen(cycleAction) { training = false } }
+        return
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        cycle = runCatching { cycleAction(cycleRead()) }.getOrNull()
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The program and operation (refresh, restart, duplicate) whose engine review is open.
     var reviewing by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -468,6 +481,16 @@ fun ProgramSwitcherSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                cycle?.takeUnless { it.stage == "template" }?.let { v ->
+                    FilledTonalButton(onClick = { training = true }, modifier = Modifier.fillMaxWidth()) {
+                        val status = when (v.stage) {
+                            "complete" -> "18 weeks complete"
+                            "logging", "finish" -> "Resume · Week ${v.week}"
+                            else -> "Week ${v.week} · Day ${v.day + 1}"
+                        }
+                        Text("SekuFit Advanced · $status")
+                    }
+                }
                 uiState.savedPrograms.forEachIndexed { idx, prog ->
                     val isActive = prog.id == uiState.activeProgramId
                     Surface(

@@ -77,6 +77,7 @@ data class HistorySetRef(val workoutId: String, val exerciseId: String, val setN
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkoutHistoryScreen(
+    cycleAction: suspend (kotlinx.serialization.json.JsonObject) -> iron.shared.CycleView,
     uiState: PursuitUiState,
     onBack: () -> Unit,
     onEditSet: (HistorySetRef, loadLbs: Double, reps: Int, rir: Int?) -> Unit,
@@ -89,9 +90,14 @@ fun WorkoutHistoryScreen(
 ) {
     LaunchedEffect(Unit) { onLoadImported() }
     val workouts = remember(uiState.workoutHistory) { uiState.workoutHistory.sortedByDescending { it.epochDay } }
-    // Both kinds, newest first. On one day the app's own come first.
-    val byMonth = remember(workouts, imported) {
-        (workouts.map { it.epochDay to (it as Any) } + imported.map { LocalDate.parse(it.date).toEpochDay() to (it as Any) })
+    var cycle by remember { mutableStateOf<iron.shared.CycleView?>(null) }
+    LaunchedEffect(Unit) { cycle = runCatching { cycleAction(cycleRead(history = true)) }.getOrNull() }
+    val days = remember(cycle) { cycle?.history.orEmpty().filter { it.logs.isNotEmpty() }.asReversed() }
+    val count = workouts.size + days.size
+    fun iron.shared.CycleDay.keyId() = "sekufit-$week-$day"
+    // Keep engine-owned rows read-only, beside regular and imported workouts.
+    val byMonth = remember(workouts, imported, days) {
+        (workouts.map { it.epochDay to (it as Any) } + days.map { LocalDate.parse(it.date).toEpochDay() to (it as Any) } + imported.map { LocalDate.parse(it.date).toEpochDay() to (it as Any) })
             .sortedByDescending { it.first }.groupBy({ LocalDate.ofEpochDay(it.first).withDayOfMonth(1) }, { it.second }).toList()
     }
     var sharing by remember { mutableStateOf<ShareCard?>(null) }
@@ -112,10 +118,10 @@ fun WorkoutHistoryScreen(
                 Column {
                     Text("Workout history", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = when (workouts.size) {
+                        text = when (count) {
                             0 -> "Saved on this device"
                             1 -> "1 workout · saved on this device"
-                            else -> "${workouts.size} workouts · saved on this device"
+                            else -> "$count workouts · saved on this device"
                         } + if (imported.isEmpty()) "" else " · ${imported.size} imported",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -131,7 +137,7 @@ fun WorkoutHistoryScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (workouts.isEmpty() && imported.isEmpty()) {
+                if (count == 0 && imported.isEmpty()) {
                     item {
                         Surface(
                             shape = MaterialTheme.shapes.extraLarge,
@@ -158,8 +164,18 @@ fun WorkoutHistoryScreen(
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    items(inMonth, key = { if (it is CompletedWorkout) it.id else (it as ImportedWorkout).id }) { workout ->
-                        if (workout is ImportedWorkout) ImportedWorkoutCard(workout, expandedId == workout.id) { expandedId = if (expandedId == workout.id) null else workout.id }
+                    items(inMonth, key = { if (it is iron.shared.CycleDay) it.keyId() else if (it is CompletedWorkout) it.id else (it as ImportedWorkout).id }) { workout ->
+                        if (workout is iron.shared.CycleDay) {
+                            val id = workout.keyId()
+                            Surface(onClick = { expandedId = if (expandedId == id) null else id },
+                                shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("SekuFit Advanced · Week ${workout.week}", style = MaterialTheme.typography.titleMedium)
+                                    Text("${workout.date} · ${workout.label} · ${workout.logs.size} sets")
+                                    if (expandedId == id) workout.logs.forEach { Text(it.description(cycle?.unit.orEmpty())) }
+                                }
+                            }
+                        } else if (workout is ImportedWorkout) ImportedWorkoutCard(workout, expandedId == workout.id) { expandedId = if (expandedId == workout.id) null else workout.id }
                         else if (workout is CompletedWorkout) WorkoutHistoryCard(
                             workout = workout,
                             expanded = expandedId == workout.id,

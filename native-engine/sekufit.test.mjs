@@ -90,7 +90,7 @@ for(const taper of [false,true])test('Android shared bundle: manual authoring an
                     await reopen();await act('read');
                     assert.equal(view.waitDays,3-offset);
                     const early=JSON.parse(await E.call('sekuFit',JSON.stringify({type:'start',revision:view.revision}),entropy()));
-                    assert.match(early.message??early.error,/rest days/);
+                    assert.match(early.result.reason,/rest days/);
                     assert.ok(!early.saved);
                 }
                 date=primer;

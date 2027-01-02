@@ -19,7 +19,7 @@ data class CycleLog(
 )
 
 @Serializable
-data class CycleDay(val week: Int, val date: String, val label: String, val logs: List<CycleLog>)
+data class CycleDay(val week: Int, val day: Int, val date: String, val label: String, val logs: List<CycleLog>)
 
 @Serializable
 data class CycleView(
@@ -38,5 +38,9 @@ private val cycleJson = Json { ignoreUnknownKeys = true; coerceInputValues = tru
 suspend fun SharedEngine.sekuFit(request: JsonObject = buildJsonObject { put("type", "read") }): CycleView {
     val reply = call("sekuFit", request)
     if (!reply.ok) throw SharedEngineException(reply.error!!, reply.message)
-    return cycleJson.decodeFromJsonElement(requireNotNull(reply.result))
+    val result = requireNotNull(reply.result).jsonObject
+    if (result["status"]?.jsonPrimitive?.content != "cycle_ready") {
+        throw IllegalStateException(result["reason"]?.jsonPrimitive?.contentOrNull ?: "Reload your workout before retrying.")
+    }
+    return cycleJson.decodeFromJsonElement(result)
 }

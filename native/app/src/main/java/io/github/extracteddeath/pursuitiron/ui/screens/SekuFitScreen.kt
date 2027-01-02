@@ -17,6 +17,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
+internal fun cycleRead(history: Boolean = false) = buildJsonObject {
+    put("type", "read")
+    put("history", history)
+}
+
+internal fun CycleLog.description(unit: String) =
+    name + " · " + result(unit) + (extension?.let { " · " + amp + " " + it.result(unit) } ?: "")
+
 private val mainLifts = mapOf("back_squat" to "Squat", "barbell_bench" to "Bench press",
     "conventional_deadlift" to "Deadlift", "barbell_ohp" to "Overhead press")
 
@@ -88,19 +96,12 @@ internal fun SekuFitScreen(action: suspend (JsonObject) -> CycleView, close: () 
                                         Text("Week ${day.week} · ${day.label} · ${day.date} · ${day.logs.size} sets")
                                     }
                                     if (expanded) day.logs.forEach { l ->
-                                        Text(l.name + " · " + l.result(v.unit) + (l.extension?.let { " · " + l.amp + " " + it.result(v.unit) } ?: ""))
+                                        Text(l.description(v.unit))
                                     }
                                 }
                             }
                             "complete" -> {
-                                Text("PR tracker", style = MaterialTheme.typography.headlineMedium)
-                                v.attempts.groupBy { it.id }.forEach { (id, rows) ->
-                                    val best = rows.filter { it.reps == 1 }.mapNotNull { it.load }.maxOrNull()
-                                    Text(rows.first().name, style = MaterialTheme.typography.titleMedium)
-                                    Text(if (best == null) "No successful attempt" else "$best ${v.unit}" +
-                                        if (best > (v.max[id] ?: Double.MAX_VALUE)) " · New PR" else "")
-                                    Text(rows.joinToString(" · ") { it.result(v.unit) })
-                                }
+                                PeakResults(v)
                             }
                         }
                     }
@@ -210,8 +211,11 @@ private fun CyclePreview(v: CycleView, send: SendCycle) {
         } else Button(onClick = { send("start", choices()) }, modifier = Modifier.fillMaxWidth().testTag("sekufit_start")) { Text("Start workout") }
     }
     if (v.optional) OutlinedButton(onClick = { send("rest", emptyArgs) }) { Text("Take a full rest day") }
-    TextButton(onClick = { editing = !editing }) { Text("Edit current maxes") }
-    if (editing) CycleSetup(v, send)
+    TextButton(onClick = { editing = !editing }) { Text("Peak · PR tracker and current maxes") }
+    if (editing) {
+        PeakResults(v)
+        CycleSetup(v, send)
+    }
 }
 
 private fun CycleRow.title() = (if (pair.isEmpty()) "" else "SS-$pair · ") + name
@@ -231,6 +235,11 @@ private fun RestTime(until: Long) {
 @Composable
 private fun CycleLogger(v: CycleView, send: SendCycle) {
     Text("Week ${v.week} · ${v.label} · ${v.logged}/${v.total} logged")
+    if (v.week == 18 && v.day == 1) {
+        var show by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { show = !show }) { Text("PR tracker") }
+        if (show) PeakResults(v)
+    }
     val row = v.set
     if (row == null) {
         Button(onClick = { send("finish", emptyArgs) }) { Text("Finish workout") }
@@ -277,4 +286,23 @@ private fun CycleLogger(v: CycleView, send: SendCycle) {
         }
     }
     if (v.logged > 0) TextButton(onClick = { send("undo", emptyArgs) }) { Text("Undo last set") }
+}
+
+@Composable
+private fun PeakResults(v: CycleView) {
+    Text("Peak · PR tracker", style = MaterialTheme.typography.headlineSmall)
+    Text("Week 16 · 90% doubles or triples. Week 17 · 95% openers. Week 18 · Primer, 2–3 full rest days, then test.")
+    mainLifts.forEach { (id, name) ->
+        val rows = v.attempts.filter { it.id == id }
+        val best = rows.filter { it.reps == 1 }.mapNotNull { it.load }.maxOrNull()
+        Text(name, style = MaterialTheme.typography.titleMedium)
+        val previous = v.max[id]
+        Text(when {
+            best != null -> "$best ${v.unit}" + if (previous != null && best > previous) " · New PR" else ""
+            rows.isNotEmpty() -> "No successful attempt"
+            previous != null -> "Current max $previous ${v.unit}"
+            else -> "No attempts yet"
+        })
+        if (rows.isNotEmpty()) Text(rows.joinToString(" · ") { it.result(v.unit) })
+    }
 }

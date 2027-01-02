@@ -671,6 +671,7 @@ fun PursuitIronRoot(
                     )
 
                     ActiveOverlay.WorkoutHistory -> WorkoutHistoryScreen(
+                        cycleAction = viewModel::cycleAction,
                         uiState = uiState,
                         onBack = viewModel::closeOverlay,
                         onEditSet = { ref, w, r, rir -> viewModel.editHistorySet(ref.workoutId, ref.exerciseId, ref.setNumber, w, r, rir) },
@@ -1153,6 +1154,7 @@ fun PursuitIronRoot(
 
     if (uiState.showProgramSwitcherSheet) {
         ProgramSwitcherSheet(
+            cycleAction = viewModel::cycleAction,
             uiState = uiState,
             onSwitchProgram = viewModel::switchProgram,
             onRefresh = viewModel::applyProgramRefresh,

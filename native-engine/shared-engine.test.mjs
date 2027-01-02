@@ -163,7 +163,9 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.ok(ids.includes('lats')&&ids.includes('upper_back')&&!ids.includes('back'),ids.join());
     // Every muscle the plan trains directly has a row.
     const trained=plan.weeks[0].audit.ledgers.filter(l=>l.id.startsWith('direct.')&&l.actual>0&&l.id!=='direct.back').map(l=>l.id.slice(7));
-    assert.deepEqual(trained.filter(k=>!w.weeks[0].muscles.some(m=>m.id===k)),[]);
+    // Core shows as its parts, abs, obliques and serratus (Haiden, Dec 30).
+    const shown=k=>w.weeks[0].muscles.some(m=>m.id===k||k==='core'&&['abs','obliques','serratus'].includes(m.id));
+    assert.deepEqual(trained.filter(k=>!shown(k)),[]);
     console.log('PLAN_WEEKS',JSON.stringify(cur.muscles.map(m=>m.name+' '+m.direct+'+'+m.credited+'/'+m.minimum)));
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
@@ -1276,10 +1278,17 @@ test('a program written by hand is saved as written, trained through its deload,
             assert.equal(w.status,'workout_ready',JSON.stringify(w).slice(0,300));}
         await ask('finishWorkout');
     }
-    back.days[1].lifts[0].sets=5;back.days[0].lifts.pop();back.name='By hand 2';
+    // The six finished sessions changed the source. Never overwrite them with a stale draft.
+    const before=host.saved();
+    const stale=await ask('saveHandProgram',back);
+    assert.equal(stale.reason,'HAND_SOURCE_CHANGED');
+    assert.equal(host.saved(),before);
+    const fresh=(await ask('handProgramDraft')).draft;
+    assert.notEqual(fresh.sourceRevision,back.sourceRevision);
+    fresh.days[1].lifts[0].sets=5;fresh.days[0].lifts.pop();fresh.name='By hand 2';
     // Two single-joint machine lifts can alternate; a barbell bench can't.
     assert.deepEqual((await ask('handProgramReview',{...draft,days:[{label:'A',lifts:[lift('barbell_bench',3,[5,8]),lift('pec-deck',3,[10,15]),lift('leg_extension',3,[10,15])]}]})).supersets,[[false,true,false]]);
-    const next=await ask('saveHandProgram',back);assert.equal(next.status,'hand_program_saved');assert.notEqual(next.planId,saved.planId);
+    const next=await ask('saveHandProgram',fresh);assert.equal(next.status,'hand_program_saved',JSON.stringify(next));assert.notEqual(next.planId,saved.planId);
     const now=(await ask('handProgramDraft')).draft;
     assert.deepEqual([now.name,now.days[0].lifts.length,now.days[1].lifts[0].sets],['By hand 2',1,5]);
 });

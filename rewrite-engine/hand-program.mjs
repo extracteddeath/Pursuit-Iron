@@ -10,6 +10,8 @@ import {encodeSharedCycle,WRITTEN_REPS} from './program-sharing.mjs';
 import {validateCatalogPairs} from './pair-policy.mjs';
 import {catalogExerciseEligible,GEAR_ONLY_EXERCISES,displayName} from './catalog-contract.mjs';
 import {sessionTitle} from './today-view.mjs';
+import {muscleDose,MUSCLES} from './muscle-parts.mjs';
+import {shownSessions} from './week-muscles.mjs';
 import {nameTaken} from './program-names.mjs';
 
 export const HAND_LIMITS=Object.freeze({days:7,lifts:16,sets:10,weeks:16,rir:5,rest:600,name:80,label:40});
@@ -83,7 +85,10 @@ export function reviewHandProgram(draft){
             }
         });
     });
-    return {problems,ready:!problems.length,days:days.map(d=>({sets:(d.lifts??[]).reduce((n,l)=>n+(l.sets||0),0),minutes:d.lifts?.length?minutes(d):0}))};
+    const dose=muscleDose({sessions:days.map((d,dayId)=>({dayId,exercises:(d.lifts??[]).filter(l=>int(l.sets,1,L.sets))}))});
+    const muscles=MUSCLES.map(([id,name])=>({id,name,direct:dose[id]?.direct??0,
+        assisted:Math.round(((dose[id]?.sets??0)-(dose[id]?.direct??0))*10)/10,days:dose[id]?.directDays??0}));
+    return {problems,ready:!problems.length,muscles,days:days.map(d=>({sets:(d.lifts??[]).reduce((n,l)=>n+(l.sets||0),0),minutes:d.lifts?.length?minutes(d):0}))};
 }
 
 // The reviewed import's code for a ready draft.
@@ -121,12 +126,23 @@ async function archive(session,planId){
     return (await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}))?.status==='transaction_committed';
 }
 
+// The hand editor repeats one training week. A copy must never retire a
+// generated plan or a cycle, even when an old device sends a legacy draft.
+export function handCopyOnly(plan){
+    const work=plan?.weeks?.filter(w=>w.phase!=='recovery')??[];
+    return !!(plan?.constructionRecipe||plan?.continuous||plan?.kind==='cycle'||plan?.ownLifts?.length||
+        work.length>HAND_LIMITS.weeks||new Set(work.map(w=>w.blockId)).size>1);
+}
+
 // Reviews and saves the draft as the active program. draft.replaces names the
 // saved program this is a new version of. gymEquipment is the gym's
 // coarse list; a lift it can't do is still allowed, because the athlete wrote it.
 export async function saveHandProgram(session,draft,gymEquipment=[]){
-    // A name another program has is refused; the version this one replaces doesn't count.
-    const screen=await whenFree(()=>session.read()),others=[...(screen?.library??[]),...(screen?.archivedLibrary??[])].filter(p=>p.id!==draft?.replaces).map(p=>p.name);
+    const screen=await whenFree(()=>session.read()),source=screen?.view?.plan;
+    if(draft?.replaces&&(source?.id!==draft.replaces||draft.sourceRevision!==undefined&&source.revision!==draft.sourceRevision))
+        return {status:'hand_program_refused',reason:'HAND_SOURCE_CHANGED',problems:[{text:'The source program changed. Reopen it before saving a new version.',day:null,lift:null}]};
+    const replace=draft?.replaces&&!handCopyOnly(source)&&!draft.copyOnly?draft.replaces:null;
+    const others=[...(screen?.library??[]),...(screen?.archivedLibrary??[])].filter(p=>p.id!==replace).map(p=>p.name);
     if(nameTaken(draft?.name,others))return {status:'hand_program_refused',reason:'PROGRAM_NAME_TAKEN',problems:[{text:'You already have a program called '+String(draft.name).trim()+'. Pick another name.',day:null,lift:null}]};
     const made=await handProgramCode(draft);
     if(made.status!=='shared_cycle_encoded')return made.status==='hand_program_refused'?made:{status:'hand_program_refused',reason:made.reason,problems:[{text:'This program couldn\'t be saved as written.',day:null,lift:null}]};
@@ -136,14 +152,14 @@ export async function saveHandProgram(session,draft,gymEquipment=[]){
         if(!catalogExerciseEligible(ex,equipment,true,new Set()))for(const k of [...(ex.equipment??[]).filter(k=>k!=='bodyweight'),...(GEAR_ONLY_EXERCISES[ex.id]??[])])equipment.add(k);
     }
     const longest=Math.max(...reviewHandProgram(draft).days.map(d=>d.minutes));
-    const r=await whenFree(async()=>session.reviewProgramShare({workspaceRevision:(await session.read())?.workspaceRevision,code:made.code,equipment:[...equipment],allowBodyweight:true,allowSupersets:true,includeWarmups:true,
+    const r=await whenFree(async()=>session.reviewProgramShare({workspaceRevision:screen.workspaceRevision,code:made.code,equipment:[...equipment],allowBodyweight:true,allowSupersets:true,includeWarmups:true,
         maximumSessionSeconds:Math.min(240,Math.max(90,longest+45))*60}));
     if(r?.status!=='operation_review')return {status:'hand_program_refused',reason:r?.reason??r?.status,detail:r?.detail??null,
         problems:[{text:r?.reason==='INACTIVE_SHARE_VIEW_REQUIRED'?'Finish or end your workout first.':/PAIR|SUPERSET/.test(r?.reason??'')?'One of the supersets can\'t be done back to back. Unlink it and save again.':'This program couldn\'t be saved as written.',day:null,lift:null}]};
     const a=await whenFree(()=>session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint}));
     if(a?.status==='transaction_committed'){
         const planId=r.proposal.plan.id;
-        return {status:'hand_program_saved',planId,archived:!!draft.replaces&&draft.replaces!==planId&&await archive(session,draft.replaces)};
+        return {status:'hand_program_saved',planId,archived:!!replace&&replace!==planId&&await archive(session,replace)};
     }
     return {status:'hand_program_refused',reason:a?.reason??a?.status,problems:[{text:'The program wasn\'t saved. Try again.',day:null,lift:null}]};
 }
@@ -153,20 +169,22 @@ export async function saveHandProgram(session,draft,gymEquipment=[]){
 export function handDraftFromPlan(plan,name=plan?.preferences?.name??plan?.name){
     const left=(plan?.weeks??[]).filter(w=>w.status!=='completed'),work=left.filter(w=>w.phase!=='recovery'),w=work[0]??plan?.weeks?.findLast(x=>x.phase!=='recovery');
     if(!w)return null;
+    const copyOnly=handCopyOnly(plan),sessions=shownSessions(plan,w);
     const known=l=>byId.has(l.exerciseId),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-    return {name:String(name??'My program').slice(0,HAND_LIMITS.name),goal:/strength|intensif|peak/.test(w.phase)?'strength':/mixed/.test(w.phase)?'both':'size',
+    return {name:copyOnly?String(name??'My program').slice(0,HAND_LIMITS.name-7)+' (copy)':String(name??'My program').slice(0,HAND_LIMITS.name),
+        copyOnly,sourceRevision:plan.revision,sourceWeek:w.absoluteWeek,goal:/strength|intensif|peak/.test(w.phase)?'strength':/mixed/.test(w.phase)?'both':'size',
         weeks:clamp(work.length||4,1,HAND_LIMITS.weeks),deload:left.some(x=>x.phase==='recovery'),
-        days:w.sessions.map((s,i)=>{
-            const next=new Set((s.executionGroups??[]).filter(g=>g.kind==='superset').map(g=>g.optionIds[0])),rows=s.exercises.filter(known);
+        days:sessions.map((s,i)=>{
+            const next=new Map((s.executionGroups??[]).filter(g=>g.kind==='superset').map(g=>g.optionIds)),rows=s.exercises.filter(known);
             // A generated day keeps its name (Upper, Pull): it has an intent, no label (Haiden, Dec 30).
             const named=s.label||(sessionTitle(s)!=='Training session'?sessionTitle(s):'');
             return {label:String(named).slice(0,HAND_LIMITS.label)||'Day '+(i+1),intent:s.intent??null,lifts:rows.map((e,j)=>{
                 const p=e.prescription,[min,max]=handRepLimits(e.exerciseId),lo=clamp(p.reps[0],min,max),reps=[lo,clamp(p.reps[1],lo,max)],ok=handMethods(e.exerciseId).map(([m])=>m);
                 const method=ok.includes(p.progressionMethod)?p.progressionMethod:ok[0];
                 return {exerciseId:e.exerciseId,sets:clamp(e.sets,1,HAND_LIMITS.sets),reps,rir:clamp(p.rir,0,HAND_LIMITS.rir),rest:clamp(p.restSeconds,0,HAND_LIMITS.rest),method,
-                    withNext:next.has(e.slotId)&&rows[j+1]?.sets===e.sets&&e.sets>1};})};}),
+                    withNext:next.has(e.slotId)&&next.get(e.slotId)===rows[j+1]?.slotId&&rows[j+1]?.sets===e.sets&&e.sets>1};})};}),
         replaces:plan.id,
         // Percentages, top sets and other special loading are written as plain sets.
-        simplified:w.sessions.some(s=>s.exercises.some(e=>{const p=e.prescription;return !!(p.strengthScheme||p.percentageProtocol||p.straightCurve||p.advancedTechnique)||!['double','dynamic','linear','ladder'].includes(p.progressionMethod);})),
-        leftOut:w.sessions.flatMap(s=>s.exercises.filter(e=>!known(e)).map(e=>e.exerciseId))};
+        simplified:sessions.some(s=>s.exercises.some(e=>{const p=e.prescription;return !!(p.strengthScheme||p.percentageProtocol||p.straightCurve||p.advancedTechnique)||!['double','dynamic','linear','ladder'].includes(p.progressionMethod);})),
+        leftOut:sessions.flatMap(s=>s.exercises.filter(e=>!known(e)).map(e=>e.exerciseId))};
 }

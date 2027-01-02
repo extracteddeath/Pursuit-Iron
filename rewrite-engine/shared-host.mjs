@@ -155,10 +155,12 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
             !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
             fail('INVALID_WORKSPACE_CAS');
         if(!current||current.workspace.revision!==expected.revision||current.fingerprint!==expected.fingerprint)return false;
+        const base=current;
         if(restoring&&(current.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
         if(!restoring)next=withRecordedEdits(current.workspace,next);
         await reviewWorkspaceReplacement(current.workspace,next,restoring);
         const replacement=await encodeWorkspace(next);
+        if(current!==base)return false;
         current=replacement;onCommit(replacement.raw);
         return true;
     };
@@ -177,6 +179,10 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
         // that store began from exactly this one and every step it took went
         // through these same write rules (a rehearsed workout, adopted once).
         raw:()=>current?.raw??null,
+        async builderStage(){
+            const base=current.raw,store=await createMemoryWorkspaceStore(base,()=>{});
+            return {store,commit:async()=>store.raw()!==base&&this.adopt(base,store)};
+        },
         adopt(fromRaw,other){
             const to=other.raw();
             if(!current||current.raw!==fromRaw||typeof to!=='string')return false;

@@ -32,6 +32,7 @@ async function key(password,salt){
         material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
 const summary=w=>({revision:w.revision,plans:w.plans.length,
+    ...(w.sekuFit?{sekuFitWeek:w.sekuFit.week,sekuFitSessions:w.sekuFit.history.filter(h=>h.logs.length).length}:{}),
     weeks:w.plans.reduce((n,p)=>n+planWeekHistory(p).length,0),
     finishedWorkouts:(w.finishedWorkouts??[]).length,receipts:(w.coachingReceipts??[]).length,
     notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
@@ -155,6 +156,7 @@ async function replacementCoverage(before,after){
     const rows=[];
     for(const [key,a,b] of [
         ['plans',before.plans,after.plans],
+        ...(before.sekuFit||after.sekuFit?[['sekuFit',before.sekuFit?[before.sekuFit]:[],after.sekuFit?[after.sekuFit]:[]]]:[]),
         ['finishedWorkouts',before.finishedWorkouts??[],after.finishedWorkouts??[]],
         ['coachingReceipts',before.coachingReceipts??[],after.coachingReceipts??[]],
         ['history',before.history??[],after.history??[]],

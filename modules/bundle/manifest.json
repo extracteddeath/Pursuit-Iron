@@ -2,12 +2,12 @@
   "generatedBy": "scripts/build-bundle.mjs",
   "entry": "modules/bundle/main.js",
   "routes": {
-    "ui-next/mount.mjs": "modules/bundle/chunk-LX5ACA6U.js",
-    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-UAKCUQ44.js"
+    "ui-next/mount.mjs": "modules/bundle/chunk-DUXE3RIU.js",
+    "rewrite-engine/browser-training-entry.mjs": "modules/bundle/chunk-AYHF3W7U.js"
   },
   "inputs": {
-    "files": 586,
-    "aggregate": "9138e88d4d68c585609ed598089ad1a029a29ff180de8a78e2126018cc1eff2b"
+    "files": 590,
+    "aggregate": "fe0cb09e39f23c3b93e766d97c0bf29d16f6d6b73dd5d4b513c01046010d5f06"
   },
   "inputList": [
     "modules/app-storage-ownership.js",
@@ -187,6 +187,7 @@
     "rewrite-engine/gym-registry.mjs",
     "rewrite-engine/gym-stock.mjs",
     "rewrite-engine/gzclp-progression.mjs",
+    "rewrite-engine/hand-guidance.mjs",
     "rewrite-engine/hand-program.mjs",
     "rewrite-engine/held-max.mjs",
     "rewrite-engine/history-file.mjs",
@@ -295,6 +296,8 @@
     "rewrite-engine/same-workout-percentage.mjs",
     "rewrite-engine/schedule-view.mjs",
     "rewrite-engine/scheduled-workout.mjs",
+    "rewrite-engine/sekufit-rows.mjs",
+    "rewrite-engine/sekufit.mjs",
     "rewrite-engine/session-preview.mjs",
     "rewrite-engine/session-readiness.mjs",
     "rewrite-engine/session-runtime.mjs",
@@ -585,6 +588,7 @@
     "ui-next/screens/program-editor.js",
     "ui-next/screens/progression-sheet.js",
     "ui-next/screens/screen-guard.js",
+    "ui-next/screens/sekufit.js",
     "ui-next/screens/session-preview.js",
     "ui-next/screens/share-card.js",
     "ui-next/screens/share.js",

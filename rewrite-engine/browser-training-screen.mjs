@@ -84,6 +84,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     }
     return Object.freeze({
         read:()=>exclusive(read),
+        cycleCommand:(request={type:'read'})=>exclusive(()=>controller.cycleCommand(structuredClone(request),today())),
         // A session over a scratch copy of the workspace (scratchController),
         // with this session's clock: what it changes is never saved.
         scratch:async()=>createTrainingScreenSession(await controller.scratchController(),{clock,today,newId}),

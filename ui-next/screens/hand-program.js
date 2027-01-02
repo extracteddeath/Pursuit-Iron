@@ -6,8 +6,9 @@
 import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Note,Chips,Segmented,Button,OutlineButton,Sheet,Footer,Li,Grp} from '../kit.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {guidance} from '../../rewrite-engine/hand-guidance.mjs';
 import {rankExercises} from '../../rewrite-engine/discovery-trends.mjs';
-import {HAND_GOALS,HAND_LIMITS,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,reviewHandProgram,saveHandProgram} from '../../rewrite-engine/hand-program.mjs';
+import {HAND_GOALS,HAND_LIMITS,handCopyOnly,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,reviewHandProgram,saveHandProgram} from '../../rewrite-engine/hand-program.mjs';
 import {addDay,addLift,clearHandDraft,copyDay,emptyHandDraft,handDraftStarted,keepHandDraft,moveDay,moveLift,readHandDraft,removeDay,removeLift,setLift} from '../models/hand-draft.mjs';
 import {fitsGear,readDefaultGear} from '../models/gym-fit.mjs';
 import {displayName} from '../../rewrite-engine/catalog-contract.mjs';
@@ -97,7 +98,7 @@ function Lifts({lifts,bad,onOpen,onMove}){
 }
 
 export function HandProgramScreen({session,screen,params={},onBack,onSaved}){
-    const plan=screen?.view?.plan,edit=!!params.edit&&!!plan;
+    const plan=screen?.view?.plan,edit=!!params.edit&&!!plan,copyOnly=edit&&handCopyOnly(plan);
     const from=()=>{const kept=readHandDraft();
         // An unfinished draft comes back, unless it belongs to something else.
         if(handDraftStarted(kept)&&(edit?kept.replaces===plan.id:!kept.replaces))return {draft:kept,resumed:true};
@@ -121,18 +122,28 @@ export function HandProgramScreen({session,screen,params={},onBack,onSaved}){
         finally{setBusy(false);}
     };
     const startOver=()=>{clearHandDraft();const d=edit?handDraftFromPlan(plan):null;setDraft(d??emptyHandDraft());setAt(0);setResumed(false);setTried(false);setSheet(null);};
-    const add=id=>put(addLift(draft,i,handLiftDefaults(id,draft.goal))),open=sheet?.kind==='lift'?day.lifts[sheet.j]:null;
+    const guide=useMemo(()=>draft.guided?guidance(draft,i,id=>fitsGear(id,gym?.gear),review):null,[draft,i,gym,review]);
+    const add=id=>put(addLift(draft,i,guide?guide.choose(id):handLiftDefaults(id,draft.goal))),open=sheet?.kind==='lift'?day.lifts[sheet.j]:null;
     return h('div',{className:'nx-screen','data-hand-program':edit?'edit':'new'},
         h(DetailBar,{title:edit?'Change anything':'Build by hand',sub:draft.days.length+(draft.days.length===1?' day':' days')+' · '+sets+' sets a week',onBack}),
         h(Scroll,null,
             shown.length>0&&h(Note,{tone:'ec',title:review.ready?'Not saved':'Before you can save'},shown.map((p,k)=>h('div',{key:k},p.text))),
             resumed&&h(Note,{title:'Picked up where you left off',actions:[h(OutlineButton,{key:'k',onClick:()=>setResumed(false)},'Keep going'),h(OutlineButton,{key:'s',onClick:startOver,'data-hand-restart':''},'Start over')]}),
-            edit&&h(Note,null,'Saving makes a new version that starts at week 1, with every week the same. Your last weights carry over, and the old version moves to Archived.',
+            edit&&h(Note,null,copyOnly?'This creates a separate program that repeats one week. Your original blocks and workouts stay in the library.':'Saving makes a new version that starts at week 1, with every week the same. Your last weights carry over, and the old version moves to Archived.',
                 draft.simplified?' Percentages and top sets become plain sets and reps.':'',draft.leftOut?.length?' '+draft.leftOut.length+' of your own exercises can\'t be written here and are left out.':''),
             h('input',{className:'nx-fld',placeholder:'Program name',value:draft.name,maxLength:L.name,onChange:e=>put({...draft,name:e.target.value}),'aria-label':'Program name','data-hand-name':''}),
             h(Segmented,{label:'Goal',value:draft.goal,onChange:goal=>put({...draft,goal}),options:HAND_GOALS.map(([value,label])=>({value,label:value==='both'?'Both':label}))}),
             h('div',null,h(Stepper,{name:'weeks',label:'Weeks',value:draft.weeks,min:1,max:L.weeks,onChange:weeks=>put({...draft,weeks})}),
                 h(Toggle,{name:'deload',label:'Deload week at the end',sub:'Fewer sets, lighter',on:draft.deload,onChange:deload=>put({...draft,deload})})),
+            h(Toggle,{name:'guided',label:'Guide my exercise choices',sub:'Choose sets, reps and progression for new lifts only.',
+                on:!!guide,onChange:guided=>put({...draft,guided})}),
+            guide&&h(Segmented,{label:'Training experience',value:draft.experience??'intermediate',onChange:experience=>put({...draft,experience}),
+                options:['novice','intermediate','advanced'].map(value=>({value,label:value[0].toUpperCase()+value.slice(1)}))}),
+            sets>0&&h('details',{'data-hand-volume':''},
+                h('summary',{style:{cursor:'pointer',padding:12}},'Weekly muscle balance'),
+                h('p',{style:small},'Direct sets count the main muscle. Assistance shows partial credit from other exercises.'),
+                h(Grp,{label:'Weekly muscle balance'},(guide?.bands??review.muscles).map(m=>h(Li,{key:m.id,title:m.name+(m.range?' · '+Math.ceil(m.range.min)+'–'+Math.floor(m.range.max)+' sets':'')+(m.excess?' · above range':m.gap>0?' · low direct work':''),
+                    sub:m.days===1?'1 direct day':m.days+' direct days',trail:m.direct+' direct · '+m.assisted+' assisted'})))),
             h(Overline,null,'Days'),
             h('div',{style:{display:'flex',gap:8,alignItems:'center',overflowX:'auto'}},h(Chips,{label:'Day',value:i,onChange:setAt,options:draft.days.map((d,k)=>({value:k,label:label(d,k)+(tried&&review.problems.some(p=>p.day===k)?' !':'')}))}),
                 draft.days.length<L.days&&h(OutlineButton,{onClick:()=>{put(addDay(draft));setAt(draft.days.length);},'data-hand-add-day':'',style:{flex:'none'}},'+ Day')),
@@ -140,9 +151,13 @@ export function HandProgramScreen({session,screen,params={},onBack,onSaved}){
                 h('input',{className:'nx-fld',value:day.label,maxLength:L.label,placeholder:'Day '+(i+1),onChange:e=>put({...draft,days:draft.days.map((d,k)=>k===i?{...d,label:e.target.value}:d)}),'aria-label':'Day name','data-hand-day-name':''}),
                 h(OutlineButton,{onClick:()=>setSheet({kind:'day'}),'aria-label':'Day options','data-hand-day':'',style:{flex:'none'}},'•••')),
             day.lifts.length>0&&h('div',{style:small,'data-hand-sum':''},day.lifts.length+(day.lifts.length===1?' exercise · ':' exercises · ')+sums.sets+' sets · about '+sums.minutes+' min'),
+            guide&&guide.suggestions.length>0&&h(Note,{title:'Suggestions for '+label(day,i)},
+                h('p',null,'Based on weekly direct sets. Tap to add one, then edit any target.'),
+                guide.suggestions.map(({muscle:m,row:r})=>h(OutlineButton,{key:r.exerciseId,type:'button',style:{height:'auto',minHeight:48,whiteSpace:'normal'},
+                    onClick:()=>add(r.exerciseId)},m.name+' · '+m.direct+' direct · + '+nameOf(r.exerciseId)+' · '+r.sets+' × '+range(r.reps)+' · '+handMethods(r.exerciseId).find(x=>x[0]===r.method)[1]))),
             h(Lifts,{lifts:day.lifts,bad,onOpen:j=>setSheet({kind:'lift',j}),onMove:(a,b)=>put(moveLift(draft,i,a,b))}),
             day.lifts.length<L.lifts&&h(Button,{kind:'tonal',full:true,onClick:()=>setSheet({kind:'add'}),'data-hand-add':'',style:{flex:'none',minHeight:52}},'Add exercises')),
-        h(Footer,null,h(Button,{kind:'filled',full:true,disabled:busy||active,onClick:()=>void save(),'data-hand-save':''},active?'Finish your workout to save':busy?'Saving…':edit?'Save new version':'Save program')),
+        h(Footer,null,h(Button,{kind:'filled',full:true,disabled:busy||active,onClick:()=>void save(),'data-hand-save':''},active?'Finish your workout to save':busy?'Saving…':copyOnly?'Save separate copy':edit?'Save new version':'Save program')),
         sheet?.kind==='add'&&h(Picker,{title:'Add to '+label(day,i),gear:gym?.gear,used:new Set(day.lifts.map(l=>l.exerciseId)),onPick:add,onClose:()=>setSheet(null)}),
         sheet?.kind==='swap'&&h(Picker,{title:'Swap '+nameOf(day.lifts[sheet.j].exerciseId),gear:gym?.gear,one:true,used:new Set(day.lifts.map(l=>l.exerciseId)),onClose:()=>setSheet(null),
             onPick:id=>{const old=day.lifts[sheet.j],d=handLiftDefaults(id,draft.goal),[min,max]=handRepLimits(id);

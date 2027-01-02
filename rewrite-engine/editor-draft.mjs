@@ -1,6 +1,6 @@
 // The program editor's draft. Haiden, Dec 28: "While editing, there should be
 // a review before saving". The editor's changes go to a scratch copy of the
-// workspace (session.scratch()), through the same calls and the same reviews
+// workspace (session.builderStage()), through the same calls and the same reviews
 // as a saved change; nothing of the lifter's is written until Save.
 //
 //   apply(method,args)  one change on the copy, as the editor makes it
@@ -10,15 +10,9 @@
 //                       the draft
 //   review()            each change, the weeks it covers, what it does to each
 //                       week's sets per muscle and to each day's lifts and time
-//   save()              the changes made again on a second copy of the
-//                       program as it is now; when every one still goes
-//                       through, they are made on the saved program, in order.
-//                       When one no longer fits (something else changed the
-//                       program since), nothing is saved and the answer says
-//                       which and why.
-//
-// Each saved change is an ordinary operation with its own history entry, so
-// a saved program is exactly what the same changes made one by one would give.
+//   save()              publish the exact staged preview in one write if the
+//                       original workspace is still current.
+import {same} from './plan-document.mjs';
 import {swapProgramLift,moveProgramLift,setProgramTargets,resetProgramTargets,pairProgramLifts,unpairProgramLifts,appendProgramBlock,changeProgramLifts,
     programEditorOf} from './program-editor-host.mjs';
 import {setMuscleSets} from './editor-muscle-sets.mjs';
@@ -83,41 +77,68 @@ export function groupedEffect(effect,underWay=null){
     return out.map(({shape,...g})=>g);
 }
 export function createEditorDraft(session){
-    let copy=null,steps=[];
+    let copy=null,steps=[],base=null,saving=false,stage=null,expected=null;
+    const clear=()=>{copy=stage=base=expected=null;steps=[];};
+    const pending=status=>({status,reason:'EDITOR_SAVE_PENDING',why:'Wait for Save to finish.'});
+    const origin=async sc=>{
+        const s=await sc.read();
+        return {revision:s.workspaceRevision,id:s.selectedPlanId};
+    };
     const fresh=async list=>{
-        const sc=await session.scratch();
-        for(const x of list){const r=await EDITOR_DRAFT_STEPS[x.method](sc,clone(x.args));if(!changed(r))return {sc,failed:x,r};}
-        return {sc};
+        const next=await session.builderStage(),sc=next.session,before=await origin(sc);
+        if(before.id!==base.id)return {sc,failed:{label:'Selected program'}};
+        for(const x of list){
+            const r=await EDITOR_DRAFT_STEPS[x.method](sc,clone(x.args));
+            if(!changed(r))return {sc,failed:x,r};
+            x.operationId=r.operationId;
+        }
+        return {sc,before,next};
     };
     const api={
         get open(){return !!copy;},
         get count(){return steps.length;},
         session:()=>copy,
-        async start(){copy=await session.scratch();steps=[];return {status:'editor_draft_open',changes:0};},
-        discard(){copy=null;steps=[];return {status:'editor_draft_discarded'};},
+        async start(){
+            if(saving)return pending('editor_draft_unavailable');
+            const next=await session.builderStage(),before=await origin(next.session);
+            if(saving)return pending('editor_draft_unavailable');
+            stage=next;copy=stage.session;base=expected=before;
+            steps=[];return {status:'editor_draft_open',changes:0};
+        },
+        discard(){if(saving)return pending('editor_draft_unavailable');clear();return {status:'editor_draft_discarded'};},
         async apply(method,args){
+            if(saving)return pending('program_not_changed');
             const f=EDITOR_DRAFT_STEPS[method];
             if(!copy||!f)return {status:'program_not_changed',reason:'EDITOR_DRAFT_REQUIRED',why:'Open the editor again.'};
             if(steps.length>=EDITOR_DRAFT_LIMIT)return {status:'program_not_changed',reason:'EDITOR_DRAFT_FULL',why:'Save or undo a change first: one review holds up to '+EDITOR_DRAFT_LIMIT+' changes.'};
+            if(!same(expected,await origin(copy)))return {status:'program_not_changed',reason:'EDITOR_DRAFT_CONFLICT',why:'Reopen the draft before editing.'};
             const r=await f(copy,clone(args));
+            if(changed(r))expected=await origin(copy);
             // What the draft makes again is what went through (a muscle's sets may leave a lift out).
-            if(changed(r))steps.push({method,args:clone(r.replay??args),label:labelOf(method,args,r),weeks:r.weeks??[],kept:r.kept??[]});
+            if(changed(r))steps.push({method,operationId:r.operationId,args:clone(r.replay??args),label:labelOf(method,args,r),weeks:r.weeks??[],kept:r.kept??[]});
             // Not saved yet, so there is nothing to undo in the saved program.
             return {...r,operationId:null,draft:true,changes:steps.length};
         },
         async undo(){
+            if(saving)return pending('plan_change_not_undone');
             if(!copy||!steps.length)return {status:'plan_change_not_undone',reason:'NOTHING_TO_UNDO'};
-            const keep=steps.slice(0,-1),{sc,failed}=await fresh(keep);
+            const keep=steps.slice(0,-1).map(x=>({...x})),{sc,failed,before,next}=await fresh(keep);
             if(failed)return {status:'plan_change_not_undone',reason:'DRAFT_REBUILD_REFUSED'};
-            copy=sc;steps=keep;return {status:'plan_change_undone',changes:steps.length};
+            const after=await origin(sc);
+            if(saving||!copy)return {status:'plan_change_not_undone',reason:'EDITOR_DRAFT_CONFLICT'};
+            stage=next;base=before;copy=sc;expected=after;steps=keep;return {status:'plan_change_undone',changes:steps.length};
         },
         // The copy made again from the saved program as it is now, with the
         // draft's changes; for a change made outside the draft (a progression).
         async rebase(){
+            if(saving)return pending('editor_draft_unavailable');
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
-            const {sc,failed}=await fresh(steps);
+            const list=steps.map(x=>({...x}));
+            const {sc,failed,before,next}=await fresh(list);
             if(failed)return {status:'editor_draft_conflict',failed:failed.label};
-            copy=sc;return {status:'editor_draft_open',changes:steps.length};
+            const after=await origin(sc);
+            if(saving||!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_CONFLICT'};
+            stage=next;base=before;copy=sc;expected=after;steps=list;return {status:'editor_draft_open',changes:steps.length};
         },
         async review(){
             if(!copy)return {status:'editor_draft_unavailable',reason:'EDITOR_DRAFT_REQUIRED'};
@@ -128,21 +149,23 @@ export function createEditorDraft(session){
         async save(){
             if(!copy)return {status:'program_not_changed',reason:'EDITOR_DRAFT_REQUIRED',why:'Open the editor again.'};
             if(!steps.length){api.discard();return {status:'program_not_changed',reason:'NOTHING_TO_CHANGE',why:'Nothing was changed.'};}
-            // A rehearsal on the program as it is now: every change has to go through.
-            const dry=await fresh(steps);
-            if(dry.failed)return {status:'program_not_changed',reason:dry.r?.reason??'DRAFT_STEP_REFUSED',failed:dry.failed.label,
-                why:dry.failed.label+' no longer fits the program'+(dry.r?.why?': '+dry.r.why.replace(/\.$/,'').replace(/^./,c=>c.toLowerCase()):'')+'. Nothing was saved.'};
-            let last=null;
-            for(const [i,x] of steps.entries()){
-                const r=await EDITOR_DRAFT_STEPS[x.method](session,clone(x.args));
-                if(!changed(r))return {status:'program_partly_changed',reason:r?.reason??'DRAFT_STEP_REFUSED',saved:i,
-                    why:'The first '+i+' of '+steps.length+' changes were saved; '+x.label+' wasn\'t'+(r?.why?': '+r.why.replace(/^./,c=>c.toLowerCase()):'.')};
-                last=r;
-            }
-            const n=steps.length,label=n===1?steps[0].label:n+' changes saved';
-            api.discard();
-            // One change keeps its Undo; the engine takes back only its last change.
-            return {status:'program_changed',label,changes:n,operationId:n===1?last?.operationId??null:null,weeks:[],kept:[]};
+            const conflict={status:'program_not_changed',reason:'EDITOR_DRAFT_CONFLICT',
+                why:'The saved program or draft changed. Review the changes again. Nothing was saved.'};
+            if(saving)return pending('program_not_changed');
+            saving=true;
+            try{
+                // Replaying here would issue new operation IDs, making later
+                // approval fingerprints differ from the ones just reviewed.
+                const reviewed=stage,n=steps.length;
+                if(!same(base,await origin(session))||!same(expected,await origin(copy))||
+                    reviewed!==stage||steps.length!==n||!await reviewed.commit())return conflict;
+                const label=n===1?steps[0].label:n+' changes saved',last=steps.at(-1);
+                clear();
+                return {status:'program_changed',label,changes:n,operationId:n===1?last.operationId??null:null,weeks:[],kept:[]};
+            }catch{
+                return {status:'program_not_changed',reason:'EDITOR_SAVE_FAILED',
+                    why:'Could not confirm the save. Your draft is still open. Check device storage and try again.'};
+            }finally{saving=false;}
         }
     };
     return api;

@@ -9,8 +9,8 @@ import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
 const [mode='cycle',flag,serial]=process.argv.slice(2);
-if(!['manual','cycle','taper','short'].includes(mode)||flag&&(flag!=='--android'||!serial))
-    throw Error('Use node ui-next/tools/sekufit-browser.mjs [manual|cycle|taper|short] [--android SERIAL]');
+if(!['manual','cycle','taper','short','peak'].includes(mode)||flag&&(flag!=='--android'||!serial))
+    throw Error('Use node ui-next/tools/sekufit-browser.mjs [manual|cycle|taper|short|peak] [--android SERIAL]');
 const root=await realpath(fileURLToPath(new URL('../../',import.meta.url)));
 const types={'.js':'text/javascript','.mjs':'text/javascript','.woff2':'font/woff2','.woff':'font/woff','.css':'text/css','.json':'application/json'};
 const key=randomUUID();

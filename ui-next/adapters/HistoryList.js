@@ -65,7 +65,23 @@ export class HistoryListAdapter extends Adapter{
         const names=w=>[this.title(w),...new Set(w.rows.map(r=>exerciseName(scr,r.identity.exerciseId)))].join(' ').toLowerCase();
         let rows=this.list.filter(w=>(!q||names(w).includes(q))&&(!S.month||w.finishedAt>=m0)&&(!S.prs||(w.recapEvidence?.records?.groups?.length??0)>0)&&
             (S.view!==1||!S.day||w.completedDate===S.day));
-        const toRow=w=>{const sets=plannedWorking(w.rows),done=sets.filter(r=>r.status==='performed').length;
+        const cycle=scr.sekuFit?.sessions??[];
+        if(!S.plan&&!S.prs&&!S.imp&&cycle.length){
+            const bounds=this.filter();
+            for(const h of cycle){
+                if(S.ex&&!h.exercises.includes(S.ex)||S.view===1&&(h.date<bounds.from||h.date>bounds.to||S.day&&S.day!==h.date))continue;
+                const finishedAt=h.finishedAt??new Date(h.date+'T12:00:00').getTime();
+                if(S.month&&finishedAt<m0)continue;
+                if(q&&!['SekuFit Advanced',h.label,...h.exercises.map(id=>id==='cable-serratus-punch'?'Cable Serratus Punch':exerciseName(scr,id))].join(' ').toLowerCase().includes(q))continue;
+                rows.push({finishedAt,cycle:h});
+            }
+            rows.sort((a,b)=>b.finishedAt-a.finishedAt);
+        }
+        const toRow=w=>{
+            if(w.cycle)return {n:WD(w.finishedAt)+' '+new Date(w.finishedAt).getDate()+' · '+w.cycle.label,
+                d:'SekuFit Advanced · Week '+w.cycle.week+' · '+w.cycle.sets+' sets',
+                href:'SekuFit.dc.html?history='+w.cycle.week+'-'+w.cycle.day};
+            const sets=plannedWorking(w.rows),done=sets.filter(r=>r.status==='performed').length;
             const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;
             return {n:WD(w.finishedAt)+' '+new Date(w.finishedAt).getDate()+' · '+this.title(w),
                 d:(done<sets.length?done+' of '+sets.length+' sets · finished early':done+' sets')+(dur>=60000?' · '+Math.round(dur/60000)+' min':'')+(prs?' · '+prs+(prs===1?' PR':' PRs'):''),
@@ -87,12 +103,13 @@ export class HistoryListAdapter extends Adapter{
         // Calendar
         const first=new Date(S.cal.y,S.cal.m,1),lead=(first.getDay()+6)%7,days=new Date(S.cal.y,S.cal.m+1,0).getDate();
         const trained=new Set(this.list.map(w=>w.completedDate));
+        if(!S.plan)for(const h of cycle)if(!S.ex||h.exercises.includes(S.ex))trained.add(h.date);
         const cal=[...Array(lead)].map(()=>({t:'',aria:'',bg:'transparent',fg:'var(--os)',w:'400',pick:()=>{}})).concat([...Array(days)].map((_,k)=>{
             const d=ymd(new Date(S.cal.y,S.cal.m,k+1)),on=trained.has(d),sel=S.day===d;
             return {t:String(k+1),aria:d+(on?' · trained':''),bg:sel?'var(--p)':on?'var(--pc)':'transparent',fg:sel?'var(--op)':on?'var(--opc)':'var(--osv)',w:on?'800':'400',
                 pick:()=>on&&set({day:sel?null:d})};}));
         const shift=k=>{const d=new Date(S.cal.y,S.cal.m+k,1);set({cal:{y:d.getFullYear(),m:d.getMonth()},day:null},true);};
-        const total=this.meta?.allTotal??this.meta?.total;
+        const base=this.meta?.allTotal??this.meta?.total,total=base==null?base:base+cycle.length;
         return {
             st:{},stl:[],sub:total!=null?total+' workout'+(total===1?'':'s'):'Loading…',
             views:['List','Calendar'].map((t,k)=>({t,on:k===S.view?'true':'false',bg:k===S.view?'var(--s)':'transparent',pick:()=>set({view:k,day:null},true)})),

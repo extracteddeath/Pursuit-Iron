@@ -596,6 +596,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     async function readTrainingScreen({planId,today}={}){
         clockView=null;
         const w=await readSaved();
+        const cycle=w.sekuFit?{sekuFit:{week:w.sekuFit.week,day:w.sekuFit.day,active:!!w.sekuFit.active,
+            sessions:w.sekuFit.history.filter(h=>h.logs.some(l=>!l.skip)).map(h=>({
+                week:h.week,day:h.day,label:h.label,date:h.date,finishedAt:h.finishedAt,sets:h.logs.filter(l=>!l.skip).length,
+                exercises:[...new Set(h.logs.filter(l=>!l.skip).map(l=>l.id))]}))}}:{};
         const activeId=w.activeWorkout?.issuance?.planId;
         if(w.activeWorkout?.issuance?.effortEvidencePolicy===undefined&&w.activeWorkout?.events?.some(e=>e.actual?.rirSource==='prefilled')){
             const replay=restoreWorkout(w.activeWorkout);
@@ -651,12 +655,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const library=visiblePlans.map(libraryEntry),archivedLibrary=w.plans.filter(p=>p.libraryDisposition==='archived').map(libraryEntry);
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {...cycle,status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
+        return {...cycle,status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseBans,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -667,6 +671,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        cycleCommand:async(request,today)=>(await import('./sekufit.mjs')).cycleCommand(store,request,today),
         async rehearsalSource(){return store.read();},
         // History, records and strength replay every finished workout, once each
         // time the app is opened. Done here one at a time, with pause() between,

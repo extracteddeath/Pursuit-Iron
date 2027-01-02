@@ -53,14 +53,14 @@
     <script>
 window.__pursuitMounted=false;
 // The running release, stamped by scripts/finalize-release.mjs (build:'N'). Shown in You › Help and about.
-window.__pursuitRelease={build:'1191'};
+window.__pursuitRelease={build:'1192'};
 (function(){
   var softTimer=null,hardTimer=null;
   // Paint the last chosen theme before the app bundle parses. This cache contains presentation
   // tokens only; the authoritative theme still comes from wpb:v1 after normal storage recovery.
   try{var bt=JSON.parse(localStorage.getItem('wpb:boot-theme')||'null');if(bt&&bt.bg){var rs=document.documentElement.style;rs.setProperty('--boot-bg',bt.bg);rs.setProperty('--boot-fg',bt.text||'#F5F0E8');rs.setProperty('--boot-muted',bt.muted||bt.text||'#A29EA8');rs.setProperty('--boot-accent',bt.accent||bt.text||'#F5F0E8');rs.setProperty('--boot-on-accent',bt.onAccent||bt.bg);document.documentElement.style.colorScheme=bt.base==='light'?'light':'dark';}}catch(_){}
-  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1191'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
-  function bootHealth(ok){try{var k='wpb:boot-health',build='1191',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
+  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1192'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
+  function bootHealth(ok){try{var k='wpb:boot-health',build='1192',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
   bootHealth(false);
   function status(message,color){if(window.__pursuitMounted)return;var el=document.getElementById('pursuit-startup-status');if(!el)return;el.textContent=message;if(color)el.style.color=color;el.style.opacity='1';}
   function recoveryActions(){var host=document.getElementById('pursuit-startup');if(!host||host.querySelector('[data-boot-recovery]'))return;var wrap=document.createElement('div');wrap.setAttribute('data-boot-recovery','1');wrap.className='pursuit-boot-actions';var reload=document.createElement('button');reload.textContent='Reload';reload.className='pursuit-boot-button pursuit-boot-button--primary';reload.onclick=function(){location.reload();};var safe=document.createElement('button');safe.textContent='Safe start';safe.className='pursuit-boot-button pursuit-boot-button--secondary';safe.onclick=function(){try{sessionStorage.setItem('wpb:safe-start','1');}catch(_){}location.reload();};wrap.appendChild(reload);wrap.appendChild(safe);var inner=host.firstElementChild||host;inner.appendChild(wrap);}
@@ -89,7 +89,7 @@ window.__pursuitRelease={build:'1191'};
     <link rel="modulepreload" href="./vendor/react-dom-client.js">
     <link rel="modulepreload" href="./vendor/react-shared-V673FGIV.js">
     <link rel="modulepreload" href="./vendor/lucide-react.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-LX5ACA6U.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-DUXE3RIU.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-N6UNYJUP.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-KFAQWL45.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-4E7SK2DV.js">
@@ -98,15 +98,16 @@ window.__pursuitRelease={build:'1191'};
     <link rel="modulepreload" href="./modules/bundle/chunk-6UOZLBRU.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-CCIEGGR7.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-VX6HVCJP.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-HF6FOROB.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-3ZHZO3OZ.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-4SR5IP4W.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-AMKPQBNS.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-C3MCA5RQ.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-HF6FOROB.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-FTFE6BOP.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-PPSD57JA.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-XR66E2LV.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-DM76N6MU.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-4TNTR5BR.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-WVJKU6ZO.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-HBDNC6IW.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-LM7EA4EA.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-GRAS4Q5D.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-PL225WAF.js">
@@ -117,8 +118,8 @@ window.__pursuitRelease={build:'1191'};
     <link rel="modulepreload" href="./modules/bundle/chunk-OODP7WVX.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-OYR4QXZ7.js">
     <link rel="modulepreload" href="./modules/bundle/chunk-A575RTCI.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-UAKCUQ44.js">
-    <link rel="modulepreload" href="./modules/bundle/chunk-BP3XYFQH.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-AYHF3W7U.js">
+    <link rel="modulepreload" href="./modules/bundle/chunk-F7LQHWMN.js">
     <!-- modulepreload:end -->
     <script type="module" src="./modules/bundle/main.js"></script>
     <script>

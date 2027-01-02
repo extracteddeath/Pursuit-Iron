@@ -10,7 +10,7 @@ def open_cycle():
     use(TABS['today'])
     use('#no_program_templates', 4)
     use('#sekufit_open')
-    need(find('Workout history|Back to workout', wait=45) or find('Save SekuFit Advanced', scroll=8), 'cycle screen')
+    need(find('Workout history', wait=6) or find('Back to workout', wait=6) or find('Save SekuFit Advanced', scroll=8), 'cycle screen')
 
 
 def input_number(label, value):
@@ -24,7 +24,7 @@ def run():
     launch()
     use('#onboarding_skip_button')
     open_cycle()
-    use('Skip maxes', 8)
+    use('Skip maxes · estimate as I train', 8)
     shot('preview')
     use('#sekufit_start', 7)
     shot('logging')
@@ -35,7 +35,7 @@ def run():
     expect('logged', '1/30 logged')
     shell('am', 'force-stop', APP)
     launch()
-    if not find('Workout history|Back to workout', wait=2):
+    if not find('Workout history', wait=2) and not find('Back to workout', wait=3):
         if find('#sekufit_open', wait=2):
             use('#sekufit_open')
         else:

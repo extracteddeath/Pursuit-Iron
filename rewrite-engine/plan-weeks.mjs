@@ -3,6 +3,7 @@
 // Plan or Progress screen draws these instead of working them out itself.
 // Planned sets and muscles come from the plan and its audit; done sets are
 // the performed working sets in completed workouts of that plan week.
+import {savedHandMinutes} from './hand-program.mjs';
 import {phaseTitle,sessionTitle,exerciseName,doseText,liftDetail} from './today-view.mjs';
 import {weekMuscleRows,shownSession} from './week-muscles.mjs';
 import {ownLiftSeconds,isOwnLiftSlot} from './own-lifts.mjs';
@@ -44,7 +45,7 @@ export function planWeeks(screen,workouts=[],catalog=EXERCISES){
             // A day still to come takes its saved swap, one done the lifts it was done with (week-muscles.mjs).
             const s=shownSession(plan,w,engine,catalog,v.doneLifts),e=entries.find(x=>x.weekId===w.id&&x.dayId===s.dayId),audited=w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds,
                 secs=Number.isFinite(audited)?audited+s.exercises.filter(x=>isOwnLiftSlot(x.slotId)).reduce((n,x)=>n+ownLiftSeconds(x),0):audited;
-            return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,
+            return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:setsOf(s),minutes:Number.isFinite(secs)?Math.ceil(secs/60):savedHandMinutes(plan,s),
                 done:e?.status==='completed',next:w.id===next?.weekId&&s.dayId===next?.session?.dayId,date:e?.completedOn??e?.date??null,
                 preview:s.exercises.map(x=>({name:exerciseName(screen,x.exerciseId),dose:liftDetail(x),slotId:x.slotId,exerciseId:x.exerciseId}))};
         })}))};

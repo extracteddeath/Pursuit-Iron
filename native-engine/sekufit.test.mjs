@@ -111,3 +111,27 @@ for(const taper of [false,true])test('Android shared bundle: manual authoring an
     assert.deepEqual(after.finishedWorkouts,original.finishedWorkouts);
     assert.equal(after.sekuFit.history[0].logs.length,30);
 });
+
+test('guided program times survive save and reopen with a superset and a deload',async()=>{
+    const {createSharedEngine}=await import('../rewrite-engine/shared-host.mjs');
+    const {randomUUID:newId}=await import('node:crypto');
+    const open=raw=>createSharedEngine({raw,newId,today:'2027-01-01'});
+    let engine=await open(null);
+    const call=async(m,arg={})=>JSON.parse(await engine.call(m,JSON.stringify(arg)));
+    const draft={name:'Guided duration',goal:'both',weeks:2,deload:true,days:[{label:'Upper',lifts:[]}]};
+    const bench=(await call('handGuidance',{draft,exerciseId:'barbell_bench'})).result.lift;
+    draft.days[0].lifts.push(bench);
+    const pair=['pec-deck','leg_extension'].map((exerciseId,i)=>({exerciseId,sets:3,reps:[10,15],rest:90,rir:2,method:'double',withNext:!i}));
+    draft.days.push({label:'Pair',lifts:pair});
+    const review=(await call('handProgramReview',draft)).result;
+    assert.equal(review.ready,true);
+    const saved=await call('saveHandProgram',draft);
+    assert.equal(saved.result.status,'hand_program_saved');
+    engine=await open(saved.saved);
+    const weeks=(await call('planWeeks')).result.weeks;
+    const expected=review.days.map(d=>d.minutes);
+    assert.ok(expected.every(m=>m>0));
+    assert.deepEqual(weeks[0].days.map(d=>d.minutes),expected);
+    assert.deepEqual((await call('today')).result.days.map(d=>d.minutes),expected);
+    assert.ok(weeks[2].days.every((d,i)=>d.minutes>0&&d.minutes<expected[i]));
+});

@@ -49,6 +49,19 @@ const minutes=day=>Math.ceil((420+day.lifts.reduce((n,l,i)=>{
     const ex=byId.get(l.exerciseId),work=ex?.flags.unilateral?70:35,paired=l.withNext||day.lifts[i-1]?.withNext;
     return n+45+l.sets*work+Math.max(0,l.sets-1)*(paired?Math.round(l.rest/2):l.rest);},0))/60);
 
+// Shared imports have no weekly audit. Use the same estimate as the editor
+// with the actual week's sets, prescriptions and pairing (including deloads).
+export function savedHandMinutes(plan,session){
+    if(!plan?.sharedImport||!session?.exercises?.length)return null;
+    const pairs=new Map((session.executionGroups??[]).filter(g=>g.kind==='superset').map(g=>g.optionIds));
+    const lifts=session.exercises.map((x,i,all)=>({
+        exerciseId:x.exerciseId,sets:x.sets,rest:x.prescription?.restSeconds,
+        withNext:pairs.has(x.slotId)&&pairs.get(x.slotId)===all[i+1]?.slotId,
+    }));
+    if(lifts.some(l=>!byId.has(l.exerciseId)||!Number.isFinite(l.rest)))return null;
+    return minutes({lifts});
+}
+
 // Everything wrong with the draft, in words, with where it is; and each day's length.
 export function reviewHandProgram(draft){
     const problems=[],say=(text,day=null,lift=null)=>problems.push({text,day,lift}),L=HAND_LIMITS;

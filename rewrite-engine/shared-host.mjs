@@ -35,7 +35,7 @@ import {exerciseMuscles} from './exercise-groups.mjs';
 import {ownLiftsOf,ownLiftOptionsOf,reviewOwnLiftOf,saveOwnLiftOf,catalogOf as ownLiftCatalogOf} from './own-lifts-host.mjs';
 import {bannedIds,withBans,programLiftFlags,flagEditorRows,bannedLiftsOf,banLiftOf,liftSwapsOf,withoutSwaps,applyLiftSwaps,creationSwapOptionsOn} from './lift-bans-host.mjs';
 import {takenNames} from './program-names.mjs';
-import {reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
+import {savedHandMinutes,reviewHandProgram,saveHandProgram,handDraftFromPlan,handLiftDefaults,handMethods,handRepLimits,handSupersetAllowed,HAND_GOALS,HAND_LIMITS} from './hand-program.mjs';
 import {removeProgram,undoProgramChange} from './program-library.mjs';
 import {reconstructionRows,restartRows} from './reconstruction-rows.mjs';
 import {effectiveBuilderLifts,builderMusclePriorities,reviewBuilderRequest,builderProposalProblem,explainBuilderFailure} from './builder-request.mjs';
@@ -110,7 +110,7 @@ export function todayView(screen,readiness=null){
         const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
         const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
         return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
-            minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,done:e?.status==='completed',next:s.dayId===nextDay,
+            minutes:Number.isFinite(secs)?Math.ceil(secs/60):savedHandMinutes(plan,s),done:e?.status==='completed',next:s.dayId===nextDay,
             date:e?.completedOn??e?.date??null,
             preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:liftDetail(x)}))};
     });

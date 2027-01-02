@@ -61,6 +61,7 @@ def run():
     use('#hand_save_button')
     need(find(TABS['plan'], wait=60), 'manual save')
     shot('saved')
+    expect('saved day duration', r'3 sets · [1-9][0-9]* min')
     alive('guided save')
     use('#plan_program_switcher_card')
     need(press(r'SekuFit Advanced · Resume', wait=30), 'saved cycle in program switcher')
